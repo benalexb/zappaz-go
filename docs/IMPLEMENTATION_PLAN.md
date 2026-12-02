@@ -1,0 +1,4364 @@
+# zappaz-go: Implementation Plan
+
+> **Purpose.** This is the single source of truth for rewriting [zappaz-lite](https://github.com/viiniolliveira/zappaz-lite) (TypeScript, Bun, Baileys) as **zappaz-go**: one Go binary built on [whatsmeow](https://github.com/tulir/whatsmeow) that serves the existing React frontend. The goal is a faster, leaner app with the same product behaviour.
+>
+> **Audience.** An autonomous coding agent (and its human reviewer). Every section is written to be executed, not just read. When this plan and your intuition disagree, follow the plan. When the plan and the reference source disagree on *behaviour*, the reference source wins unless the difference is listed in [§29 Intentional deviations](#29-intentional-deviations-from-zappaz-lite). When something is genuinely unspecified, choose the simplest behaviour consistent with §1 and record it in `docs/DECISIONS.md`.
+
+**Status of this document:** v1, written 2026-12-01 against these pinned references:
+
+| Reference | Pin | Notes |
+|---|---|---|
+| zappaz-lite (behaviour reference) | `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718` | MIT licence. 958 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
+| whatsmeow | `go.mau.fi/whatsmeow v0.0.0-20261130232652-189ca997a8a8` (commit `189ca997a8a8`, 2026-11-30) | `go.mod` needs `go 1.26.0`, toolchain `go1.27.4`. |
+| Go toolchain | `go1.27.4` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
+
+Every whatsmeow, pgx, coder/websocket, MCP SDK, chi, minio-go, goose, mimetype, go-qrcode and x/image call named in this plan was **checked by compiling a probe program** against the pinned versions. If a name does not compile for you, check that your versions match §5 before you redesign anything.
+
+---
+
+## Table of contents
+
+1. [Goals, non-goals and success criteria](#1-goals-non-goals-and-success-criteria)
+2. [Working with the reference code](#2-working-with-the-reference-code)
+3. [Architecture overview](#3-architecture-overview)
+4. [Repository layout](#4-repository-layout)
+5. [Technology stack and pinned dependencies](#5-technology-stack-and-pinned-dependencies)
+6. [Configuration](#6-configuration)
+7. [Database](#7-database)
+8. [HTTP layer](#8-http-layer)
+9. [Authentication and authorization](#9-authentication-and-authorization)
+10. [Internal event bus](#10-internal-event-bus)
+11. [Realtime WebSocket](#11-realtime-websocket)
+12. [WhatsApp engine (whatsmeow)](#12-whatsapp-engine-whatsmeow)
+13. [Message normalization](#13-message-normalization)
+14. [Chat domain](#14-chat-domain)
+15. [Sending messages](#15-sending-messages)
+16. [Media](#16-media)
+17. [Webhooks](#17-webhooks)
+18. [Outbound HTTP policy (SSRF)](#18-outbound-http-policy-ssrf)
+19. [REST API inventory](#19-rest-api-inventory)
+20. [MCP server](#20-mcp-server)
+21. [OpenAPI and the docs page](#21-openapi-and-the-docs-page)
+22. [Background jobs](#22-background-jobs)
+23. [Logging and redaction](#23-logging-and-redaction)
+24. [Frontend migration](#24-frontend-migration)
+25. [Build, tooling, Docker and CI](#25-build-tooling-docker-and-ci)
+26. [Testing strategy](#26-testing-strategy)
+27. [Milestones and acceptance criteria](#27-milestones-and-acceptance-criteria)
+28. [Parity checklist](#28-parity-checklist)
+29. [Intentional deviations from zappaz-lite](#29-intentional-deviations-from-zappaz-lite)
+30. [Risks, mitigations and defaults for open questions](#30-risks-mitigations-and-defaults-for-open-questions)
+- [Appendix A: TypeScript to Go file map](#appendix-a-typescript-to-go-file-map)
+- [Appendix B: Error code catalog](#appendix-b-error-code-catalog)
+- [Appendix C: whatsmeow cheat sheet (verified)](#appendix-c-whatsmeow-cheat-sheet-verified)
+
+**Conventions.** **MUST**, **MUST NOT** and **SHOULD** follow RFC 2119. `code` names Go identifiers, files, JSON keys or literal values. "TS" means the zappaz-lite TypeScript implementation. User-facing strings stay in **Brazilian Portuguese**, copied verbatim from TS. Code, comments, logs and these docs are in English.
+
+---
+
+## 1. Goals, non-goals and success criteria
+
+### 1.1 Goals
+
+1. **Behaviour parity.** Every REST endpoint, realtime event, webhook event, MCP tool and UI flow in zappaz-lite works in zappaz-go with the same JSON contracts, except where §29 lists a deliberate change.
+2. **One static Go binary** (`zappaz`) that serves the API, the WebSocket, MCP, OpenAPI/docs and the embedded React SPA from a single origin and port.
+3. **whatsmeow** replaces Baileys. The whatsmeow `sqlstore` on the same PostgreSQL database replaces `BaileysAuthState`.
+4. **Native WebSocket** replaces Socket.IO, with a small TypeScript client that keeps the Socket.IO-style API the frontend already uses, so the frontend diff stays minimal.
+5. **Lean and fast.** No JS runtime in production; a small, explicit dependency set (§5); bounded memory under load (semaphores, bounded queues, streaming where it matters).
+6. **Security parity or better.** Strict origin checks, SSRF-safe outbound HTTP, request limits, rate limits, redacted logs, CSP and the last-admin protection all carry over.
+
+### 1.2 Non-goals
+
+- Migrating data from an existing zappaz-lite database. The app is unpublished and Baileys auth state cannot be converted to whatsmeow, so WhatsApp sessions must be paired again. Start from an empty database.
+- Rewriting the React UI. Only the files listed in §24 change.
+- Horizontal scaling. The app is single-instance by design: in-memory budgets, one WhatsApp socket per session, process-local pub/sub. Keep it that way.
+- Newsletters/channels, communities management, Facebook/Messenger features, passkey pairing and phone-code pairing. None exist in TS; see §30 for the passkey caveat.
+- Changing any user-facing copy, route path or DTO field name not listed in §29.
+
+### 1.3 Success criteria (measured at milestone M12)
+
+| Metric | Target | How to measure |
+|---|---|---|
+| Functional parity | 100% of §28 checked | Manual and automated checklist |
+| Frontend contract | 100% of Go DTO fixtures validate against the frontend zod schemas | `bun test web/test/contracts` (§26.4) |
+| Idle memory, 1 paired session | < 80 MiB RSS | `ps -o rss` after 10 minutes idle |
+| Cold start to `/health` 200 | < 1.5 s (migrations already applied) | `time` script |
+| Docker image | < 160 MB compressed | `docker image ls` |
+| Binary | < 40 MB (`-trimpath -ldflags "-s -w"`) | `ls -l` |
+| Go test suite | green, race detector on | `go test -race ./...` |
+
+---
+
+## 2. Working with the reference code
+
+### 2.1 Set up the references
+
+Clone both references **next to** zappaz-go, never inside it:
+
+```bash
+cd ..   # the directory that contains zappaz-go
+git clone https://github.com/viiniolliveira/zappaz-lite.git
+git -C zappaz-lite checkout 7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718
+git clone https://github.com/tulir/whatsmeow.git
+git -C whatsmeow checkout 189ca997a8a88e0ae1b8849164a953993a8053ea
+```
+
+Treat both as **read-only**. Read the TS file named in each section before you implement it. Appendix A maps every TS file to its Go home.
+
+### 2.2 How to read the TS code
+
+- `server/src/modules/<area>/{route,schema,controller,service}.ts`: route, guard order, zod input schema, response shape and business rules. Zod schemas are the **validation contract**: match bounds, defaults, strictness and custom messages.
+- `server/src/lib/*.ts`: domain logic (chat store, identity, normalizer, media, outbound policy and so on).
+- `server/src/realtime/*.ts`: the Socket.IO protocol that §11 replaces.
+- `server/prisma/schema.prisma` plus `migrations/20261109222113_init`: the data model that §7 rewrites.
+- `src/lib/chat/schemas.ts` and `src/lib/realtime-schemas.ts` in the frontend: the **DTO contract** the Go API must satisfy byte-for-byte (§26.4 enforces this).
+- `test/**`: behavioural tests. When a rule is ambiguous, the test is the tie-breaker. Port the cases, not the code.
+- `docs/*.md` (Portuguese): user documentation. Update the copies in zappaz-go when behaviour changes (§24.7).
+
+### 2.3 Carry-over code rules (from TS `AGENTS.md`)
+
+Create `AGENTS.md` at the zappaz-go root with these rules, translated to Go terms, and follow them:
+
+1. KISS, DRY and YAGNI. No speculative abstractions, plugin systems or configuration nobody asked for.
+2. Explicit types at every boundary. Validate all external input (HTTP, WebSocket, webhooks, env, WhatsApp payloads) at the edge. No `any`/`interface{}` in public signatures except where a library forces it (protobuf `any`, JSON passthrough).
+3. Never swallow errors. Wrap with `%w` and context, handle them explicitly, and log at one place. No fallbacks that hide real failures.
+4. No legacy compatibility. The app is unpublished: when a contract changes, update producers, consumers, tests and docs together and delete the old path.
+5. Tests for every behaviour you implement: success, failure and edge cases. Do not claim a check passed without running it.
+6. Do not add a dependency when the standard library, or one already in §5, does the job.
+7. Comments explain *why*, not *what*.
+8. Keep user-facing strings in pt-BR, verbatim from TS.
+
+### 2.4 Run the reference server when you need a capture
+
+Most TS responses you need are already captured in `docs/reference/` (OpenAPI, MCP tool lists, auth and session bodies, headers). When a section asks you to confirm a body or header that is not captured, run zappaz-lite locally against a throwaway database. You never need to pair WhatsApp with it.
+
+```bash
+make dev-db                                   # PostgreSQL 17 from zappaz-go (§25.4)
+docker compose -f docker/docker-compose.dev.yml exec postgres createdb -U postgres zappaz_lite_ref
+cd ../zappaz-lite
+bun install --frozen-lockfile
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/zappaz_lite_ref \
+       CLIENT_SECRET=$(openssl rand -hex 32) NODE_ENV=development PORT=3901 \
+       APP_URL=http://localhost:3901 ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=reference-admin-1
+bun run db:generate && bun run db:migrate:deploy
+bun --no-env-file --tsconfig-override ./server/tsconfig.json server/src/app.ts
+```
+
+Sign in with `curl -c jar -H 'Origin: http://localhost:3901' -H 'Content-Type: application/json' -d '{"email":"admin@example.com","password":"reference-admin-1"}' http://localhost:3901/api/auth/sign-in/email`, then reuse the cookie jar. Add what you capture to `docs/reference/http-captures.md`, with API keys, cookies and other secrets replaced by placeholders. Drop the database when done.
+
+---
+
+## 3. Architecture overview
+
+```
+                 ┌─────────────────────────── zappaz (one process) ────────────────────────────┐
+ Browser (SPA) ──┤ HTTP :3001                                                                  │
+ SDK / bots   ──┤   chi router ─ middleware (headers, limits, CORS, rate, auth)                 │
+ MCP clients  ──┤   ├─ /api/auth/*   auth handlers ──────────────┐                              │
+                 │   ├─ /api/v1/*, /admin/*  REST handlers ──────┤                              │
+                 │   ├─ /api/ws      realtime hub ◄── event bus ◄┤◄── chat store ◄── wa engine ─┼── WhatsApp
+                 │   ├─ /mcp         MCP (stateless)  ───────────┤                    │          │   (whatsmeow,
+                 │   ├─ /docs, /openapi.json                     │                    ▼          │    one client
+                 │   └─ /*           embedded SPA                │              webhook dispatcher│    per session)
+                 │                                               ▼                    │          │
+                 │                                    PostgreSQL (app tables +        └─────────►┼── webhook URLs
+                 │                                    whatsmeow_* tables)                         │
+                 │   jobs (tickers): retention, media cleanup, log retention, avatars             │
+                 └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Data flow for an inbound WhatsApp message** (the hot path):
+
+1. whatsmeow decrypts and dispatches `*events.Message` to the session's handler (one goroutine per client; whatsmeow serializes handler calls).
+2. The handler normalizes the message (§13), persists it in **one transaction under the per-session advisory lock** (§14), and commits.
+3. After commit, the handler publishes a `ChatChange` on the event bus (§10) and enqueues webhook jobs (§17). It never blocks on network I/O.
+4. The realtime publisher loads the DTO snapshot once and fans out to subscribed sockets (§11.8).
+5. With `SynchronousAck = true`, whatsmeow acks the message only after the handler returns, so a crash before commit means WhatsApp redelivers.
+
+**Concurrency rules** (apply them everywhere):
+
+- Every long-lived goroutine takes a `context.Context` and stops when it is cancelled. `internal/app` owns the root context and shuts down in reverse start order (§8.12).
+- No unbounded queues. Every queue has a capacity and a documented overflow policy.
+- Work that touches untrusted bytes (media, images, ffmpeg) runs under a global semaphore. Overflow returns 429 `RATE_LIMITED` "Resource capacity exceeded; retry later" instead of queueing.
+- One mutex per session runtime guards its mutable state. Never hold it while calling whatsmeow or doing I/O.
+
+---
+
+## 4. Repository layout
+
+```
+zappaz-go/
+├── AGENTS.md                      # rules from §2.3
+├── README.md                      # pt-BR product readme (port of TS README, updated for Go)
+├── LICENSE                        # MIT; keep the "Copyright (c) 2026 Zappaz" notice from zappaz-lite
+├── go.mod / go.sum
+├── Makefile                       # dev, build, test, lint, generate, docker targets (§25)
+├── sqlc.yaml
+├── .golangci.yml
+├── .env.example
+├── cmd/zappaz/main.go             # subcommands: serve (default), migrate, create-admin, healthcheck, version (§25.1)
+├── internal/
+│   ├── app/                       # dependency wiring, start/stop, graceful shutdown
+│   ├── config/                    # env parsing + validation (§6)
+│   ├── logging/                   # slog setup, redaction, sanitizer, whatsmeow adapter (§23)
+│   ├── apperr/                    # AppError, codes, constructors (Appendix B)
+│   ├── validate/                  # tiny validation helpers producing zod-like issues (§8.4)
+│   ├── jsutil/                    # JS-compatible string helpers: UTF-16 length/truncate, trim, \s class, encodeURIComponent (§13.1)
+│   ├── buildinfo/                 # Version and Commit, set with -ldflags -X (§25.2)
+│   ├── clock/                     # Now(): UTC, truncated to the millisecond; tests swap it with clock.Set(t, fn) (§7.1, §26.1)
+│   ├── db/                        # pgx pool, Tx helper, advisory locks, pg error mapping
+│   │   ├── migrations/            # goose SQL, embedded (§7)
+│   │   ├── queries/               # sqlc .sql inputs
+│   │   └── dbq/                   # sqlc output (generated, committed, never hand-edited)
+│   ├── httpapi/                   # router assembly, JSON helpers, error writer
+│   │   └── middleware/            # security headers, private response, limits, CORS, rate limit, client IP, access log, recover
+│   ├── auth/                      # users, passwords, cookie sessions, API keys, /api/auth/*, guards, admin bootstrap
+│   ├── events/                    # typed in-process pub/sub (§10)
+│   ├── realtime/                  # WebSocket hub, protocol, budgets, subscriptions, publisher (§11)
+│   ├── wa/                        # whatsmeow engine: manager, session runtime, handlers, history, send, media download (§12)
+│   │   └── normalize/             # proto → NormalizedMessage, interactive, poll, vcard, thumbnails, webhook payload builders (§13, §17.6)
+│   ├── chat/                      # chat persistence rules, identity, DTOs, cursors, chat REST handlers (§14)
+│   ├── sessions/                  # session CRUD, public DTO, send history, handlers
+│   ├── waapi/                     # REST handlers for WhatsApp actions: send/query/edit/delete/media, groups, privacy, profile
+│   ├── media/                     # storage drivers, retrieval, locks, ranges, thumbnails, ffmpeg, sniffing, cleanup (§16)
+│   ├── limits/                    # non-blocking and blocking semaphores: outbound, media processing, webhook delivery (§16.8)
+│   ├── outbound/                  # SSRF-safe HTTP client, URL policy, media source decoding, link preview, geocoding (§18)
+│   ├── webhooks/                  # session + global webhooks: CRUD, dispatcher, logs, retry (§17)
+│   ├── mcpserver/                 # MCP tools (§20)
+│   ├── openapi/                   # embedded openapi.json + Scalar page (§21)
+│   ├── jobs/                      # periodic tasks (§22)
+│   ├── web/                       # go:embed all:dist + SPA handler (§8.10)
+│   │   └── dist/.gitkeep          # Vite writes here; .gitkeep keeps the embed valid
+│   └── testutil/                  # testdb, fakes, fixtures helpers
+├── web/                           # React SPA moved from zappaz-lite root (§24)
+│   ├── package.json, bun.lock, vite.config.ts, index.html, tsconfig*.json, biome.json, components.json
+│   ├── public/  src/  shared/
+│   └── test/                      # frontend-only tests + contract tests
+├── docs/                          # pt-BR docs ported from TS and updated; plus this plan
+├── docker/                        # Dockerfile, docker-compose.dev.yml, docker-compose.prod.yml, .env examples
+├── tools/ts-golden/               # Bun scripts that run zappaz-lite code to produce golden fixtures (§26.5); never shipped
+├── .github/workflows/ci.yml       # §25.5
+└── testdata/contracts/            # golden DTO JSON written by Go tests, validated by the frontend zod schemas
+```
+
+Rules:
+
+- Domain packages own their HTTP handlers (`chat/handlers.go`, `sessions/handlers.go`...). `httpapi` only assembles routes and holds shared helpers.
+- No package imports `httpapi` except `app`. Dependency direction: `app → {handlers in domain packages} → {services} → {db, events, wa, media, outbound}`. `wa` depends on `chat` (to persist) through a narrow interface defined in `wa` (for example `MessageSink`), so `wa` can be tested with a fake.
+- `internal/` everywhere: this is an application, not a library.
+
+---
+
+## 5. Technology stack and pinned dependencies
+
+| Concern | Choice | Version | Why |
+|---|---|---|---|
+| Language | Go | `go 1.26.0` in go.mod, `toolchain go1.27.4` | Matches whatsmeow's requirement |
+| WhatsApp | `go.mau.fi/whatsmeow` | `v0.0.0-20261130232652-189ca997a8a8` | The point of the rewrite |
+| Postgres driver | `github.com/jackc/pgx/v5` (+ `pgxpool`, `stdlib`) | `v5.13.0` | Fast, native; `stdlib.OpenDBFromPool` gives whatsmeow a `*sql.DB` on the **same pool** |
+| SQL codegen | `sqlc` (dev tool, `pgx/v5` driver) | `v1.31.1` | Type-safe queries, no ORM |
+| Migrations | `github.com/pressly/goose/v3` (Provider API, embedded FS) | `v3.30.2` | Small; SQL files; programmatic `Up` at startup |
+| Router | `github.com/go-chi/chi/v5` | `v5.5.0` | Per-route middleware stacks, custom JSON 404/405 |
+| WebSocket | `github.com/coder/websocket` (+ `wsjson`) | `v1.8.15` | Already a whatsmeow dependency; context-native |
+| MCP | `github.com/modelcontextprotocol/go-sdk/mcp` | `v1.9.0` | Official SDK; Streamable HTTP with `Stateless: true` |
+| S3 | `github.com/minio/minio-go/v7` | `v7.4.1` | One module, S3-compatible, path-style support |
+| MIME sniffing | `github.com/gabriel-vasile/mimetype` | `v1.4.16` | Pure Go, wide coverage, like TS `file-type` |
+| QR codes | `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | Bitmap access for exact margin and scale |
+| Images | stdlib `image/{jpeg,png,gif}` + `golang.org/x/image` (`draw`, `webp`) | `v0.48.0` | Thumbnails without cgo |
+| HTML parsing | `golang.org/x/net/html` | already transitive (`v0.62.0+`) | Link previews |
+| Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.59.0`) | argon2id |
+| UUIDs | `github.com/google/uuid` | already transitive (`v1.6.0`) | |
+| Protobuf | `google.golang.org/protobuf` | already transitive (`v1.36.12`) | `proto`, `protojson` |
+| Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated media downloads and avatar refreshes; parallel upload + metadata |
+| Logging | stdlib `log/slog` | n/a | JSON handler + redaction |
+| Tests | stdlib `testing`, `net/http/httptest`, `github.com/google/go-cmp` | `v0.7.0` | No assertion frameworks |
+| Frontend | unchanged toolchain: Bun 1.4.x, Vite 8, React 19 | as in TS `package.json` | §24 |
+| Media tools | `ffmpeg` and `ffprobe` binaries at runtime | distro package | Voice conversion, durations, video thumbnails |
+
+**Do not add** an ORM, a DI framework, a logging framework, a validation framework, viper/cobra, testify, gorilla/*, a cron library, a Redis client or a second HTTP router. If you believe one is needed, write the reason in `docs/DECISIONS.md` first.
+
+`go.mod` starts as:
+
+```go
+module github.com/benalexb/zappaz-go
+
+go 1.26.0
+
+toolchain go1.27.4
+```
+
+Install pinned versions with `go get <module>@<version>`, then `go mod tidy`.
+
+---
+
+## 6. Configuration
+
+Reference: `server/src/config-schema.ts`, `server/src/config.ts`, `server/src/lib/app-url.ts`, `.env.example`, `docker/.env.*.example`.
+
+### 6.1 Rules
+
+- `internal/config` parses `os.Environ()` once at startup into an immutable `config.Config` struct. Nothing else reads env vars.
+- Load a `.env` file from the working directory **only in development** (`APP_ENV` unset or `development`), with a ~40-line parser in `internal/config/dotenv.go` (`KEY=VALUE`, `#` comments, optional single or double quotes, no interpolation). Real env vars win over `.env` values. Do not add a dotenv dependency.
+- Collect **all** validation problems, then fail with one error: `Invalid environment configuration: KEY: message; KEY2: message`. **Never** include a value in an error or log, because values may be credentials.
+- Empty strings count as unset for every optional variable (TS `optionalString` behaviour).
+- Booleans accept exactly `true` or `false`. Anything else is an error: `Must be true or false`.
+
+### 6.2 Variables
+
+| Variable | Default | Validation | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | required | URL with scheme `postgres://` or `postgresql://`; message `Must be a PostgreSQL URL` | Shared by app tables and whatsmeow tables |
+| `APP_ENV` | `development` | `development`, `test` or `production` | Replaces `NODE_ENV` (§29) |
+| `CLIENT_SECRET` | required | min length 1. In production also: length ≥ 32, at least 10 distinct characters, and must not match `(?i)change.?me\|replace.?me\|your.?secret\|example\|password\|fixture`. Message: `Use a random production secret of at least 32 characters, not a placeholder` | HMAC key for cursors (§14.6) and cookie signatures (§9.2) |
+| `APP_URL` | `http://localhost:5173` outside production; **required** in production (`APP_URL is required in production`) | Must match `^https?://[^/?#\\\s]+/?$` (case-insensitive) and parse to an origin with no user info, path `/` only, no query, no fragment: `APP_URL must be an HTTP origin without path or credentials`. Production requires `https`: `APP_URL must use HTTPS in production` | Normalized to its origin (scheme, lower-case host, port only when non-default) |
+| `PORT` | `3001` | `^[1-9]\d*$`, 1–65535 | |
+| `TRUST_PROXY` | `false` | boolean | Enables `X-Real-IP` (§8.6) |
+| `MEDIA_MAX_FILE_SIZE_MB` | `25` | `^[1-9]\d*$` and ≤ 1024: `Must be a positive integer of MiB within the supported request buffer size` | TS bound was a Node buffer limit; Go uses 1024 (§29) |
+| `MESSAGE_RETENTION_DAYS` | `90` | `off` or `^[1-9]\d*$` such that `now - days` is a valid date (≤ 2,932,896 days is safe; reject larger): `Must be a positive integer of days within the supported date range or off` | `off` → nil (no pruning) |
+| `WEBHOOK_LOG_RETENTION_DAYS` | `1` | same as above | |
+| `ADMIN_EMAIL` | unset | valid email, lower-cased | Used only by admin bootstrap (§9.7) |
+| `ADMIN_PASSWORD` | unset | 8–128 characters | |
+| `ADMIN_RESET_PASSWORD` | `false` | boolean; when true, both `ADMIN_EMAIL` and `ADMIN_PASSWORD` are required: `Required for administrator password reset` | |
+| `MEDIA_STORAGE_ENABLED` | `false` | boolean | |
+| `MEDIA_STORAGE_DRIVER` | `fs` | `fs` or `s3` | |
+| `MEDIA_STORAGE_PATH` | `./storage/media` | non-empty | fs driver root |
+| `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | required when storage is enabled with driver `s3`: `Required when S3 persistence is enabled` | |
+| `S3_ENDPOINT` | unset | absolute URL | Custom S3-compatible endpoint |
+| `S3_FORCE_PATH_STYLE` | `false` | boolean | `minio.BucketLookupPath` when true, `BucketLookupDNS` otherwise |
+| `S3_SUPPORTS_ACL` | `false` | boolean | When true, send `x-amz-acl: private` on PUT |
+
+Do not port `MASTERPASS`: it belonged to the Drizzle Gateway dev container, which zappaz-go does not use.
+
+### 6.3 Derived values
+
+Compute these once in `config.Load` and expose them as fields:
+
+| Field | Formula | Used by |
+|---|---|---|
+| `IsProduction` | `APP_ENV == "production"` | cookies, CSP, origins, logging |
+| `AppURL` | normalized origin | CSP, origins, MCP docs |
+| `AllowedOrigins` | production: `[AppURL]`. Otherwise the de-duplicated list `[AppURL, http://localhost:3001, http://localhost:5173, http://127.0.0.1:3001, http://127.0.0.1:5173]` | CORS, origin checks, WebSocket |
+| `MediaMaxFileSizeBytes` | `MB × 1,048,576` | uploads, downloads, encoders |
+| `MediaMaxBase64Chars` | `4 × ceil(MediaMaxFileSizeBytes / 3)` | base64 inputs |
+| `MediaMultipartBodyBytes` | `(MB + 1) × 1,048,576` | multipart chat uploads |
+| `MediaRequestBodyBytes` | `MediaMaxBase64Chars + 1,048,576` | global request body cap (§8.5) |
+| `LogLevel` | `info` in production, `debug` otherwise | §23 |
+
+### 6.4 Example files
+
+Port `.env.example` (development), `docker/.env.compose.example` and `docker/.env.dockerfile.example` (production) with the same Portuguese comments, renaming `NODE_ENV` to `APP_ENV` and dropping `MASTERPASS` and every Prisma reference.
+
+---
+
+## 7. Database
+
+Reference: `server/prisma/schema.prisma`, `server/prisma/migrations/20261109222113_init/migration.sql`, `server/prisma/erd.md`, and every `$transaction` and `$executeRaw` call in TS.
+
+### 7.1 Principles
+
+- **PostgreSQL 16 or newer.** One database holds the app tables (goose migrations) and the whatsmeow tables (`whatsmeow_*`, created by `sqlstore.Container.Upgrade`). Do not prefix or schema-separate them.
+- **Naming:** snake_case plural table names, snake_case columns. JSON keys in API responses stay camelCase as in TS; the mapping lives in DTO code, never in SQL aliases.
+- **IDs:** `text` columns holding UUID strings generated in Go with `uuid.NewV7()` (time-ordered, which keeps B-tree inserts local). Path parameters are arbitrary strings, so `text` avoids cast errors on bad input: an unknown id is simply "not found". Never use DB-side id defaults.
+- **Timestamps:** `timestamptz(3)`. JavaScript `Date` has millisecond precision and the DTOs compare and encode timestamps, so **every `time.Time` created in Go is UTC and truncated to the millisecond** through one helper, `clock.Now()`. Never call `time.Now()` directly in domain code (lint rule, §25.4). JSON timestamps are always formatted like JS `toISOString()`: `2006-01-02T15:04:05.000Z`.
+- **JSON:** `jsonb`.
+- **Enums:** `text` with `CHECK` constraints. Simpler with sqlc than Postgres enums.
+- **`updated_at`:** set explicitly in every `UPDATE` query (`updated_at = $now`). No triggers except the last-admin guard (§7.4).
+- **Access:** all SQL lives in `internal/db/queries/*.sql` and is generated by sqlc into `internal/db/dbq`. Dynamic filters (list endpoints) use sqlc's nullable-parameter pattern (`(sqlc.narg('x')::text IS NULL OR col = sqlc.narg('x'))`). For the few genuinely dynamic queries (chat search with optional filters and keyset cursors) a small hand-written query builder in the owning package is acceptable, with a test for every branch.
+
+### 7.2 Schema (migration `00001_init.sql`)
+
+Write this as `internal/db/migrations/00001_init.sql` with `-- +goose Up` / `-- +goose Down` (Down drops everything in reverse order) and `-- +goose StatementBegin/End` around the PL/pgSQL function. Column-for-column mapping from Prisma is listed after the SQL.
+
+```sql
+-- +goose Up
+CREATE TABLE users (
+  id            text PRIMARY KEY,
+  email         text NOT NULL,                       -- always lower-case
+  first_name    text NOT NULL,
+  last_name     text NOT NULL,
+  phone         text,
+  role          text NOT NULL DEFAULT 'USER' CHECK (role IN ('ADMIN', 'USER')),
+  banned        boolean NOT NULL DEFAULT false,
+  password_hash text NOT NULL,                       -- PHC-format argon2id (§9.2)
+  created_at    timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at    timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX users_email_key ON users (email);
+CREATE INDEX users_role_idx ON users (role);
+
+CREATE TABLE auth_sessions (
+  id          text PRIMARY KEY,
+  token_hash  bytea NOT NULL,                        -- sha256(raw token)
+  user_id     text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  expires_at  timestamptz(3) NOT NULL,
+  ip_address  text,
+  user_agent  text,
+  created_at  timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at  timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX auth_sessions_token_hash_key ON auth_sessions (token_hash);
+CREATE INDEX auth_sessions_user_id_idx ON auth_sessions (user_id);
+CREATE INDEX auth_sessions_expires_at_idx ON auth_sessions (expires_at);
+
+CREATE TABLE api_keys (
+  id                   text PRIMARY KEY,
+  user_id              text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  name                 text NOT NULL,
+  start                text NOT NULL,                -- first 12 characters of the plaintext key
+  prefix               text NOT NULL DEFAULT 'zappaz_',
+  key_hash             text NOT NULL,                -- base64url(sha256(plaintext)), no padding
+  enabled              boolean NOT NULL DEFAULT true,
+  scope                text NOT NULL CHECK (scope IN ('global', 'session')),
+  scope_session_id     text,                         -- no FK: a key outlives its session (UI shows "Sessão indisponível")
+  rate_limit_window_ms integer NOT NULL DEFAULT 60000,
+  rate_limit_max       integer NOT NULL DEFAULT 120,
+  request_count        integer NOT NULL DEFAULT 0,
+  last_request         timestamptz(3),
+  expires_at           timestamptz(3),
+  created_at           timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at           timestamptz(3) NOT NULL DEFAULT now(),
+  CHECK ((scope = 'session') = (scope_session_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX api_keys_key_hash_key ON api_keys (key_hash);
+CREATE INDEX api_keys_user_id_idx ON api_keys (user_id);
+
+CREATE TABLE wa_sessions (
+  id                  text PRIMARY KEY,
+  user_id             text REFERENCES users (id) ON DELETE RESTRICT,
+  status              text,                          -- 'connecting' | 'open' | 'close' | NULL
+  jid                 text,                          -- normalized user JID, e.g. 5511999999999@s.whatsapp.net
+  device_jid          text,                          -- full AD JID used to load the whatsmeow device; never exposed
+  enabled             boolean NOT NULL DEFAULT true,
+  archived            boolean NOT NULL DEFAULT false,
+  display_name        text,
+  profile_picture_url text,
+  connected_at        timestamptz(3),
+  disconnected_at     timestamptz(3),
+  created_at          timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at          timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE INDEX wa_sessions_user_id_idx ON wa_sessions (user_id);
+CREATE INDEX wa_sessions_user_archived_name_idx ON wa_sessions (user_id, archived, display_name);
+CREATE INDEX wa_sessions_archived_name_idx ON wa_sessions (archived, display_name);
+CREATE INDEX wa_sessions_status_idx ON wa_sessions (status, archived, enabled, connected_at);
+CREATE UNIQUE INDEX wa_sessions_device_jid_key ON wa_sessions (device_jid) WHERE device_jid IS NOT NULL;
+
+CREATE TABLE wa_configs (
+  session_id             text PRIMARY KEY REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  sync_full_history      boolean NOT NULL DEFAULT false,
+  mark_online_on_connect boolean NOT NULL DEFAULT false,
+  ignore_groups          boolean NOT NULL DEFAULT false,
+  client_connection_name text,
+  reject_calls           boolean NOT NULL DEFAULT false,
+  message_on_call        text,
+  signature_enabled      boolean NOT NULL DEFAULT false,
+  signature_name         text NOT NULL DEFAULT '',
+  created_at             timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at             timestamptz(3) NOT NULL DEFAULT now()
+);
+
+CREATE TABLE wa_send_message_history (
+  id            text PRIMARY KEY,
+  session_id    text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  recipient_jid text NOT NULL,
+  type          text CHECK (type IN ('text','image','video','audio','document','location','contact')),
+  created_at    timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at    timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE INDEX wa_send_history_session_created_idx ON wa_send_message_history (session_id, created_at DESC);
+
+CREATE TABLE wa_contacts (
+  id                text PRIMARY KEY,
+  session_id        text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  jid               text NOT NULL,
+  phone_number      text,
+  lid               text,
+  name              text,
+  push_name         text,
+  local_name        text,
+  is_saved          boolean NOT NULL DEFAULT false,
+  email             text,
+  annotations       text,
+  avatar_url        text,
+  avatar_checked_at timestamptz(3),
+  revision          integer NOT NULL DEFAULT 1,
+  created_at        timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at        timestamptz(3) NOT NULL DEFAULT now(),
+  UNIQUE (session_id, jid),
+  UNIQUE (session_id, phone_number),
+  UNIQUE (session_id, lid),
+  UNIQUE (session_id, id)
+);
+CREATE INDEX wa_contacts_session_name_idx ON wa_contacts (session_id, name, id);
+CREATE INDEX wa_contacts_session_saved_local_idx ON wa_contacts (session_id, is_saved, local_name, id);
+
+CREATE TABLE wa_conversations (
+  id                   text PRIMARY KEY,
+  session_id           text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  contact_id           text,
+  jid                  text NOT NULL,
+  is_group             boolean NOT NULL DEFAULT false,
+  last_message_id      text,
+  last_activity_at     timestamptz(3),
+  unread_count         integer NOT NULL DEFAULT 0,
+  last_read_message_id text,
+  last_read_order_at   timestamptz(3),
+  revision             integer NOT NULL DEFAULT 1,
+  created_at           timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at           timestamptz(3) NOT NULL DEFAULT now(),
+  UNIQUE (session_id, jid),
+  UNIQUE (session_id, id),
+  FOREIGN KEY (session_id, contact_id) REFERENCES wa_contacts (session_id, id) ON DELETE NO ACTION
+);
+CREATE INDEX wa_conversations_list_idx ON wa_conversations (session_id, is_group, last_activity_at, id);
+CREATE INDEX wa_conversations_contact_idx ON wa_conversations (session_id, contact_id);
+
+CREATE TABLE wa_messages (
+  id                text PRIMARY KEY,
+  session_id        text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  conversation_id   text NOT NULL,
+  message_id        text NOT NULL,                   -- WhatsApp message id
+  from_me           boolean NOT NULL DEFAULT false,
+  sender_jid        text,
+  sender_name       text,
+  type              text NOT NULL DEFAULT 'unknown',
+  text              text,
+  has_link          boolean NOT NULL DEFAULT false,
+  sent_at           timestamptz(3),
+  order_at          timestamptz(3) NOT NULL DEFAULT now(),
+  revision          integer NOT NULL DEFAULT 1,
+  edited_at         timestamptz(3),
+  deleted_at        timestamptz(3),
+  client_request_id text,
+  status            integer,
+  content           jsonb NOT NULL DEFAULT '{}',
+  raw_content       jsonb NOT NULL,
+  created_at        timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at        timestamptz(3) NOT NULL DEFAULT now(),
+  UNIQUE (session_id, conversation_id, message_id),
+  UNIQUE (session_id, conversation_id, id),
+  FOREIGN KEY (session_id, conversation_id) REFERENCES wa_conversations (session_id, id) ON DELETE CASCADE
+);
+CREATE INDEX wa_messages_session_message_idx ON wa_messages (session_id, message_id);
+CREATE INDEX wa_messages_session_order_idx ON wa_messages (session_id, order_at, id);
+CREATE INDEX wa_messages_conversation_order_idx ON wa_messages (session_id, conversation_id, order_at, id);
+CREATE INDEX wa_messages_link_order_idx ON wa_messages (session_id, has_link, order_at, id);
+CREATE INDEX wa_messages_type_order_idx ON wa_messages (session_id, type, order_at, id);
+CREATE INDEX wa_messages_created_idx ON wa_messages (created_at);
+
+CREATE TABLE wa_message_media (
+  id                  text PRIMARY KEY,
+  session_id          text NOT NULL,
+  conversation_id     text NOT NULL,
+  message_id          text NOT NULL,                 -- wa_messages.id (row id, not the WhatsApp id)
+  kind                text NOT NULL,
+  mime_type           text,
+  file_name           text,
+  size                double precision,
+  duration            double precision,
+  width               integer,
+  height              integer,
+  voice               boolean NOT NULL DEFAULT false,
+  thumbnail_base64    text,
+  thumbnail_mime_type text,
+  thumbnail_width     integer,
+  thumbnail_height    integer,
+  storage             text,                          -- 'local' | 's3' | NULL
+  key                 text,
+  persisted_at        timestamptz(3),
+  storage_status      text NOT NULL DEFAULT 'not_saved',
+  revision            integer NOT NULL DEFAULT 1,
+  created_at          timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at          timestamptz(3) NOT NULL DEFAULT now(),
+  UNIQUE (message_id),
+  UNIQUE (storage, key),
+  UNIQUE (session_id, conversation_id, message_id),
+  FOREIGN KEY (session_id, conversation_id, message_id)
+    REFERENCES wa_messages (session_id, conversation_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (session_id, conversation_id)
+    REFERENCES wa_conversations (session_id, id) ON DELETE CASCADE
+);
+CREATE INDEX wa_message_media_conversation_idx ON wa_message_media (session_id, conversation_id, created_at, id);
+
+CREATE TABLE wa_conversation_deletions (            -- content-free receipt; no FK on purpose
+  conversation_id  text PRIMARY KEY,
+  session_id       text NOT NULL,
+  jid              text NOT NULL,
+  deleted_at       timestamptz(3) NOT NULL DEFAULT now(),
+  history_before   timestamptz(3) NOT NULL,
+  storages         text[] NOT NULL DEFAULT '{}',
+  files_deleted_at timestamptz(3)
+);
+CREATE INDEX wa_conversation_deletions_session_idx ON wa_conversation_deletions (session_id, jid, deleted_at);
+CREATE INDEX wa_conversation_deletions_files_idx ON wa_conversation_deletions (files_deleted_at);
+
+CREATE TABLE wa_quick_messages (
+  id         text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  name       text NOT NULL,
+  command    text NOT NULL,
+  message    text NOT NULL,
+  created_at timestamptz(3) NOT NULL DEFAULT now(),
+  updated_at timestamptz(3) NOT NULL DEFAULT now(),
+  UNIQUE (session_id, command)
+);
+
+CREATE TABLE wa_conversation_labels (
+  id          text PRIMARY KEY,
+  session_id  text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  description text NOT NULL,
+  color       text NOT NULL,
+  UNIQUE (session_id, name),
+  UNIQUE (session_id, id)
+);
+
+CREATE TABLE wa_conversation_label_links (
+  session_id      text NOT NULL,
+  conversation_id text NOT NULL,
+  label_id        text NOT NULL,
+  PRIMARY KEY (session_id, conversation_id, label_id),
+  FOREIGN KEY (session_id, conversation_id) REFERENCES wa_conversations (session_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (session_id, label_id) REFERENCES wa_conversation_labels (session_id, id) ON DELETE CASCADE
+);
+CREATE INDEX wa_label_links_label_idx ON wa_conversation_label_links (session_id, label_id, conversation_id);
+
+CREATE TABLE webhooks (
+  id            text PRIMARY KEY,
+  wa_session_id text NOT NULL REFERENCES wa_sessions (id) ON DELETE CASCADE,
+  url           text NOT NULL,
+  display_name  text,
+  enabled       boolean NOT NULL,
+  events        jsonb NOT NULL,                      -- {"<event>": bool, ...} with all 26 keys
+  headers       jsonb NOT NULL,                      -- includes X-Zappaz-Webhook-Secret when set
+  created_at    timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE INDEX webhooks_session_idx ON webhooks (wa_session_id);
+
+CREATE TABLE webhook_logs (
+  id                   text PRIMARY KEY,
+  webhook_id           text NOT NULL REFERENCES webhooks (id) ON DELETE CASCADE,
+  parent_log_id        text REFERENCES webhook_logs (id) ON DELETE SET NULL,
+  session_id           text,
+  event                text,
+  url                  text,
+  webhook_display_name text,
+  response             jsonb NOT NULL,              -- {"status": int|null, "data": null, "headers": {...}|null}
+  payload              jsonb,
+  message_id           text,
+  created_at           timestamptz(3) NOT NULL DEFAULT now()
+);
+CREATE INDEX webhook_logs_webhook_event_idx ON webhook_logs (webhook_id, event, created_at DESC);
+CREATE INDEX webhook_logs_webhook_created_idx ON webhook_logs (webhook_id, created_at DESC);
+CREATE INDEX webhook_logs_session_idx ON webhook_logs (session_id);
+CREATE INDEX webhook_logs_created_idx ON webhook_logs (created_at);
+CREATE INDEX webhook_logs_parent_idx ON webhook_logs (parent_log_id);
+
+CREATE TABLE global_webhooks (
+  id         text PRIMARY KEY,
+  url        text NOT NULL,
+  enabled    boolean NOT NULL,
+  events     jsonb NOT NULL,
+  headers    jsonb NOT NULL,
+  created_at timestamptz(3) NOT NULL DEFAULT now()
+);
+
+-- Serialize removal/demotion of administrators. Copied from TS with renamed table/columns.
+-- +goose StatementBegin
+CREATE FUNCTION protect_last_admin() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.role <> 'ADMIN' OR OLD.banned THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.role = 'ADMIN' AND NOT NEW.banned THEN
+    RETURN NEW;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('zappaz:last-admin', 0));
+  IF NOT EXISTS (SELECT 1 FROM users WHERE role = 'ADMIN' AND NOT banned AND id <> OLD.id) THEN
+    RAISE EXCEPTION 'Cannot remove the last administrator'
+      USING ERRCODE = '23514', CONSTRAINT = 'users_last_admin';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+
+CREATE TRIGGER users_protect_last_admin
+BEFORE UPDATE OF role, banned OR DELETE ON users
+FOR EACH ROW EXECUTE FUNCTION protect_last_admin();
+```
+
+**Dropped from Prisma (on purpose):** `Account` (the password moves to `users.password_hash`), `Verification`, `BaileysAuthState` (whatsmeow `sqlstore` replaces it), `User.emailVerified/image/banReason/banExpires`, `AuthSession.impersonatedBy`, `Apikey.configId/refill*/remaining/rateLimitEnabled/permissions/metadata` (scope columns replace the last two), `WebhookLog.waSessionId` (never written in TS). `WaConfig.id` becomes `session_id` as primary key.
+
+**Kept on purpose:** the `revision` counters, `client_request_id`, the conversation-deletion receipt table, and every index above. Realtime reconciliation (§11) and history-sync resurrection protection (§12.10, §14.2) depend on them.
+
+### 7.3 Pool, transactions and error mapping (`internal/db`)
+
+- `db.Open(ctx, url)` creates a `pgxpool.Pool` (`MaxConns` 20, `MinConns` 2, `MaxConnIdleTime` 5m, `HealthCheckPeriod` 30s), pings it, and returns it plus `stdlib.OpenDBFromPool(pool)` for whatsmeow and goose. Both share the same pool.
+- `db.InTx(ctx, pool, func(q *dbq.Queries, tx pgx.Tx) error) error` runs a `READ COMMITTED` transaction, commits on nil, rolls back on error or panic, and re-panics. Pass a context with a deadline: TS used 90 s timeouts for the media and deletion transactions; use `context.WithTimeout(ctx, 90*time.Second)` for those and 30 s elsewhere.
+- `db.MapError(err) error` translates `*pgconn.PgError`:
+  - `23505` (unique violation) → `apperr.Conflict("A resource with the same unique fields already exists")` unless the caller handles it first (quick messages, labels and contacts map specific constraints to Portuguese messages; see §14).
+  - `23514` with constraint `users_last_admin` → `apperr.Conflict("Não é possível remover o último administrador.")`.
+  - `pgx.ErrNoRows` → `apperr.NotFound("Resource not found")` only where TS relied on Prisma P2025 (`update`/`delete` of a missing row). Prefer explicit existence checks with the TS message instead.
+
+### 7.4 Advisory locks (exact keys)
+
+All locks are **transaction-scoped** (`pg_advisory_xact_lock` / `pg_advisory_xact_lock_shared`) and keyed with `hashtextextended(<key>, 0)`. Implement them as `db.LockXact(ctx, tx, key string)` and `db.LockXactShared(ctx, tx, key)`; never compute hashes in Go.
+
+| Key | Mode | Taken by | Purpose |
+|---|---|---|---|
+| `<sessionId>` (the bare id) | exclusive | every chat-store write (§14.2), conversation delete, session data cleanup | Serializes ingestion per session |
+| `media-session:<sessionId>` | shared for media writers; exclusive for whole-session cleanup | §16.4, `cleanupSessionData` | Media writers vs. session wipe |
+| `media:<sessionId>:<conversationId>` | exclusive | media writers and per-conversation cleanup | One media writer per conversation |
+| `session-quota:<userId>` | exclusive | session create | Max 20 sessions per user |
+| `webhook-quota:<userId>` | exclusive | webhook create | Max 100 per user, 20 per session |
+| `global-webhook-quota` | exclusive | global webhook create | Max 50 global webhooks (`Maximum 50 global webhooks`, 429) |
+| `zappaz:admin-setup` | exclusive | admin bootstrap | Concurrent startups |
+| `zappaz:last-admin` | exclusive | trigger | Last-admin guard |
+
+**Lock ordering rule** (prevents deadlocks): `media-session:*` → `media:*` → `<sessionId>`. Never take a media lock while holding the session ingestion lock. Never do storage or network I/O while holding the `<sessionId>` lock.
+
+### 7.5 Migrations at startup
+
+`zappaz serve` runs, in order: goose `Up` on the embedded `migrations` FS (Provider API: `goose.NewProvider(goose.DialectPostgres, sqlDB, fsys)` then `p.Up(ctx)`), then `sqlstore.NewWithDB(sqlDB, "postgres", waLog).Upgrade(ctx)`. `zappaz migrate` does the same and exits. Both are idempotent and safe to run concurrently (goose takes its own lock; whatsmeow upgrades inside a transaction).
+
+### 7.6 sqlc
+
+`sqlc.yaml`:
+
+```yaml
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: dbq
+        out: internal/db/dbq
+        sql_package: pgx/v5
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          - db_type: jsonb
+            go_type: encoding/json.RawMessage
+```
+
+Generated code is committed. `make generate` runs `sqlc generate`; CI fails if the tree is dirty afterwards. DB row types never leave the package that owns them: map them to domain structs and DTOs.
+
+---
+
+## 8. HTTP layer
+
+Reference: `server/src/app.ts`, `create-app.ts`, `middleware/*.ts`, `common/http/*.ts`, `common/errors/*.ts`, `modules/frontend/route.ts`, `lib/client-ip.ts`, `lib/resource-limit.ts`. Captured real responses: [`docs/reference/http-captures.md`](reference/http-captures.md).
+
+### 8.1 Server
+
+- `net/http.Server` with `ReadHeaderTimeout` 10 s, `IdleTimeout` 90 s (TS `idleTimeout: 90`), no `ReadTimeout`/`WriteTimeout` (media streams and WebSockets are long-lived; per-request deadlines are applied by middleware and handlers instead), `MaxHeaderBytes` 64 KiB.
+- `ErrorLog` routed to slog at warn level.
+- One `chi.Router`. **Strict trailing slashes are off in TS** (`strict: false`): `/api/v1/session/` must behave like `/api/v1/session`. Use `middleware.StripSlashes` from chi **only for paths that are not `/`**, placed before routing.
+- `/api/ws` is a normal chi route whose handler upgrades (§11). It still passes through the global middleware stack, except that `privateResponse`, body limits and access logging must not break the upgrade (see §8.2 notes).
+
+### 8.2 Global middleware order
+
+Apply in exactly this order (outermost first). Each item names the TS source.
+
+1. `recoverer`: catch panics, log `HTTP request panicked` with stack at error level, respond with the 500 JSON error (§8.4). Not in TS, required in Go.
+2. `clientIP` (`lib/client-ip.ts`): resolve the client IP once and store it in the request context (§8.6).
+3. `securityHeaders` (`middleware/security-headers.ts`): §8.7.
+4. `privateResponse` (`middleware/private-response.ts`): if the path matches `^/(api|admin|mcp)(/|$)` or equals `/docs` or `/openapi.json`, **or** the request has any of the headers `Cookie`, `Authorization`, `X-Api-Key`: set `Cache-Control: private, no-store` and `Pragma: no-cache`, and force `Cache-Control: private, no-store` again just before the header is written (wrap the `ResponseWriter`; handlers such as media serving must not be able to override it).
+5. `requestLimits` (`middleware/request-limits.ts`): §8.5.
+6. `accessLog` (`middleware/access-log.ts`): after the handler, log `HTTP request completed` with `{source:"http", function:"accessLog", method, path, status, durationMs}` at error (≥500), warn (≥400) or info level. Skip `/health` and paths starting with `/assets/`.
+7. `cors` (`middleware/cors.ts`): §8.8.
+8. Route-level middleware (rate limiter, auth guards; §8.9 and §9.6).
+
+`notFound` and `methodNotAllowed` handlers both return the 404 JSON `ROUTE_NOT_FOUND` "Route not found" (Hono returns 404 for unknown method+path combinations too). The SPA fallback (§8.10) runs before this for `GET` requests.
+
+### 8.3 Errors (`internal/apperr`)
+
+```go
+type Error struct {
+    Status  int
+    Code    Code      // string type; constants listed in Appendix B
+    Message string
+    Issues  []Issue   // only for VALIDATION_ERROR from schema validation
+    Cause   error     // logged, never serialized
+    Headers http.Header // e.g. Content-Range for 416, Retry-After for 429
+}
+func (e *Error) Error() string
+func (e *Error) Unwrap() error
+```
+
+Constructors mirror the TS classes and their default statuses: `BadRequest` (400 `BAD_REQUEST`), `Validation` (400 `VALIDATION_ERROR`), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `RangeNotSatisfiable(size)` (416 `RANGE_NOT_SATISFIABLE`, adds `Content-Range: bytes */<size>`), `RateLimited` (429), plus `apperr.New(status, code, message)` for the rest. Read each TS class in `common/errors/` for its default message.
+
+### 8.4 Error responses
+
+`httpapi.WriteError(w, r, err)` is the single place that turns errors into responses. Rules, in order:
+
+| Error | Status | Body |
+|---|---|---|
+| `*apperr.Error` with `Issues` | 400 | `{"ok":false,"error":{"code":"VALIDATION_ERROR","message":"Invalid request data","issues":[{"path":"a.b","message":"…","code":"…"}]}}` |
+| other `*apperr.Error` | its status | `{"ok":false,"error":{"code":…,"message":…}}` plus its headers |
+| malformed JSON body | 400 | `VALIDATION_ERROR` "Invalid JSON in request body" |
+| unique violation not handled by the domain | 409 | `CONFLICT` "A resource with the same unique fields already exists" |
+| `pgx.ErrNoRows` not handled by the domain | 404 | `NOT_FOUND` "Resource not found" (TS mapped Prisma `P2025` the same way) |
+| anything else | 500 | `INTERNAL_SERVER_ERROR` "Internal server error" |
+
+Log every error once here: error level for ≥500, warn otherwise, with `{msg:"HTTP request failed", err, extra:{method, path, status}}`. On 416 also set `Cache-Control: private, no-store`.
+
+**Validation issues must look like zod's.** The frontend and API users read `issues[].path` (dot-joined, array indices as numbers, `""` for the root), `message` and `code`. Use these zod v4 codes and messages for the common cases; anything rarer may use `custom` with a clear English message:
+
+| Situation | `code` | `message` |
+|---|---|---|
+| wrong JSON type | `invalid_type` | `Invalid input: expected <string\|number\|boolean\|object\|array>, received <string\|number\|boolean\|object\|array\|null\|undefined>` |
+| missing required field | `invalid_type` | `Invalid input: expected <type>, received undefined` |
+| string too short / too long | `too_small` / `too_big` | `Too small: expected string to have >=N characters` / `Too big: expected string to have <=N characters` |
+| number out of range | `too_small` / `too_big` | `Too small: expected number to be >=N` / `Too big: expected number to be <=N` |
+| array too small / big | `too_small` / `too_big` | `Too small: expected array to have >=N items` / `Too big: expected array to have <=N items` |
+| enum mismatch | `invalid_value` | `Invalid option: expected one of "a"\|"b"` |
+| regex mismatch | `invalid_format` | `Invalid string: must match pattern /…/` (or the custom message TS defines, e.g. `Use uma única linha para a assinatura`) |
+| unknown key in a strict object | `unrecognized_keys` | `Unrecognized key: "x"` (several: `Unrecognized keys: "x", "y"`) |
+| refine/superRefine failures | `custom` | the TS message |
+
+`internal/validate` provides a tiny builder: decode the body into `map[string]any` **or** a typed struct with `json.Decoder.UseNumber()`, then validate with explicit helper calls (`v.String("number").Required()`, `v.Int("delay").Min(0).Max(10000)`, `v.Strict(allowedKeys...)`) that append issues. Keep it under ~400 lines. Do not add a validation library.
+
+Decoding rules that matter for parity:
+- Non-strict zod objects **ignore unknown keys**; strict ones (`z.strictObject`, `.strict()`) reject them. Each TS schema tells you which.
+- Zod defaults (`.default(x)`) apply when the key is missing or `undefined`, **not** when it is `null` (null fails unless `.nullable()`).
+- Query strings are always strings in zod. `PageSchema` and `PageSizeSchema` keep the string value and echo it back unchanged in responses (`"page":"1"`).
+
+### 8.5 Request body limits (`requestLimits`)
+
+Port exactly:
+
+- Limit = 16 KiB for paths starting with `/api/auth/`, otherwise `MediaRequestBodyBytes`. The edit-message route adds its own 512 KiB limit (§19); multipart chat uploads use `MediaMultipartBodyBytes` (§15.8).
+- If `Content-Length` is present and larger than the limit: 413 `PAYLOAD_TOO_LARGE` "Request body exceeds the configured request limit" **before** reading anything.
+- Otherwise wrap `r.Body` in a limited reader that:
+  - acquires the **body-reader semaphore (capacity 4)** lazily on the first `Read`. If it is full, the read fails with 429 `RATE_LIMITED` "Resource capacity exceeded; retry later";
+  - starts a 15 s deadline on the first `Read`. If the deadline passes, the read fails with 408 `REQUEST_TIMEOUT` "Request body read timed out";
+  - fails with the 413 error when more than the limit has been read;
+  - releases the semaphore on EOF, error or `Close`.
+- Handlers propagate these read errors unchanged (they are `*apperr.Error`), so `WriteError` produces the right status. A JSON decode failure caused by a limit error must surface the limit error, not "Invalid JSON".
+- Bodies are read lazily: authentication and route guards run before the first read, so unauthenticated uploads never consume the semaphore.
+
+### 8.6 Client IP
+
+`clientIP(r)`: if `TRUST_PROXY` is true and `X-Real-IP` parses with `net.ParseIP`, use it; otherwise use the host part of `r.RemoteAddr`. Never read `X-Forwarded-For`.
+
+### 8.7 Security headers
+
+Set on every response (values captured from the running TS server; keep the directive order):
+
+```
+Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src 'self' <ws-origin>
+Cross-Origin-Resource-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+Origin-Agent-Cluster: ?1
+Referrer-Policy: strict-origin-when-cross-origin
+X-Content-Type-Options: nosniff
+X-DNS-Prefetch-Control: off
+X-Download-Options: noopen
+X-Frame-Options: DENY
+X-Permitted-Cross-Domain-Policies: none
+X-XSS-Protection: 0
+Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
+```
+
+- `<ws-origin>`: in production, `APP_URL` with `https→wss` / `http→ws`. In development, the request's own origin (scheme from TLS state, host from `r.Host`) converted the same way.
+- No `Strict-Transport-Security` (TLS terminates at a proxy).
+- **`/docs` only:** `script-src` becomes `'self' 'wasm-unsafe-eval' 'nonce-<nonce>' https://cdn.jsdelivr.net`. The nonce is 16 random bytes, standard base64 (with padding), new per request, stored in the request context for the docs template (§21).
+
+### 8.8 CORS
+
+Port Hono's `cors()` behaviour with these options; implement it in ~80 lines, no library:
+
+- Every response gets `Access-Control-Allow-Credentials: true`, `Access-Control-Expose-Headers: Content-Length,HX-Redirect,Mcp-Session-Id,MCP-Protocol-Version,Content-Range,Content-Disposition,Accept-Ranges,Retry-After` and `Vary: Origin`, with or without an `Origin` header (captured from TS).
+- `Access-Control-Allow-Origin: <origin>` is added only when the request's `Origin` is in `AllowedOrigins` (§6.3).
+- Preflight (`OPTIONS` with `Access-Control-Request-Method`): respond 204 with `Access-Control-Allow-Methods: GET,POST,PUT,PATCH,DELETE,OPTIONS`, `Access-Control-Allow-Headers: Content-Type,Authorization,X-Api-Key,HX-Request,MCP-Protocol-Version,Mcp-Session-Id,Last-Event-ID,Range,X-Realtime-Socket-Id`, `Access-Control-Max-Age: 600`, plus the origin headers above, and stop the chain.
+
+### 8.9 Rate limiter (`middleware/rate-limiter.ts`)
+
+- **One shared limiter instance** for every route that lists `rateLimiter` in TS (§19 marks them). Key: client IP (or `unknown`). Fixed window of 5 s per key starting at the key's first hit; limit 100.
+- On every limited route, set `RateLimit-Policy: 100;w=5`, `RateLimit-Limit: 100`, `RateLimit-Remaining: <max(0, 100-count)>`, `RateLimit-Reset: <seconds until window end, ceil>`.
+- When `count > 100`: also `Retry-After: <same seconds>` and error 429 `RATE_LIMITED` with message `Rate limit exceeded. Blocked until <T>, five seconds.` where `<T>` = `time.Now().Add(5*time.Second).Format("15:04:05 GMT-0700 (MST)")` (JS `toTimeString()` style; exact zone text is not contractual).
+- Memory: a `map[string]*window` under a mutex, swept every 30 s to drop expired windows. Cap the map at 100,000 keys; when full, evict expired entries first, then refuse new keys with 429 (fail closed).
+
+### 8.10 Static SPA (`modules/frontend/route.ts`)
+
+`internal/web` embeds `all:dist` (Vite output, §24). The SPA handler only handles `GET` and `HEAD`:
+
+1. URL-decode the path. If decoding fails, fall through to 404.
+2. Fall through (to the JSON 404) if the decoded path matches `^/(api|admin|health|mcp)(/|$)` or any segment starts with `.`.
+3. If the path is `/`, ends with `/index.html`, or is `/sw.js` or `/manifest.webmanifest`: `Cache-Control: no-cache`.
+4. If the file exists in the embedded FS, serve it with `http.ServeContent` (correct `Content-Type`, `ETag` from a build-time hash, `Last-Modified` = build time, `Range` support). Files under `/assets/` (content-hashed by Vite) get `Cache-Control: public, max-age=31536000, immutable` (improvement, §29).
+5. If not found: fall through to the JSON 404 when the path is `/assets` or under `/assets/`, has a file extension, or the `Accept` header does not contain `text/html`. Otherwise serve `index.html` with `Cache-Control: no-cache`.
+
+`privateResponse` still applies: a request carrying a cookie gets `private, no-store` even for static files, exactly as in TS.
+
+### 8.11 Health
+
+`GET /health` → 200 `{"ok":true}`. No auth, no rate limit, not logged. It does **not** check the database (TS does not either); Docker uses it as a liveness check through `zappaz healthcheck` (§25.3).
+
+### 8.12 Graceful shutdown
+
+On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, stop the webhook dispatcher after draining (max 10 s), disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), close the DB pool. Exit 0. A second signal exits immediately with code 1.
+
+---
+
+## 9. Authentication and authorization
+
+Reference: `server/src/lib/auth.ts`, `lib/auth-policy.ts`, `lib/api-key-scope.ts`, `middleware/auth.ts`, `middleware/role.ts`, `middleware/session.ts`, `modules/auth/route.ts`, `db/initialize-admin.ts`, `db/create-admin.ts`, `db/utils.ts`. Every response body below was **captured from the running TS server** (Better Auth 1.7.15).
+
+zappaz-go replaces Better Auth with `internal/auth` (~1,200 lines plus tests). The HTTP surface under `/api/auth/*` keeps Better Auth's paths, request bodies, response shapes and error messages, so the frontend only swaps its client library (§24.4).
+
+### 9.1 Passwords
+
+- argon2id via `golang.org/x/crypto/argon2.IDKey(pw, salt, 2, 19*1024, 1, 32)` with a 16-byte random salt, stored as a PHC string: `$argon2id$v=19$m=19456,t=2,p=1$<b64 salt>$<b64 hash>` (raw std base64, no padding). Verify with `subtle.ConstantTimeCompare`. Parse the parameters from the stored string, so they can change later.
+- Hashing costs ~19 MiB and tens of milliseconds: guard `Hash` and `Verify` with a semaphore of 2. Wait for a slot while the request context lives, up to 10 s; then fail with 429 `RATE_LIMITED` "Resource capacity exceeded; retry later".
+- Unknown email on sign-in still runs `Verify` against a fixed dummy hash, so response time does not reveal whether an account exists.
+- Password length 8–128 characters everywhere (`len([]rune(pw))`, like JS string length on BMP text).
+
+### 9.2 Browser sessions and the cookie
+
+- Token: 32 random bytes, base64url without padding. Store `sha256(token)` in `auth_sessions.token_hash`, never the token.
+- Cookie name: `zappaz.session_token` in development and `__Secure-zappaz.session_token` in production. Value: `<token>.<sig>` where `sig = base64std(HMAC-SHA256(CLIENT_SECRET, token))`, URL-escaped (same construction as Better Auth). Check the signature before touching the DB, and ignore cookies with a bad signature.
+- Attributes: `Max-Age=86400; Path=/; HttpOnly; SameSite=Lax`, plus `Secure` in production. Clearing sends the same name with `Max-Age=0`.
+- Lifetime: **fixed 24 h** from creation, no sliding renewal (Better Auth's default `updateAge` equals `expiresIn` here, so it never renewed in TS). Record `ip_address` = client IP (§8.6) and `user_agent`.
+- Never return a session token in a JSON body (§29).
+
+### 9.3 API keys
+
+- Plaintext: `zappaz_` + 64 random characters from `[A-Za-z]` (crypto/rand with rejection sampling). `start` = first 12 characters (e.g. `zappaz_AbCdE`). Store `key_hash = base64url(sha256(plaintext))` without padding.
+- **Verification** (`auth.VerifyAPIKey`), in this order, mapping every failure except rate limiting to 401 "Invalid or expired API key":
+  1. Look up by `key_hash`. Missing → 401.
+  2. `enabled = false` → 401. `expires_at <= now` → 401. Keep expired keys in the table: the UI shows them as "Expirada".
+  3. **Rate limit** (Better Auth algorithm, one atomic SQL statement): if `last_request IS NULL` or `now - last_request > rate_limit_window_ms`, set `request_count = 1, last_request = now`. Else if `request_count >= rate_limit_max` → 429 `RATE_LIMITED` "API key rate limit exceeded" and **do not** update `last_request`. Else `request_count += 1, last_request = now`.
+
+     ```sql
+     -- name: TouchAPIKey :one
+     UPDATE api_keys SET
+       request_count = CASE WHEN last_request IS NULL OR @now::timestamptz - last_request > make_interval(secs => rate_limit_window_ms / 1000.0)
+                            THEN 1 ELSE request_count + 1 END,
+       last_request = @now::timestamptz,
+       updated_at = @now::timestamptz
+     WHERE id = @id AND (last_request IS NULL
+                         OR @now::timestamptz - last_request > make_interval(secs => rate_limit_window_ms / 1000.0)
+                         OR request_count < rate_limit_max)
+     RETURNING id;
+     -- no row → rate limited
+     ```
+  4. Load the owner. Missing or `banned` → 401 "Access denied".
+- Scope: `{"scope":"global"}` ↔ `permissions {"global":["sessions"]}`; `{"scope":"session","sessionId":"…"}` ↔ `permissions {"sessions":["…"]}`. The DB stores `scope` + `scope_session_id`; the JSON fields are derived.
+
+### 9.4 The `/api/auth/*` router
+
+Mount one handler at `/api/auth/*`. Body limit 16 KiB (§8.5). Run these checks **before** anything else, in order (TS `appEndpoints.onRequest`):
+
+1. `METHOD path` (path without the `/api/auth` prefix) must be in the allow-list below. Otherwise **404** `{"message":"Not found"}`.
+2. If the request has an `X-Api-Key` header: **403** `{"message":"Login session required"}`.
+3. For `POST`: if `Origin` is present and not in `AllowedOrigins`, or `Origin` is absent and a `Cookie` header is present: **403** `{"message":"Untrusted request origin"}`.
+4. **Production only** (Better Auth enables its limiter only in production; development has none): rate limit per `(client IP, path)` with fixed windows: `/sign-in/email` 5 per 600 s; `/change-password` and `/change-email` 3 per 10 s; every other auth path 100 per 10 s. On excess: **429** `{"message":"Too many requests. Please try again later."}` with header `X-Retry-After: <seconds until the window ends>`. In-memory, same structure as §8.9.
+
+Error bodies on this router are Better Auth style, **not** the app's `{ok:false}` envelope: `{"message":"…"}` or `{"message":"…","code":"…"}`. Where Better Auth threw a bare status (`APIError('FORBIDDEN')`), TS returned an **empty body** with `Content-Type: application/json`; keep that (the frontend then shows its fallback text "Erro de autenticação").
+
+**User JSON** (`authUserJSON`), used by every endpoint that returns a user. Constant fields stay for compatibility with the documented schema:
+
+```json
+{"name":"Admin","email":"admin@example.com","emailVerified":false,"image":null,
+ "createdAt":"2026-12-01T23:55:15.949Z","updatedAt":"2026-12-01T23:55:15.949Z",
+ "role":"ADMIN","banned":false,"banReason":null,"banExpires":null,
+ "lastName":"Zappaz","phone":null,"id":"…"}
+```
+
+`name` is `users.first_name`. Emails are lower-cased on every write and lookup.
+
+**Allow-list and behaviour:**
+
+| Endpoint | Auth | Body / query | Success | Errors (status, body) |
+|---|---|---|---|---|
+| `GET /get-session` | cookie optional | — | `{"session":{"expiresAt","createdAt","updatedAt","ipAddress","userAgent","userId","impersonatedBy":null,"id"},"user":User}`, or the JSON literal `null` (200) when there is no valid session or the user is banned | — |
+| `POST /sign-in/email` | none | `{email, password, rememberMe?, callbackURL?}` (unknown keys ignored) | `{"redirect":false,"user":User}` + Set-Cookie | 400 `{"message":"Invalid email","code":"INVALID_EMAIL"}`; 401 `{"message":"Invalid email or password","code":"INVALID_EMAIL_OR_PASSWORD"}`; 403 `{"message":"You have been banned from this application. Please contact support if you believe this is an error.","code":"BANNED_USER"}` |
+| `POST /sign-out` | cookie optional | — | `{"success":true}`; deletes the session if the cookie is valid and always clears the cookie | — |
+| `POST /update-user` | cookie | strict `{name?, lastName?, phone?}`: name/lastName trimmed 1–100, phone `^\d{7,15}$`, at least one key | `{"status":true}` | 400 `{"message":"Invalid profile input"}`; 401 empty |
+| `POST /change-email` | cookie | `{newEmail, callbackURL?}` | `{"status":true}`. If another user already has the email, **still** answer `{"status":true}` and change nothing (anti-enumeration, captured) | 400 `{"message":"[body.newEmail] Invalid email address","code":"VALIDATION_ERROR"}`; 400 `{"message":"Email is the same"}` |
+| `POST /change-password` | cookie | strict `{currentPassword (min 1), newPassword (8–128), revokeOtherSessions?}` | Update the hash; delete **all** of the user's auth sessions; create a new session and set its cookie; delete **all** the user's API keys. Response `{"user":User}` | 400 `{"message":"Invalid password input"}`; 400 `{"message":"Invalid password","code":"INVALID_PASSWORD"}` |
+| `POST /api-key/create` | cookie, actor not banned | strict `{name (trim 1–100), metadata: scope, expiresIn?: int 3600–31536000 or null}` | Full key object including `key` (below) | 401 empty (no session); 403 empty (banned actor, or a session scope the actor neither owns nor administers, or unknown session); 400 `{"message":"Invalid API key input"}` |
+| `GET /api-key/list` | cookie | `sortBy=createdAt`, `sortDirection=asc\|desc` (default desc; ignore other values) | `{"apiKeys":[key without "key"],"total":N}` (only the caller's keys) | 401 empty |
+| `POST /api-key/delete` | cookie | strict `{keyId}` | `{"success":true}` | 404 `{"message":"API Key not found","code":"KEY_NOT_FOUND"}` (also for other users' keys) |
+| `GET /admin/list-users` | admin | `limit`, `offset` (non-negative ints; ignore invalid values), `filterField=role` + `filterValue` + `filterOperator=eq` (ignore other filters) | `{"users":[User],"total":N}` plus `"limit":n` when a valid limit was given and `"offset":n` when a valid offset > 0 was given. Order: `created_at, id` | 401 empty; 403 empty |
+| `POST /admin/create-user` | admin | strict `{email, password, name, role?, data:{lastName, phone?: string\|null}}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 400 `{"message":"User already exists. Use another email.","code":"USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"}` |
+| `POST /admin/update-user` | admin | strict `{userId, data:{name?, lastName?, email?, phone?: string\|null}}`, `data` non-empty | the **bare** User object (not wrapped) | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 400 duplicate email as above |
+| `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 `{"message":"Não é possível remover o último administrador."}` |
+| `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions and API keys | 400 `{"message":"Invalid password input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
+| `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 last admin (checked **before** the self check); 400 `{"message":"Não é possível excluir sua própria conta."}` |
+
+"admin" means: valid cookie session (else 401 empty), and the actor exists, is not banned and has role `ADMIN` (else 403 empty).
+
+**API key object** (captured; `key` only on create):
+
+```json
+{"configId":"default","name":"global key","start":"zappaz_AbCdE","referenceId":"<userId>","prefix":"zappaz_",
+ "key":"zappaz_…64 letters…","refillInterval":null,"refillAmount":null,"lastRefillAt":null,"enabled":true,
+ "rateLimitEnabled":true,"rateLimitTimeWindow":60000,"rateLimitMax":120,"requestCount":0,"remaining":null,
+ "lastRequest":null,"expiresAt":null,"createdAt":"…","updatedAt":"…",
+ "permissions":{"global":["sessions"]},"metadata":{"scope":"global"},"id":"…"}
+```
+
+**Remove-user sequence** (TS `authPolicy`): validate → load target (404) → if the target is a non-banned admin and there is at most one non-banned admin → 409 → if target is the actor → 400 → `UPDATE users SET banned = true` (blocks new access first; the trigger allows banning a non-last admin) → delete the target's auth sessions → for each of the target's WhatsApp sessions call `sessions.Remove` (full cleanup, §14.10) → delete the user (cascades API keys). If a step fails, return the error; a retry finishes the job because each step is idempotent.
+
+**Last-admin protection** has two layers, like TS: the explicit count check above gives the friendly 409, and the DB trigger (§7.2) closes the race. Map the trigger error (`23514`, constraint `users_last_admin`) to the same 409 message.
+
+### 9.5 Resolving the caller (`auth.RequestUser`)
+
+```go
+type Principal struct {
+    User  User          // id, email, first/last name, phone, role, banned, createdAt
+    Scope *APIKeyScope  // nil for cookie sessions
+}
+func (a *Auth) RequestUser(ctx context.Context, r *http.Request) (*Principal, error) // (nil, nil) = anonymous
+```
+
+- If the `X-Api-Key` header is **present** (even empty): empty or longer than 1024 characters → 401 "Invalid API key"; otherwise §9.3 verification; the result's `Scope` is the key's scope.
+- Otherwise read the cookie session. Missing, invalid, expired, or user banned → `(nil, nil)`.
+- Cache nothing across requests. Each request costs one or two indexed lookups; that is fine.
+
+`canAccessSession(p, session) = !p.User.Banned && (p.User.Role == ADMIN || p.User.ID == session.UserID) && (p.Scope == nil || p.Scope.Kind == global || p.Scope.SessionID == session.ID)`.
+
+### 9.6 Route guards (`internal/auth/guards.go`)
+
+Each guard is a chi middleware that stores results in the request context. Port `middleware/auth.ts`, `role.ts` and `session.ts` exactly, including messages and statuses:
+
+| Guard | Behaviour |
+|---|---|
+| `Authenticate` (TS `authMiddleware`) | `RequestUser`; nil → 401 "Access denied". If the scope is `session`: unless the request is `GET /api/v1/session` (listing), reject with 403 "API key is restricted to one session" when the path starts with `/admin/` or the route's `{sessionId}` differs from the scope's. Then `requireTrustedOrigin`. Then store the principal and the realtime origin (§10). |
+| `requireTrustedOrigin` (helper) | Skip when the request has `X-Api-Key` or the method is GET, HEAD or OPTIONS. Otherwise `Origin` must be present and in `AllowedOrigins`, else 403 "Untrusted request origin". |
+| `RequireSession` | Load `wa_sessions` by `{sessionId}`; missing → **401** "Unknown session". Runs before authentication on many routes (TS order; keep it). |
+| `RequireSessionAuth` | Needs the loaded session (else 401 "Unknown session"). `RequestUser`; if the principal exists and `canAccessSession`: `requireTrustedOrigin`, store principal and realtime origin. Otherwise 401 "Access denied". |
+| `RequireRole(roles…)` | No principal → 401 "Access denied"; role not in the list → 403 "Access denied". |
+| `RequireEnabledSession` | `session.Enabled` false → 400 `BAD_REQUEST` "Session not enabled". Uses the DB row loaded by `RequireSession`. |
+| `RequireConnectedSession` | The engine reports the session is not connected → 400 `BAD_REQUEST` "Session not connected". |
+| `RequireMcpAccess` | §20.2. |
+
+Errors thrown by `RequestUser` inside `RequireSessionAuth` propagate (a bad API key is 401 "Invalid or expired API key", a rate-limited key 429), exactly as in TS. Inside realtime authorization (§11.4) they are treated as "not authorized" instead.
+
+### 9.7 Administrator bootstrap and CLI
+
+At startup, before the HTTP server starts (TS `initializeAdmin`), in one transaction holding `zappaz:admin-setup`:
+
+1. If users exist and `ADMIN_RESET_PASSWORD` is false → done.
+2. Validate `ADMIN_EMAIL`/`ADMIN_PASSWORD`; invalid or missing → **fatal**: `Set a valid ADMIN_EMAIL and ADMIN_PASSWORD (8–128 characters) for initial setup or password reset.`
+3. No users → create `{email, first_name:"Admin", last_name:"Zappaz", role:"ADMIN"}` and log info `Initial administrator created`.
+4. Reset → the user with that email must be an `ADMIN`, else fatal `ADMIN_EMAIL must identify an existing administrator to reset the password.`; set the password, delete its auth sessions and API keys, log warn `Administrator password reset. Remove ADMIN_RESET_PASSWORD before the next restart.`
+
+`zappaz create-admin` (TS `db:create-admin`): reads the same two variables, creates the admin, prints `Administrator created`, or exits 1 with `Administrator creation failed. Check ADMIN_EMAIL, ADMIN_PASSWORD, database connectivity and whether the email already exists.` Never print the values.
+
+Expired `auth_sessions` rows are deleted by the hourly job (§22).
+
+---
+
+## 10. Internal event bus
+
+Reference: `lib/chat-events.ts`, `lib/app-events.ts`, `lib/pub-sub.ts`, `lib/webhook-log-events.ts`, `lib/webhook-log-publisher.ts`.
+
+`internal/events` is a typed, in-process, synchronous fan-out bus. Three event types:
+
+```go
+type ChatChange struct {
+    SessionID      string
+    ConversationID string // optional
+    ContactID      string // optional
+    MessageID      string // optional: wa_messages.id (row id)
+    MediaID        string // optional
+    Source         Source // "live" | "history" | "send" | "update" ("" means "update")
+    MessagesPruned bool   // retention/clear: publish the empty conversation snapshot
+    Typing             *Typing             // {ConversationID}
+    DeletedConversation *DeletedConversation // {ConversationID, DeletedAt}
+    State              *SessionState       // {Connected, Enabled, SyncStatus, SyncProgress}
+}
+
+type AppInvalidation struct {
+    Resource  Resource // sessions | webhooks | usage | logs | conversation-labels | quick-messages
+    SessionID string
+    WebhookID string   // "" → null in JSON
+    OwnerID   string   // "" → no owner (only admins are notified)
+    Deleted   bool
+    Origin    *RealtimeOrigin // set by PublishApp from ctx; nil for background work
+}
+
+type WebhookLogCreated struct{ Log webhooks.LogDTO } // carries sessionId and webhookId
+```
+
+Rules:
+
+- `Publish*` is called **after** the DB transaction commits, never inside it.
+- Subscribers must not block: they copy what they need into their own bounded queue and return. The bus calls subscribers synchronously in registration order and recovers (and logs) a subscriber panic.
+- `RealtimeOrigin{SocketID, UserID}` travels in the request context. `auth.Authenticate` and `auth.RequireSessionAuth` read the `X-Realtime-Socket-Id` header and store it with `events.WithOrigin(ctx, …)`. `PublishApp(ctx, inv)` copies it into `inv.Origin`. Code that runs outside a request (the WhatsApp engine, jobs) uses a background context, which carries no origin, matching the explicit `origin: null` in TS.
+- Every place TS calls `publishChatChange`, `publishAppInvalidation` or `publishWebhookLogCreated` must have a Go equivalent. Grep TS for those three names and keep a checklist in the PR.
+
+---
+
+## 11. Realtime WebSocket
+
+Reference: `server/src/realtime/*.ts`, frontend `src/atoms/realtime-app.ts`, `realtime-chat.ts`, `realtime-logs.ts`, `src/lib/realtime-schemas.ts`, `src/lib/chat/schemas.ts`.
+
+Socket.IO is replaced by a **native WebSocket** at `GET /api/ws` with a tiny JSON protocol. A TypeScript class (`web/src/lib/realtime-socket.ts`, §24.3) implements the subset of the `socket.io-client` API the frontend uses, so the atoms change only their import line.
+
+### 11.1 Wire protocol (version 1)
+
+Every frame is one JSON text message with a short type field `t`. Binary frames are a protocol error (close 1003).
+
+| Direction | Frame | Meaning |
+|---|---|---|
+| S→C | `{"t":"open","id":"<socketId>"}` | Handshake accepted. `socketId` is a random 20-character base64url string. Equivalent of Socket.IO `connect`. |
+| S→C | `{"t":"connect_error","data":{"code":"UNAUTHORIZED","message":"Access denied"}}` then close `4401` | Handshake rejected (auth). |
+| S→C | `{"t":"connect_error","data":{"code":"RATE_LIMITED","message":"Too many realtime requests","retryAfterMs":10000}}` then close `4429` | Handshake rejected (budget). |
+| C→S | `{"t":"emit","event":"<name>","data":<any>,"ack":<int, optional>}` | Client event; `ack` present when the client expects an answer. |
+| S→C | `{"t":"ack","ack":<int>,"data":<any>}` | Answer to a client event. |
+| S→C | `{"t":"event","event":"<name>","data":<any>}` | Server event. |
+| S→C | `{"t":"ping"}` every 15 s | Heartbeat. |
+| C→S | `{"t":"pong"}` | Must arrive within 10 s of a ping, or the server closes with `4408`. |
+| S→C | close `4000` "server disconnect" | Server-initiated disconnect (failed periodic re-authentication). The client must **not** auto-reconnect (Socket.IO reason `io server disconnect`). |
+| S→C | close `1001` | Server shutting down; the client auto-reconnects. |
+
+Limits: read limit 16,384 bytes per frame (`c.SetReadLimit(16384)`, TS `maxHttpBufferSize`), compression disabled, unknown `t` values or malformed JSON → close `1008`.
+
+### 11.2 Upgrade (TS `allowRequest` + `io.use`)
+
+Before `websocket.Accept`:
+
+1. If `Origin` is present and not in `AllowedOrigins`: plain HTTP 403.
+2. If any query parameter name matches `(?i)token|authorization|api.?key`: plain HTTP 403.
+3. Resolve the client IP (§8.6).
+
+Then accept (`websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: <hosts of AllowedOrigins>, CompressionMode: websocket.CompressionDisabled})`) and run the handshake **inside** the socket, so rejections reach browser code (a pre-upgrade 401 is invisible to the `WebSocket` API):
+
+1. Handshake budget for identity `address:<ip>` (§11.5) → none → `connect_error` RATE_LIMITED.
+2. `auth.RequestUser` with the upgrade request's `Cookie` and `X-Api-Key` headers. `nil` → UNAUTHORIZED. A rate-limited API key → RATE_LIMITED. Any other error → log `Socket authentication failed` and UNAUTHORIZED.
+3. User budget for identity `user:<id>`: an operation slot, then a connection slot (max 5 per user). Either missing → RATE_LIMITED.
+4. Send `open` with the socket id and start the per-socket goroutines (§11.6).
+
+Store the **raw credentials** (cookie header, API key) on the socket: they are re-checked every 15 s and on every authorization decision. Drop TS's `handshake.auth.apiKey` option: browsers use cookies and other clients can send `X-Api-Key` on the upgrade request (§29).
+
+### 11.3 Client events
+
+All payloads are validated strictly (unknown keys rejected). A client event without an `ack` id is ignored, except `logs.unsubscribe`.
+
+| Event | Payload | Behaviour | Ack |
+|---|---|---|---|
+| `chat.session.subscribe` | `{sessionId: 1–1024 chars}` | Budget operation (in-flight). If the socket already has 100 sessions and this is new → error. Track a pending token per session id so a later unsubscribe or re-subscribe wins. Load the session and authorize (§11.4). If the socket disconnected or the token changed meanwhile, send no ack. Otherwise add the session and ack, **then** emit `chat.session.state` for it. | `{ok:true,data:{sessionId,subscribed:true}}`; errors `{ok:false,error:{code,message}}` with `RATE_LIMITED` "Too many subscription requests", `VALIDATION_ERROR` "Invalid session subscription", `RATE_LIMITED` "Subscription limit reached", `FORBIDDEN` "Access denied", `INTERNAL_SERVER_ERROR` "Subscription failed" |
+| `chat.session.unsubscribe` | `{sessionId}` | Budget operation (not in-flight). Remove the pending token and the subscription. | `{ok:true,data:{sessionId,subscribed:false}}` or the same errors |
+| `chat.presence.subscribe` | `{sessionId, conversationId: uuid}` | Budget operation; must already be subscribed and still authorized; then `engine.SubscribeConversationPresence` (§12.11). | `{ok:bool}` |
+| `chat.sync.acknowledge` | `{sessionId, errorId: uuid}` | Budget operation; subscribed and authorized; then `engine.AcknowledgeHistorySyncError` (§12.10). | `{ok:bool}` |
+| `logs.subscribe` | `{sessionId, webhookId}` (each 1–1024) | Budget operation. Replaces the socket's single log subscription (one log viewer per tab). The webhook must belong to the session and the caller must be authorized for the session. | `{ok:true,data:{sessionId,webhookId,subscribed:true}}`; errors `VALIDATION_ERROR` "Invalid log subscription", `FORBIDDEN` "Access denied", `RATE_LIMITED` "Too many subscription requests", `INTERNAL_SERVER_ERROR` "Subscription failed" |
+| `logs.unsubscribe` | `{sessionId, webhookId}` | Clears the current log subscription if it matches (or if there is none). | `{ok:true,data:{…,subscribed:false}}` when an ack was requested |
+
+### 11.4 Authorization checks
+
+- `authorizeSession(creds, session)`: `RequestUser(creds)`; unauthorized or rate-limited errors mean `false` (not an error); then `canAccessSession`.
+- `socketCanAccess(socket, sessionId)`: the socket must be connected and subscribed; load the session and authorize. On failure, remove the subscription and emit `chat.session.revoked` `{sessionId}`.
+- **Performance deviation (§29):** cache the result of `RequestUser` per socket and of `socketCanAccess` per (socket, session) for **5 seconds**. TS re-queried the database for every event and every socket; with the cache a busy session costs at most one check per socket every 5 s, and revocation still propagates within 5 s (plus the 15 s periodic sweep below).
+- Every 15 s, per socket (skip if a refresh is running or no in-flight slot is free): re-authenticate the stored credentials, bypassing the cache. Failure → close `4000`. Then re-check every subscribed session (revoking as above).
+
+### 11.5 Budgets (`realtime/limits.ts`)
+
+Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 operations, at most 4 in-flight operations, at most 5 connections, identities expire after 60 s idle with no connections and nothing in flight, and at most 10,000 identities (new identities beyond that are refused). Expired identities are swept at most once per 60 s. Guard it with one mutex.
+
+### 11.6 Per-socket goroutines and back-pressure
+
+- **Reader**: reads frames, handles `pong`, dispatches client events. Each event handler runs in its own goroutine **only after** the budget admitted it (the budget bounds concurrency at 4 per user).
+- **Writer**: drains a bounded outbound queue (capacity 256) with a 10 s write timeout per frame. A write failure closes the socket.
+- **Heartbeat and refresh**: one ticker goroutine (15 s) sends `ping` and runs the authorization refresh.
+- **Saturation policy** (TS `requestRealtimeResync`): when a notification cannot get a work slot or the outbound queue is full, drop it and arm a single 1 s timer that sends `app.resync` `{version:1}` (at most one pending timer per socket). Never queue payloads beyond the bounded channel.
+- On close: release the connection slot, cancel the socket context, clear subscriptions.
+
+### 11.7 Server events
+
+| Event | Payload | Emitted when |
+|---|---|---|
+| `chat.session.state` | envelope of `{sessionId, connected, enabled, syncStatus: idle\|syncing\|error, syncProgress?}` | after subscribe; on `ChatChange.State` |
+| `chat.contact.upserted` | envelope `{contact: ContactDTO}` | `ChatChange.ContactID` |
+| `chat.message.upserted` | envelope `{message: MessageDTO, source}` | `ChatChange.MessageID` (non-group messages only) |
+| `chat.media.updated` | envelope `{media: MediaDTO, message: MessageDTO}` | `ChatChange.MediaID` and the message has media |
+| `chat.conversation.upserted` | envelope `{conversation: ConversationDTO}` | `ChatChange.ConversationID` |
+| `chat.conversation.deleted` | envelope `{conversationId, deletedAt}` | `ChatChange.DeletedConversation` |
+| `chat.typing` | envelope `{conversationId}` | `ChatChange.Typing` |
+| `chat.session.revoked` | `{sessionId}` | authorization lost |
+| `app.invalidate` | `{version:1, eventId: uuid, resource, sessionId, webhookId: string\|null, deleted: bool}` | `AppInvalidation` (§11.8) |
+| `app.resync` | `{version:1}` | saturation (§11.6) |
+| `logs.entry` | `{version:1, type:"webhook-log.created", data: WebhookLogDTO}` | new webhook log for the socket's log subscription, if still authorized |
+| `logs.revoked` | `{sessionId, webhookId}` | log subscription lost authorization |
+
+The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, sessionId, data}`. Emit order for one `ChatChange` is fixed: state, contact, message, media, conversation.
+
+### 11.8 Publishers
+
+**Chat publisher** (TS `realtime/publisher.ts`): for each socket subscribed to `change.SessionID`: take a work slot (else resync); `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change** (lazily, shared by all admitted sockets): the conversation DTO (`ConversationDTO` with `includeLastMessage = !MessagesPruned`), the contact row, and the message (row id, non-group conversations only) with its media; then check access and emit in the order above.
+
+**App publisher** (TS `realtime/app-publisher.ts`): for each socket: take a work slot (else resync); resolve the principal (cached ≤ 5 s); skip when there is none, when the user is neither admin nor `OwnerID`, when a session-scoped key's session differs, or when `Origin` names this socket and its user (the originating tab already updated its UI). Then emit `app.invalidate` with a fresh `eventId`.
+
+**Log publisher** (TS `realtime/logs.ts`): on `WebhookLogCreated` for the socket's current log subscription, take a work slot (else resync), re-check authorization and that the webhook still belongs to the session, then emit `logs.entry` or `logs.revoked`.
+
+### 11.9 Tests
+
+`internal/realtime` tests use `httptest.Server` and a real `coder/websocket` client: handshake accepted/unauthorized/rate-limited (assert close codes and frames), subscribe/unsubscribe acks, the 100-session limit, origin rejection, query-credential rejection, the ping/pong timeout, server disconnect on revoked credentials, resync on a full queue, and the event ordering for a `ChatChange`.
+---
+
+## 12. WhatsApp engine (whatsmeow)
+
+Reference: `server/src/services/whatsapp.ts` (TS `WhatsappService`), `lib/whatsapp-session.ts` (TS `WhatsappSession`), `lib/whatsapp-media-download.ts`, `lib/jid-creator.ts`, `lib/chat-history-sync.ts`, `lib/chat-presence.ts`, `lib/chat-contact-enrichment.ts`, `lib/whatsapp-contact-identity.ts`, and whatsmeow's `client.go`, `connectionevents.go`, `message.go`, `qrchan.go`, `call.go`, `mediaretry.go`.
+
+The engine owns one whatsmeow client per enabled session, translates whatsmeow events into the TS behaviour (persistence through the chat store, realtime changes, webhook events), and exposes the WhatsApp actions the REST, chat and MCP layers call. It is the only package that imports `go.mau.fi/whatsmeow` outside of `internal/wa/normalize` (which needs the protobuf types).
+
+### 12.1 Package layout
+
+```
+internal/wa/
+├── engine.go        # Engine: runtime map, Start/Stop, lookups, lifecycle entry points (TS WhatsappService)
+├── runtime.go       # Runtime: per-session state machine and its mutex (TS WhatsappSession)
+├── client.go        # whatsmeow client construction and settings (§12.5)
+├── device.go        # device store mapping and orphan cleanup (§12.4)
+├── pairing.go       # QR channel loop and PNG rendering (§12.6)
+├── lifecycle.go     # connection events → status, persistence, webhooks (§12.7)
+├── dispatch.go      # the single event handler and its routing table (§12.9)
+├── history.go       # history sync queue and progress (§12.10)
+├── presence.go      # presence, typing, presence subscriptions (§12.11)
+├── calls.go         # call events, reject, message-on-call (§12.12)
+├── download.go      # media download with retry receipts (§12.13)
+├── actions.go       # profile, contacts, blocklist, privacy (§12.15)
+├── groups.go        # group actions and GroupDTO (§12.15)
+├── send.go          # low-level send primitives used by §15
+├── ports.go         # interfaces the engine needs: MessageSink, Forwarder, SessionStore, Publisher
+├── jidutil/         # JID helpers + JidCreator port (§12.14); no whatsmeow client dependency
+└── normalize/       # §13: Envelope, raw_content codec, normalizer, webhook payload builders
+```
+
+### 12.2 Engine API
+
+`wa.Engine` is a concrete type created once in `internal/app`. Callers depend on small interfaces they define themselves (for example `sessions` defines `type engine interface{ Connect(...); Logout(...) }`), which keeps tests free of whatsmeow.
+
+```go
+type Engine struct { /* mu sync.RWMutex; runtimes map[string]*Runtime; deps; root ctx; wg */ }
+
+// Startup / shutdown (§12.16)
+func (e *Engine) Start(ctx context.Context) error        // load sessions (archived=false), connect the enabled ones
+func (e *Engine) Stop(ctx context.Context)               // Disconnect() every client, wait for handlers
+
+// Lifecycle, used by internal/sessions (§14.10)
+func (e *Engine) Load(ctx context.Context, s SessionRow, cfg SessionConfig) (*Runtime, error) // idempotent: reuse an existing runtime
+func (e *Engine) Connect(ctx context.Context, sessionID string) (*Runtime, error)              // TS connectSession
+func (e *Engine) WaitForQR(ctx context.Context, sessionID string, max time.Duration) *string  // returns early on QR or open; nil on timeout
+func (e *Engine) Logout(ctx context.Context, sessionID string) error                           // TS logoutSession (remote logout + local cleanup)
+func (e *Engine) Unload(ctx context.Context, sessionID string, mode UnloadMode) error          // Disable / Archive / Delete (§12.7 table)
+func (e *Engine) Reconfigure(sessionID string, cfg SessionConfig, displayName string)          // config edits apply to the running runtime
+
+// Read-only state, used by guards, DTOs and realtime
+func (e *Engine) Info(sessionID string) (RuntimeInfo, bool) // status, qr, qrBase64, jid, jidAlt, profilePictureUrl
+func (e *Engine) IsConnected(sessionID string) bool          // status == "open" (RequireConnectedSession)
+func (e *Engine) QRCodeBase64(sessionID string) *string      // only while status == "connecting" (TS getSessionQrCode)
+func (e *Engine) SyncState(sessionID string) SyncState       // {SyncStatus, SyncProgress}; idle when no runtime
+func (e *Engine) AcknowledgeHistorySyncError(sessionID, errorID string)
+func (e *Engine) SubscribeConversationPresence(ctx context.Context, sessionID, conversationID string) (bool, error)
+func (e *Engine) RefreshProfilePicture(ctx context.Context, sessionID string) error // §12.15; hourly job (§22); no runtime → error "Session not found"
+
+// Live connection handle for actions (§12.15, §15). Errors: 409 SESSION_NOT_ENABLED / SESSION_NOT_CONNECTED.
+func (e *Engine) Conn(sessionID string) (*Conn, error)
+```
+
+`Conn` wraps the runtime and its current client generation. Every action method on `Conn` re-checks that the generation is still current before and after the network call, so a logout in the middle of an action never writes stale state.
+
+**Ports** (`ports.go`), implemented elsewhere and injected:
+
+```go
+type MessageSink interface { // implemented by internal/chat (§14.2)
+    StoreMessage(ctx context.Context, sessionID string, env *normalize.Envelope, src events.Source, ownJID, clientRequestID string) (*chat.StoredRef, error)
+    UpdateMessage(ctx context.Context, sessionID string, key normalize.Key, u chat.MessageUpdate, ownJID string) error
+    StoreReaction(ctx context.Context, sessionID string, target normalize.Key, r chat.Reaction) error
+    DeleteChatMessages(ctx context.Context, sessionID, jid string) error
+    StoreContacts(ctx context.Context, sessionID string, cs []chat.ContactInput) (chat.BatchResult, error)
+    StoreChatSummaries(ctx context.Context, sessionID string, cs []chat.ChatSummary) (chat.BatchResult, error)
+    EnrichContactPhones(ctx context.Context, sessionID string, lookup chat.PhoneLookup, lids []string) error
+    ClearSessionMessages(ctx context.Context, sessionID string) error
+    FindRawMessage(ctx context.Context, sessionID, waMessageID, chatJID string) (*normalize.Envelope, error) // TS findLegacyMessage + rawContent
+}
+type Forwarder interface { Forward(sessionID, event string, payload any) } // §17.3; never blocks
+type SessionStore interface { /* status/jid/device/profile-picture updates on wa_sessions, send-history insert */ }
+```
+
+(`chat.StoredRef` is `{ID, ConversationID, MessageID}`: the row identity that `webhookMessage` needs, §13.12.) To avoid an import cycle, the small value types above live in `internal/chat/types.go`, which imports nothing from `wa`.
+
+### 12.3 Runtime state
+
+One `Runtime` per loaded session. Fields (guarded by `mu sync.Mutex` unless noted):
+
+| Field | TS | Notes |
+|---|---|---|
+| `id`, `userID`, `displayName`, `enabled`, `cfg` | constructor args | `cfg` is the `wa_configs` row |
+| `status` | `_status` | `"connecting" \| "open" \| "close"` |
+| `qrCode`, `qrCodeBase64` | `_qrCode`, `_qrCodeBase64` | raw QR string and PNG base64 (no `data:` prefix) |
+| `qrCount` | `_qrRetries` | §12.6 |
+| `jid`, `jidAlt` | `_jid`, `_jidAlt` | own phone JID and own LID, both non-AD |
+| `profilePictureURL` | `_profilePictureUrl` | |
+| `client`, `gen` | `client` | `gen` increments every time a client is created or dropped; handlers capture it (TS `client !== this.client`) |
+| `markedForDeletion` | same | set by archive/delete; all handlers become no-ops |
+| `logout` | `logoutTask` | `*logoutOp{done chan struct{}; err error}`: concurrent logouts wait on the same operation |
+| `history` | `historySync` | §12.10; has its own mutex |
+| `calls` | Baileys `callOfferCache` | §12.12 |
+| `pending sync.WaitGroup` | `pendingEvents` | in-flight handler work and goroutines spawned by handlers |
+
+Rules:
+
+- Never hold `mu` across a whatsmeow call, a DB call or any I/O. Copy what you need, release, act, then re-acquire and re-check `gen`, `markedForDeletion` and `logout` before writing state.
+- `persist(ctx, update)` (TS `updatePersistentSessionData`) writes `wa_sessions` only when `!markedForDeletion`, then publishes `AppInvalidation{Resource: sessions, SessionID, OwnerID: userID}` with no origin.
+- Disabled sessions get no runtime (TS: "we don't want to waste memory on disabled sessions"). `Info` for a session without a runtime returns `ok=false`; DTO code then uses the DB `status`.
+
+### 12.4 Device store mapping
+
+- whatsmeow stores devices in its own tables keyed by the full device JID (`user:device@server`). `wa_sessions.device_jid` links a session to its device. It is set from `cli.Store.ID.String()` when `events.PairSuccess` arrives and cleared (NULL) whenever the device is logged out or deleted.
+- Loading: if `device_jid` is set, `container.GetDevice(ctx, jid)`; if that returns `nil` (device row gone), clear `device_jid` and fall back to `container.NewDevice()` (a fresh, unpaired device: the session shows a QR again).
+- **Orphan cleanup at startup** (before any client connects): `container.GetAllDevices(ctx)`, and for every device whose `ID.String()` is not referenced by any `wa_sessions.device_jid`, call `device.Delete(ctx)` and log info `Deleted orphan WhatsApp device`. Orphans come from crashes between pairing and persistence, or from sessions deleted while offline.
+- Never expose `device_jid` in any DTO, log line or webhook.
+
+### 12.5 Client construction
+
+Verified code (from the compile probe), with the settings this app needs:
+
+```go
+func (e *Engine) newClient(ctx context.Context, rt *Runtime, deviceJID *types.JID) (*whatsmeow.Client, error) {
+    var device *store.Device
+    if deviceJID != nil {
+        d, err := e.container.GetDevice(ctx, *deviceJID)
+        if err != nil {
+            return nil, fmt.Errorf("load whatsmeow device: %w", err)
+        }
+        device = d // may be nil: §12.4
+    }
+    if device == nil {
+        device = e.container.NewDevice()
+    }
+    cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(rt.id)) // §23 adapter, "Client" module
+    cli.SetMediaHTTPClient(e.mediaHTTP)      // outbound.MediaHTTPClient(), one shared instance (§18.3)
+    cli.EnableAutoReconnect = true
+    cli.InitialAutoReconnect = true          // only effective once paired (autoReconnect returns early when Store.ID == nil)
+    cli.SynchronousAck = true                // ack after our handler commits (§3)
+    cli.EnableDecryptedEventBuffer = true    // a failed handler can be replayed without re-decrypting
+    cli.UseRetryMessageStore = true
+    cli.AutomaticMessageRerequestFromPhone = true
+    cli.GetMessageForRetry = rt.messageForRetry // §12.8: raw_content lookup
+    cli.AutoReconnectHook = rt.onReconnectFailed // §12.7
+    osName := rt.cfg.ClientConnectionName      // default "ZappaZ"
+    fullSync := rt.cfg.SyncFullHistory
+    cli.GetClientPayload = func() *waWa6.ClientPayload { // TS browser: [clientConnectionName, 'Chrome', release()]
+        payload := cli.Store.GetClientPayload()
+        reg := payload.GetDevicePairingData()
+        if reg == nil {
+            return payload
+        }
+        var props waCompanionReg.DeviceProps
+        if err := proto.Unmarshal(reg.GetDeviceProps(), &props); err != nil {
+            return payload
+        }
+        props.Os = proto.String(osName)
+        props.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
+        props.RequireFullSync = proto.Bool(fullSync)
+        if raw, err := proto.Marshal(&props); err == nil {
+            reg.DeviceProps = raw
+        }
+        return payload
+    }
+    gen := rt.nextGen(cli)
+    cli.AddEventHandlerWithSuccessStatus(func(evt any) bool { return rt.handle(gen, evt) }) // §12.9
+    return cli, nil
+}
+```
+
+- Device props only matter during pairing (that is when `DevicePairingData` is sent). Changing `clientConnectionName` or `syncFullHistory` on a paired session takes effect at the next pairing, exactly as with Baileys.
+- Call `cli.SetMediaHTTPClient(outbound.MediaHTTPClient())` right after `NewClient` (§16.5, §18.3). whatsmeow builds media URLs from a host list plus the message's `directPath`, so a crafted `directPath` could otherwise redirect a download to an internal address. The engine also validates `directPath` before every download (§16.5).
+- One `sqlstore.Container` for the whole process (created in `internal/app` with `sqlstore.NewWithDB(sqlDB, "postgres", waLog)` and upgraded at startup, §7.5).
+
+### 12.6 Pairing and QR
+
+When the device is unpaired (`cli.Store.ID == nil`):
+
+1. Set status `connecting` (persist; publish), reset `qrCount` and the QR fields.
+2. `qrChan, err := cli.GetQRChannel(ctx)` **before** `cli.Connect()`. `whatsmeow.ErrQRStoreContainsID` means the device is already paired: skip the QR loop. `ErrQRAlreadyConnected` is a bug (we never connect twice): log error.
+3. `cli.Connect()`. On error: status `close`, `disconnectedAt = now`, forward `connection.update` close with the error (statusCode `null`, reason `"connect_failed"`), and stop. No automatic retry for an unpaired device: the user presses "Conectar" again.
+4. Consume `qrChan` in a goroutine tracked by `rt.pending`:
+
+| Item | Action |
+|---|---|
+| `item.Event == whatsmeow.QRChannelEventCode` | `qrCount++`. If `qrCount > 6` (initial code + `QR_MAX_RETRIES` 5): treat as timeout (below). Otherwise render the PNG, store `qrCode`/`qrCodeBase64`, publish a sessions invalidation (TS does this per code), and forward `connection.update` `{connection:"connecting", qr:<raw code>, isNewLogin:false, lastDisconnect:null}`. |
+| `QRChannelSuccess` | Nothing here; `events.PairSuccess` does the work. |
+| `QRChannelTimeout` (or the 7th code) | `cli.Disconnect()`, drop the client (`gen++`), status `close`, `disconnectedAt = now`, **clear** `qrCode`/`qrCodeBase64` (TS left a stale QR; §29), persist, forward `connection.update` close with `{statusCode:408, reason:"qr_timeout"}`. |
+| `QRChannelEventError` / other errors (`QRChannelClientOutdated`, `QRChannelScannedWithoutMultidevice`, `QRChannelErrUnexpectedEvent`) | Same as timeout, with `reason` = the item's event string and `statusCode: null`; log warn. |
+| `item.PasskeyRequest != nil` or `*events.PairPasskeyRequest` (WhatsApp asks the companion to confirm with the phone's passkey) | Not supported (no WebAuthn flow, §1.2, §30). Same as timeout, with `reason: "passkey_required"` and `statusCode: null`; log warn `WhatsApp requested passkey confirmation; pairing with passkeys is not supported`. |
+
+**PNG rendering** (TS `qrcode.toDataURL(qr, {margin:3, scale:4, errorCorrectionLevel:'H', color: black on white})`): `qrcode.New(code, qrcode.Highest)`, `q.DisableBorder = true`, take `q.Bitmap()`, draw it into a `image.Paletted` (black/white palette) with a **3-module** white margin on every side and **4 pixels per module**, encode with `image/png`, then standard base64 without a `data:` prefix (TS `cleanBase64String`). Unit-test the output size: `(modules + 6) × 4` pixels square.
+
+**Pairing success** (`*events.PairSuccess`): persist `device_jid = evt.ID.String()`; clear the QR fields; forward `connection.update` `{connection:"connecting", qr:null, isNewLogin:true, lastDisconnect:null}`. whatsmeow then reconnects by itself and `events.Connected` follows.
+
+`Engine.WaitForQR(ctx, id, 30*time.Second)` (TS `waitUntil` in create/update/connect): waits on a per-runtime notification channel (closed and replaced on every state change) until `qrCodeBase64 != nil` or status is `open`, the context ends, or 30 s pass. It returns the QR (or nil). TS polled without a ceiling in one path and could hang the request; Go always returns (§29).
+
+### 12.7 Connection lifecycle
+
+Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent` publishes the session state for every `connection.update`) and, where a `connection.update` is forwarded, also the global-webhook rule in §17.7.
+
+**`connection.update` payload** (new stable shape, §17.6):
+
+```json
+{"connection":"connecting|open|close","qr":"<raw>|null","isNewLogin":false,
+ "lastDisconnect":null | {"statusCode":401|null,"reason":"logged_out","date":"2026-12-01T12:00:00.000Z"}}
+```
+
+| whatsmeow event | Status / persistence | Forwarded `connection.update` | Then |
+|---|---|---|---|
+| `*events.Connected` | status `open`; `connected_at = now`; `disconnected_at = NULL`; `jid = cli.Store.ID.ToNonAD().String()`; runtime `jid`, `jidAlt = cli.Store.LID.ToNonAD().String()` (when not empty); persist. (whatsmeow resets `AutoReconnectErrors` itself on connect success.) | `{connection:"open"}` | `refreshProfilePicture` (§12.15) in a tracked goroutine; `cli.SendPresence(ctx, available)` when `markOnlineOnConnect`, else `unavailable` (Baileys does the same); ignore `whatsmeow.ErrNoPushName` (push name not synced yet). |
+| `*events.Disconnected` (remote drop; whatsmeow will auto-reconnect) | status `close`, `disconnected_at = now`, persist; then immediately status `connecting`, persist | close `{statusCode:428, reason:"connection_closed"}`, then `{connection:"connecting"}` | Baileys emitted the same close → connecting pair when it recreated the socket. |
+| `*events.KeepAliveTimeout` | none | none | log debug; whatsmeow handles it. |
+| `*events.StreamReplaced` (another client took the session) | status `close`, `disconnected_at = now`; keep device and messages | close `{statusCode:440, reason:"replaced"}` | No reconnect (§29: TS reconnected on 440 and fought the other client). |
+| `*events.LoggedOut` with `Reason == ConnectFailureLoggedOut` (401) or `!OnConnect` (device removed from the phone) | full logout: `completeLogout(remote=true)` below | close `{statusCode:401, reason:"logged_out"}` | whatsmeow already deleted its device rows. |
+| `*events.LoggedOut` with reason 403 (`MainDeviceGone`) or 406 (`UnknownLogout`) | status `close`; `jid`, `connected_at`, `device_jid` = NULL; `disconnected_at = now`; **keep messages** | close `{statusCode:403\|406, reason:"locked"\|"banned"}` | No reconnect (TS `preventReconnectCodes`). |
+| `*events.TemporaryBan` (402) | as the 403/406 row, and also `cli.Store.Delete(ctx)` (TS `clearCache` wiped the auth state) | close `{statusCode:402, reason:"temporary_ban"}` | No reconnect. Log warn with `evt.Code` and `evt.Expire`. |
+| `*events.ClientOutdated` (405) | status `close`, `disconnected_at = now` | close `{statusCode:405, reason:"client_outdated"}` | No reconnect; log **error** `WhatsApp rejected the client version; update whatsmeow` (§30). |
+| `*events.ConnectFailure` (other reasons; whatsmeow disables auto-reconnect for them) | status `close`, `disconnected_at = now` | close `{statusCode:<reason>, reason:"connect_failure"}` | No reconnect; log warn. |
+| `*events.StreamError`, `*events.KeepAliveRestored`, `*events.OfflineSyncPreview`, `*events.OfflineSyncCompleted` | none | none | log debug. |
+| `AutoReconnectHook(err)` (a reconnect attempt failed) | none | none | Cap the linear whatsmeow back-off: `if cli.AutoReconnectErrors > 30 { cli.AutoReconnectErrors = 30 }` (≤ 60 s between attempts). Return `false` when the runtime is stopping, marked for deletion or logging out; `true` otherwise. |
+
+**`completeLogout(remote bool)`** (TS `completeLogout`), run through the shared `logout` operation so concurrent callers wait for the same result:
+
+1. If `!remote` and a client exists: `cli.Logout(ctx)` (tells WhatsApp to unlink the device). Its error is returned to the caller **after** local cleanup finishes (local state must not stay half-logged-out).
+2. `cli.Disconnect()`, drop the client (`gen++`).
+3. status `close`, `profilePictureURL = nil`; persist `{status:"close", jid:NULL, profile_picture_url:NULL, connected_at:NULL, disconnected_at:now, device_jid:NULL}`.
+4. Wait for `rt.pending` (in-flight handlers of the old generation).
+5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found").
+6. `sink.ClearSessionMessages(ctx, id)` (TS `clearSessionMessages`: wipes the session's chat data, §14.10).
+
+**Unload modes** (used by `internal/sessions`, TS `updateSession`/`archiveSession`/`removeSession`):
+
+| Mode | Steps |
+|---|---|
+| `Disable` (admin sets `enabled=false`) | `Logout` (full, like TS), then remove the runtime from the map. |
+| `Archive` | `markedForDeletion = true`; if status is not `close`, `Logout`; remove the runtime. |
+| `Delete` (TS `prepareForDeletion`) | `markedForDeletion = true`; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); `Disconnect`; drop the client; wait for `pending`; delete the device; remove the runtime. Data deletion is done by `sessions.Remove` (§14.10). |
+
+**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `BAD_REQUEST` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29).
+
+### 12.8 Envelope and `raw_content`
+
+whatsmeow delivers messages as `*events.Message` (`Info` + `Message`), and history as `*waWeb.WebMessageInfo`. Baileys used `WAMessage` = `WebMessageInfo` everywhere. The normalizer (§13), the chat store (§14) and `raw_content` all work on one canonical type:
+
+```go
+// internal/wa/normalize/envelope.go
+type Envelope struct {
+    Info           *waWeb.WebMessageInfo // Key, Message, MessageTimestamp, Status, PushName, stubs, reactions, receipts, pollUpdates…
+    RemoteJIDAlt   string                // Baileys key.remoteJidAlt (proto MessageKey has no such field)
+    ParticipantAlt string                // Baileys key.participantAlt
+    AddressingMode string                // "pn" | "lid" | ""  (Baileys key.addressingMode)
+}
+type Key struct{ RemoteJID, RemoteJIDAlt, ID, Participant, ParticipantAlt, AddressingMode string; FromMe bool }
+func (e *Envelope) Key() Key
+```
+
+**Building an envelope:**
+
+| Source | Mapping |
+|---|---|
+| live `*events.Message` | `Key{RemoteJID: Info.Chat.String(), FromMe: Info.IsFromMe, ID: Info.ID, Participant: Info.Sender.String() only when Info.IsGroup}`; DMs: `RemoteJIDAlt = Info.SenderAlt` when inbound, `Info.RecipientAlt` when `IsFromMe`; groups: `ParticipantAlt = Info.SenderAlt`; `AddressingMode = string(Info.AddressingMode)`; `Message = evt.RawMessage` with **only** `DeviceSentMessage` unwrapped (`if dsm := raw.GetDeviceSentMessage().GetMessage(); dsm != nil { msg = dsm }`), because Baileys unwrapped only that at decrypt time and the normalizer unwraps the rest (§13.3); `MessageTimestamp = uint64(Info.Timestamp.Unix())`; `PushName = Info.PushName` when non-empty. Use `evt.SourceWebMsg` when it is non-nil (messages re-delivered from history) instead of building one. |
+| history (`HistorySyncMsg.GetMessage()`) | use the `*waWeb.WebMessageInfo` as is; `RemoteJIDAlt` = the conversation's `GetPnJID()` when the chat id is a LID, or `GetLidJID()` when it is a phone JID. |
+| our own sends (§15) | `Key{RemoteJID: to.String(), FromMe: true, ID: resp.ID}`, `Message` = what we sent, `MessageTimestamp = resp.Timestamp.Unix()`, `Status = WebMessageInfo_PENDING` (1). TS stored and returned Baileys' send result in this exact shape. |
+
+JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), except `Participant`, which keeps whatever WhatsApp sent for parity with Baileys (normalization happens later through `jidutil.NormalizedUser`).
+
+**`raw_content` JSON** (one format, versioned):
+
+```json
+{"v":1,
+ "key":{"remoteJid":"…","remoteJidAlt":"…","fromMe":false,"id":"…","participant":"…","participantAlt":"…","addressingMode":"pn"},
+ "proto":"<base64 std of proto.Marshal(WebMessageInfo)>"}
+```
+
+- Omit empty strings inside `key`. `proto` is omitted for tombstones: a deleted message stores `{"v":1,"key":{…}}` (TS stored `{key}`); a cleared chat stores `{}` (TS did the same).
+- Binary protobuf, not protojson: stable across proto field renames, smaller, and exact for bytes fields (media keys, thumbnails).
+- `normalize.EncodeRaw(env) (json.RawMessage, error)` and `normalize.DecodeRaw(raw json.RawMessage) (*Envelope, error)`; a missing `proto` decodes to an envelope with `Info.Message == nil`.
+- On edit (§14.2), replace `Info.Message` with the edited content and keep the rest of the stored `WebMessageInfo`.
+
+**Uses of `raw_content`:**
+
+1. `GetMessageForRetry(requester, to, id)`: look the message up by `(session, WA id, chat jid = to)` through `sink.FindRawMessage` (TS `findLegacyMessage`, which throws `AMBIGUOUS_MESSAGE_ID` on duplicates; return nil then) and return `Info.Message`. Bound it with a 5 s context; log warn `Error retrieving message from the database` and return nil on errors.
+2. Quoting a reply (§15.4): `ContextInfo{StanzaID, Participant, QuotedMessage}` from the stored envelope.
+3. Edit and delete-for-everyone: the key (§15.6).
+4. Media download: the media sub-message (§12.13, §16).
+
+### 12.9 Event dispatch table
+
+`rt.handle(gen, evt) bool` is the only handler registered on a client. It returns `true` unless a transient infrastructure error occurred (database unavailable, context deadline): then it logs the error and returns `false`, so whatsmeow does not ack the message and replays it from the decrypted-event buffer after reconnecting. It first drops the event (returning `true`) when `gen` is stale, the runtime is marked for deletion, or a logout is running (TS `markedForDeletion || logoutTask || client !== this.client`). Each case runs inside `rt.pending.Add/Done`. Panics are recovered, logged as `WhatsApp event processing failed` with the event type, and return `true` (a poison event must not stall the session forever).
+
+Webhook event names and payload shapes are defined in §17.6. "Forward" means `forwarder.Forward(sessionID, event, payload)`, which never blocks (§17.3).
+
+| whatsmeow event | Persistence (chat store, §14.2) | Forwarded event(s) | Notes |
+|---|---|---|---|
+| `*events.Message` | see the message pipeline below | `inbound-message.upsert` or `outbound-message.upsert`, plus derived events | |
+| `*events.UndecryptableMessage` | none | none | log debug. whatsmeow already re-requests the message from the phone (`AutomaticMessageRerequestFromPhone`); Baileys inserted a placeholder row, Go does not (§29). |
+| `*events.Receipt` | for each id in `MessageIDs`: `UpdateMessage(status)` (keeps the max status) | DM: `messages.update`; group or broadcast with a participant: `message-receipt.update` | Mapping below. |
+| `*events.ChatPresence`, `*events.Presence` | none | `presence.update` | §12.11 (also realtime typing). |
+| `*events.HistorySync` | §12.10 (only when `syncFullHistory`) | `messaging-history.set` (counts summary) | |
+| `*events.Contact` (app-state contact) | `StoreContacts([{id: evt.JID, name: Action.FullName, lid: Action.LidJID, phoneNumber: Action.PnJID}])` | `contacts.upsert` `[{id, lid, phoneNumber, name}]` | |
+| `*events.PushName` | `StoreContacts([{id: evt.JID, notify: evt.NewPushName}])` | `contacts.update` `[{id, notify}]` | |
+| `*events.Picture` | `StoreContacts([{id: evt.JID, imgUrl: "removed"}])` when `evt.Remove`; nothing for "changed" (TS ignored `changed`) | `contacts.update` `[{id, imgUrl:"changed"\|"removed"}]` | Group pictures forward the same shape with the group id. |
+| `*events.JoinedGroup` | none | `groups.upsert` `[GroupDTO]` | GroupDTO §12.15. |
+| `*events.GroupInfo` | none | `groups.update` `[{id, author, …changed fields}]`; one `group-participants.update` per non-empty `Join`/`Leave`/`Promote`/`Demote` list | |
+| `*events.Blocklist` | none | `Action == BlocklistActionDefault` (full list): `blocklist.set` `{blocklist:[jids]}`; otherwise `blocklist.update` `{blocklist:[jids], type:"add"\|"remove"}` per change kind | |
+| `*events.CallOffer`, `*events.CallOfferNotice`, `*events.CallAccept`, `*events.CallReject`, `*events.CallTerminate` | none | `call` `[CallDTO]` | §12.12. |
+| `*events.LabelEdit` | none | `labels.edit` `{id, name, color, deleted, predefinedId}` | WhatsApp Business labels; never persisted (TS did not persist them either). |
+| `*events.LabelAssociationChat` | none | `labels.association` `{association:{type:"chat", chatId, labelId}, type:"add"\|"remove"}` | |
+| `*events.DeleteChat` | none | `chats.delete` `[jid]` | |
+| `*events.ClearChat` | `DeleteChatMessages(jid)` | `messages.delete` `{jid, all:true}` | |
+| `*events.DeleteForMe` | `UpdateMessage(key, deleted)` | `messages.delete` `{keys:[{remoteJid, fromMe, id, participant}]}` | |
+| `*events.Archive`, `*events.Mute`, `*events.Pin`, `*events.MarkChatAsRead` | `StoreChatSummaries([{id: evt.JID}])` | `chats.update` `[{id, archived?, muteEndTime?, pinned?, unreadCount?}]` | `storeChatSummaries` only uses `id` and `name` (TS). |
+| `*events.MediaRetry` | none | `messages.media-update` `[{key, media:{directPath}\|null, error:{code, message}\|null}]` (decrypt with the stored media key when the message is known; unknown message → `media: null, error: {code: 404, message: "Message not found"}`) | Also delivered to the waiting download (§12.13). |
+| connection events | §12.7 | `connection.update` | |
+| everything else | none | none | log debug with the Go type name. |
+
+**Message pipeline** (`*events.Message`, TS `onMessagesUpsert` + `saveMessage` + Baileys `processMessage`):
+
+1. Skip (return `true`, nothing forwarded): newsletter chats (`Info.Chat.Server == types.NewsletterServer`); group chats when `cfg.IgnoreGroups` (TS `shouldIgnoreJid`); peer messages from our own devices (`Info.Category == "peer"`: app-state keys and history-sync notifications, internal sync traffic; §29).
+2. Build the envelope (§12.8). If our own JID's LID mapping is needed, `cli.Store.LIDs.GetPNForLID` resolves `RemoteJIDAlt` for LID chats that came without an alt (TS `resolveMessagePhone`). Lookup errors are logged and ignored.
+3. **Poll votes** (`pollUpdateMessage`): `vote, err := cli.DecryptPollVote(ctx, evt)`. On success: `UpdateMessage(target key = pollUpdateMessage.pollCreationMessageKey, {pollUpdates: [PollUpdate{key: this message's key, vote, senderTimestampMs}]})` and forward `messages.update` with `pollVotes`. **No row is stored for the vote envelope** (TS stored an `unknown` row; Baileys rc14 had live vote decryption disabled; §29). On error: log debug and continue as a normal message.
+4. `ref, err := sink.StoreMessage(ctx, id, env, live, ownJID, "")`. Identity conflicts (`CONTACT_IDENTITY_CONFLICT`, raised by the normalizer or the store) are logged as `WhatsApp batch processed with identity conflicts` (warn) and the message is **not forwarded** (TS `continue`); they are not handler failures. Transient errors return `false`.
+5. Forward exactly one `inbound-message.upsert` (`!FromMe`) or `outbound-message.upsert` (`FromMe`) with `{message: webhookMessage(normalizeWithThumbnails(env), ref)}` (§13.12). This includes status broadcasts and protocol envelopes, which store nothing (`ref == nil` → `id`/`conversationId` null), exactly like TS.
+6. Derived events, after the upsert:
+   - reaction (`reactionMessage` with a key id): the store already applied it in step 4; forward `messages.reaction` `{reactions:[…]}` (§13.11).
+   - `protocolMessage` type `REVOKE` (0) or `MESSAGE_EDIT` (14): the store already applied it; forward `messages.update` `{messages:[reference of the target key]}`.
+   - poll vote: step 3.
+7. Calls with `messageOnCall` and send history are handled in §12.12 and §15.
+
+**Receipt mapping** (`*events.Receipt`):
+
+| `evt.Type` | Status | Timestamp field |
+|---|---|---|
+| `ReceiptTypeDelivered` (`""`) | 3 `DELIVERY_ACK` | `deliveredAt` |
+| `ReceiptTypeRead`, `ReceiptTypeReadSelf` | 4 `READ` | `readAt` |
+| `ReceiptTypePlayed` | 5 `PLAYED` | `playedAt` |
+| anything else (`played-self`, `sender`, `retry`, `server-error`, `inactive`, `peer_msg`, `hist_sync`) | ignore | — |
+
+The receipt's message key is `{remoteJid: evt.Chat, id, fromMe: !evt.IsFromMe, participant: evt.Sender (groups)}`: a receipt from someone else concerns our message; a `*-self` receipt from our other device concerns their message. DMs forward `messages.update` `{messages:[{…reference, status}]}`. Groups and broadcast lists forward `message-receipt.update` `{receipts:[{…reference, recipientId: evt.Sender, deliveredAt, readAt, playedAt}]}` (only one timestamp is non-null per event). Both also call `UpdateMessage` with the status.
+
+### 12.10 History sync
+
+Reference: TS `onMessagingHistorySet`, `ChatHistorySync`, `enrichContactPhones`.
+
+- **Persist only when `cfg.SyncFullHistory` is true.** TS used Baileys `shouldSyncHistoryMessage: () => syncFullHistory`, which skipped every history notification (contacts, chats and messages) when false. whatsmeow downloads history notifications anyway and stores LID mappings and push names in its own tables; the engine ignores the event body when the flag is false. Always forward `messaging-history.set` (TS forwarded it whenever Baileys emitted it, which only happened with the flag on: so forward only when the flag is on).
+- **Forwarded payload** (counts summary instead of raw arrays, §29): `{syncType:"INITIAL_BOOTSTRAP"|"FULL"|"RECENT"|"PUSH_NAME"|"NON_BLOCKING_DATA"|"ON_DEMAND"|…, progress:<int|null>, chunkOrder:<int|null>, conversations:<n>, contacts:<n>, messages:<n>}`.
+- **Queue:** one worker goroutine per runtime processes batches sequentially from a channel of capacity 4. The whatsmeow handler blocks when the channel is full (back-pressure on the event stream is acceptable during the initial sync) and gives up when the runtime context ends. A batch is `complete` when `syncType == FULL && progress == 100`.
+- **Batch processing order** (copy TS):
+  1. Collect explicit LID↔PN pairs: `GetPhoneNumberToLidMappings()` (`GetPnJID`, `GetLidJID`), each conversation's `GetPnJID()`/`GetLidJID()` with its id, and every message key's `[remoteJid, alt]`. A pair that contradicts an earlier pair in the same batch is logged as `Invalid history identity mapping` and skipped.
+  2. `StoreContacts`: for every conversation with a private JID, `{id, name: displayName or name or username, lid, phoneNumber}`; for every pushname `{id, notify}`; plus `{id: lid, phoneNumber: pn}` for every pair. The phone lookup tries the batch pairs first, then `cli.Store.LIDs.GetPNForLID`. Advance `contacts` by `processed`; conflicts mark the sync failed.
+  3. `StoreChatSummaries([{id, name}])` for every conversation. Advance `conversations`.
+  4. Messages: for each conversation, each `HistorySyncMsg.GetMessage()` → envelope → `StoreMessage(source "history")`. Advance `messages` by 1 per message; an identity conflict marks the sync failed and continues.
+  5. If pairs were collected: `EnrichContactPhones(lookup, lids)`.
+- **Progress state** (port `ChatHistorySync` exactly, with a mutex): `progress = {phase: saving|waiting|complete|error, messages, contacts, conversations, errorId?}`, `status = error` when failed, `syncing` when progress exists and phase ≠ complete, else `idle`. Publish `ChatChange{State}` on enqueue, after each batch, on failure and on acknowledgement; for message advances only every 50 messages. `markFailed` sets a fresh `errorId` (UUID v4). `AcknowledgeHistorySyncError(errorID)` clears the failure when the id matches.
+- **Completion** (first time all queued batches are done, `complete` was seen and nothing failed): run `EnrichContactPhones(lookup = cli.Store.LIDs.GetPNForLID, lids = nil)` once (TS post-sync enrichment); errors are logged as `Post-sync contact enrichment failed`.
+- **Resurrection protection** lives in the chat store: history messages for a conversation with a deletion receipt are dropped unless newer than `history_before` (§14.4).
+
+### 12.11 Presence and typing
+
+- `*events.ChatPresence` → forward `presence.update` `{id: Chat, presences: {<Sender>: {lastKnownPresence: "composing"|"recording"|"paused"}}}` (`recording` = composing with `Media == types.ChatPresenceMediaAudio`). Then TS `publishReceivedTyping`: for a **private** chat, if the sender is not one of our own JIDs and the state is composing (not recording), find the non-group conversation with at least one message matching the JID identity (§14.1) and publish `ChatChange{Typing: {ConversationID}}`.
+- `*events.Presence` → forward `presence.update` `{id: From, presences: {<From>: {lastKnownPresence: "available"|"unavailable", lastSeen: <unix seconds, only when known>}}}`.
+- `SubscribeConversationPresence(ctx, sessionID, conversationID)` (TS `subscribeConversationPresence`): runtime must exist, be enabled and `open`; the conversation must exist and not be a group; then `cli.SubscribePresence(ctx, jid)`; returns `true`. Any failed precondition returns `false`, not an error.
+- Typing indicators for sends (`delay`) are in §15.5.
+
+### 12.12 Calls
+
+whatsmeow splits Baileys' single `call` event into typed events. Map each to Baileys' `WACallEvent` shape:
+
+| Field | Value |
+|---|---|
+| `id` | `CallID` |
+| `from` | `CallCreator` (fallback `From`), non-AD |
+| `chatId` | `From`, non-AD |
+| `groupJid` | `GroupJID` or `null` |
+| `isGroup` | `GroupJID` set, or `CallOfferNotice.Type == "group"` |
+| `isVideo` | offer: `evt.Data.GetOptionalChildByTag("video")` found; notice: `Media == "video"`; later events: copied from the cached offer |
+| `status` | `CallOffer`/`CallOfferNotice` → `offer`; `CallAccept` → `accept`; `CallReject` → `reject`; `CallTerminate` → `timeout` when `Reason == "timeout"`, else `terminate` |
+| `date` | `Timestamp` as ISO-8601 |
+| `offline` | `false` (whatsmeow does not expose the stanza's `offline` attribute; §29) |
+
+- Cache offers by call id (`isVideo`, `isGroup`) for 10 minutes in a small map swept on access (Baileys `callOfferCache`).
+- On `offer` (TS `onCall`, first call of the event only): if `cfg.RejectCalls`, `cli.RejectCall(ctx, CallCreator, CallID)`; if `cfg.MessageOnCall` is non-empty (independent of `rejectCalls`, like TS), send it as a text message to the caller through the normal send path (§15) with `delay: 1000` (typing indicator), which also records send history and forwards `messages.send`. Run the send in a tracked goroutine so the event handler returns immediately.
+- Forward `call` `[CallDTO]` for every call event.
+
+### 12.13 Media download and retry
+
+Reference: TS `lib/whatsapp-media-download.ts`, Baileys `downloadMediaMessage` + `reuploadRequest`. Used by §16 when media is not persisted yet.
+
+1. Decode the stored envelope; take the downloadable sub-message after normalization (§13.3) and interactive unwrapping (§13.7): image, video, audio, document or sticker. None → 404 `MEDIA_UNAVAILABLE` "Media is no longer available".
+2. If `FileLength` is set and larger than `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB" (TS message) without downloading.
+3. `cli.DownloadToFile(ctx, msg, file)` into a temp file under `os.TempDir()` (removed on every path). whatsmeow verifies the SHA-256 and decrypts; it only talks to WhatsApp media hosts. Enforce the size limit while writing (wrap the file in a writer that fails past the limit).
+4. If the error is `whatsmeow.ErrMediaDownloadFailedWith403`, `…404` or `…410` (expired on the CDN): request a re-upload once:
+   - Register a waiter for `(messageID)` on the runtime, then `cli.SendMediaRetryReceipt(ctx, &types.MessageInfo{…from the key…}, mediaKey)`.
+   - Wait up to 30 s for `*events.MediaRetry` with that id. `whatsmeow.DecryptMediaRetryNotification(evt, mediaKey)`; result must be `MediaRetryNotification_SUCCESS` with a direct path, else 404 `MEDIA_UNAVAILABLE`.
+   - Set the new `DirectPath` on the sub-message, **persist it** into `raw_content` (re-encode the envelope; a short transaction under the session lock, §7.4), and retry the download once.
+5. Return the temp file path, size and MIME type (`Mimetype` field, else sniffed, §16.3).
+
+### 12.14 JID handling (`internal/wa/jidutil`)
+
+Pure functions with table tests, no whatsmeow client:
+
+- `NormalizedUser(s string) string`: port Baileys `jidNormalizedUser` exactly: no `@` → `""`; take the part before `@`, cut at `:` (device) and then at `_` (agent); server `c.us` becomes `s.whatsapp.net`; return `user@server`.
+- `PrivateIdentifier(s) string`: `NormalizedUser(s)` if it matches `^\d+@(s\.whatsapp\.net|lid)$`, else `""`.
+- `ContactIdentifiers(jids ...string) (phone, lid string, err error)`: port `contactIdentifiers`, including the `CONTACT_IDENTITY_CONFLICT` error (409, "Conflicting WhatsApp contact identifiers; existing history was preserved") when two different phones or two different LIDs appear.
+- `MessageContactIdentifiers(key normalize.Key) ([]string, error)`: primary = `PrivateIdentifier(RemoteJID)`; none → empty; if `AddressingMode` is set and disagrees with the primary's kind (`lid` vs `pn`) → conflict; returns `[primary, PrivateIdentifier(RemoteJIDAlt)]`.
+- `IsStatusBroadcast(jid)` (`status@broadcast`), `IsGroup` (`@g.us`), `IsNewsletter` (`@newsletter`), `IsPrivate` (`@s.whatsapp.net` or `@lid`, TS `privateJid`).
+- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
+
+### 12.15 WhatsApp actions
+
+All actions go through `Engine.Conn(sessionID)`, which returns 409 `SESSION_NOT_ENABLED` "Session is disabled" or 409 `SESSION_NOT_CONNECTED` "Session is disconnected" instead of TS's `200 null` (§29). REST routes that already run `RequireConnectedSession` keep returning that guard's 400 first (§9.6). Response bodies match TS controllers exactly:
+
+| Action (route in §19) | whatsmeow | Response body |
+|---|---|---|
+| update profile name | `cli.SendAppState(ctx, appstate.BuildSettingPushName(name))` | `{status:"success", message:"Profile name updated", name}` |
+| update profile status (About) | `cli.SetStatusMessage(ctx, types.SetStatusInput{Text: &status})` | `{status:"success", message:"Profile status (about) updated", profileStatus}` |
+| update display picture (own or group) | own: `cli.SetGroupPhoto(ctx, types.EmptyJID, jpeg)` (no target attribute, like Baileys); group: `cli.SetGroupPhoto(ctx, groupJID, jpeg)`. Source image via §18 (URL or base64), converted to a 640×640 JPEG (centre cover crop like sharp's default `resize(640, 640)`, quality 50 like Baileys `generateProfilePicture`) under the media semaphore (§16.8). A 401 from WhatsApp → 400 `BAD_REQUEST` "Access denied to update display picture. If you are updating a group, make sure you are an admin and the group exists." (TS mapped `AccessDeniedError` to `BadRequestError`). Any other error propagates (500, or the mapped AppError); TS logged and swallowed it and still answered success (§29). Every identifier input goes through `jidutil.CreateJID` first (TS `JidCreator.createJid`) | `{status:"success", message:"Display picture updated"}` |
+| get display picture | `cli.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview:false})`; `nil` or `ErrProfilePictureNotSet`/`ErrProfilePictureUnauthorized` → 404 "Display picture not found"; download the URL through the SSRF client and return base64 | `{url, base64}` |
+| is on WhatsApp | phone JIDs only (else 400 "Invalid JID"); `cli.IsOnWhatsApp(ctx, []string{"+" + user})` | `{isOnWhatsApp: bool}` |
+| get about | `cli.GetUserInfo(ctx, []types.JID{jid})`; missing → 404 "Unable to determine status of contact: <jid>" | `[{id, status:{status, setAt:null}}]` (§29) |
+| block / unblock | `cli.UpdateBlocklist(ctx, jid, events.BlocklistChangeActionBlock\|Unblock, "")` | `{status:"success", message:"Contact <jid> blocked\|unblocked"}` |
+| get privacy | `cli.TryFetchPrivacySettings(ctx, true)` | flat map keyed by WhatsApp category names: `last`, `online`, `profile`, `status`, `groupadd`, `readreceipts`, `calladd`, `messages`, `defense`, `stickers` (Baileys `reduceBinaryNodeToDictionary`; omit unknown) |
+| update one privacy setting | `cli.SetPrivacySetting(ctx, types.PrivacySettingType…, value)` | `{status:"success", message:"<X> privacy updated", privacy}` with TS's `<X>` texts (`Last seen`, `Online`, `Profile picture`, `Status`, `Read receipts`, `Groups add`) |
+| default disappearing mode | `cli.SetDefaultDisappearingTimer(ctx, d)` with `ONE_DAY` 86400 s, `ONE_WEEK` 604800 s, `THREE_MONTHS` 7776000 s, `OFF` 0 | `{status:"success", message:"Default disappearing mode updated", mode}` |
+| list groups | `cli.GetJoinedGroups(ctx)` | `[GroupDTO]` |
+| create group | `cli.CreateGroup(ctx, whatsmeow.ReqCreateGroup{Name, Participants})`, then `SetGroupDescription` when given; errors → 400 "Failed to create group" | `GroupDTO` |
+| update group | sequential, only the provided fields, in this order: `SetGroupName`, `SetGroupDescription`, `SetGroupAnnounce`, `SetGroupLocked` | `{status:"success", message:"Group updated"}` |
+| invite code | `cli.GetGroupInviteLink(ctx, jid, false)`; error → 400 "Failed to retrieve group invite code" | `{status:"success", inviteCode, inviteUrl:"https://chat.whatsapp.com/<code>"}` |
+| revoke invite | `cli.GetGroupInviteLink(ctx, jid, true)` | `{status:"success", message:"Invite code revoked", newInviteCode, newInviteCodeUrl}` |
+| leave group | `cli.LeaveGroup(ctx, jid)` | `{status:"success", message:"Left group"}` |
+| participants add/remove/promote/demote | `cli.UpdateGroupParticipants(ctx, jid, jids, whatsmeow.ParticipantChangeAdd\|Remove\|Promote\|Demote)` returns `[]types.GroupParticipant` | array of `{status, jid}` per participant (TS passed Baileys' result through): `status` is `"200"` when `Error == 0`, otherwise `strconv.Itoa(Error)` (for example `"403"`, `"409"`) |
+| send group invite | text "Join my group with this invite link 👇\n<link>" (or the given message) sent with link preview through §15 | `{status:"success", message:<send result>}`; error → 400 "Failed to send group invite" |
+| refresh own profile picture (`refreshProfilePicture`, also hourly §22) | `GetProfilePictureInfo(own jid)`; not set → `null` | conditional update of `profile_picture_url` (only when different and session still open/enabled/not archived), publish sessions invalidation on change |
+
+**GroupDTO** (Baileys `GroupMetadata` field names, mapped from `types.GroupInfo`):
+
+| JSON | Source | JSON | Source |
+|---|---|---|---|
+| `id` | `JID` | `desc` | `Topic` (or `null`) |
+| `addressingMode` | `AddressingMode` (`"pn"`/`"lid"`) | `descId` | `TopicID` |
+| `owner` / `ownerPn` | `OwnerJID` / `OwnerPN` | `descOwner` / `descOwnerPn` | `TopicSetBy` / `TopicSetByPN` |
+| `subject` | `Name` | `descTime` | `TopicSetAt` (unix seconds) |
+| `subjectOwner` / `subjectOwnerPn` | `NameSetBy` / `NameSetByPN` | `linkedParent` | `LinkedParentJID` |
+| `subjectTime` | `NameSetAt` (unix seconds) | `restrict` | `IsLocked` |
+| `size` | `ParticipantCount` (or `len(Participants)`) | `announce` | `IsAnnounce` |
+| `creation` | `GroupCreated` (unix seconds) | `isCommunity` | `IsParent` |
+| `isCommunityAnnounce` | `IsDefaultSubGroup` | `joinApprovalMode` | `IsJoinApprovalRequired` |
+| `memberAddMode` | `MemberAddMode == "all_member_add"` | `ephemeralDuration` | `DisappearingTimer` when `IsEphemeral`, else omitted |
+| `participants` | `[{id: JID, phoneNumber: PhoneNumber, lid: LID, admin: "superadmin"\|"admin"\|null}]` | | |
+
+Empty JIDs and zero times are `null`. MCP's `list_groups` strips `participants` (§20).
+
+### 12.16 Concurrency, ordering and shutdown
+
+- whatsmeow calls handlers sequentially per client, in arrival order. Do not spawn goroutines for persistence: ordering (edit after create, receipt after send) depends on it. Only fire-and-forget side work (profile picture refresh, message-on-call, QR loop) runs in goroutines, always tracked by `rt.pending` and bound to the runtime context.
+- Handlers never wait on webhooks or realtime: both are queued (§11.6, §17.3).
+- The chat store serializes writes per session with the advisory lock (§7.4), so API sends and live events for the same session cannot interleave inside a transaction.
+- **Startup** (`Engine.Start`): orphan device cleanup (§12.4); load `wa_sessions` where `archived = false` with their config (TS `loadStoredSessions`); create runtimes only for enabled sessions and connect them concurrently with at most 4 connects in flight; log `Loaded N whatsapp session(s)`.
+- **Shutdown** (`Engine.Stop`, §8.12): mark the engine stopping (the reconnect hook returns false), `cli.Disconnect()` every client (never `Logout`), wait for every runtime's `pending` up to 10 s, then return.
+
+### 12.17 Tests
+
+- `jidutil`: table tests for `NormalizedUser`, `ContactIdentifiers` (conflicts), `MessageContactIdentifiers`, `CreateJID` (all TS cases).
+- Envelope building from fixture `events.Message` values (DM inbound/outbound with alts, group with participant alt, DSM-wrapped, history `WebMessageInfo`) and `EncodeRaw`/`DecodeRaw` round trips.
+- Lifecycle: drive `rt.handle` with synthetic events against a fake `SessionStore`, `MessageSink` and `Forwarder`: Connected, Disconnected, LoggedOut (401 vs 403), TemporaryBan, StreamReplaced; assert persisted fields, forwarded payloads and that stale generations are ignored.
+- QR: the 7th code and the timeout both close the session and clear the QR; PNG geometry.
+- Receipts: type → status table; DM vs group routing.
+- Calls: shape mapping, offer cache, reject and message-on-call triggers.
+- History: batch ordering, progress transitions, acknowledgement, completion runs enrichment once.
+- A build-tagged integration test (`//go:build whatsapp`) that pairs a real phone, sends and receives a message and logs out. It is run manually before releases, never in CI (§26).
+---
+
+## 13. Message normalization
+
+Reference: `lib/whatsapp-event-normalizer.ts`, `lib/whatsapp-interactive.ts`, `lib/whatsapp-poll.ts`, `lib/vcard.ts`, `lib/chat-thumbnail.ts`, `lib/chat-link-preview.ts`, `lib/webhook-message.ts`, `shared/whatsapp-format.ts` (`hasWhatsAppLink`), Baileys `normalizeMessageContent`, and the documented payloads in `modules/docs/webhook-payloads.ts`.
+
+`internal/wa/normalize` turns an `Envelope` (§12.8) into the **public normalized message**: the `payload.message` of message webhooks and the basis of the `content` stored in `wa_messages` (§13.12), from which the REST/realtime DTOs are built (§14.5). It is pure: no DB, no network, no clock (callers pass what they need). It is the most behaviour-dense code in the app, so port it **function by function** from the TS files above and test it with golden fixtures (§13.13).
+
+### 13.1 Porting rules for protobuf values
+
+TS reads Baileys' protobufjs objects; Go reads generated proto2 structs. Apply these rules mechanically:
+
+| TS | Go |
+|---|---|
+| `a ?? b` on a proto field | `a` when the field is **present**, else `b`. Present means: a non-nil pointer for optional scalars and messages; for `oneof` members, the oneof holds that member (type switch on the wrapper). Do not treat `""`, `0` or `false` as absent. |
+| `a \|\| b`, `if (a)` | present **and** non-zero (non-empty string, non-zero number, `true`). |
+| `Object.hasOwn(x, 'f')`, `'f' in x && typeof x.f === 'string'` | the field is present (non-nil pointer). `'f' in x` on a message type that does not declare `f` is simply false: check which message types declare the field (table in §13.5). |
+| `toNumber(long)` | the integer value; `uint64` timestamps are seconds unless the name ends in `Ms`/`MS`. |
+| `normalizeTimestamp(seconds)` | present → `time.Unix(s, 0).UTC()` formatted as `2006-01-02T15:04:05.000Z` (a present `0` gives the epoch, like TS); absent → `null`. |
+| `Buffer.from(bytes).toString('base64')` | `base64.StdEncoding` (with padding). |
+| JS string length / `slice(0, n)` | UTF-16 code units. Use `jsutil.TruncateUTF16(s, n)`, which never splits a surrogate pair, and `jsutil.LenUTF16(s)` for length checks (zod `.max(n)` counts UTF-16 units too). |
+| `str.trim()` | `jsutil.Trim(s)`: strips the same Unicode whitespace class as `\s` below (Go's `strings.TrimSpace` differs: it trims U+0085 and does not trim U+FEFF). |
+| `encodeURIComponent(s)` | `jsutil.EncodeURIComponent(s)`: percent-encode the UTF-8 bytes of every character except `A-Z a-z 0-9 - _ . ! ~ * ' ( )`, with upper-case hex. `url.PathEscape`/`QueryEscape` are **not** equivalent. |
+| JS regex `\s` | Go RE2 `\s` is ASCII-only. Where TS uses `\s` on user text (`shared/whatsapp-format.ts`, link detection) use the class `[\t\n\v\f\r \x{00a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`. |
+
+The `jsutil` helpers live in `internal/jsutil` (pure functions, table-tested against values produced by Node/Bun in `testdata/jsutil.json`).
+
+Field names differ in Go: `ID` not `Id`, `URL` not `Url`, `JPEGThumbnail`, `StanzaID`, `MentionedJID`, `RowID`, `ButtonID`, `SelectedButtonID`, `SelectedID`, `ButtonParamsJSON`, `GetUrlButton()` (sic), `StaticURL`, `GroupJID`. When unsure, grep `go.mau.fi/whatsmeow/proto/waE2E`.
+
+### 13.2 Output types
+
+JSON key **order** is not part of the contract (tests compare decoded JSON). Key **presence** is: "optional" keys are omitted when absent, "nullable" keys are always present.
+
+```go
+type MessageReference struct {
+    ID        *string `json:"id"`        // nullable
+    ChatID    *string `json:"chatId"`    // nullable
+    RemoteJID *string `json:"remoteJid"` // nullable: phone JID derived from the key identifiers
+    LID       *string `json:"lid"`       // nullable
+    FromMe    bool    `json:"fromMe"`
+}
+
+type NormalizedMessage struct {
+    MessageReference
+    IsGroup   bool       `json:"isGroup"`
+    Sender    Sender     `json:"sender"`              // {id: nullable, name: optional}
+    Timestamp *string    `json:"timestamp"`           // nullable
+    Status    string     `json:"status,omitempty"`    // error|pending|sent|delivered|read|played
+    ReplyTo   *ReplyTo   `json:"replyTo,omitempty"`   // {id, senderId?, …Content} (no downloadPath, no nested replyTo)
+    Mentions  []string   `json:"mentions,omitempty"`
+    Reactions []Reaction `json:"reactions,omitempty"` // {senderJid, fromMe, emoji, timestamp}
+    Receipts  []Receipt  `json:"receipts,omitempty"`
+    Content                                          // embedded, below
+}
+
+type Content struct {
+    Type          string             `json:"type"` // text|image|video|audio|document|sticker|location|contact|reaction|poll|album|group_invite|system|unavailable|unknown
+    Text          *string            `json:"text,omitempty"`
+    Interactive   *Interactive       `json:"interactive,omitempty"`
+    TemplateReply *TemplateReply     `json:"templateReply,omitempty"` // {selectedId: nullable, selectedIndex: nullable}
+    Selection     *Selection         `json:"selection,omitempty"`     // {kind: button|list, id: nullable}
+    Poll          *Poll              `json:"poll,omitempty"`
+    Album         *Album             `json:"album,omitempty"`
+    GroupInvite   *GroupInvite       `json:"groupInvite,omitempty"`
+    System        *System            `json:"system,omitempty"`
+    Unavailable   *Unavailable       `json:"unavailable,omitempty"`
+    Media         *Media             `json:"media,omitempty"`    // all fields optional
+    Location      *Location          `json:"location,omitempty"` // all fields optional; never 0,0 for missing coordinates
+    Contacts      []SharedContact    `json:"contacts,omitempty"`
+    Reaction      *ReactionContent   `json:"reaction,omitempty"` // {messageId: nullable, emoji}
+}
+```
+
+Write the nested types from the zod schemas in `lib/chat-contract.ts` (`PollSchema`, `AlbumSchema`, `GroupInviteSchema`, `SystemMessageSchema`, `UnavailableMessageSchema`, `SelectionSchema`, `InteractiveMessageSchema`, `SharedContactSchema`), keeping their nullable/optional split. `Content` is reused for `ReplyTo` (embedded after `id` and `senderId`).
+
+### 13.3 Unwrapping (`NormalizeContent`)
+
+Port Baileys `normalizeMessageContent` exactly: up to **5** iterations, each replacing the message with the inner `.Message` of the **first present** wrapper among `EphemeralMessage`, `ViewOnceMessage`, `DocumentWithCaptionMessage`, `ViewOnceMessageV2`, `ViewOnceMessageV2Extension`, `EditedMessage`, `AssociatedChildMessage`, `GroupStatusMessage`, `GroupStatusMessageV2`; stop when none is present. Returns nil for nil input (callers use an empty message then).
+
+`InteractiveContent(m)` (TS `interactiveContent`): normalize first; if none of hydrated template (`TemplateMessage.HydratedTemplate`, else `HydratedFourRowTemplate`), interactive (`TemplateMessage.InteractiveMessageTemplate`, else `InteractiveMessage`), `ButtonsMessage` or `ListMessage` is present, return the message unchanged. Otherwise `header = hydrated ?? interactive.Header ?? buttonsMessage` (exactly that precedence, even if the first has no media) and return a new message holding only the header's image, or its video (cloned with `URL = StaticURL` when `URL` is empty), or its document; else `{conversation: hydratedContentText ?? interactive.body.text ?? buttonsMessage.contentText ?? list.description ?? ""}`.
+
+`MessageContext(m)` (TS `messageContext`): the first present `ContextInfo` in the TS order (interactive template, template, buttons, buttons response, list, list response, poll v1/v2/v3, album, group invite, image, video, audio, document, sticker, extended text, location, live location, contact, contacts array, template button reply). Copy the order from the TS file.
+
+### 13.4 `Normalize(sessionID string, env *Envelope, ownJID string) (*NormalizedMessage, error)`
+
+Port `normalizeWhatsappMessage` in this order:
+
+1. `content := NormalizeContent(Info.Message)`; reference from the key (§13.6). A reference conflict returns `CONTACT_IDENTITY_CONFLICT` (TS threw; the store counts it).
+2. `isGroup = chatId ends with "@g.us"`.
+3. `sender.id`: `fromMe` → `ownJID`, else `key.participant`, else `null`; not `fromMe` → `key.participant`, else `chatId`. `sender.name` = `PushName` when non-empty.
+4. `timestamp` from `MessageTimestamp`.
+5. Content fields (§13.5) with `messageID = key.id` (enables `downloadPath`).
+6. `status`: `["error","pending","sent","delivered","read","played"][Status]` when present and in range.
+7. Poll: apply `PollUpdates` (history) with `ApplyPollVotes(poll, NormalizePollVotes(updates, ownJID))` (§13.8).
+8. No `Message`, no stub type (0 counts as none) and no `FinalLiveLocation` → `type "unavailable"`, `unavailable {reason:"missing_content"}`, text `Mensagem sem conteúdo disponível`.
+9. `FinalLiveLocation` present → `type "location"`, text `Localização em tempo real encerrada`, location with only the present coordinates.
+10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Mensagens temporárias desativadas` when the duration is 0, else `Configuração de mensagens temporárias alterada`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contato bloqueado` / `Contato desbloqueado` / `Configuração de bloqueio alterada`.
+11. `Reactions` (history) → `reactions` via §13.11, dropping entries without a sender id.
+12. `UserReceipt` (history) → `receipts` via §13.11.
+13. Reply: `ctx := MessageContext(content)`; when `ctx.StanzaID` is non-empty: `replyTo = {id: StanzaID, senderId: Participant (omitted when empty), …ContentFields(NormalizeContent(QuotedMessage), messageID = "")}` (no `downloadPath` for quotes).
+14. `mentions` = `ctx.MentionedJID` when non-empty.
+
+`NormalizeWithThumbnails(…)` (TS `normalizeWhatsappMessageWithThumbnails`, used **only for webhook payloads**) additionally sets, when the thumbnail validates (§13.10): `media.thumbnail` from `InteractiveContent(content)`, `replyTo.media.thumbnail` from the quoted message, and `groupInvite.thumbnail` from the invite's `JPEGThumbnail`.
+
+`IsIgnoredChatMessage(info)`: stub types `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED`, `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE`. `RevokedMessageKey(info)`: stub `REVOKE` → the key with `id = params[0]` when non-empty.
+
+### 13.5 Content fields (`ContentFields(sessionID, messageID, m)`)
+
+Port `normalizeMessageContentFields`. First, interactive: if `NormalizeInteractive(m)` returns details, recurse on `InteractiveContent(m)` and return `{…inner, interactive: details, text: details.text ?? inner.text}`. Otherwise start from `{type:"unknown"}` and take the **first** matching branch:
+
+| # | Condition | Result |
+|---|---|---|
+| 1 | `ButtonsResponseMessage` or `ListResponseMessage` present | `type "text"`, `text = buttons.SelectedDisplayText ?? list.Title ?? ""`, `selection {kind: "button"\|"list", id: SelectedButtonID ?? SingleSelectReply.SelectedRowID ?? null}` |
+| 2 | poll creation v1, v2 or v3 present | `type "poll"`, `text = poll.name`, `poll` (§13.8) |
+| 3 | `AlbumMessage` | `type "album"`, `album {expectedImageCount, expectedVideoCount}` (absent → 0), text `Álbum de mídia` |
+| 4 | `GroupInviteMessage` | `type "group_invite"`, `text = Caption ?? "Convite para grupo"`, `groupInvite {groupJid: GroupJID ?? null, name: GroupName ?? "Grupo do WhatsApp", expiresAt: InviteExpiration (seconds) ?? null, url: "https://chat.whatsapp.com/<code>" only when the code matches ^[A-Za-z0-9_-]+$, else null, thumbnail: null}` |
+| 5 | `PlaceholderMessage.Type == MASK_LINKED_DEVICES` | `type "unavailable"`, `unavailable {reason:"linked_device"}`, text `Mensagem indisponível neste dispositivo vinculado` |
+| 6 | `TemplateButtonReplyMessage` | `type "text"`, `text = SelectedDisplayText ?? ""`, `templateReply {selectedId: SelectedID ?? null, selectedIndex: SelectedIndex when present, else null}` |
+| 7 | `Conversation` present (even `""`) or `ExtendedTextMessage` present | `type "text"`, `text = Conversation ?? ExtendedTextMessage.Text ?? ""` |
+| 8 | image, video, audio, document or sticker (first present, in that order) | `type` = that kind; `media {mimeType (when non-empty), size = FileLength (when present), fileName (documents only), duration = Seconds (video/audio only, when present), voice = PTT ?? false (audio only), downloadPath (when messageID != "")}`; `text = Caption` when present (image, video, document) |
+| 9 | `LocationMessage` or `LiveLocationMessage` | `type "location"`, `location {latitude, longitude (each only when present), name, address, url (location only, each only when non-empty)}` |
+| 10 | `ContactMessage` or `ContactsArrayMessage` | `type "contact"`, `contacts = [NormalizeVcardContact(c)…]` (§13.9) |
+| 11 | `ReactionMessage` | `type "reaction"`, `reaction {messageId: Key.ID ?? null, emoji: Text ?? ""}` |
+
+`downloadPath` = `/api/v1/session/<jsutil.EncodeURIComponent(sessionID)>/message/<jsutil.EncodeURIComponent(messageID)>/media/base64` (TS `encodeURIComponent`: use `jsutil.EncodeURIComponent`, §13.1; `url.PathEscape` leaves characters such as `:` and `@` unescaped that JS escapes).
+
+### 13.6 Message reference
+
+`NormalizeReference(key Key) (MessageReference, error)` (TS `normalizeMessageReference`): `phone, lid, err := jidutil.ContactIdentifiers(jidutil.MessageContactIdentifiers(key)...)`; `id = key.ID` (null when empty), `chatId = key.RemoteJID` (null when empty), `remoteJid = phone + "@s.whatsapp.net"` or null, `lid` or null, `fromMe`. Groups therefore always have `remoteJid: null, lid: null`. The docs promise these semantics to webhook consumers (`webhook-payloads.ts`): never derive a phone from a LID.
+
+### 13.7 Interactive messages (`NormalizeInteractive`)
+
+Port `normalizeInteractiveMessage` exactly. Inputs: hydrated template, interactive message (template or plain), `ButtonsMessage`, `ListMessage`; none → nil.
+
+- Buttons, in this order: legacy `ButtonsMessage.Buttons` (`kind: reply` when `ButtonText` is present else `unsupported`, `text: ButtonText.DisplayText ?? "Ação não suportada"`, `id: ButtonID ?? null`, `url: null`); hydrated buttons (`UrlButton` → `url` kind when the URL is safe, else `unsupported`, text default `Abrir link`; `QuickReplyButton` → `reply` with its `ID`; `CallButton` → `unsupported`, text default `Ligar`); native flow buttons (parse `ButtonParamsJSON`; malformed JSON → `{kind:"unsupported", text:"Ação não suportada", id:null, url:null}`).
+- Native flow `review_and_pay`: validate the payment params (all of: `reference_id` trimmed non-empty; `currency` `^[A-Z]{3}$`; `total_amount {value: integer ≥ 0, offset: integer > 0}`; `order.items[] {name: trimmed non-empty, quantity: integer > 0}`; `payment_settings[] {type, pix_dynamic_code?: {code: trimmed non-empty}}`). The first valid one with a `pix_dynamic_code` setting becomes `payment {referenceId, currency, totalAmount, items, pixCode}` (trimmed values, as zod's `.trim()` outputs); any other → an unsupported button.
+- Other native flow buttons: params must have a string `display_text`, optional string `id` and `url` (else unsupported). `cta_url` with a safe URL → `url` kind; `quick_reply` → `reply`; anything else → `unsupported`.
+- Safe URL (zod `z.url({protocol:/^https?$/})`): parses, scheme `http`/`https`, non-empty host. Keep the **original** string.
+- `text = hydratedContentText ?? interactive.body.text ?? buttons.contentText ?? list.description` (may be absent); `title = hydratedTitleText ?? interactive.header.title ?? buttons.text ?? list.title ?? null`; `footer = hydratedFooterText ?? interactive.footer.text ?? buttons.footerText ?? list.footerText ?? null`.
+- Return nil when there is no text, title, footer, payment, button, list section or header media (image/video/document).
+- `list` (when a `ListMessage` exists): `{buttonText: ButtonText ?? "Ver opções", sections:[{title ?? null, rows:[{id: RowID ?? null, title ?? "", description ?? null}]}]}`.
+
+### 13.8 Polls
+
+- `NormalizePoll(m)`: first present of `PollCreationMessage`, `V2`, `V3` → `{name ?? "", selectableOptionsCount ?? 0, options:[{name: OptionName ?? "", hash: base64std(sha256(OptionName)), votes:0}], votes:[]}`.
+- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null.
+- `ApplyPollVotes(poll, votes)`: one current vote per voter, **keeping first-seen order** (JS `Map` semantics: an update keeps the voter's position, a new voter is appended); skip an update when the previous vote has a timestamp and the new one has none or is older (compare ISO strings); empty selections are kept (they mean "vote removed"); recompute each option's `votes` as the number of current votes whose `selectedOptions` contain the option `hash`.
+- Live votes come from `cli.DecryptPollVote` (§12.9) and are wrapped as `waWeb.PollUpdate{PollUpdateMessageKey: <vote message key>, Vote: <decrypted>, SenderTimestampMS: <pollUpdateMessage.SenderTimestampMS>}` so the same functions apply.
+
+### 13.9 vCards
+
+Port `lib/vcard.ts` line by line (`contactText`, `unescapeVcard`, `splitVcard` with quote and backslash handling, `parseVcard`, `normalizeVcardContact`, `createVcard`). Key rules: unfold lines (`\r\n?` → `\n`, then remove `\n` followed by space or tab); first line `BEGIN:VCARD` and last `END:VCARD` (case-insensitive) or `parsed: null`; nested `BEGIN`/`END` or any `ENCODING=` parameter → `parsed: null`; only `FN`, `N`, `TEL`, `EMAIL`, `ORG` are read (group prefixes like `item1.TEL` allowed); `TEL` parameters without `=` count as `TYPE`; `TYPE` values split on `,`, trimmed, upper-cased, de-duplicated in first-seen order; `WAID` kept only when all digits; `tel:`/`mailto:` prefixes removed; `name ??= structured name from N` (prefix given additional family suffix). `name` of the contact = `contactText(displayName) ?? parsed.name ?? null`. `createVcard` (used when **sending** a contact, §15) must produce byte-identical output to TS, including the `TEL;type=CELL;type=VOICE;waid=<n>:+<n>` line and the 400 errors `Contact must have a phone-number WhatsApp JID` and `Contact URL must not contain line breaks`. The examples in `webhook-payloads.ts` are good test cases.
+
+### 13.10 Thumbnails, link previews and link detection
+
+- **`ExtractChatThumbnail(b []byte) *Thumbnail`** (TS `extractChatThumbnail`): reject empty input or more than 262,144 bytes; acquire the media-processing semaphore **without waiting** (full → return nil); `image.DecodeConfig` must report `jpeg` with width and height > 0 and width × height ≤ 16,777,216; then fully decode with `image/jpeg` (catches truncated files); return `{mimeType:"image/jpeg", base64: base64std(original bytes), width, height}`. Any failure returns nil and never fails ingestion. (Baileys sometimes delivered base64 strings or serialized Buffers; whatsmeow always gives bytes, so only the bytes branch is needed.)
+- **`ExtractMessageThumbnail(m)`**: first present of image, video, document, sticker, location, live location; only image, video, document, location and live location carry `JPEGThumbnail` (a sticker yields nil, as in TS).
+- **`ExtractReplyThumbnail(m)`**: `ExtractMessageThumbnail(InteractiveContent(NormalizeContent(MessageContext(m).QuotedMessage)))`.
+- **`ExtractLinkPreview(m)`** (TS `extractChatLinkPreview`, uses only metadata WhatsApp attached, never fetches): `ext := NormalizeContent(m).ExtendedTextMessage`; `matched = trim(MatchedText)` must be non-empty and contained in `Text`; parse it as a URL: scheme `http`/`https`, no user info, non-empty host; `title = truncateUTF16(trim(Title), 512)` or null; `description = truncateUTF16(trim(Description), 2048)` or null; `thumbnail = ExtractChatThumbnail(JPEGThumbnail)`; all three empty → nil. `url` is the WHATWG `href`: lower-case scheme and host, and path `/` when empty.
+- **`HasWhatsAppLink(text)`**: port `parseWhatsAppText` from `shared/whatsapp-format.ts` (the frontend uses the same file, so both sides must agree) and return whether any `link` part exists at any depth. Code spans (```` ``` ```` and `` ` ``) hide links; bold/italic/strike recurse. Use the Unicode whitespace class from §13.1 in place of `\s`, keep the alternation order (Go RE2 is leftmost-first like JS for non-POSIX regexps), port `linkText` (trailing punctuation and unbalanced closing brackets are trimmed) and require a parseable URL without user info. Add the frontend's test cases for this file to the Go table test.
+
+### 13.11 Update, reaction and receipt payloads
+
+Used for webhooks (§17.6), ported from the TS functions of the same names:
+
+- `NormalizeMessageUpdates(items, ownJID)` → `{messages:[{…reference, status?, pollVotes?, location?}]}`; `location` only for a final live location: `{latitude: <value or null>, longitude: <value or null>}`.
+- `NormalizeMessageReactions(items, ownJID)` → `{reactions:[{…reference of the target, sender:{id: reaction.key.fromMe ? ownJID : (participant ?? remoteJid) ?? null, fromMe}, emoji: text ?? "", timestamp: ISO of SenderTimestampMS/1000 or null}]}`.
+- `NormalizeMessageReceipts(items)` → `{receipts:[{…reference, recipientId, deliveredAt, readAt, playedAt}]}`; each time is ISO when > 0, else null.
+
+A reference conflict on one item drops that item and logs warn `Dropped webhook item with conflicting identifiers`; the rest of the batch is still forwarded.
+
+### 13.12 Stored content and `webhookMessage`
+
+**`wa_messages.content`** (written by the chat store, §14.2, TS `storeChatMessage`) is `Normalize(…)` (without webhook thumbnails) plus:
+
+| Key | Value |
+|---|---|
+| `reactionVersions` | only when `reactions` exist: `{<senderJid>: <timestamp or null>}` |
+| `linkPreview` | `ExtractLinkPreview(Info.Message)` or `null` (always present) |
+| `location` | `{…location, thumbnail: ExtractMessageThumbnail(InteractiveContent(m)) or null}` or `null` (always present) |
+| `replyTo` | when present: `{…replyTo, fromMe: <bool or null>, media: {…replyTo.media, thumbnail: ExtractReplyThumbnail(m) or null}}` (`media` only when the quote has media). `fromMe` is `true` when the normalized quoted sender equals the normalized own JID, `false` when it equals one of the message key identifiers, else `null`. |
+| `liveReceived` | `source == "live" && !fromMe` |
+| `groupInvite.thumbnail` | the invite thumbnail (TS sets it before storing) |
+
+Model it as a Go struct `chat.StoredContent` (embedding `normalize.NormalizedMessage` plus the extra fields) and decode it tolerantly (unknown keys ignored, wrong types treated as absent, as TS's `typeof` checks do).
+
+**`WebhookMessage(n, ref)`** (TS `webhookMessage`): the normalized message (with webhook thumbnails) where `id = ref.ID or null`, plus `messageId = ref.MessageID or n.id`, plus `conversationId = ref.ConversationID or null`. `ref == nil` when nothing was stored (status broadcasts, protocol envelopes, reactions, ignored stubs).
+
+### 13.13 Tests
+
+- **Golden fixtures** in `internal/wa/normalize/testdata/`: one JSON file per case with the input envelope (protojson of `WebMessageInfo` plus the alt fields) and the expected normalized output. Cover at least: text, extended text with link preview, reply with quoted image, image with caption and thumbnail, voice note, document with file name, sticker, location, live location, final live location, contact, contacts array (including the `FN:undefined` example), reaction, poll creation v3 with history votes, buttons response, list response, template button reply, hydrated template with URL/quick-reply/call buttons, native flow with `cta_url`, `quick_reply`, malformed JSON and `review_and_pay` (valid and invalid), list message, album, group invite (valid and invalid code), placeholder (linked device), disappearing-mode stub (0 and 86400), block stub, revoke stub, missing content, ephemeral- and view-once-wrapped media, DSM-unwrapped outbound message, a group message (null `remoteJid`/`lid`), and a LID-addressed DM with a phone alt.
+- Generate the expected outputs **from TS** where possible: a small Bun script in `tools/ts-golden/` (how to run it: §26.5) that feeds the same inputs (protobuf bytes decoded with Baileys' `proto.WebMessageInfo.decode`) through `normalizeWhatsappMessage` and writes JSON. Commit the outputs; the Go test compares decoded JSON with `cmp.Diff`. This is the strongest parity check in the project; do it in M5 (§27).
+- Unit tests for `NormalizeContent` (5-level limit), `ApplyPollVotes` ordering and timestamp rules, `parseVcard` edge cases, `ExtractChatThumbnail` (non-JPEG, truncated JPEG, oversized, pixel limit) and `HasWhatsAppLink`.
+---
+
+## 14. Chat domain
+
+Reference: `lib/chat-store.ts`, `lib/chat-identity.ts`, `lib/chat-dto.ts`, `lib/chat-contract.ts`, `lib/chat-cursor.ts`, `lib/chat-contact-enrichment.ts`, `lib/chat-retention.ts`, `lib/session-deletion.ts`, `modules/{conversations,conversation-messages,contacts,conversation-labels,quick-messages,chat-library,whatsapp-messages,sessions}/*`, and the frontend contract `src/lib/chat/schemas.ts`.
+
+`internal/chat` owns everything stored about conversations: ingestion rules (called by the engine through `wa.MessageSink`), the REST read and write endpoints of the chat UI, DTOs and cursors. `internal/sessions` owns session CRUD and data cleanup (§14.10).
+
+### 14.1 Identity rules (`chat/identity.go`)
+
+A private contact can be known by a phone JID (`…@s.whatsapp.net`), a LID (`…@lid`), or both. Port `lib/chat-identity.ts` exactly:
+
+- `conversationIdentityWhere(jid)`: normalize; when the JID is private, a conversation matches if its own `jid` equals it **or** its contact has `jid` equal, `phone_number` equal to the phone, or `lid` equal to the LID. Write it once as SQL (a `LEFT JOIN wa_contacts` with those predicates) and reuse it in every query that TS builds with this helper (`updateChatMessage`, `storeChatReaction`, `deleteChatMessages`, `findLegacyMessage`, presence typing, message filters).
+- **`ensureContact(tx, sessionID, jid, fields, aliases)`** (TS `ensureChatContact`), always called under the session lock:
+  1. `identifiers = ContactIdentifiers(jid, aliases…)` (409 conflict propagates).
+  2. Load candidates: contacts of the session whose `jid` is in `{normalized jid} ∪ {private aliases}`, or whose `phone_number`/`lid` equal the identifiers; order by `created_at, id`.
+  3. `combined = ContactIdentifiers(all those JIDs plus every candidate's jid/phone/lid)` (conflict → 409).
+  4. No candidate → insert `{jid, phone_number, lid (combined), fields…}`; `changed = true`.
+  5. Load **non-group** conversations whose `contact_id` is a candidate or whose `jid` is any candidate JID. More than one → 409 conflict (two histories would have to be merged; TS refuses and preserves both).
+  6. `existing` = the candidate linked to that conversation, else the oldest candidate; the others are `redundant`. Merge into `existing`, field by field exactly as TS (`isSaved` OR of all; `email`, `annotations`, `localName` from the first saved redundant; `name`, `pushName` from the first redundant that has one; `avatarUrl` from the first that has one, with `avatarCheckedAt` reset to NULL when `fields.avatarUrl` changes it), then apply `fields` and `combined`.
+  7. Redundant contacts: move their conversations to `existing` (`revision + 1`), then delete them.
+  8. `changed` = redundant contacts existed or any merged value differs; if changed, bump `revision` on `existing` and on all its conversations.
+- `CONTACT_IDENTITY_CONFLICT` is an `*apperr.Error` with status 409 and code `CONTACT_IDENTITY_CONFLICT`. Batch callers (`StoreContacts`, history) count it as a conflict and continue.
+
+### 14.2 Chat-store writes (`chat/store.go`)
+
+Every function below runs in **one transaction holding the session lock** (`db.LockXact(ctx, tx, sessionID)`, §7.4), publishes `ChatChange`s **after** commit, and never does network or storage I/O inside the transaction (thumbnail validation happens before the transaction starts). Port each from `lib/chat-store.ts`:
+
+**`StoreMessage(ctx, sessionID, env, source, ownJID, clientRequestID)`** (TS `storeChatMessage`), returns the stored row reference or nil:
+
+1. Skip (nil) without a key id or remote JID, for ignored stubs (§13.4), for status broadcasts.
+2. A `REVOKE` stub → `UpdateMessage(revoked key, deleted)`; return nil.
+3. `content = InteractiveContent(message)`. A `protocolMessage` with a key id: type 0 (`REVOKE`) → `UpdateMessage(key with remoteJid defaulted to the envelope's, deleted)`; type 14 (`MESSAGE_EDIT`) with `editedMessage` → `UpdateMessage(key, {message: editedMessage})`; return nil in every protocol case.
+4. Normalize; before the transaction compute the invite thumbnail, link preview, location thumbnail, media thumbnail and reply thumbnail (§13.10), and `replyFromMe` (§13.12).
+5. A reaction (`reactionMessage` with a key id) → `StoreReaction(target = {reaction key, remoteJid = envelope remoteJid}, {senderJid: sender.id or jid, fromMe, emoji, timestamp})`; return nil.
+6. Transaction:
+   - Private chats: `ensureContact(jid, pushName when inbound and non-empty, aliases = MessageContactIdentifiers(key))`. `canonicalJID = contact.jid` (or the chat JID for groups).
+   - `source == history` and a deletion receipt exists for any of the contact's JIDs: drop the message (return nil) unless the conversation exists again **and** the message timestamp is newer than the receipt's `history_before` (resurrection protection).
+   - Upsert the conversation by `(session_id, jid = canonicalJID)`: create with `is_group = !private`, `contact_id`; update `contact_id` when known.
+   - Existing message with the same `(session, conversation, message_id)`: if a `clientRequestID` is given and differs, set it (`revision + 1`, conversation `revision + 1`, changed); otherwise unchanged (report `contactChanged`).
+   - Insert the message: `from_me`, `sender_jid`, `sender_name`, `type` (`reaction` stored as `unknown`), `text`, `has_link = linkPreview != nil || HasWhatsAppLink(text)`, `status` = the proto status (nullable), `sent_at` = timestamp, `order_at = sent_at ?? now`, `raw_content` (§12.8), `content` (§13.12), `client_request_id`.
+   - Media kinds with normalized media: insert `wa_message_media` with `kind = type`, MIME, file name, `size`/`duration` only when finite, ≥ 0 and ≤ 2^53−1, `voice`, `width`/`height` only when integers in 1..2^31−1 (image, video, sticker), and the validated thumbnail columns.
+   - Conversation: when the new message is newer (`order_at` greater, or equal with a greater `id`) set `last_message_id`, `last_activity_at`; for `source == live`, inbound, non-group: `unread_count + 1`; `revision + 1`.
+7. After commit: changed and non-group → publish `{ConversationID, ContactID, MessageID, Source}`; else if only the contact changed → publish `{ConversationID, ContactID}`.
+
+**`UpdateMessage(ctx, sessionID, key, update, ownJID)`** (TS `updateChatMessage`), `update` = `{Status *int, Deleted bool, Message *waE2E.Message (edit), MessageNil bool, PollUpdates []*waWeb.PollUpdate, FinalLiveLocation *waE2E.LiveLocationMessage}`:
+
+- Find the message by `message_id = key.id` and `conversationIdentityWhere(key.remoteJid)`; none → no-op.
+- `status = max(stored, new)` (nil-aware). `deleted = Deleted || MessageNil`. Edit → normalize `{key, message}` and its link preview (computed before the transaction). Poll updates apply only when the stored content has a poll and the message is not deleted. A final live location applies only when not deleted.
+- Nothing changed → no-op. Otherwise update in one statement: deleted → `deleted_at = now, text = NULL, has_link = false, content = {}, raw_content = {"v":1,"key":…}`; edit (not deleted, not previously deleted) → `text`, `has_link`, `content = {…edited, replyTo: edited.replyTo ?? previous.replyTo ?? null, location: {…, thumbnail} or null, linkPreview, reactions/reactionVersions/liveReceived from the previous content}`, `edited_at = now`, `raw_content` with the edited message; poll or final location (neither deleted nor edited) → merge into the previous content (final location also sets `type = location`, `text = Localização em tempo real encerrada`, `has_link = false`, `location.thumbnail = null`); always `revision + 1` and conversation `revision + 1`.
+- Publish `{ConversationID, MessageID, Source: update}`.
+
+**`StoreReaction(ctx, sessionID, target, r)`** (TS `storeChatReaction`): find the target as above; missing or deleted → no-op. Ignore the update when the stored `reactionVersions[sender]` is a string and the new timestamp is not newer (ISO string comparison). Replace the sender's previous reaction; keep it only when `emoji != ""`; set `reactionVersions[sender] = timestamp`; bump revisions; publish `{ConversationID, MessageID, Source: update}`.
+
+**`DeleteChatMessages(ctx, sessionID, jid)`** (TS `deleteChatMessages`, WhatsApp "clear chat"): conversation by identity; tombstone every non-deleted message (`deleted_at = now, text = NULL, raw_content = {}, content = {}, revision + 1`); `unread_count = 0`, `revision + 1`; publish one message change per tombstoned message (non-group only).
+
+**`StoreContacts(ctx, sessionID, contacts)`** (TS `storeContacts`): per contact with a private id: `ensureContact(jid, {name if given, pushName = notify if given, avatarUrl: null when imgUrl == "removed", unchanged for "changed"}, aliases = [lid, phoneNumber])` in its own transaction; conflicts are counted; publish the contact; then in a second transaction bump `revision` on its conversations and publish each non-group conversation. Returns `{processed, conflicts}`.
+
+**`StoreChatSummaries(ctx, sessionID, chats)`** (TS `storeChatSummaries`): per private chat id: `ensureContact(jid, {name} when given)`; when a deletion receipt exists for any of the contact's JIDs and the conversation does not exist, skip; otherwise upsert the conversation (`contact_id`, `revision + 1` on update); publish `{ConversationID, ContactID}`.
+
+**`EnrichContactPhones(ctx, sessionID, lookup, lids)`** (TS `enrichContactPhones`): page through contacts with `phone_number IS NULL` and a LID (restricted to `lids` when given), 100 at a time by `id`; for each, `pn = lookup(lid)`; a valid phone → conditional update `WHERE id = … AND lid = … AND phone_number IS NULL` (a unique violation means another contact owns the phone: log and skip, never merge here); on success bump revisions and publish the contact and its conversations. Errors per contact are logged (`Post-sync contact phone enrichment failed`) and do not stop the loop.
+
+**`FindRawMessage(ctx, sessionID, waID, chatJID)`** (TS `findLegacyMessage` + `rawContent`): up to two matches by `message_id` (and by conversation identity when `chatJID` is given); two → 409 `AMBIGUOUS_MESSAGE_ID` "AMBIGUOUS_MESSAGE_ID: specify the conversation"; returns the decoded envelope and the row ids.
+
+### 14.3 Ordering, unread counts and read state
+
+- Message order everywhere is `(order_at, id)`. `order_at` = WhatsApp timestamp, or insertion time when missing. UUIDv7 ids make ties stable.
+- **Unread** counts only messages with `from_me = false` and `content->>'liveReceived' = 'true'` (history imports never count as unread).
+- `ReadConversation(conversationID, messageRecordID)` (TS `readConversation`): 404 `Message not found` when the conversation (non-group) or message is missing; ignore when the message is not after the current `(last_read_order_at, last_read_message_id)`; otherwise recount unread messages after it and set `last_read_message_id`, `last_read_order_at`, `unread_count`, `revision + 1`.
+- `SetReadState(conversationID, read)` (TS `setConversationReadState`): needs the latest message (404 `Message not found`); `read` → unread 0 and last-read = latest; `!read` → `unread_count = max(1, current)` and last-read NULL.
+- Neither sends read receipts to WhatsApp (TS did not).
+
+### 14.4 Conversation deletion receipts
+
+`DELETE …/conversations/{id}` (TS `deleteConversation`):
+
+1. Transaction holding `media:<session>:<conversation>` (§16.4) **then** the session lock (lock ordering, §7.4).
+2. An existing receipt for the conversation → return it (idempotent).
+3. Missing non-group conversation → 404 `Conversation not found`.
+4. `storages` = distinct non-null `wa_message_media.storage` values plus the configured storage name (`local` for `fs`, `s3`), even when persistence is off.
+5. Insert `wa_conversation_deletions {conversation_id, session_id, jid, deleted_at = now, history_before = max(last_activity_at, now), storages, files_deleted_at = now when storages is empty}`; delete the conversation (cascades messages, media rows, label links).
+6. Publish `{DeletedConversation: {ConversationID, DeletedAt}}`; run the conversation media cleanup once inline (§16.7); respond `{conversationId, mediaCleanup: "complete"|"pending"}`.
+
+History sync and chat summaries consult these receipts (§14.2). They are deleted with the session.
+
+### 14.5 DTOs (`chat/dto.go`)
+
+Port `lib/chat-dto.ts` against `lib/chat-contract.ts`. Rules:
+
+- Go structs with fields in the zod schema order (makes golden files readable; order is still not contractual). Nullable fields are pointers **without** `omitempty`; optional fields use `omitempty`.
+- `ContactDTO`: row fields plus `displayName = localName || name || pushName || phoneNumber || jid` (first non-empty) and ISO timestamps.
+- `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`.
+- `MessageDTO`: deleted messages expose `text: null`, `hasLink: false`, `media: null`, `replyTo: null`, `location: null`, every content object `null`, and empty `contacts`, `mentions`, `reactions`. Otherwise the content objects come from `content` (§13.12) with `?? null` defaults; `sender = {jid: sender_jid, name: sender_name}`; `status` from the integer via §13.4's table or null; `replyTo = {messageRecordId: null, messageId: reply.id, senderJid: reply.senderId ?? null, fromMe: reply.fromMe ?? null, type (reaction → unknown, missing → unknown), text ?? null, contacts (only for contact replies, else []), media: {mimeType, fileName, thumbnail} or null}`; `contacts` only for `type == contact`.
+- `ConversationDTO` (non-group only): `labelIds` (label links), contact DTO or null, `displayName = contact.displayName ?? jid`, `avatarUrl = contact.avatarUrl ?? null`, `isGroup: false`, `lastMessage` (the row `last_message_id` with its media, unless the caller asks for no last message), `lastReadMessageRecordId = last_read_message_id`.
+- `LibraryEntryDTO`: `{message, conversation:{id, sessionId, displayName, avatarUrl}}`.
+- Load DTOs in batches (one query for conversations, one for contacts, one for last messages with media, one for label links) instead of TS's per-row queries. The output must be identical.
+- `testdata/contracts/*.json` (§26.4) are written from these DTOs and validated by the frontend zod schemas.
+
+### 14.6 Cursors (`chat/cursor.go`)
+
+Port `lib/chat-cursor.ts`: `encode(scope, id, value *string) = <base64url(JSON {scope,id,value})>.<base64url(HMAC-SHA256(CLIENT_SECRET, data))>` (no padding). `decode(cursor, scope)`: empty → none; more than 4,096 characters, not exactly two dot-separated parts, a bad signature (constant-time compare), invalid JSON, a non-UUID `id`, or a different `scope` → 400 `BAD_REQUEST` "Invalid pagination cursor". The scope is the JSON array TS builds (for example `["messages", sessionId, conversationId]`); build it with `json.Marshal` of a `[]any`. Cursors are opaque and only round-trip through this server, so byte equality with TS is not needed.
+
+### 14.7 Read endpoints
+
+All return `{status:"success", data, …}` exactly as TS. Query schemas: `limit` coerced integer 1–100 (default 50), `cursor`/`before`/`after` ≤ 4,096 characters, `q` ≤ 200 characters (default `""`).
+
+| Endpoint (TS function) | Filter and order | Response extras |
+|---|---|---|
+| list conversations (`listConversations`) | non-group, **with at least one message**, optional `labelId`; `q` matches (case-insensitive `ILIKE`, with `%`, `_`, `\` escaped) the conversation `jid` or the contact's `local_name`, `name`, `push_name`, and (case-sensitive `LIKE`) `phone_number`, `lid`; order `last_activity_at DESC NULLS LAST, id DESC`; keyset on `(last_activity_at, id)` with the NULLS LAST branch exactly as TS; scope `["conversations", sessionId, q, labelId|null]` | `page {hasMore, nextCursor}` |
+| get conversation (`getConversation`) | non-group | 404 `Conversation not found` |
+| list messages (`listMessages` → `listMessagePage`) | conversation must exist; `before` (default, newest first) or `after` (forward), mutually exclusive (400 `before and after are mutually exclusive`); keyset on `(order_at, id)`; the page is returned **ascending** | `page {hasMore, nextCursor}`, `boundaries {first, last}` (cursors of the first and last returned rows) |
+| get message (`getChatMessage`) | non-group | 404 `Message not found` |
+| list media (`listMedia`) | not deleted, non-group, has media of `kind` (`gallery` = image, video, audio, document); `gallery` orders `DESC`, other kinds `ASC` | `count`, `page` |
+| library (`listLibrary`) | not deleted, non-group, optional `conversationId` (must exist); `kind`: `media` (image, video, plus audio when a conversation is given; media row required), `document`, `link` (`has_link`), `all` (links or media types with a media row); order `order_at DESC, id DESC` | `count`, `page` |
+| saved contacts (`listContacts`) | `is_saved`; `q` matches `COALESCE(NULLIF(local_name,''), NULLIF(name,''), NULLIF(push_name,''), phone_number, jid)`, `jid`, `phone_number` or `lid` with `ILIKE`; order by that expression then `id`; keyset `(expr, id) > (value, id)` | `page` |
+| API messages (`getMessages`, `GET /api/v1/session/{id}/messages`) | filters `conversationId`, `phoneNumber` (`^\d{1,15}$`), `lid` (`^\d+@lid$`), `jid` (`^\d+@(s\.whatsapp\.net|lid)$`), each applied with `conversationIdentityWhere` (AND); non-group; same paging as list messages | same as list messages |
+| API message by WhatsApp id (`getMessageById`) | at least one filter (400 `At least one conversation filter is required`) | `{status, data: MessageDTO}`; 404 `Message not found` |
+
+Write these as hand-written SQL in `chat/queries.go` with a test per branch (the dynamic keyset/filter combinations do not fit sqlc well, §7.1). Index usage: check `EXPLAIN` for the conversation list and message pages with 100k messages in a test database; each must use the indexes in §7.2.
+
+### 14.8 Writes from the chat UI
+
+| Endpoint (TS) | Rules |
+|---|---|
+| create conversation (`createConversation`) | body is exactly one of `{contactId: uuid}` (strict) or `{phoneNumber}` (cleaned like `SaveContactSchema`). Under the session lock: load the contact or `ensureContact(<phone>@s.whatsapp.net)`; non-private → 404 `Contact not found`; an existing conversation by identity → `created: false`; else insert. Publish; respond **201** when created, **200** otherwise, body `{status, data: ConversationDTO}`. |
+| read (`readConversation`), read-state (`setConversationReadState`) | §14.3; respond the conversation DTO. |
+| delete conversation | §14.4. |
+| conversation labels (`setConversationLabels`) | strict `{labelIds: uuid[] ≤ 100, unique ("Etiquetas repetidas")}`; 404 `Conversa não encontrada`; every id must belong to the session (404 `Etiqueta não encontrada nesta sessão`); replace links; bump revision; respond the conversation DTO. |
+| labels CRUD | `name` trimmed 1–60, `description` trimmed ≤ 500, `color` `^#[0-9a-fA-F]{6}$` lower-cased; order `name, id`; update/delete 404 `Etiqueta não encontrada`; delete bumps the revision of linked conversations and publishes them; every change publishes `AppInvalidation{conversation-labels}` with the session owner; delete responds `{status, data:{labelId}}`. Duplicate names fall through to the generic 409 (TS had no special message). |
+| quick messages CRUD | `name` trimmed 1–60; `command` trimmed, lower-cased, 1–40, `^[a-z0-9][a-z0-9_-]*$` ("Use letras sem acentos, números, hífen ou sublinhado, sem /."); `message` 1–4096 and not blank ("Informe a mensagem."); order `name, id`; duplicate command → 409 "Já existe uma mensagem rápida com este comando nesta sessão."; missing → 404 "Mensagem rápida não encontrada"; publishes `AppInvalidation{quick-messages}`; delete responds `{status, data:{quickMessageId}}`. |
+| contacts | `save` (POST): strict `{name trimmed 1–200, email? (trimmed ≤ 254, valid or ""), annotations? (trimmed ≤ 5000), phoneNumber (≤ 40; remove `+`, spaces, `(`, `)`, `-`; then `^[1-9]\d{6,14}$` "Informe o telefone com código do país e DDD")}`; `ensureContact`; already saved → 409 "Este telefone já está salvo nos contatos desta sessão"; set `is_saved`, `local_name`, `email` (`""` → NULL), `annotations`. `PUT` = `saveExistingContact` (any contact, sets `is_saved`), `PATCH` = `updateContact` (saved only), `DELETE` = unsave (clears `local_name`, `email`, `annotations`); missing → 404 "Contato não encontrado". Every change bumps revisions and publishes the contact and its non-group conversations. |
+| contact avatar refresh (`refreshContactAvatar`) | de-duplicate concurrent refreshes per `(session, contact)` with `golang.org/x/sync/singleflight` (§5); the contact must have a non-group conversation with messages (404 "Contato com conversa não encontrado"); `avatar_checked_at` younger than 1 hour → return as is; the session must be enabled and connected (409 codes); fetch via `GetProfilePictureInfo` for `<phone>@s.whatsapp.net` or the stored JID; failure → 503 `PROFILE_PICTURE_UNAVAILABLE` "Não foi possível atualizar a foto de perfil"; store `avatar_url` and `avatar_checked_at` after re-checking the contact under the lock. |
+
+Sending, editing and deleting messages from the chat UI are in §15.
+
+### 14.9 Realtime glue
+
+Every write above calls `events.PublishChat(ChatChange{…})` after commit with the same fields TS passes to `publishChatChange`, and `PublishApp` where TS calls `publishAppInvalidation`. Keep a grep checklist in the PR (§10).
+
+### 14.10 Sessions: lifecycle and data cleanup (`internal/sessions`)
+
+Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updateSession`, `archiveSession`, `unArchiveSession`, `removeSession`, `connectSession`, `logoutSession`), `lib/session-deletion.ts`.
+
+**Public session DTO** (TS `publicSession`, an explicit allow-list): `{id, status (null when unknown), disconnectedAt, connectedAt, jid, enabled, userId, profilePictureUrl, displayName, archived, config: {syncFullHistory, markOnlineOnConnect, ignoreGroups, clientConnectionName, rejectCalls, messageOnCall, signatureEnabled, signatureName} | null}`. Never add `device_jid`.
+
+**Validation** (`modules/sessions/schema.ts`): create `{enabled? (default true), displayName? (≤ 100), config: {signatureEnabled (default false), signatureName (trimmed ≤ 100, single line "Use uma única linha para a assinatura", default ""), messageOnCall? (≤ 4096), rejectCalls, ignoreGroups, syncFullHistory, markOnlineOnConnect (all default false), clientConnectionName (≤ 100, default "ZappaZ")}}` (non-strict); update is **strict** `{enabled?, displayName?, config?: partial}`; list query `archived` `true|false` (default false), `page`, `pageSize` (strings, §8.4).
+
+| Operation | Rules |
+|---|---|
+| list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
+| get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
+| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Informe um nome para ativar a assinatura"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `RATE_LIMITED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
+| update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
+| connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
+| logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
+| archive | 400 when missing; `engine.Unload(Archive)`; `enabled=false, archived=true`; publish; `{status:"success", message:"Session archived: <id>"}` |
+| un-archive | `archived=false` only (stays disabled); publish; `{status:"success", message:"Session un-archived: <id>"}` |
+| remove | 400 when missing; `engine.Unload(Delete)`; `enabled=false, status='close'`; `DeleteSessionData`; publish with `Deleted: true`; log info `Session removed: <id>`; `{status:"success", message:"Session removed: <id>"}` |
+
+**`cleanupSessionData(sessionID, deleteSession bool)`** (TS `session-deletion.ts`), used by `DeleteSessionData` (true) and `ClearSessionMessages` (false, on logout):
+
+1. Transaction (90 s timeout) taking `media-session:<sessionId>` **exclusively**.
+2. Storage names = the configured driver's name, every distinct `wa_message_media.storage`, every receipt's `storages`. For each: unknown name → error; otherwise delete everything under the prefix `<encoded sessionId>/` (§16.2; the trailing slash matters for S3 prefixes). Any storage failure → 503 `STORAGE_UNAVAILABLE` "Não foi possível remover todas as mídias da sessão. Tente novamente." and **nothing** is deleted from the database, so a retry is possible.
+3. Take the session lock.
+4. `deleteSession`: delete `webhook_logs` with that `session_id`, the session row (cascades config, contacts, conversations, messages, media, labels, quick messages, webhooks, send history) and its deletion receipts. The whatsmeow device was already deleted by `engine.Unload(Delete)`.
+5. Otherwise: delete all messages; reset every conversation (`last_message_id`, `last_activity_at`, `last_read_*` NULL, `unread_count 0`, `revision + 1`); delete receipts; after commit publish `{ConversationID, MessagesPruned: true}` for each conversation.
+
+**Send history** (`modules/send-message-history`): `registerSendMessage` inserts `{session_id, recipient_jid, type}` after every API send and publishes `AppInvalidation{usage}` (errors are only logged). Endpoints: `GET /admin/session/{sessionId}/send-message-history` (admin) and `GET /api/v1/session/{sessionId}/send-message-history` (guards in §19). Query: `startDate`, `endDate` (ISO-8601 strings), `granularity` `day|week|month` (default `day`). Defaults are computed **per request** in UTC: start = 30 days ago at 00:00, end = today at 23:59:59.999 (TS computed them once at process start; §29). Invalid dates → 400 `VALIDATION_ERROR` "Start and end date must be valid ISO 8601 dates"; start after end → 400 `BAD_REQUEST` "Start date must be before end date". Rows with `created_at` between start-of-day(start) and end-of-day(end), newest first, bucketed by the start of the period: `day` → `yyyy-MM-dd`; `week` → `<ISO week number>-<calendar year of that week's Monday>` (Luxon `weekNumber`/`year`, kept for parity); `month` → `<month without padding>-<year>`. Response `{total, data: {<bucket>: [{id, sessionId, recipientJid, type, createdAt, updatedAt}]}}`. All date math in UTC.
+
+### 14.11 Tests
+
+Integration tests against a real PostgreSQL (§26.2) for: identity merge (phone + LID merge, conflict when two conversations exist, field precedence), message insert and duplicate with a new `clientRequestId`, edit, revoke, reaction ordering, poll update, final live location, clear chat, history resurrection protection, unread counting and read state, conversation deletion idempotency and storages, each list endpoint's paging (forward, backward, boundaries, invalid and foreign-scope cursors), contact save conflicts, label and quick-message validation messages, session create quota (20) under concurrency, cleanup failure keeping the rows.
+## 15. Sending messages
+
+References: TS `services/whatsapp.ts` (`send*Message`, `editTextMessage`, `deleteMessageForEveryone`), `lib/whatsapp-session.ts` (`sendMessage`, `createMediaMessage`, `editTextMessage`, `deleteMessageForEveryOne`, `getRawMessage`, `registerSendMessage`), `lib/message-signature.ts`, `lib/outbound-link-preview.ts`, `lib/utils.ts` (`getMimeTypeFrom*`, `getFileName`, `getLocationFromAddress`), `lib/vcard.ts` (`createVcard`), `modules/whatsapp-messages/*`, `modules/conversation-messages/{send-service,voice-audio,schema}.ts`, and Baileys `Utils/messages.js` (`generateWAMessageContent`, `generateWAMessageFromContent`, `prepareWAMessageMedia`). Baileys built the protobuf for TS. In Go **we** build it, so this section spells out the exact message shapes.
+
+### 15.1 The send pipeline
+
+Code lives in `internal/wa/send.go` (methods on `*Conn`, §12.2), `internal/wa/mediaout.go` (outbound media, §15.7), `internal/waapi` (REST handlers for `/api/v1/session/{id}/message/*`), and `internal/chat/send.go` (chat composer routes). MCP send tools (§20) call the same `waapi` service functions.
+
+```go
+type MessageType string // "text" | "image" | "video" | "audio" | "document" | "location" | "contact" (wa_send_message_history.type)
+
+type SendRequest struct {
+    To              types.JID          // already resolved by jidutil.CreateJID + types.ParseJID
+    Content         *waE2E.Message     // built by §15.3, §15.7, §15.9 (without quote context)
+    Type            MessageType
+    QuotedID        string             // WhatsApp message id to quote, "" for none
+    DelayMS         int                // 0..10000
+    Presence        types.ChatPresenceMedia // ChatPresenceMediaText (composing) or ChatPresenceMediaAudio (recording)
+    AutoLinkPreview bool               // text only: run §15.3 auto preview
+    ClientRequestID string             // chat composer only
+}
+type SendResult struct {
+    Env *normalize.Envelope // the stored/forwarded envelope (Baileys "sent message")
+    Ref *chat.StoredRef     // nil when nothing was stored
+}
+func (c *Conn) Send(ctx context.Context, req SendRequest) (*SendResult, error)
+```
+
+`Conn.Send` steps (TS `WhatsappSession.sendMessage`):
+
+1. **Detach from the request.** `ctx = context.WithoutCancel(ctx)` with a timeout of `DelayMS + 120 s`. A client that disconnects mid-send must not leave a message that was sent but not stored. The runtime context still bounds it: if the session is logged out or deleted, the send aborts with 409 `SESSION_NOT_CONNECTED`.
+2. **Delay and typing** (§15.5) when `DelayMS > 0`.
+3. **Auto link preview** (§15.3) when `AutoLinkPreview` and the content is text.
+4. **Quote** (§15.4) when `QuotedID != ""`.
+5. `resp, err := cli.SendMessage(ctx, req.To, msg)`. Error mapping: generation changed, `whatsmeow.ErrNotConnected`, `ErrNotLoggedIn` or `ErrClientIsNil` → 409 `SESSION_NOT_CONNECTED` "Session is disconnected"; anything else → 500 (cause logged with `sessionId`, recipient and type; the body is the generic 500 of §8). TS let Baileys errors become 500 too.
+6. **Envelope** (§12.8, "our own sends"): `Key{RemoteJID: req.To.String(), FromMe: true, ID: resp.ID}`, `Message = msg` (final, with quote and preview), `MessageTimestamp = resp.Timestamp.Unix()`, `Status = PENDING (1)`. For groups and `status@broadcast`, also set `Info.Participant = own phone JID` (Baileys `participant: userJid`). For a LID recipient, resolve `RemoteJIDAlt` with `cli.Store.LIDs.GetPNForLID` (and for a phone recipient, `GetLIDForPN`), like the live pipeline (TS `resolveMessagePhone`); lookup errors are ignored.
+7. **Store**: `ref, err := sink.StoreMessage(ctx, sessionID, env, events.SourceSend, ownJID, req.ClientRequestID)`. An identity conflict is logged (warn) and gives `ref = nil`. Any other error is logged as `Sent message could not be stored` (error) and also gives `ref = nil`: the message **was** sent, so API callers still get success and do not retry into a duplicate (TS returned 500 here; §29). The chat composer turns a missing row into its own 500 (§15.8).
+8. **Forward** `messages.send` with `{message: webhookMessage(normalizeWithThumbnails(env), ref)}` (§13.12, §17.6).
+9. **Send history**: insert `wa_send_message_history{session_id, recipient_jid: req.To.String(), type}` and publish `AppInvalidation{Resource: usage, SessionID, OwnerID}`. Errors are logged as warn `Error registering message.send event, sessionId: <id>` and never fail the send.
+10. Return `{Env: env, Ref: ref}`.
+
+Every path that goes through `Conn.Send` (API sends, chat composer sends, MCP sends, the `messageOnCall` auto-reply of §12.12) stores the message, forwards `messages.send` and counts in send history. **Edits and deletes do not** (§15.6): TS sent them with `client.sendMessage` directly, with Baileys `emitOwnEvents: false`, so they never produced a stored row, a `messages.send` event or a history row. Keep that.
+
+There is no per-session send serialization (TS had none; whatsmeow is safe for concurrent sends). The HTTP rate limiter (§8.6) and the outbound and media semaphores (§16.8, §18) bound the load.
+
+### 15.2 Recipients and request validation (API routes)
+
+All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|video|audio|document|contact|location}` with the `sessionMiddlewares` stack (§19). Bodies are JSON and validated with the zod-like issue format of §8.4. Copy the field rules and pt-BR descriptions (they also feed the OpenAPI document, §21) from `modules/whatsapp-messages/schema.ts`:
+
+| Schema | Fields |
+|---|---|
+| Base (all) | `number` string 1..128 (required); `mentions?` array ≤ 100 of strings ≤ 128; `quoted?` string ≤ 128; `delay?` integer 0..10000 |
+| Text | Base + `signMessage?` bool; `signatureName?` (trim, then 1..100, single line: regex `^[^\r\n]*$`, message `Use uma única linha para a assinatura`); `message` string 1..65536; `linkPreview` bool, default `true` |
+| Image, Document | Base + `source` (MediaSource, §18.4); `fileName?` ≤ 255; `caption?` ≤ 4096 |
+| Video | Image + `gifPlayback` bool, default `false` |
+| Audio | Base + `source`; `caption?` ≤ 4096 (accepted and ignored: `AudioMessage` has no caption); `asVoiceNote` bool, default `false` |
+| Contact | Base + `contact{firstName, lastName, phoneNumber, displayName?, organization?, url?, email?}` (all strings) |
+| Location | Base + `location{degreesLatitude?, degreesLongitude?, name?, address?, url?, comment?}` (numbers / strings) |
+
+These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through the same two steps.
+
+**Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
+
+### 15.3 Text, signature, mentions and link previews
+
+**Signature** (`chat.SignText(text, cfg, signMessage *bool, signatureName *string) (string, error)`, TS `signTextMessage`):
+
+```
+enabled := signMessage ?? cfg.SignatureEnabled          // pointer nil → session default
+if !enabled { return text }
+name := jsutil.Trim(signatureName ?? cfg.SignatureName)   // JS trim(), §13.1
+if name == "" { 400 BAD_REQUEST "Informe um nome para assinar a mensagem" }
+return "*" + name + ":*\n" + text
+```
+
+Only text sends are signed: the API text route and the chat text route. Media captions, edits and the `messageOnCall` reply are never signed (TS).
+
+**Text content** (Baileys always used `extendedTextMessage`, never `conversation`):
+
+```go
+msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
+if len(mentionJIDs) > 0 {
+    msg.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentionJIDs} // []string of JID strings
+}
+```
+
+API text: `AutoLinkPreview = linkPreview` (TS passed `linkPreview: undefined` when true, so `sendMessage` computed the safe preview, and `null` when false). Chat text: always `AutoLinkPreview = true` (TS `linkPreview: undefined`). `messageOnCall`: `true` (it goes through the same `sendMessage`).
+
+**Auto link preview** (`outbound.LinkPreview(ctx, url) *Preview`, TS `outboundLinkPreview`):
+
+1. `url` = the first match of `(?i)https?://[^\s]+` in the text (JS `\s` = the Unicode whitespace class of §13.1). No match → no preview.
+2. GET it through the SSRF client (§18) with a 1 MiB body limit and the usual 15 s deadline. Any error, non-2xx status (redirects are not followed) or a body over 1 MiB → no preview, logged at debug as `Link preview unavailable or destination refused`. **Never fetch images** (no thumbnail, `JPEGThumbnail` stays empty).
+3. Port link-preview-js `parseResponse` (v5.0.1, `build/shared.js`), only the parts used: take the `Content-Type` header up to the first `;`. If it matches `image/`, `audio/`, `video/` or `application/` (case-insensitive) → no preview. If it is missing, `text/*` or anything else → parse as HTML with `golang.org/x/net/html` (body bytes read as UTF-8):
+   - `title` = `content` of the first `<meta property="og:title">`, else of the first `<meta name="og:title">`, else the concatenated text of `<title>` elements that are direct children of `<head>` (cheerio `head > title` `.text()`, untrimmed). Empty strings count as missing for the `||` chain.
+   - `description` = first non-empty `content` of `<meta name="description">`, `<meta name="Description">`, `<meta property="og:description">` (attribute values compared exactly, case-sensitive, like the CSS selectors).
+4. Result: `{MatchedText: url, Title: jsutil.TruncateUTF16(title, 512), Description: jsutil.TruncateUTF16(description, 2048) or unset when missing}` (`jsutil.TruncateUTF16`, §13.1). The title may be the empty string (parity).
+5. Apply to the text message like Baileys: `MatchedText = url`, `Title = title`, `Description = description` (when set), `PreviewType = ExtendedTextMessage_NONE` (0). Do not set `CanonicalURL` (Baileys did not copy `canonical-url` into the message).
+
+### 15.4 Quoting a message
+
+Resolution (TS `getRawMessage`): `env, err := sink.FindRawMessage(ctx, sessionID, req.QuotedID, req.To.String())`.
+- `AMBIGUOUS_MESSAGE_ID` (409) propagates (TS rethrew it).
+- Any other error is logged as warn `Error retrieving message from the database` and the message is sent **without** a quote. Not found → sent without a quote, silently.
+
+Building the context (port of Baileys `generateWAMessageFromContent`, `quoted` branch), in `internal/wa/quote.go`:
+
+1. `participant` = own phone JID when `env.Key.FromMe`; otherwise the first non-empty of `env.Info.Participant`, `env.Key.Participant`, `env.Key.RemoteJID`. Then `jidutil.NormalizedUser(participant)`.
+2. `quoted := normalize.NormalizeContent(env.Info.Message)` (the §13.3 unwrap loop). Pick its **content field**: the single populated field of `waE2E.Message` other than `messageContextInfo` and `senderKeyDistributionMessage` (if several are set, the lowest field number). Build a new `waE2E.Message` holding a `proto.Clone` of only that field, and clear the clone's `contextInfo` field when the content type has one (use `protoreflect` to find a field named `contextInfo`). No content field → send without a quote.
+3. On the outgoing content sub-message (the `ExtendedTextMessage`, `ImageMessage`, …; again found with `protoreflect`), take its existing `ContextInfo` (keeping `MentionedJID`) or a new one, and set `Participant = participant`, `StanzaID = env.Key.ID`, `QuotedMessage = quoted`, and `RemoteJID = env.Key.RemoteJID` **only** when it differs from `req.To.String()`.
+
+API routes: only the **text** route quotes (TS passed `quoted` only for text; media, contact and location ignored it). Chat composer: text and media both quote (§15.8).
+
+### 15.5 Delay and typing
+
+When `DelayMS > 0` (TS order and timings):
+
+1. `cli.SubscribePresence(ctx, to)`
+2. sleep 500 ms
+3. `cli.SendChatPresence(ctx, to, types.ChatPresenceComposing, req.Presence)`: media `ChatPresenceMediaAudio` shows "recording" (API audio sends), otherwise "typing"
+4. sleep `DelayMS`
+5. `cli.SendChatPresence(ctx, to, types.ChatPresencePaused, types.ChatPresenceMediaText)`
+
+Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do not fail the send (a typing indicator must not block a message; TS let them throw, §29). `delay` exists only on API routes and on `messageOnCall` (1000 ms, §12.12).
+
+### 15.6 Editing and deleting
+
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Informe o texto da mensagem`), max 65536 (`Use até 65.536 caracteres`), and not blank after trim (`Informe o texto da mensagem`). Route body limit: 512 KiB.
+
+1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `NOT_FOUND` "Message not found".
+2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
+3. `dto := MessageDTO(row)`; `type != "text"`, `deleted_at != NULL` or `dto.Interactive != nil` → 409 `MESSAGE_NOT_EDITABLE` "Only existing text messages and text replies can be edited".
+4. Session not enabled → 409 `SESSION_NOT_ENABLED` "Session is disabled"; not connected → 409 `SESSION_NOT_CONNECTED` "Session is disconnected".
+5. `row.text == text` → return `dto` unchanged (no WhatsApp call).
+6. `key := {ID: row.message_id, RemoteJID: conversation.jid, FromMe: true}`.
+7. `newContent, err := conn.EditText(ctx, key, text)`:
+   - `FindRawMessage(sessionID, key.ID, key.RemoteJID)`; not found → error.
+   - Build `&waE2E.Message{ExtendedTextMessage: {Text}}` and apply the auto link preview (§15.3). TS left this to Baileys' unrestricted fetcher; Go uses the SSRF-safe one (§29).
+   - `cli.SendMessage(ctx, chatJID, cli.BuildEdit(chatJID, key.ID, newContent))`. whatsmeow wraps it in `editedMessage.message.protocolMessage{type: MESSAGE_EDIT, key, editedMessage, timestampMs}` and sets the `edit="1"` stanza attribute.
+   - Any error (including not found) → 502 `MESSAGE_EDIT_FAILED` "WhatsApp edit could not be confirmed; do not retry automatically" (cause logged).
+8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
+9. Reload the row; missing → 404 "Message not found"; return its DTO.
+
+Routes:
+- Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
+- API: `PATCH /api/v1/session/{sessionId}/message/{messageId}` (WhatsApp id) → `FindLegacyMessage(sessionID, messageId)` (the row-level lookup behind `FindRawMessage`; two matches → 409 `AMBIGUOUS_MESSAGE_ID` "AMBIGUOUS_MESSAGE_ID: specify the conversation"; none → 404 "Message not found"), then the shared rules with its `conversation_id` and record id → 200 `{status:"success", data: MessageDTO}`.
+
+**Delete for everyone, API** (`DELETE /api/v1/session/{sessionId}/message/{messageId}`, TS `deleteMessageForEveryOne(id)`):
+
+1. `env, err := sink.FindRawMessage(ctx, sessionID, messageId, "")`. Not found, ambiguous or any error → warn `Could not delete message <id> because it was not found` → respond 200 `{status:"success", deleted:null}`. (Parity: TS caught every error here.)
+2. `revoke := &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: REVOKE, Key: &waCommon.MessageKey{RemoteJID, FromMe, ID, Participant (only when non-empty)}}}` from the stored key (this also allows a group admin to revoke someone else's message, as TS did). Send it to `RemoteJID`. Any error → the same warn and `deleted:null`.
+3. Success → `sink.UpdateMessage(ctx, sessionID, storedKey, chat.MessageUpdate{Deleted: true}, ownJID)` so the chat shows the tombstone. TS skipped this because of `emitOwnEvents: false`, which left a deleted message visible in its own UI (§29). Update errors are logged, not returned.
+4. Respond 200 `{status:"success", deleted: <SendResponseJSON of the revoke envelope, §15.10>}`.
+
+**Delete for everyone, chat** (`DELETE /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}`, TS `deleteChatMessage`):
+
+1. The conversation must be non-group (404 `NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
+2. Load the message (404 "Message not found"); `!fromMe` → 403 `FORBIDDEN` "Only your own messages can be deleted for everyone"; already deleted → return its DTO.
+3. `key := {ID: messageId, RemoteJID: conversation.jid, FromMe: true}`; send the revoke built from it. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed".
+4. `UpdateMessage(key, Deleted)`; return 200 `{status:"success", data: MessageDTO}`.
+
+### 15.7 Outbound media (API sends from URL or base64)
+
+**Source decoding** (`outbound.DecodeMediaSource(ctx, source, fileName) (data []byte, mimeType string, err error)`, TS `createMediaMessage` + `getMimeTypeFrom*`). The request schema already guaranteed "base64 within the size limit, or a permitted URL" (§18.4).
+
+- **URL** (`validator.isURL` with `require_protocol`, i.e. it starts with `http://` or `https://` and parses): GET through the SSRF client with `maxBytes = MediaMaxFileSizeBytes`.
+  - 404 → 400 `BAD_REQUEST` "Could not fetch file from URL".
+  - Body over the limit → 413 `PAYLOAD_TOO_LARGE` "File exceeds N MiB" (TS logged it and answered the generic 400 below; §29).
+  - Other failures → warn `Error fetching file from URL` (source `getMimeTypeFromUrl`) and 400 "Could not determine mimetype from the provided source".
+  - MIME = the `Content-Type` header via `mime.ParseMediaType`: the lowercased media type, keeping a `codecs` parameter for `audio/*` (`audio/ogg; codecs=opus` is what WhatsApp expects for voice notes). If the header is missing, unparsable or `application/octet-stream`, fall back to sniffing (§16.3). If that also gives `application/octet-stream`, use the file-name extension. Still nothing → 400 "Could not determine mimetype from the provided source". (TS used the raw header and nothing else; §29.)
+- **Base64**: strip the prefix `^data:.*;base64,`; decoded length over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "File exceeds N MiB"; decode with `base64.StdEncoding` (invalid → 400 "Invalid media source, must be a URL or base64 string"). MIME = sniffed type (§16.3) unless it is `application/octet-stream`, then the extension of `fileName` (`mime.TypeByExtension` is OS-dependent: use `mimetype`'s extension table through a small fixed map in `internal/media/mimeext.go`). Nothing found → 400 "Could not determine mimetype from the provided source" (TS threw a plain `Error`, which became a 500).
+- Neither → 400 "Invalid media source, must be a URL or base64 string".
+
+**File name** (TS `getFileName`, with its bug fixed): `name := fileName or "file"`. When `name` contains a `.` after its first character, drop the last extension. Append `"." + ext`, where `ext = strings.TrimPrefix(mimetype.Lookup(mimeType).Extension(), ".")`, or `bin` when the type is unknown or has no extension. So `report.final.pdf` + `application/pdf` → `report.final.pdf`, and `file` + `image/jpeg` → `file.jpg`. TS produced `.jpeg` for `file` (the bug), and used the `mime` npm extensions (`jpeg`, `mpga`); Go uses `mimetype`'s (`jpg`, `mp3`) (§29). Only `DocumentMessage` carries a file name.
+
+**Building the message** (`wa.BuildMedia(ctx, cli, in MediaInput) (*waE2E.Message, error)`, port of Baileys `prepareWAMessageMedia`):
+
+```go
+type MediaInput struct {
+    Kind        string // image | video | audio | document
+    Data        []byte
+    Mimetype    string
+    Caption     string // set only when non-empty; ignored for audio
+    FileName    string // document only
+    GifPlayback bool   // video only
+    PTT         bool   // audio only
+}
+```
+
+1. Run concurrently (`errgroup`):
+   - **Upload**: `up, err := cli.Upload(ctx, in.Data, mediaType)` with `whatsmeow.MediaImage|MediaVideo|MediaAudio|MediaDocument`. Errors → 500 (cause logged as `Media upload failed`).
+   - **Extras**, best effort: failures are logged at warn as `Failed to obtain media metadata` and never fail the send. Skip them when the media-processing semaphore (§16.8) is full.
+     - image → decode (`image/jpeg`, `image/png`, `image/gif`, `golang.org/x/image/webp`); `DecodeConfig` first and skip images over 25,000,000 pixels; resize to **32 px wide**, height `max(1, round(h × 32 / w))`, with `x/image/draw.ApproxBiLinear`; encode JPEG quality 50 → `JPEGThumbnail`; `Width`/`Height` = original dimensions (Baileys + sharp).
+     - video → first frame through ffmpeg (§16.6): `-ss 0 -i <tmpfile> -vf scale=32:-1 -frames:v 1 -f image2 -c:v mjpeg pipe:1` → `JPEGThumbnail` (Baileys `extractVideoThumb`).
+     - audio → `Seconds = floor(duration)` from ffprobe (§16.6) (Baileys used `music-metadata`). No waveform: TS had no `audio-decode`, so Baileys never produced one.
+2. Fill the common fields from `up`: `URL`, `DirectPath`, `MediaKey`, `FileEncSHA256`, `FileSHA256`, `FileLength`, plus `MediaKeyTimestamp = now (unix s)` and `Mimetype`.
+3. Per kind:
+   - `ImageMessage{…common, Caption?, JPEGThumbnail?, Width?, Height?}`
+   - `VideoMessage{…common, Caption?, GifPlayback: proto.Bool(in.GifPlayback), JPEGThumbnail?}`
+   - `AudioMessage{…common, PTT: proto.Bool(in.PTT), Seconds?}`
+   - `DocumentMessage{…common, Caption?, FileName}`
+
+API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted` and no mentions (TS dropped them for media); `delay` is honoured; `Presence` = recording for audio, composing otherwise; `Type` = the route kind.
+- Image: `{Kind: image, Caption}`.
+- Video: `{Kind: video, Caption, GifPlayback}`.
+- Audio: `{Kind: audio, PTT: asVoiceNote}`. The bytes are sent as given, with no transcoding (TS parity; WhatsApp only renders voice notes for `audio/ogg; codecs=opus`, which is documented in the OpenAPI description, §21).
+- Document: `{Kind: document, Caption, FileName: getFileName(fileName, mime)}`.
+
+### 15.8 Chat composer sends (text and multipart media)
+
+**Send context** (TS `sendContext`), shared by text and media:
+1. The conversation `(session_id, id, is_group = false)` must exist, else 404 `NOT_FOUND` "Conversation not found".
+2. The session must be enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
+3. With `replyToMessageRecordId`: the message `(session_id, conversation_id, id, deleted_at IS NULL)` must exist, else 404 "Quoted message not found"; `QuotedID = its message_id`.
+4. Result: `{jid: conversation.jid, quotedID}`.
+
+**Send** (TS `send`): `Conn.Send(SendRequest{To: jid, Content, Type: kind, QuotedID, AutoLinkPreview: kind == text, ClientRequestID})`. Then:
+- `result.Env.Key.ID == ""` → 500 `INTERNAL_SERVER_ERROR` "Send result is uncertain; do not retry automatically" (defensive; whatsmeow always returns an id).
+- `FindLegacyMessage(sessionID, id, jid)` finds nothing → 500 `INTERNAL_SERVER_ERROR` "Sent message could not be confirmed in storage".
+- Return 201 `{status:"success", data: MessageDTO}` via the chat read service (§14.7).
+
+**Text route** `POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/text`. Body limit 32,768 bytes (413 `PAYLOAD_TOO_LARGE` "Request body is too large"). Body `SendTextSchema` (strict):
+- the signature fields of §15.2;
+- `text` 1..4096, not blank (`Text cannot be blank`);
+- `replyToMessageRecordId` uuid, nullable/optional;
+- `clientRequestId` uuid, required.
+
+The text is signed (§15.3).
+
+**Media route** `POST …/conversations/{conversationId}/messages/media`, `multipart/form-data`. Body limit `MediaMultipartBodyBytes` (413 `PAYLOAD_TOO_LARGE` "Upload body is too large"). Parse with `r.MultipartReader()` and stream the file part to a temp file, so memory use stays low. `ParseMultipartForm` with a 1 MiB memory cap is acceptable when temp files are cleaned up. Fields (`SendMediaSchema`, strict: any other field → the zod-like `unrecognized_keys` issue):
+- `file` (required, a file part);
+- `kind` `image|video|audio|document`;
+- `caption?` ≤ 4096;
+- `voice` `"true"|"false"` (default `"false"`);
+- `replyToMessageRecordId?` uuid;
+- `clientRequestId` uuid.
+
+Refinement: `voice == "true"` requires `kind == "audio"`, message `voice is only valid for audio`.
+
+Processing (TS `sendChatMedia`), in order:
+1. Size > `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "File exceeds N MiB". Size 0 → 415 `UNSUPPORTED_MEDIA_TYPE` "File is empty".
+2. Sniff (§16.3); unknown → `application/octet-stream`.
+3. `browserAudio := voice && kind == audio && (mime == "video/webm" || mime == "video/mp4")`. If `kind != document`, `!strings.HasPrefix(mime, kind+"/")` and `!browserAudio` → 415 `UNSUPPORTED_MEDIA_TYPE` "File bytes do not match media kind".
+4. Voice → `media.EncodeVoice(ctx, data)` (below); `mime = "audio/mpeg"`.
+5. `fileName` = the part's file name after the last `/` or `\`, cut to 200 UTF-16 units, or `file` when empty.
+6. Content via `BuildMedia`:
+   - image/video: `{Caption}`;
+   - audio: `{PTT: false}`. The MP3 is sent as regular audio, not a voice note: this is deliberate in TS, because browsers record webm/mp4;
+   - document: `{FileName: fileName, Caption}`.
+   Then **Send** as above (quotes allowed).
+
+**Voice encoding** (`media.EncodeVoice`, TS `encodeVoiceAudio`):
+- Acquire the media-processing semaphore without waiting (full → 429 `RATE_LIMITED` "Resource capacity exceeded; retry later").
+- `exec.CommandContext` with `ffmpeg -hide_banner -loglevel error -nostdin -protocol_whitelist pipe -i pipe:0 -map 0:a:0 -vn -ac 1 -ar 48000 -c:a libmp3lame -b:a 128k -f mp3 pipe:1`. Feed stdin from the input; discard stderr. A 30 s timer kills the process (`cmd.Cancel` = SIGKILL, `WaitDelay` 5 s).
+- Output is read through a counter: more than `MediaMaxFileSizeBytes` → kill → 413 `PAYLOAD_TOO_LARGE` "Encoded voice note exceeds N MiB".
+- `exec.ErrNotFound` (or a start failure) → 503 `INTERNAL_SERVER_ERROR` "Voice recording requires FFmpeg on the server".
+- Timeout → 415 `UNSUPPORTED_MEDIA_TYPE` "Audio encoding timed out". Non-zero exit or empty output → 415 "Could not decode the audio recording".
+
+### 15.9 Location and contact
+
+**Location** (TS `sendLocationMessage`):
+- Port the falsy check exactly: if `!(lat != nil && *lat != 0 || lon != nil && *lon != 0)`, then an empty `address` → 400 `BAD_REQUEST` "At least one of address or coordinates is required". Otherwise geocode: `outbound.Geocode(ctx, address)`.
+- Geocoding GETs `https://nominatim.openstreetmap.org/search?format=json&q=<address trimmed, with every "," removed>` through the SSRF client with `User-Agent: zappaz/<version>` (Nominatim requires an identifying agent; **never** add an operator email or any personal data) and `Accept-Language: pt-BR`. It takes the first result and sets `lat`/`lon` with `strconv.ParseFloat` on its `lat`/`lon` strings.
+- No result or any error → warn `Error fetching location from address` and send without coordinates (TS parity).
+- Content: `&waE2E.Message{LocationMessage: {DegreesLatitude?, DegreesLongitude?, Name?, Address?, URL?, Comment?}}` (unset when absent). `Type = location`, `delay` honoured.
+
+**Contact** (TS `sendContactMessage` + `createVcard`):
+- `wuid := jidutil.CreateJID(contact.phoneNumber)`; `waid` = the digits when `wuid` matches `^(\d+)@s\.whatsapp\.net$`, else 400 `BAD_REQUEST` "Contact must have a phone-number WhatsApp JID".
+- A `url` containing `\r` or `\n` → 400 "Contact URL must not contain line breaks".
+- `escape(v)` replaces, in this order, `\` → `\\`, (`\r\n`|`\r`|`\n`) → `\n` (the two characters), `;` → `\;`, `,` → `\,`.
+- `displayName := contact.displayName ?? firstName + " " + lastName` (nil check: an empty string is kept).
+- vCard (LF line endings, exact):
+
+```
+BEGIN:VCARD
+VERSION:3.0
+N:<escape(lastName)>;<escape(firstName)>;;;
+FN:<escape(displayName)>
+ORG:<escape(organization)>;          ← only when organization is non-empty
+EMAIL:<escape(email)>                ← only when email is non-empty
+URL:<url>                            ← only when url is non-empty (not escaped)
+TEL;type=CELL;type=VOICE;waid=<waid>:+<waid>
+END:VCARD
+```
+
+- Content: `&waE2E.Message{ContactMessage: {DisplayName: displayName, Vcard: vcard}}`. Baileys dropped `displayName` for a single contact; setting it is harmless and improves the preview (§29). `Type = contact`, `delay` honoured.
+
+### 15.10 Response shapes
+
+API send routes and MCP send tools return 200 `{status:"success", message: SendResponseJSON(env)}`. `SendResponseJSON` reproduces the JSON of a Baileys `WebMessageInfo` (protobufjs `toJSON`: int64 as strings, enums as names, bytes as base64, unset fields omitted):
+
+```json
+{"key":{"remoteJid":"5511999999999@s.whatsapp.net","fromMe":true,"id":"3EB0…"},
+ "message":{"extendedTextMessage":{"text":"Olá"}},
+ "messageTimestamp":"1764633600",
+ "participant":"<own jid, groups and status only>",
+ "status":"PENDING"}
+```
+
+- `key`, `messageTimestamp`, `participant` and `status` are written by hand in exactly this form.
+- `message` = `protojson.MarshalOptions{UseProtoNames: false, EmitUnpopulated: false}` of `waE2E.Message`, decoded to `map[string]any` and with every key renamed by `normalize.BaileysJSONName`. whatsmeow renamed fields that Baileys keeps in plain camel case (`URL` → `url`, `JPEGThumbnail` → `jpegThumbnail`, `fileSHA256` → `fileSha256`, `stanzaID` → `stanzaId`, `remoteJID` → `remoteJid`, `PTT` → `ptt`).
+- The rule: a leading run of capitals becomes lower case, except that its last capital starts the next word when a lower-case letter follows (`JPEGThumbnail` → `jpegThumbnail`). Any later run of capitals and digits becomes Title case (`SHA256` → `Sha256`, `ID` → `Id`).
+- Checked against Baileys' `WAProto.proto` for every field reachable from `WebMessageInfo`, this rule matches 1,532 of 1,553 compared names. The known exceptions go in an explicit map: `faviconMMSMetadata`, `thumbnailCdnUrl`, `profilePhotoCdnUrl`, `faviconCdnUrl`, `keyIds`, `imageUrls`, `messageC2STimestamp`.
+- Add a reference test (build tag `reference`) that parses `$ZAPPAZ_TS_REF/node_modules/baileys/WAProto/WAProto.proto`. It compares names by (message name, field number) wherever the message name is unique in both schemas, so new exceptions are caught when whatsmeow is upgraded.
+
+Other shapes:
+- API delete: `{status:"success", deleted: SendResponseJSON | null}`.
+- API edit: `{status:"success", data: MessageDTO}`.
+- Chat sends: 201 `{status:"success", data: MessageDTO}`.
+- Chat edit and delete: 200 `{status:"success", data: MessageDTO}`.
+
+### 15.11 Tests
+
+- `SignText`: default on/off, per-request override both ways, blank name → 400, whitespace trimming, single-line rule in the schema.
+- Auto link preview: `httptest` server pages with `og:title`, `<title>` only, `name="og:title"`, description order, `image/png` (no preview), `application/json` (no preview), missing content type (parsed), 1 MiB + 1 body (no preview), redirect (no preview), UTF-16 truncation at 512 / 2048 with an emoji at the boundary. (The SSRF client needs a test hook that allows loopback, §18.6.)
+- Quote builder: quoted from me vs. from others (participant precedence), group (`remoteJid` set only when different), ephemeral/view-once-wrapped quoted content, `contextInfo` stripped from the quoted copy, mentions preserved, missing content field.
+- `BuildMedia` with a fake uploader interface (`Upload(ctx, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)`), so tests do not need a live client: image thumbnail is 32 px wide JPEG with original dimensions; video thumbnail via ffmpeg (skipped when ffmpeg is absent, `t.Skip`); audio seconds via ffprobe; caption omitted when empty; `GifPlayback` and `PTT` set.
+- `DecodeMediaSource`: data-URL prefix, invalid base64, oversize base64 (413), URL 404, URL oversize (413), header with parameters, octet-stream fallback to sniffing then extension, no MIME → 400.
+- `getFileName` table: `file`/`image/jpeg` → `file.jpg`, `a.b.pdf`, `.env`, unknown type → `.bin`.
+- vCard builder: escaping of each special character, optional lines, the exact output for the TS test fixtures (copy `test/**/vcard*.test.ts` cases).
+- Location: falsy-coordinate rule (0 counts as missing), geocode success, empty result, error (fake Nominatim through the SSRF test hook).
+- `EncodeVoice`: a tiny webm/opus fixture (generated with ffmpeg in the test and skipped without it) → MP3 output; garbage input → 415; oversize output (set a tiny limit) → 413; missing binary (`PATH` empty) → 503.
+- Chat media validation: kind/MIME mismatch, browser webm voice accepted, `voice` with `image` → validation error, empty file → 415, unknown multipart field → validation error.
+- Edit/delete: every status code path in §15.6 with a fake `Conn`; API delete returns `deleted:null` on not found and ambiguous ids; successful API delete tombstones the row.
+- `Conn.Send` with a fake client: store failure still succeeds for API callers; `messages.send` forwarded with a nil ref; send-history insert failure only logs; context detachment (cancel the request context mid-delay → the send still completes).
+- `BaileysJSONName` table test plus the `reference`-tagged schema comparison.
+## 16. Media
+
+References: TS `lib/media-storage.ts`, `lib/chat-media.ts`, `lib/chat-media-lock.ts`, `lib/chat-media-response.ts`, `lib/media-cleanup.ts`, `lib/conversation-media-cleanup.ts`, `lib/whatsapp-media-download.ts`, `lib/generate-thumb.ts`, `lib/resource-limit.ts`, `modules/media/*`, and the media parts of `services/whatsapp.ts` (`getMessageMedia`, `getMessageMediaBinary`). Package: `internal/media`.
+
+**Main change from TS: media is streamed.** TS read every file fully into a `Buffer`: downloads, storage reads, base64 responses and range responses. With `MEDIA_MAX_FILE_SIZE_MB` up to 1024, Go MUST NOT do that.
+- Downloads go to temp files (§12.13).
+- Storage objects are read through `io.ReadSeeker`/`io.ReaderAt`.
+- Responses are copied from section readers.
+- The base64 endpoint encodes while writing.
+
+Only thumbnail generation reads a whole file into memory, and only for images that pass the size and pixel limits.
+
+### 16.1 Package layout
+
+| File | Content |
+|---|---|
+| `storage.go` | `Storage` interface, key encoding, driver factory |
+| `storage_fs.go`, `storage_s3.go` | drivers |
+| `sniff.go`, `mimeext.go` | MIME sniffing and the extension table (§16.3) |
+| `locks.go` | `WithConversationMediaLock` (§16.4) |
+| `retrieve.go` | `Retrieve` with in-flight de-duplication and persistence (§16.5) |
+| `thumbs.go` | stored-media thumbnails (§16.6), image helpers shared with §15.7 and the profile picture (§12.15) |
+| `ffmpeg.go` | ffmpeg/ffprobe runner (§16.6) and `EncodeVoice` (§15.8) |
+| `cleanup.go` | conversation cleanup and orphan reconciliation (§16.7) |
+| `response.go` | `ServeMedia` (ranges, headers) and the base64 writer (§16.9) |
+| `handlers.go` | `GET /api/v1/media/limits`, chat media content, API media base64/binary |
+
+### 16.2 Storage drivers and keys
+
+```go
+type ObjectInfo struct { Key string; Size int64; ModTime time.Time }
+type Object interface { io.ReadSeekCloser; io.ReaderAt }
+type Storage interface {
+    Name() string                                  // "local" (fs driver) | "s3"
+    Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error
+    Stat(ctx context.Context, key string) (ObjectInfo, error)   // ErrNotExist when missing
+    Open(ctx context.Context, key string) (Object, error)       // ErrNotExist when missing
+    Delete(ctx context.Context, key string) error               // missing is not an error
+    DeletePrefix(ctx context.Context, prefix string) error      // prefix ends with "/"
+    List(ctx context.Context, fn func(ObjectInfo) error) error  // every object, recursive
+}
+func New(cfg config.MediaStorage, driver string) (Storage, error) // builds a driver even when persistence is disabled (cleanup needs it)
+func Active(cfg config.MediaStorage) Storage                       // nil when MEDIA_STORAGE_ENABLED=false; built once
+```
+
+**Key** (`StorageKey(sessionID, conversationID, waMessageID) (string, error)`, TS `mediaStorageKey`): for each part, an empty part or one over 1024 characters → error `Invalid media identity`. A part matching `^[A-Za-z0-9_-]+$` is kept as is; any other part becomes `"!" + base64.RawURLEncoding(part)`. Parts are joined with `/`. Keys therefore never contain `.` or extra separators. The **conversation prefix** is the first two parts plus `/`. The **session prefix** is the first part plus `/` (used by `cleanupSessionData`, §14.10). The third part is the **WhatsApp message id** (`message_id`), not the row id.
+
+**fs driver** (`local`):
+- root = `filepath.Abs(MEDIA_STORAGE_PATH)`; path = `filepath.Join(root, filepath.FromSlash(key))`. Directories are created with 0700.
+- `Put` writes a temp file in the target directory (0600), `fsync`s it, then renames it over the target.
+- `Open` returns `*os.File`. `DeletePrefix` = `os.RemoveAll` of the prefix directory. `List` = `filepath.WalkDir` over regular files, reporting slash keys relative to root.
+- Do not store the content type: it lives in the database row.
+
+**s3 driver** (`minio-go/v7`):
+- Endpoint: when `S3_ENDPOINT` is set, its host (with port) and `Secure = scheme == "https"`. Otherwise `s3.<S3_REGION>.amazonaws.com` with `Secure = true`.
+- `BucketLookup = BucketLookupPath` when `S3_FORCE_PATH_STYLE`, else `BucketLookupDNS`. Credentials come from `credentials.NewStaticV4(S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, "")`.
+- Every call runs under a 60 s timeout (TS `requestTimeout: 60000`).
+- `Put` = `PutObject(ctx, bucket, key, r, size, PutObjectOptions{ContentType})`, plus `UserMetadata{"x-amz-acl": "private"}` when `S3_SUPPORTS_ACL` (minio-go sends `x-amz-*` keys as headers).
+- `Open` = `GetObject` (a `*minio.Object` is a `ReadSeekCloser` + `ReaderAt`), whose first `Stat` maps `NoSuchKey` to `ErrNotExist`.
+- `DeletePrefix` = `ListObjects(prefix, Recursive: true)` piped into `RemoveObjects`, failing on the first error.
+- `List` = `ListObjects("", Recursive: true)`.
+
+### 16.3 MIME sniffing and file names
+
+- `Sniff(head []byte) string`: `mimetype.Detect(head)` on the first 3,072 bytes. Return the media type without parameters (`text/plain; charset=utf-8` → `text/plain`), or `application/octet-stream` when unknown. This replaces TS `file-type`, whose results differ in names for some formats (`mimetype` says `audio/mpeg` for MP3, `audio/wav` or `audio/x-wav` for WAV). Every rule that consumes the result only uses prefixes (`image/`, `audio/`, …) or specific types that both libraries agree on (`video/webm`, `video/mp4`, `image/jpeg`).
+- `SniffFile(f *os.File) string` reads the head with `ReadAt`.
+- `ExtensionFor(mime) string`: `strings.TrimPrefix(mimetype.Lookup(mediaType).Extension(), ".")`, or `bin` when the type is unknown or has no extension (§15.7).
+- `TypeForExtension(fileName) string`: a fixed map from lower-case extensions to types, never `mime.TypeByExtension`, whose answer depends on the host OS. Cover at least: jpg, jpeg, png, gif, webp, heic, mp4, 3gp, mov, webm, mkv, mp3, ogg, oga, opus, m4a, aac, wav, amr, pdf, txt, csv, json, xml, html, zip, rar, 7z, doc, docx, xls, xlsx, ppt, pptx, odt, ods, odp, rtf, apk, vcf.
+
+### 16.4 Media locks
+
+`WithConversationMediaLock(ctx, sessionID, conversationID, fn func(q *dbq.Queries, tx pgx.Tx) error) error` (TS `withConversationMediaLock`):
+- one transaction, 90 s timeout;
+- `pg_advisory_xact_lock_shared(hashtextextended('media-session:<sessionId>', 0))`;
+- then `pg_advisory_xact_lock(hashtextextended('media:<sessionId>:<conversationId>', 0))`;
+- then `fn`.
+
+Storage I/O inside `fn` is allowed. That is the purpose of this lock: deletion takes the same lock, so a file is never written after its row was deleted. Storage I/O is **never** allowed while holding the session ingestion lock (§7.4). Whole-session cleanup takes `media-session:<id>` exclusively (§14.10).
+
+### 16.5 Retrieval
+
+```go
+type File struct {
+    Size     int64
+    MimeType *string
+    FileName *string
+    open     func() (Object, error) // each caller opens its own reader
+    release  func()                 // drops this caller's reference (temp files are removed at zero)
+}
+func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool) (*File, error)
+```
+
+Steps (TS `retrieveChatMedia` + `retrieve`):
+
+1. `privateOnly`: the conversation `(session, id, is_group = false)` must exist, else 404 `NOT_FOUND` "Media not found".
+2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]` with `golang.org/x/sync/singleflight` (§5). The leader's `*File` is shared with a reference count: every caller gets its own reference and calls `release` when done. A temp file is deleted when the last reference is released.
+3. Load the media row with its message (`id`, `message_id`, `raw_content`) where the message is not deleted (and the conversation is non-group when `privateOnly`). None → 404 "Media not found".
+4. **Stored copy.** When `Active(cfg) != nil` and the row has `storage` and `key`:
+   - `row.storage != active.Name()` → 503 `STORAGE_UNAVAILABLE` "Media storage configuration changed".
+   - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(key)`.
+   - Any other storage error → 503 `STORAGE_UNAVAILABLE` "Media storage is unavailable" (cause logged). AppErrors pass through.
+5. Session enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
+6. **Download** through the engine (§12.13) into a temp file. Error mapping:
+   - media-processing limit full → 429;
+   - size limit → 413 "Media exceeds N MiB". TS turned this into a 404, because its downloader threw a generic error that was then swallowed (§29);
+   - every other failure → debug log `Error fetching media message` with `sessionId`, `messageId` and the error text, with media URLs replaced by `[media URL]`. Then 404 `MEDIA_UNAVAILABLE` "Media is no longer available".
+7. `saveMissingThumbnail` for images (reads the temp file).
+8. **Persist** when storage is active (`key = StorageKey(sessionID, conversationID, message_id)`):
+   1. In a chat transaction (session lock), set `storage_status = 'pending'`, `revision + 1` on the media row, the message row and the conversation. Publish `ChatChange{ConversationID, MessageID, MediaID, Source: update}`.
+   2. Under `WithConversationMediaLock`: re-check that the media row exists with a non-deleted message (else 404 "Media not found"); `Put(key, tempFile, size, mimeType ?? "application/octet-stream")`; set `storage = active.Name()`, `key`, `persisted_at = now`, `storage_status = 'ready'`, `revision + 1` on media, message and conversation. Publish the same ChatChange.
+   3. Any error in 1 or 2: log error `Media persistence failed` with `sessionId` and `mediaId`. In a chat transaction set `storage_status = 'failed'` with revision bumps; skip it when the media row is gone. Publish. The response still serves the downloaded bytes (TS parity).
+9. `assertMediaExists` (404 "Media not found"). Return the temp-file `File`.
+
+**Engine-side requirement** (add to §12.13 step 3). Before calling `DownloadToFile`, validate the sub-message's `DirectPath`: parse `"https://media.invalid" + directPath`. It must succeed with host `media.invalid`, no user info, and a path starting with `/`. A failure → treat as unavailable (TS `validateMediaDestination`).
+
+Reason: whatsmeow builds `https://<media host><directPath>…`, so a crafted direct path such as `@attacker.example/…` would change the host. Also call `cli.SetMediaHTTPClient(outbound.MediaHTTPClient())` when building each client (§12.5): it is a client whose dialer only connects to public addresses (§18.2), with no proxy and at most 3 redirects. Every redirect is re-checked by the dialer.
+
+**API media routes** (`internal/waapi`, guards `rate → session → sessionAuth`, §19):
+- `GET /api/v1/session/{sessionId}/message/{messageId}/media/binary` and `…/media/base64`.
+- `FindLegacyMessage(sessionID, messageId)` (409 `AMBIGUOUS_MESSAGE_ID` on two matches). If nothing is found, or the message has no media row → 404 `NOT_FOUND` "Media unavailable or expired".
+- Otherwise `Retrieve(sessionID, message.conversation_id, media.id, privateOnly=false)`, so groups are allowed here.
+- binary → `ServeMedia` (§16.9).
+- base64 → 200 `{status:"success", data:{media:"<base64>", mimeType, fileName}}`. `mimeType` = the row's type, else `Sniff` of the head, else the file-name extension, else `null` (debug log `Media MIME type is unknown`). Streamed: write the JSON prefix, then copy the object through `base64.NewEncoder(base64.StdEncoding, w)`, then the suffix with `mimeType` and `fileName` JSON-encoded. Set `Content-Type: application/json` and no `Content-Length`.
+
+**Chat media route** `GET /api/v1/session/{sessionId}/conversations/{conversationId}/media/{mediaId}/content` (guards `rate → session → sessionAuth`) → `Retrieve(…, privateOnly=true)` → `ServeMedia`.
+
+**Limits route** `GET /api/v1/media/limits` (guards `rate → auth → role(user, admin)`) → `{status:"success", data:{maxFileSizeBytes, maxFileSizeMb}}`.
+
+### 16.6 Thumbnails, image helpers and ffmpeg
+
+**Stored-media thumbnail** (`GenerateThumb(b []byte) (*Thumb, error)`, TS `generateThumb`):
+1. Acquire the media-processing semaphore without waiting (full → 429).
+2. `image.DecodeConfig` (jpeg, png, gif, webp): more than 40,000,000 pixels → error. Decode.
+3. For JPEG, apply the EXIF orientation (TS `autoOrient: true`). Write a minimal reader, `exifOrientation([]byte) int`: the APP1 `Exif\0\0` segment, TIFF byte order, IFD0 tag `0x0112`. Apply the 8 orientations with a small rotate/flip helper. Do not add an EXIF library.
+4. Try, in order, (max side, JPEG quality) = (64, 50), (64, 30), (48, 30), (32, 20), (16, 15). Fit inside `size × size` without enlarging: `scale = min(size/w, size/h, 1)`, dimensions `max(1, round(w × scale))` × `max(1, round(h × scale))`. Resize with `draw.CatmullRom`. Encode JPEG. Return the first result whose **base64** length ≤ 4,096 as `{thumbnail_base64, thumbnail_mime_type: "image/jpeg", thumbnail_width, thumbnail_height}`.
+5. None fits → error `Generated thumbnail exceeds the 4 KB base64 limit`.
+
+**`saveMissingThumbnail(media, bytes)`** (TS):
+- Only for `kind = image` rows whose `thumbnail_base64` is NULL or `''`.
+- Generate the thumbnail. Then, in a chat transaction, update the row `WHERE id = … AND session_id = … AND conversation_id = … AND (thumbnail_base64 IS NULL OR thumbnail_base64 = '')`, with its message not deleted: set the four columns and `revision + 1`. When a row was updated, also bump the **message** revision (not the conversation: TS parity) and publish `ChatChange{ConversationID, MessageID, MediaID, Source: update}`.
+- Errors → warn `Thumbnail generation failed`. They never fail the request.
+
+**Profile picture** (§12.15): decode with the same decoders, centre-crop to a square (sharp's default `cover` crops the centre), resize to 640×640 with `CatmullRom`, encode JPEG quality 50. Reject inputs over 40,000,000 pixels with 400 `BAD_REQUEST` "Invalid image".
+
+**ffmpeg runner** (`Run(ctx, bin string, args []string, stdin io.Reader, maxOut int64) ([]byte, error)`):
+- `exec.CommandContext` with a 30 s timeout; `cmd.Cancel` sends SIGKILL; `WaitDelay = 5 s`; stderr discarded; output capped at `maxOut`.
+- Errors: `ErrToolMissing` (wraps `exec.ErrNotFound`), `ErrTimeout`, `ErrOutputTooLarge` and `ErrFailed` (non-zero exit).
+- At startup, log at info whether `ffmpeg` and `ffprobe` were found (`exec.LookPath`). When one is missing, log at warn: `Voice notes, video thumbnails and audio durations are disabled`.
+
+Helpers built on it:
+- `VideoThumb(ctx, path)`: §15.7, max output 1 MiB.
+- `AudioSeconds(ctx, path)`: `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 <path>`; parse the float; reject NaN, negative values or values over 2^32−1.
+- `EncodeVoice`: §15.8.
+
+Inputs that need seeking are written to a 0600 temp file under `os.TempDir()/zappaz`, removed on every path.
+
+### 16.7 Cleanup
+
+**Conversation media cleanup** (`CleanupConversation(ctx, sessionID, conversationID) bool`, TS `cleanupConversationMedia`). It runs even when persistence is disabled, because deleting files that were saved earlier is explicit:
+1. Under `WithConversationMediaLock`, load the conversation-deletion receipt. If it is missing or `files_deleted_at` is set, return true.
+2. For each name in `storages`: `local` → fs driver, `s3` → s3 driver (built from config even when persistence is off; a missing S3 setting is an error); any other name → error `Unknown media storage configuration`. Call `DeletePrefix(conversation prefix)`.
+3. Set `files_deleted_at = now`; return true.
+4. Any error → log error `Conversation media cleanup pending; durable job will retry` with `sessionId` and `conversationId`; return false.
+
+**Retry worker** (`CleanupPendingReceipts(ctx) error`, TS `startConversationMediaCleanup`): runs once at startup and then every minute (§22). No overlapping runs (an `atomic.Bool`). Each run processes the 50 receipts with `files_deleted_at IS NULL`, oldest `deleted_at` first. Errors → `Conversation cleanup worker failed`.
+
+**Orphan reconciliation** (`ReconcileOrphans(ctx)`, TS `reconcileMediaFiles`, called by the hourly job, §22). Only when storage is active. `List` every object; for each:
+- The key must have exactly 3 parts. Decode each part: a leading `!` means base64url; invalid → skip. Re-encoding with `StorageKey` must give the same key, else skip (foreign file).
+- Skip objects modified within the last 24 h: an upload whose database commit is still in flight must not be deleted.
+- Keep the object when a message `(session_id, conversation_id, message_id)` exists and is not deleted. Otherwise `Delete` it; errors → log error `Media orphan cleanup failed; inventory will retry` and continue.
+
+### 16.8 Processing limits
+
+Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound`, `wa` and `webhooks` so none of them imports another for it. Both semaphores are **non-blocking**: when full, the caller gets 429 `RATE_LIMITED` "Resource capacity exceeded; retry later", or skips optional work.
+
+| Semaphore | Size | Used by |
+|---|---|---|
+| `Outbound` | 16 | every SSRF-client request (§18): webhooks, link previews, media URLs, geocoding, display pictures |
+| `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
+
+Implement with a buffered channel and `select { case ch <- struct{}{}: … default: … }`. The release function is idempotent (`sync.Once`).
+
+### 16.9 Serving media (`ServeMedia`)
+
+Port TS `mediaResponse` exactly, but stream the bytes:
+
+1. `mediaType` = the row's MIME up to the first `;`, trimmed and lower-cased. It is **safe inline** when it matches `^(image/(jpeg|png|gif|webp)|audio/(mpeg|ogg|mp4|wav|webm)|video/(mp4|webm|ogg))$`.
+2. Headers:
+   - `Content-Type`: the media type when safe inline, else `application/octet-stream`;
+   - `Cache-Control: private, no-store`;
+   - `X-Content-Type-Options: nosniff`;
+   - `Accept-Ranges: bytes`;
+   - `Content-Disposition: <inline|attachment>; filename*=UTF-8''<EncodeURIComponent(name)>`. Here `name` = the file name or `media`; every character with code < 32, `"`, `\` or `/` becomes `_`; the result is cut to 200 UTF-16 units without splitting a surrogate pair. `jsutil.EncodeURIComponent`, §13.1.
+3. `Range` header (single range only, no `If-Range`). Port this rule exactly; do **not** use `http.ServeContent`, which supports multiple ranges and answers 416 with a text body:
+   - regex `^bytes=(\d*)-(\d*)$`. No match, or both numbers empty → 416.
+   - With a start: `start = a`, and `end = min(size−1, b)` when `b` is given, else `size−1`. Suffix form: `start = max(0, size − b)`, `end = size−1`.
+   - Invalid → 416 (`apperr.RangeNotSatisfiable(size)`: JSON error body plus `Content-Range: bytes */<size>`): numbers that do not fit in int64, `start >= size` (so every range on an empty file), `end < start`, or the suffix form with `b == 0`.
+   - Valid → 206 with `Content-Range: bytes <start>-<end>/<size>`.
+4. `Content-Length` = the byte count; status 200 or 206; body = `io.Copy(w, io.NewSectionReader(obj, start, length))`.
+5. `HEAD` gets the same headers and no body (register the routes so chi answers HEAD, e.g. with `middleware.GetHead` on these routes).
+
+### 16.10 Tests
+
+- `StorageKey`: safe parts, encoded parts (`.`, `/`, unicode), empty part and 1,025-character errors, prefix helpers.
+- fs driver against `t.TempDir()`: put/stat/open/delete/prefix delete/list, atomic replace, 0600 permissions.
+- s3 driver: an integration test behind the build tag `s3` using MinIO from `docker-compose.dev.yml`, plus an `httptest` fake for the ACL header and path style.
+- `Retrieve` with a fake engine and fake storage: storage hit, storage name mismatch (503), oversize stored object (413), storage error (503), missing object → download, session disabled/disconnected (409), download failure (404 `MEDIA_UNAVAILABLE`), persistence success (pending → ready, three ChatChanges' worth of revisions), persistence failure (failed status, bytes still served), message deleted during the download (404), concurrent callers share one download (count fake calls) and the temp file disappears after the last release.
+- `GenerateThumb`: a large PNG gives ≤ 4,096 base64 characters; EXIF orientations 1 to 8 (fixtures produced in the test by writing a JPEG and patching in the APP1 segment); 40 M pixel guard; semaphore full → 429.
+- `ServeMedia`: every range case from TS `test/**/chat-media-response*.test.ts` (copy them), unsafe type served as an attachment, file-name sanitizing and encoding, HEAD.
+- The base64 route streams a 5 MiB file with a constant memory profile (`testing.AllocsPerRun` is not needed; assert the JSON is valid and the payload round-trips).
+- Cleanup: receipts with `local` and `s3`, unknown storage name, failure keeps `files_deleted_at` NULL; orphan reconciliation skips recent files, foreign keys and live messages.
+## 17. Webhooks
+
+References: TS `modules/webhooks/*`, `modules/global-webhooks/*`, `common/webhook-headers.ts`, `common/pagination.ts`, `lib/webhook-log-events.ts`, `lib/webhook-log-publisher.ts`, `WhatsappSession.forwardEvent`/`logWebhookEvent`/`resendWebhookEvent`, `WhatsappService.processSessionEvent`/`forwardToGlobalWebhooks`/`resendWebhookEvent`, and `modules/docs/webhook-payloads.ts`. Package: `internal/webhooks`.
+
+### 17.1 Model
+
+- **Session webhooks** (`webhooks` table) belong to one session. Every delivery attempt writes a `webhook_logs` row, which the UI lists, streams live (§11 `logs.entry`) and can retry.
+- **Global webhooks** (`global_webhooks`, admin only) receive events from every session. They have no logs and no retry.
+- Both use the same `events` map (the 26 keys below, each a boolean defaulting to `false`) and `headers` map. The optional secret is stored **inside** `headers` under `X-Zappaz-Webhook-Secret`.
+- The **26 event keys**, in TS schema order: `call`, `blocklist.set`, `blocklist.update`, `chats.delete`, `chats.phoneNumberShare`, `chats.update`, `chats.upsert`, `connection.update`, `contacts.update`, `contacts.upsert`, `group-participants.update`, `group.join-request`, `groups.update`, `groups.upsert`, `labels.association`, `labels.edit`, `message-receipt.update`, `messages.delete`, `messages.media-update`, `messages.reaction`, `messages.send`, `messages.update`, `messaging-history.set`, `presence.update`, `inbound-message.upsert`, `outbound-message.upsert`. Keep them in one Go slice (`webhooks.EventNames`) used by validation, the dispatcher, the OpenAPI document and MCP.
+
+### 17.2 Validation and DTOs
+
+Port `common/webhook-headers.ts`:
+- `secret`: string 1..2048 of visible ASCII only (`[\x21-\x7e]`, message `Use caracteres ASCII visíveis, sem espaços`); nullable.
+- `headers`: an object whose keys match ``^[!#$%&'*+.^_`|~0-9A-Za-z-]+$`` and are ≤ 100 long, and whose values are strings ≤ 2048 without `\r` or `\n`. At most 20 keys, and none of `host`, `connection`, `content-length`, `transfer-encoding`, `proxy-authorization`, `upgrade` or `x-zappaz-webhook-secret` (case-insensitive). Refinement message: `At most 20 headers; transport and webhook secret headers cannot be overridden`.
+- `url`: `OutboundUrlSchema` (§18.4).
+- `events`: an object with the 26 optional booleans, each defaulting to `false`. Unknown keys are stripped: the TS schema is not strict. Store all 26 keys.
+- Pagination (`common/pagination.ts`): `page` matches `^[1-9]\d{0,4}$` and ≤ 10000 (default `"1"`); `pageSize` matches `^[1-9]\d{0,2}$` and ≤ 100 (default `"100"`). They are echoed back **as strings**.
+
+`webhookHeaders(headers, secret)` = `headers` plus `X-Zappaz-Webhook-Secret: secret` when `secret` is a non-empty string.
+
+`publicWebhook(row)` = the row with `headers` minus the secret key, plus `secret: <value or null>`. The secret **is** returned to authorized callers (TS parity: the UI shows it).
+
+JSON shapes:
+- Webhook: `{id, url, enabled, createdAt, events, waSessionId, headers, displayName, secret}`.
+- Global webhook: `{id, url, enabled, events, createdAt, headers, secret}`.
+- Webhook log: `{id, webhookId, createdAt, response, url, event, sessionId, webhookDisplayName, waSessionEventId: null, payload, messageId, parentLogId}`. `waSessionEventId` is always `null`: the column was dropped (§7), but the frontend schema still requires the key.
+
+### 17.3 The dispatcher (`Forwarder`)
+
+```go
+type Dispatcher struct { /* … */ }
+func (d *Dispatcher) Forward(sessionID, event string, payload any) // implements wa.Forwarder; never blocks
+func (d *Dispatcher) Reload(ctx context.Context, sessionID string) error // re-read the session's webhooks
+func (d *Dispatcher) ReloadGlobal(ctx context.Context) error
+func (d *Dispatcher) Unload(sessionID string) // stop the session's workers, discard their queues
+func (d *Dispatcher) Shutdown(ctx context.Context) // drain with a deadline, §3
+```
+
+**Forward** (TS `forwardEvent` without `resend`):
+1. Unknown event name → drop silently (TS `Object.hasOwn(WebhookEventsSchema.shape, event)`).
+2. Session not enabled in the engine → warn `Prevented forwarding event: <event>, session must be enabled.` (with `sessionId`) and drop. Global webhooks are skipped too (TS returned before `onEventForwarded`).
+3. `body, err := json.Marshal(payload)` **now**, so later mutation cannot affect it. On error, log an error and drop. Take the session snapshot `{id, status, jid}` from the engine now as well. TS read it at send time, after earlier deliveries; taking it at event time is more accurate.
+4. Fan out to **destinations**: each session webhook with `enabled && events[event]`, and each global webhook with `enabled && events[event]` that passes the global rule (§17.7). Push `{event, body, session, enqueuedAt}` onto the destination's queue with a non-blocking send.
+
+**Destinations and workers.** Every webhook (session or global) has its own worker goroutine and a buffered queue of 1,000 items.
+- Order is preserved per destination, and a slow endpoint only delays itself. In TS, every event was delivered in its own fire-and-forget task, so deliveries could interleave and run out of order.
+- Workers are created by `Reload`/`ReloadGlobal`, which run on session load (§12.2 `Load`), after every webhook create/update/delete, and at startup for global webhooks. A reload keeps workers whose webhook still exists and swaps in the new config (url, headers, enabled, events). It stops removed ones; their queued items are discarded.
+- `Unload` (session disabled, archived, deleted, or the process stopping) stops all of a session's workers.
+
+**Overflow.** A full queue drops the new item. Log warn `Webhook delivery queue full; events dropped` with `webhookId`, `sessionId`, `event` and a running count, at most once per minute per destination. No log row is written: a log row in the hot path would make the overload worse.
+
+**Concurrency.** Deliveries acquire a **blocking** semaphore `WebhookDelivery` (16 slots, context-aware) instead of the non-blocking interactive `Outbound` limiter (§16.8). TS shared one non-blocking limit, so webhook bursts made API link previews fail with 429, and vice versa. Workers wait for a slot instead of losing the event.
+
+### 17.4 Delivery to a session webhook
+
+`deliver(ctx, hook, item, resend *resendInfo) (*LogDTO, error)` (TS loop body + `logWebhookEvent`):
+
+1. `POST hook.url` (or `resend.url`) through the SSRF client (§18) with:
+   - headers `Content-Type: application/json`, `Accept: application/json, text/plain, */*` and `User-Agent: zappaz/<version>`, then the webhook's `headers` (which override; they may include the secret);
+   - body `{"event": …, "payload": <raw body>, "session": {"id", "status", "jid"}}`;
+   - redirects not followed;
+   - 15 s total deadline;
+   - at most 64 KiB of the response body read, then discarded. TS failed on a larger body; Go records the status anyway.
+2. **Policy refusals before any request**: URL not permitted, DNS resolving to a non-public address, or a forbidden header. Log warn `Error forwarding event: <event>, webhook: <id>` with `url`, `sessionId` and `error`. Write **no** log row (TS: these were not `AxiosError`s).
+3. Otherwise write a `webhook_logs` row for every attempt: success, HTTP error, timeout or network error.
+   - `id` = UUID v7; `event`; `url` = the URL used; `parent_log_id` = the retried log's id or NULL; `session_id`; `webhook_id`; `webhook_display_name`.
+   - `response` = `{"status": <int or null>, "data": null, "headers": <object or null>}`. `headers` holds the response headers with lower-case names: one value as a string, several values as an array of strings for `set-cookie` and as a `", "`-joined string otherwise. `null` when there was no response.
+   - `payload` = the raw body (JSON `null` when the payload was null). `message_id` = `payload.message.messageId`, else `payload.data.key.id` (string values only), else NULL.
+4. Then publish `WebhookLogCreated{Log}` (realtime `logs.entry`, §11) and `AppInvalidation{Resource: logs, SessionID, WebhookID, OwnerID, Origin: nil}`. A failure to write the row → warn `Error logging webhook event: <event>, webhook: <id>`.
+5. Logging: 2xx → info `Forwarded event: <event>, webhook: <id>`. Any other status or error → warn `Error forwarding event: <event>, webhook: <id>` with `url`, `sessionId` and `error`.
+6. Delivery never retries automatically (TS parity). Users retry from the logs.
+
+### 17.5 Session webhook routes
+
+All of them sit under `/api/v1/session/{sessionId}/webhook` with the `webhookMiddlewares` stack (rate limit → session → session auth → enabled session, §19). Success bodies:
+
+| Method and path | Behaviour | Response |
+|---|---|---|
+| `GET /` | query `page`, `pageSize`; `ORDER BY` none in TS (use `created_at, id` for stability) | 200 `{status:"success", data:[Webhook], page, pageSize, total}` |
+| `POST /` | `CreateWebhookBodySchema`: `url`, `displayName?`, `events`, `enabled` (default `false`), `secret?` (nullable), `headers` (default `{}`). Then, in one transaction holding `webhook-quota:<ownerUserId>` (§7.4): if the owner has ≥ 100 webhooks or the session has ≥ 20 → 429 `RATE_LIMITED` "Webhook quota exceeded (100 per user, 20 per session)"; insert. After commit: `Reload(sessionID)` when the session is enabled; publish `AppInvalidation{webhooks, sessionId, ownerId}`. Session row missing → 404 "Session not found" | 201 `{status:"success", data: Webhook}` |
+| `GET /{webhookId}` | by `(id, wa_session_id)`; missing → 404 "Webhook not found" | 200 `{status:"success", data: Webhook}` |
+| `PUT /{webhookId}` | `UpdateWebhookBodySchema` (every field optional; `secret`: omitted keeps it, `null` removes it, a string replaces it). Missing → 404 "Webhook not found". Apply only the fields present. As in TS, `url` and `displayName` apply only when truthy, so an empty `displayName` is ignored. When `headers` or `secret` is present: `headers = webhookHeaders(body.headers ?? publicWebhook(existing).headers, secret === undefined ? currentSecret : secret)`. Then `Reload`, invalidate. | 200 `{status:"success", data: Webhook}` |
+| `DELETE /{webhookId}` | missing → 404 "Webhook not found"; delete (logs cascade); `Reload`; invalidate | 200 `{status:"success", message:"Webhook deleted"}` |
+| `GET /{webhookId}/logs` | query `event?`, `status?`, `page`, `pageSize`, `startDate`, `endDate`. Defaults computed per request: start = now − 30 days at 00:00, end = today 23:59:59.999, both in the **server's local zone**, as Luxon did; use UTC in Docker. Check order as in TS: first `start < end` (an invalid date also fails this check) → 400 `BAD_REQUEST` "Start date must be before end date"; then both valid ISO-8601 → else 400 "Start and end date must be valid ISO 8601 dates". Filter: `session_id`, `webhook_id`, `event` when given; `(response->>'status') = <status>` when `status` is given (a non-integer `status` matches nothing); `created_at` between start-of-day(start) and end-of-day(end). Order `created_at DESC, id DESC` | 200 `{status:"success", data:[WebhookLog], page, pageSize, total}` |
+| `GET /{webhookId}/logs/{logId}` | by `(id, webhook_id, session_id)`; missing → 404 "Webhook log not found" | 200 **bare** `WebhookLog` (no `status` wrapper, TS parity) |
+| `POST /{webhookId}/logs/{logId}/retry` | see below | 200 `{status:"success", data: WebhookLog}` |
+
+**Retry** (TS `resendWebhookEvent`):
+1. The session must be loaded in the engine, else 404 "Session not found".
+2. Load the log by `(id, webhook_id, session_id)` with its webhook. Missing, or `payload` NULL → 404 "Webhook log not found or has no payload to retry".
+3. An unknown event name → warn `WebhookLog has unknown event: <event>` and the same 404.
+4. Deliver **synchronously**, bypassing the queue and ignoring `enabled`/`events` (TS `resend`). URL = the log's `url`, else the webhook's. The payload is the stored JSON as is, not normalized again; the session snapshot is the current one. `parent_log_id` = this log's id.
+5. Return the new log row. A policy refusal (no row written) → the same 404, as TS returned `null`.
+
+The legacy TS branch that rebuilt `base64Media` for old logs is dropped (§29): those logs replay as stored.
+
+### 17.6 Payload catalog
+
+The body is `{event, payload, session}` for session webhooks and `{event, session, payload}` for global ones (§17.7). `payload` per event is listed below. "Reference" is `MessageReference` (§13.6); "normalized message" is `WebhookMessage` (§13.12). The engine section that emits each event is in brackets.
+
+| Event | Payload | Emitted by |
+|---|---|---|
+| `connection.update` | `{connection: "connecting"\|"open"\|"close", qr: <string\|null>, isNewLogin: <bool, only on pairing>, lastDisconnect: null \| {statusCode, reason, date}}` | §12.6, §12.7 |
+| `inbound-message.upsert`, `outbound-message.upsert` | `{message: <normalized message>}` | §12.9 message pipeline |
+| `messages.send` | `{message: <normalized message>}` | §15.1 step 8 |
+| `messages.update` | `{messages: [{…reference, status?: "error"\|"pending"\|"sent"\|"delivered"\|"read"\|"played", pollVotes?: […], location?: {latitude, longitude}}]}`; revoke and edit send the bare reference | receipts in DMs, revoke/edit, poll votes (§12.9) |
+| `message-receipt.update` | `{receipts: [{…reference, recipientId, deliveredAt, readAt, playedAt}]}` | receipts in groups and broadcast lists (§12.9) |
+| `messages.reaction` | `{reactions: [{…reference, sender: {id, fromMe}, emoji, timestamp}]}` | §12.9 |
+| `messages.delete` | `{keys: [{remoteJid, fromMe, id, participant}]}` or `{jid, all: true}` | `DeleteForMe`, `ClearChat` (§12.9) |
+| `messages.media-update` | `[{key: {remoteJid, fromMe, id, participant}, media: {directPath} \| null, error: {code, message} \| null}]` | every `*events.MediaRetry` (§12.13); TS forwarded Baileys' event after re-upload requests. **Update the §12.9 table row for `MediaRetry` to forward this.** |
+| `messaging-history.set` | `{syncType, progress, chunkOrder, conversations, contacts, messages}` (counts) | §12.10, only with `syncFullHistory` |
+| `chats.update` | `[{id, archived?, muteEndTime?, pinned?, unreadCount?}]` | app-state chat events (§12.9) |
+| `chats.delete` | `[jid]` | `DeleteChat` (§12.9) |
+| `contacts.upsert` | `[{id, lid, phoneNumber, name}]` | app-state contacts (§12.9) |
+| `contacts.update` | `[{id, notify}]` or `[{id, imgUrl: "changed"\|"removed"}]` | push names and pictures (§12.9) |
+| `groups.upsert` | `[GroupDTO]` | `JoinedGroup` (§12.9, GroupDTO §12.15) |
+| `groups.update` | `[{id, author, …changed fields}]` | `GroupInfo` (§12.9) |
+| `group-participants.update` | `{id, author, participants: [jid], action: "add"\|"remove"\|"promote"\|"demote"}` | `GroupInfo` (§12.9) |
+| `presence.update` | `{id, presences: {<jid>: {lastKnownPresence, lastSeen?}}}` | §12.11 |
+| `call` | `[CallDTO]` | §12.12 |
+| `blocklist.set` | `{blocklist: [jid]}` | §12.9 |
+| `blocklist.update` | `{blocklist: [jid], type: "add"\|"remove"}` | §12.9 |
+| `labels.edit` | `{id, name, color, deleted, predefinedId}` | §12.9 |
+| `labels.association` | `{association: {type: "chat", chatId, labelId}, type: "add"\|"remove"}` | §12.9 |
+| `chats.upsert`, `chats.phoneNumberShare`, `group.join-request` | **never emitted**. whatsmeow has no equivalent: Baileys produced `chats.upsert` mainly from history sync, which Go summarizes in `messaging-history.set`. The flags stay valid so existing configurations load. | — |
+
+Write one Go type per payload in `internal/webhooks/payloads.go` (or next to the emitter in `wa/normalize`), with JSON tags matching this table, and keep a golden JSON test per event.
+
+**Docs update**: replace the "Outros eventos" paragraph of `webhook-payloads.ts` (now part of the OpenAPI description, §21) with this table in pt-BR, including the never-emitted events. Also replace the sentence that payloads "variam conforme o WhatsApp e o Baileys" with one saying the shapes above are stable. Replace "Socket.IO" with "WebSocket" in that text.
+
+### 17.7 Global webhooks
+
+**Routes** (`/admin/webhook`, guards auth → admin, §19):
+
+| Method and path | Behaviour | Response |
+|---|---|---|
+| `GET /admin/webhook` | all rows, `publicWebhook` | 200 **bare array** `[GlobalWebhook]` |
+| `POST /admin/webhook` | `CreateGlobalWebhookBodySchema`: `url`, `events`, `enabled` (default false), `secret?`, `headers` (default `{}`); transaction holding `global-webhook-quota`: ≥ 50 rows → 429 `RATE_LIMITED` "Maximum 50 global webhooks"; insert; `ReloadGlobal` | 201 `{status:"success", data: GlobalWebhook}` |
+| `PUT /admin/webhook/{webhookId}` | `UpdateGlobalWebhookBodySchema`, same update rules as session webhooks; missing → 404 "Global webhook not found"; `ReloadGlobal` | 200 `{status:"success", data: GlobalWebhook}` |
+| `DELETE /admin/webhook/{webhookId}` | missing → 404 "Global webhook not found"; `ReloadGlobal` | 200 `{status:"success", message:"Global webhook deleted"}` |
+
+**Forwarding rule** (TS `processSessionEvent` + `forwardToGlobalWebhooks`), applied in `Forward` after the session check:
+- `connection.update`: when `payload.connection` is missing or `connecting`, do not forward to global webhooks. Otherwise the snapshot `status = payload.connection` and the payload is **omitted**: the body is `{event, session}`.
+- Other events: `status` = the runtime status.
+- When `status == "open"`, the snapshot needs the session JID. If the runtime has none yet, wait up to 5 s (poll every 500 ms) **in the destination worker**, never in `Forward`. Still missing → warn `Error forwarding event: <event>, global webhook: <id>` with `error: "session jid not ready"` and skip.
+- Body `{event, session: {id, jid, status}, payload}`, with the same headers as §17.4.
+- Only status **200** counts as success (TS threw on any other status, 201 and 204 included). Success → info `Forwarded event: <event>, global webhook: <id>` with `sessionId`, `sessionStatus`, `webhookId` and `webhookUrl`. Failure → warn `Error forwarding event: <event>, global webhook: <id>` with the same fields plus `error`.
+- No log rows and no realtime events.
+
+The `ChatChange{State}` publish that TS did inside `processSessionEvent` belongs to the engine (§12.7), not to the dispatcher.
+
+### 17.8 Tests
+
+- Validation: header name/value rules, 20-header limit, forbidden headers (each case), secret charset, `page`/`pageSize` strings, unknown event keys stripped, all 26 stored.
+- CRUD against a real database: quota 100/20 under concurrent creates (exactly the limit succeeds), secret preserved/removed/replaced, empty `displayName` ignored, reload called, invalidation published.
+- Dispatcher with `httptest` servers (through the SSRF test hook):
+  - order preserved per destination; a slow destination does not delay another;
+  - overflow drops and logs once;
+  - disabled session drops;
+  - unknown event drops;
+  - log row fields for 200, 500, 302 (not followed), timeout (status null) and a 1 MiB response (status kept);
+  - policy refusal writes no row;
+  - realtime `logs.entry` published.
+- Retry: new row with `parent_log_id`; missing payload → 404; unknown event → 404; disabled webhook still retried.
+- Global: 201 counts as failure; `connecting` skipped; payload omitted for `connection.update`; jid wait with a fake engine (ready after 1 s → delivered; never → skipped).
+- Golden JSON per event type in §17.6.
+## 18. Outbound HTTP policy (SSRF)
+
+References: TS `lib/outbound-policy.ts`, `lib/axios-instance.ts`, `lib/resource-limit.ts`. Package: `internal/outbound`.
+
+Every request whose URL comes from a user or from WhatsApp content goes through this package:
+- webhook deliveries (§17);
+- media sources given as URLs (§15.7);
+- link previews (§15.3);
+- geocoding (§15.9);
+- display picture downloads and uploads (§12.15);
+- whatsmeow's media HTTP client (§16.5).
+
+**No other package may create an `http.Client` for outbound traffic.** Add a lint check for this: a `forbidigo` rule for `http.Get`, `http.DefaultClient` and `&http.Client{` outside `internal/outbound` and tests.
+
+### 18.1 Address and URL policy
+
+`IsPublicAddress(ip netip.Addr) bool` (TS `isPublicAddress`):
+- IPv4: not in `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24` or `224.0.0.0/3`.
+- IPv6: inside `2000::/3` and not in `2001::/23`, `2001:db8::/32`, `2002::/16` or `3fff::/20`.
+- IPv4-mapped IPv6 (`::ffff:a.b.c.d`) and NAT64 addresses fall outside `2000::/3`, so they are **not** public: do not unmap them (TS parity, and safer).
+- Zones (`%eth0`) → not public.
+
+`ValidateURL(raw string) (*url.URL, error)` (TS `validateOutboundUrl`):
+- the URL must parse, with scheme `http` or `https` (case-insensitive) and no user info;
+- when the host is an IP literal (brackets removed), it must be public;
+- else 400 `BAD_REQUEST` "Invalid outbound URL" (does not parse) or "Outbound destination is not permitted".
+
+Host names are checked at dial time (§18.2), not here.
+
+### 18.2 Dialer
+
+`safeDialer.DialContext(ctx, network, addr)`:
+1. Split host and port. An IP literal must be public. A name is resolved with `net.DefaultResolver.LookupNetIP(ctx, "ip", host)`, and **every** returned address must be public, else `ErrNotPermitted` (TS `resolvePublicAddresses`: any non-public address rejects the whole name, which defeats mixed-answer rebinding).
+2. Filter by the requested family (`tcp4`/`tcp6`). Nothing left → `No permitted address for requested family`.
+3. Dial the resolved IPs **directly**, in order, with a `net.Dialer{Timeout: 10 s, Control: verify}`. `verify` re-checks the actual socket address with `IsPublicAddress`, as defence in depth. Never let the transport re-resolve the name.
+
+### 18.3 Client
+
+```go
+type Client struct { /* … */ }
+func New(opts Options) *Client // Options{AllowPrivate bool /* tests only */, Limiter *limits.Semaphore, Blocking bool}
+func (c *Client) Do(ctx context.Context, req *http.Request, maxBody int64) (*Response, error) // Response{Status int, Header http.Header, Body []byte, Truncated bool}
+func (c *Client) Stream(ctx context.Context, req *http.Request, maxBody int64, w io.Writer) (*Response, error) // media downloads to temp files
+func MediaHTTPClient() *http.Client // for whatsmeow, §16.5
+```
+
+- Transport: `Proxy: nil` (TS `proxy: false`); `DialContext` = the safe dialer; `ForceAttemptHTTP2: true`; `TLSHandshakeTimeout` 10 s; `ResponseHeaderTimeout` 15 s; `MaxIdleConnsPerHost` 4; `IdleConnTimeout` 90 s.
+- `CheckRedirect` returns `http.ErrUseLastResponse`: redirects are **never followed** (TS `maxRedirects: 0`). The 3xx response is returned to the caller, who treats it as a failure. Exception: `MediaHTTPClient` follows up to 3 redirects, each re-checked by the dialer.
+- Per request (TS request interceptor):
+  1. `ValidateURL(req.URL)`.
+  2. Reject the headers `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Proxy-Authorization` and `Upgrade` when the caller set them, with error `Outbound transport headers cannot be overridden`. Webhook header validation (§17.2) already prevents this; this is the second line.
+  3. Acquire the limiter: `Outbound` (16, non-blocking → 429 `RATE_LIMITED` "Resource capacity exceeded; retry later") by default, or `WebhookDelivery` (16, blocking) for the dispatcher.
+  4. Apply a **total** deadline of 15 s covering DNS, connect, TLS, headers and body (TS `AbortSignal.timeout(15000)`). The media client has no fixed deadline: whatsmeow passes its own context.
+- Response bodies are read through `io.LimitReader(body, maxBody+1)`. Over the limit → `ErrBodyTooLarge` (callers decide: link previews give up, media sources → 413, webhooks keep the status). Limits: media sources `MediaMaxFileSizeBytes`, link previews 1 MiB, webhooks 64 KiB, geocoding 1 MiB, display pictures `MediaMaxFileSizeBytes`.
+- Request bodies are capped at `MediaRequestBodyBytes` (TS `maxBodyLength`).
+- Errors carry no URL query strings into logs: log the URL with the query removed and media URLs replaced by `[media URL]` (§23).
+
+### 18.4 Schemas used by request validation
+
+- **`OutboundURL`** (TS `OutboundUrlSchema`): string ≤ 2048, a valid absolute URL (zod `z.url()` message `Invalid URL`), then `ValidateURL` must pass (message `Outbound destination is not permitted`).
+- **`MediaSource`** (TS `MediaSourceSchema`): string with length 1..`MediaMaxBase64Chars + 1024`. Strip the prefix `^data:[\w.+/-]+;base64,`. If the rest has a length that is a multiple of 4 and matches `^[A-Za-z0-9+/]+={0,2}$`, it is base64: the decoded size `len/4×3 − padding` must be ≤ `MediaMaxFileSizeBytes`. Otherwise it must pass `OutboundURL`. Failure message: `Expected base64 media or a permitted HTTP/HTTPS URL`. A base64-looking value that is too large fails here; it never falls back to the URL branch.
+
+### 18.5 Users of the client
+
+| Caller | Method, limit and notes |
+|---|---|
+| Webhooks (§17.4) | POST JSON; 64 KiB response limit; blocking `WebhookDelivery` limiter |
+| Media URL sources (§15.7) | GET; `MediaMaxFileSizeBytes`; 404 → "Could not fetch file from URL" |
+| Link preview (§15.3) | GET; 1 MiB; any failure → no preview |
+| Geocoding (§15.9) | GET `https://nominatim.openstreetmap.org/search`; 1 MiB; generic `User-Agent: zappaz/<version>` and **no** personal data in any header or parameter |
+| Display picture download (§12.15) | GET the WhatsApp CDN URL returned by `GetProfilePictureInfo`; `MediaMaxFileSizeBytes`; non-2xx → treat as not found |
+| Display picture upload source (§12.15) | URL sources as for media |
+| whatsmeow media (§16.5) | `MediaHTTPClient()`; no limiter (the media-processing semaphore already bounds downloads) |
+
+### 18.6 Testing hook
+
+`Options{AllowPrivate: true}` lets tests point the client at `httptest` servers on loopback. It must **only** be reachable from `_test.go` files and the `internal/testutil` package: no env variable, flag or config key may turn it on. Add a test that builds the production wiring (`app.New`) and asserts the client refuses `127.0.0.1`.
+
+### 18.7 Tests
+
+- Table tests for every blocked IPv4 and IPv6 range plus edge addresses: first and last of each range, `::ffff:127.0.0.1`, `64:ff9b::1`, a public v4 and a public v6.
+- `ValidateURL`: schemes, user info, IP literals, bracketed IPv6, malformed URLs.
+- Dialer with a fake resolver: mixed public/private answers rejected; family filtering; the dial goes to the resolved IP (assert with a listener on a test-only allowed address).
+- Client: redirect not followed, 15 s total deadline (use a 100 ms deadline injected in tests), body limit, forbidden header, limiter full → 429, blocking limiter waits.
+- `MediaSource`: data URL prefix, padding, oversize base64 rejected without URL fallback, URL branch.
+## 19. REST API inventory
+
+This is the complete route table. Paths, methods and guard order are copied from TS (`server/src/app.ts` mounts plus every `modules/*/route.ts`), extracted mechanically and checked by hand. **The OpenAPI document `docs/reference/zappaz-lite-openapi.json` is the contract** for request and response schemas, including field descriptions in pt-BR. Section references point to the behaviour.
+
+Guard abbreviations (each is a chi middleware from §8.9 and §9.6, applied **in the order written**):
+
+| Abbreviation | Middleware |
+|---|---|
+| `Rate` | rate limiter (§8.9) |
+| `Auth` | `Authenticate` |
+| `Role(u,a)` / `Role(a)` | `RequireRole("USER","ADMIN")` / `RequireRole("ADMIN")` |
+| `Sess` | `RequireSession` |
+| `SAuth` | `RequireSessionAuth` |
+| `En` | `RequireEnabledSession` |
+| `Conn` | `RequireConnectedSession` |
+| `Body(n)` | a route body limit of `n` bytes on top of the global one (§8.5), answering 413 with the message given in the row |
+
+Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`** (TS `sessionMiddlewares`) = `Rate > Sess > SAuth > En > Conn`; **`hookGuards`** (TS `webhookMiddlewares`) = `Rate > Sess > SAuth > En`.
+
+### 19.1 Platform
+
+| Method | Path | Guards | Section |
+|---|---|---|---|
+| GET | `/health` | none | §8.11 (`{ok:true}`) |
+| ALL | `/api/auth/*` | `Body(16 KiB)` (global rule) | §9.4 |
+| GET | `/api/ws` | its own handshake checks | §11 |
+| GET, POST, DELETE | `/mcp` | MCP host check > MCP origin check > `Rate` > `RequireMcpAccess` | §20 |
+| GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
+| GET | `/api/v1/media/limits` | `Rate > Auth > Role(u,a)` | §16.5 |
+| GET | `/*` (SPA) | none | §8.10 |
+
+### 19.2 Sessions
+
+| Method | Path | Guards | Section |
+|---|---|---|---|
+| GET | `/admin/session` | `Auth > Role(a)` | §14.10 list |
+| POST | `/admin/session` | `Auth > Role(a)` | §14.10 create |
+| GET | `/admin/session/{sessionId}` | `Auth > Role(a)` | §14.10 get |
+| PUT | `/admin/session/{sessionId}` | `Rate > Auth > Role(a) > Sess` | §14.10 update |
+| DELETE | `/admin/session/{sessionId}/remove` | `Rate > Auth > Role(a) > Sess` | §14.10 remove |
+| PUT | `/admin/session/{sessionId}/archive` | `Auth > Role(a)` | §14.10 archive |
+| PUT | `/admin/session/{sessionId}/un-archive` | `Auth > Role(a)` | §14.10 un-archive |
+| GET | `/api/v1/session` | `Auth > Role(u,a)` | §14.10 list |
+| POST | `/api/v1/session` | `Auth > Role(u,a)` | §14.10 create |
+| GET | `/api/v1/session/{sessionId}` | `Rate > Sess > SAuth` | §14.10 get |
+| PUT | `/api/v1/session/{sessionId}` | `Rate > Auth > Role(u,a) > Sess > SAuth` | §14.10 update |
+| DELETE | `/api/v1/session/{sessionId}/remove` | `Rate > Auth > Role(u,a) > Sess > SAuth` | §14.10 remove |
+| POST | `/api/v1/session/{sessionId}/connect` | `Rate > Sess > SAuth > En` | §14.10 connect |
+| PUT | `/api/v1/session/{sessionId}/logout` | `Rate > Sess > SAuth > En` | §14.10 logout |
+| GET | `/admin/session/{sessionId}/send-message-history` | `Auth > Role(a)` | §14.10 send history |
+| GET | `/api/v1/session/{sessionId}/send-message-history` | `Rate > Auth > Role(u,a) > Sess > SAuth` | §14.10 send history |
+
+### 19.3 Webhooks
+
+| Method | Path | Guards | Section |
+|---|---|---|---|
+| GET, POST | `/admin/webhook` | `Auth > Role(a)` | §17.7 |
+| PUT, DELETE | `/admin/webhook/{webhookId}` | `Auth > Role(a)` | §17.7 |
+| GET, POST | `/api/v1/session/{sessionId}/webhook` | `hookGuards` | §17.5 |
+| GET, PUT, DELETE | `/api/v1/session/{sessionId}/webhook/{webhookId}` | `hookGuards` | §17.5 |
+| GET | `/api/v1/session/{sessionId}/webhook/{webhookId}/logs` | `hookGuards` | §17.5 |
+| GET | `/api/v1/session/{sessionId}/webhook/{webhookId}/logs/{logId}` | `hookGuards` | §17.5 |
+| POST | `/api/v1/session/{sessionId}/webhook/{webhookId}/logs/{logId}/retry` | `hookGuards` | §17.5 |
+
+### 19.4 WhatsApp messages (integration API)
+
+| Method | Path | Guards | Section |
+|---|---|---|---|
+| GET | `/api/v1/session/{sessionId}/messages` | `chatGuards` (TS `queryGuards`) | §14.7 API messages |
+| GET | `/api/v1/session/{sessionId}/messages/{messageId}` | `chatGuards` | §14.7 API message by WhatsApp id |
+| POST | `/api/v1/session/{sessionId}/message/text` | `waGuards` | §15.2, §15.3 |
+| POST | `/api/v1/session/{sessionId}/message/image` | `waGuards` | §15.7 |
+| POST | `/api/v1/session/{sessionId}/message/video` | `waGuards` | §15.7 |
+| POST | `/api/v1/session/{sessionId}/message/audio` | `waGuards` | §15.7 |
+| POST | `/api/v1/session/{sessionId}/message/document` | `waGuards` | §15.7 |
+| POST | `/api/v1/session/{sessionId}/message/contact` | `waGuards` | §15.9 |
+| POST | `/api/v1/session/{sessionId}/message/location` | `waGuards` | §15.9 |
+| PATCH | `/api/v1/session/{sessionId}/message/{messageId}` | `waGuards > Body(512 KiB)` | §15.6 |
+| DELETE | `/api/v1/session/{sessionId}/message/{messageId}` | `waGuards` | §15.6 |
+| GET | `/api/v1/session/{sessionId}/message/{messageId}/media/base64` | `chatGuards` | §16.5 |
+| GET | `/api/v1/session/{sessionId}/message/{messageId}/media/binary` | `chatGuards` | §16.5, §16.9 |
+
+Note the singular `message/` for actions and the plural `messages/` for queries (TS).
+
+### 19.5 WhatsApp actions, groups and privacy
+
+All use `waGuards`. Behaviour and response bodies are in §12.15. Request schemas come from TS `modules/whatsapp-actions/schema.ts`, `whatsapp-groups/schema.ts` and `whatsapp-privacy/schema.ts` (and the OpenAPI document).
+
+| Method | Path |
+|---|---|
+| GET, PUT | `/api/v1/session/{sessionId}/display-picture` (GET query `identifier`; PUT body `{identifier, source}`) |
+| PUT | `/api/v1/session/{sessionId}/update-profile-status` |
+| PUT | `/api/v1/session/{sessionId}/update-profile-name` |
+| GET | `/api/v1/session/{sessionId}/is-on-whatsapp/{jid}` |
+| GET | `/api/v1/session/{sessionId}/get-about/{jid}` |
+| PUT | `/api/v1/session/{sessionId}/block-contact/{jid}` |
+| PUT | `/api/v1/session/{sessionId}/unblock-contact/{jid}` |
+| GET, POST | `/api/v1/session/{sessionId}/group` |
+| PUT | `/api/v1/session/{sessionId}/group/{jid}` |
+| POST | `/api/v1/session/{sessionId}/group/{jid}/send-invite` |
+| POST | `/api/v1/session/{sessionId}/group/{jid}/add`, `/remove`, `/promote`, `/demote` |
+| POST | `/api/v1/session/{sessionId}/group/{jid}/invite-code` |
+| POST | `/api/v1/session/{sessionId}/group/{jid}/invite-code-revoke` |
+| POST | `/api/v1/session/{sessionId}/group/{jid}/leave` |
+| GET | `/api/v1/session/{sessionId}/privacy` |
+| PUT | `/api/v1/session/{sessionId}/privacy/last-seen`, `/online`, `/profile-picture`, `/status`, `/read-receipts`, `/groups-add`, `/default-disappearing-mode` |
+
+Every `{jid}` and `identifier` goes through `jidutil.CreateJID` (§12.14) exactly where TS called `JidCreator.createJid`. Port each controller's call site instead of applying it globally: a few TS paths pass the value through unchanged.
+
+### 19.6 Chat UI
+
+All use `chatGuards`. Behaviour is in §14.7 and §14.8, sends in §15.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/session/{sessionId}/library` | §14.7 |
+| GET, POST | `/api/v1/session/{sessionId}/contacts` | §14.7, §14.8 |
+| PUT, PATCH, DELETE | `/api/v1/session/{sessionId}/contacts/{contactId}` | §14.8 |
+| POST | `/api/v1/session/{sessionId}/contacts/{contactId}/avatar` | §14.8 |
+| GET, POST | `/api/v1/session/{sessionId}/conversation-labels` | §14.8 |
+| PATCH, DELETE | `/api/v1/session/{sessionId}/conversation-labels/{labelId}` | §14.8 |
+| PUT | `/api/v1/session/{sessionId}/conversations/{conversationId}/labels` | §14.8 |
+| GET, POST | `/api/v1/session/{sessionId}/conversations` | §14.7, §14.8 |
+| GET, DELETE | `/api/v1/session/{sessionId}/conversations/{conversationId}` | §14.7, §14.4 |
+| POST | `/api/v1/session/{sessionId}/conversations/{conversationId}/read` | §14.3 |
+| PATCH | `/api/v1/session/{sessionId}/conversations/{conversationId}/read-state` | §14.3 |
+| GET | `/api/v1/session/{sessionId}/conversations/{conversationId}/messages` | §14.7 |
+| POST | `…/conversations/{conversationId}/messages/text` | `Body(32,768)` "Request body is too large"; §15.8 |
+| POST | `…/conversations/{conversationId}/messages/media` | `Body(MediaMultipartBodyBytes)` "Upload body is too large"; §15.8 |
+| GET | `…/conversations/{conversationId}/messages/{messageRecordId}` | §14.7 |
+| PATCH | `…/conversations/{conversationId}/messages/{messageRecordId}` | `Body(512 KiB)`; §15.6 |
+| DELETE | `…/conversations/{conversationId}/messages/{messageRecordId}` | §15.6 |
+| GET | `…/conversations/{conversationId}/media` | §14.7 |
+| GET | `…/conversations/{conversationId}/media/{mediaId}/content` | §16.5, §16.9 |
+| GET, POST | `/api/v1/session/{sessionId}/quick-messages` | §14.8 |
+| PATCH, DELETE | `/api/v1/session/{sessionId}/quick-messages/{quickMessageId}` | §14.8 |
+
+### 19.7 Router rules
+
+- Build the whole table in one place: `internal/httpapi/routes.go`, with a short line per route.
+- **Route body limits.** Body limits from the `Body(n)` column use their own 413 messages; the edit routes use the default message "Request body exceeds the configured request limit".
+- **Static and parameter segments.** chi tries a static segment (`messages/text`) before a parameter (`messages/{messageRecordId}`). When the method does not match the static route, it falls back to the parameter route, as Hono did. Add a router test: `GET …/messages/text` reaches the get-message handler, which answers 404 because `text` is not a UUID; `POST …/messages/{uuid}` answers 404 `ROUTE_NOT_FOUND`.
+- **Unknown routes.** An unknown path, or a known path with an unknown method, answers 404 `ROUTE_NOT_FOUND` (§8.2), never 405.
+- **Inventory test.** `internal/httpapi/routes_test.go` walks the chi tree (`chi.Walk`) and compares `METHOD path` pairs with `testdata/routes.txt`. Generate that file once from this section; it must not change without a matching change here.
+- **Guard order test.** For every route, an unauthenticated request with an unknown `sessionId` must give the same status as TS. Most `chatGuards` routes give 401 "Unknown session" before authentication; the `Auth`-first routes give 401 "Access denied". Port the TS guard tests from `test/**/routes*.test.ts` and `test/security/*`.
+## 20. MCP server
+
+References: TS `modules/mcp/{route,controller,schema,service}.ts`, `middleware/auth.ts#requireMcpAccess`, `@modelcontextprotocol/hono` (`hostHeaderValidation`, `originValidation`), and the captured tool lists `docs/reference/mcp-tools-user.json` (41 tools) and `docs/reference/mcp-tools-session.json` (34 tools). Package: `internal/mcpserver`, on `github.com/modelcontextprotocol/go-sdk/mcp` v1.9.0.
+
+### 20.1 Endpoint and transport
+
+- Route `/mcp`, every method, with the guards: host check → origin check → `Rate` → `RequireMcpAccess` (§20.2) → handler.
+- Handler: `mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})`.
+  - `DisableLocalhostProtection` is on because our own host check replaces it.
+  - Keep the default event-stream responses (`JSONResponse: false`): the TS server answered `text/event-stream` with `event: message` frames (see the `.raw` captures).
+  - Stateless mode answers GET and DELETE with 405 and `Allow: POST`. That is acceptable: TS served no standalone stream either. Document it.
+- **Batches**: before the SDK sees a POST body, read it (bounded by the global body limit) and look at the first non-whitespace byte. `[` → 400 `BAD_REQUEST` "MCP batches are not supported" in the normal JSON error format. Then restore the body for the SDK.
+- `getServer(r)` builds a **new** `*mcp.Server` per request from the context stored by `RequireMcpAccess`, with `mcp.Implementation{Name: "zappaz", Version: <build version>}` (TS used `zappaz-lite` / `1.0.0`; rename, §29). It registers the preset's tools (§20.3).
+
+**Host check** (port `validateHostHeader`). The allowed hostnames are the hostnames of `cfg.AllowedOrigins` (§6), plus `[::1]` outside production. IPv6 hostnames keep their brackets: compare `"[" + h + "]"` for IPv6 results of `url.Hostname()`, because WHATWG `URL.hostname` keeps the brackets and Go strips them.
+- Missing `Host` → 403 with message `Missing Host header`.
+- `http://<Host>` does not parse → `Invalid Host header: <value>`.
+- Not allowed → `Invalid Host: <hostname>`.
+
+**Origin check** (port `validateOriginHeader`). Same list.
+- Missing or empty `Origin` → allowed (non-browser clients).
+- Does not parse, or has an empty hostname (including the literal `null`) → `Invalid Origin header: <value>`.
+- Hostname not allowed → `Invalid Origin: <hostname>`. The `scheme://*` allow-list feature is not used.
+
+Both checks answer **403** with a JSON-RPC body, not the app error format: `{"jsonrpc":"2.0","error":{"code":-32000,"message":"…"},"id":null}`.
+
+### 20.2 `RequireMcpAccess`
+
+Exact port of TS `requireMcpAccess`:
+
+1. `preset := header("x-zappaz-preset")`; not `user` or `session` → 400 "Invalid MCP preset".
+2. A `sessionId` query parameter → 400 "Use x-zappaz-session-id instead".
+3. **user** preset:
+   - an `x-zappaz-session-id` header → 400 "Session header is not allowed for user preset";
+   - `RequestUser` nil → 401 "Access denied";
+   - a session-scoped API key → 403 "Use the session MCP preset";
+   - role not USER or ADMIN → 403 "Access denied";
+   - when a `Cookie` header is present, `requireTrustedOrigin` (§9.6).
+   Store the user.
+4. **session** preset:
+   - `sessionID := trim(header("x-zappaz-session-id"))`; empty → 400 "x-zappaz-session-id is required";
+   - neither a `Cookie` nor an `X-Api-Key` header → 401 "Access denied";
+   - load the session; missing, or `authorizeSession` fails (§9.5: admin, owner, or a key scoped to this session) → 401 "Access denied";
+   - `Cookie` present → `requireTrustedOrigin`.
+   Store the session.
+
+The handler re-parses the preset (TS `McpPresetSchema.parse`). In the session preset, a missing stored session → 401 "Access denied"; in the user preset, a missing user → the same.
+
+### 20.3 Tools
+
+**Single source of truth.** Copy `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json` into `internal/mcpserver/tools/` and `//go:embed` them. Register each entry with the low-level API, so the advertised schemas are byte-for-byte TS's zod output:
+
+```go
+s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
+```
+
+Then:
+- Replace "Zappaz Lite" with "Zappaz" in descriptions if any appear (none do today).
+- `get_webhook_logs` carries **request-time defaults**: `startDate.default` and `endDate.default` were computed when TS built the server (Luxon `toISO()` in the server zone, e.g. `2026-11-01T00:00:00.000+00:00`). Recompute them per request: start = now − 30 days at start of day, end = end of today. Format them the same way: `yyyy-MM-dd'T'HH:mm:ss.SSSZZ`.
+- The user preset's schemas end with a `sessionId` property (`{"type":"string","minLength":1,"description":"ID da sessão WhatsApp."}`, required) and `additionalProperties: false`. That is already in the captured file; keep it as is.
+
+**Wrapper** (port of the TS `tool()` helper; one function used by every handler):
+1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`).
+2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character).
+3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
+4. `connected` tools (all except the session operations of the user preset and the webhook tools): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect.
+6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`).
+7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
+   - **Invalid arguments**: TS's SDK validated against the zod schema before the handler and returned an error result. Call a TS tool with a bad argument against the reference server (§2.4). Reproduce its exact `isError` text if it differs from the zod-like issues JSON that step 7 would produce.
+
+**Tool behaviour**:
+
+| Tool(s) | Service call | Flags | Notes |
+|---|---|---|---|
+| `list_sessions` | sessions list with the user (query `archived`, `page`, `pageSize` as **strings**, like REST) | user only, not session-scoped, read-only | |
+| `create_session` | sessions create `{data}` | user only, not session-scoped | |
+| `get_session` | sessions get | user only, offline, read-only | |
+| `update_session` | sessions update `{data}` | user only, offline | |
+| `delete_session` | sessions remove | user only, offline, destructive | |
+| `connect_session`, `logout_session` | sessions connect / logout | user only, offline | first check enabled → "Session not enabled" |
+| `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
+| `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted` (or `{status:"success"}` when null) |
+| `edit_message` | §15.6 API edit `{messageId, data:{text}}` | connected, destructive | result `MessageDTO` |
+| `list_groups` | groups list | connected, read-only | strip `participants` from each group |
+| `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
+| `create_group`, `update_group` | §12.15 | connected | `groupId` + `data` |
+| `add_participants`, `remove_participants`, `promote_participants`, `demote_participants` | §12.15 participants | connected; destructive only for remove and demote | |
+| `send_group_invite_link` | §12.15 send invite | connected | |
+| `update_group_picture` | display picture update with `{identifier, source}` | connected | |
+| `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name` | §12.15 | connected; get is read-only | |
+| `is_on_whatsapp` | §12.15 | connected, read-only | result `{isOnWhatsApp}` |
+| `get_about` | §12.15 | connected, read-only | |
+| `block_contact` (destructive), `unblock_contact` | §12.15 | connected | |
+| `get_webhooks`, `get_webhook_logs`, `get_webhook_log` | §17.5 | offline, read-only | the log result is the bare log |
+| `create_webhook`, `update_webhook` | §17.5 | offline | |
+| `retry_webhook_log`, `delete_webhook` | §17.5 | offline, destructive | |
+
+The session preset has the 34 tools from `send_text_message` onwards; the user preset has all 41. There are no privacy or chat tools (TS parity).
+
+"Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
+
+### 20.4 Tests
+
+- `tools/list` for both presets equals the reference files after normalizing the two `get_webhook_logs` date defaults: a contract test against the embedded copies **and** a test that the embedded copies equal `docs/reference/*`.
+- `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
+- Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
+- Batch POST → 400. GET → 405.
+- A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
+- An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
+
+---
+
+## 21. OpenAPI and the docs page
+
+References: TS `modules/docs/{route,openapi,requests,auth-openapi,webhook-payloads}.ts`, the captured document `docs/reference/zappaz-lite-openapi.json` (OpenAPI 3.1.1, 82 paths), and the captured page `docs/reference/http-captures.md` (§"GET /docs"). Package: `internal/openapi`.
+
+TS generated the document on every request from zod schemas through `hono-openapi`. Go does **not** generate OpenAPI from code. The captured TS document is the baseline, a small generator applies explicit edits to it, and the result is embedded in the binary. That keeps 237 KB of carefully written pt-BR descriptions, examples and schemas byte-for-byte, and turns every change into a reviewable diff.
+
+### 21.1 Files
+
+```
+internal/openapi/
+├── gen/main.go        # go:generate program: baseline + edits → openapi.json
+├── edits.go           # the edit list (package openapi/gen or internal; see below)
+├── openapi.json       # generated, committed, embedded (never hand-edit)
+├── openapi.go         # //go:embed openapi.json; Document(now) []byte; handlers
+├── scalar.html.tmpl   # the docs page template
+└── openapi_test.go
+```
+
+`//go:generate go run ./gen -in ../../docs/reference/zappaz-lite-openapi.json -out openapi.json` in `openapi.go`. CI runs `go generate ./internal/openapi && git diff --exit-code internal/openapi/openapi.json` (§25.5).
+
+### 21.2 The generator
+
+`gen/main.go` reads the baseline into `any` with `json.Decoder.UseNumber()` (numbers stay exact), applies the edit list, and writes it back with `json.MarshalIndent(v, "", "  ")`, `SetEscapeHTML(false)` and a trailing newline. Object key order must be **preserved** (Scalar shows paths and tags in document order), so decode objects into an ordered type: a small `orderedObject{keys []string; values map[string]any}` with its own `UnmarshalJSON`/`MarshalJSON` (~60 lines). Do not add a dependency for it.
+
+Each edit has a kind, a location and exact text. The generator **fails** when an edit does not apply exactly as written, so baseline drift can never be silent:
+
+| Kind | Meaning |
+|---|---|
+| `replaceText{Pointer, Old, New}` | the string at JSON pointer `Pointer` must contain `Old` **exactly once**; replace it with `New` |
+| `replaceAllText{Old, New, Count}` | walk every string value in the document; the total number of occurrences of `Old` must equal `Count`; replace them all |
+| `setValue{Pointer, Value}` | the pointer must exist; replace its value |
+
+Required edits (write them in this order; the counts are from the pinned baseline, re-count with a script if one fails):
+
+1. **Product name.** `replaceText` at `/info/description`: `API HTTP do Zappaz Lite. Powered by Zappaz Lite.` → `API HTTP do Zappaz.`
+2. **Cookie scheme.** `setValue` `/components/securitySchemes/cookieAuth/name` → `zappaz.session_token`. `replaceText` on its `description`: `cookie HttpOnly do Better Auth; em HTTPS usa o prefixo __Secure-` → `cookie HttpOnly da interface web; em produção usa o prefixo __Secure-`.
+3. **Better Auth wording.** `replaceAllText` `sessão Better Auth de administrador` → `sessão de administrador` (count 1 in the baseline). Then assert, as a final check, that no string in the output contains `Better Auth` or `better-auth`.
+4. **Engine wording** (in the webhook payload documentation inside `/info/description`): replace the paragraph `Esses eventos são encaminhados sem o contrato normalizado de mensagens; seus campos variam conforme o WhatsApp e o Baileys. Credenciais Baileys são exclusivamente internas e nunca são encaminhadas.` with `Esses eventos são encaminhados sem o contrato normalizado de mensagens, com os formatos estáveis listados acima. Credenciais do WhatsApp são exclusivamente internas e nunca são encaminhadas.`
+5. **"Outros eventos".** Replace the bullet list under `## Outros eventos` (from the bullet that starts ``- `connection.update` `` through the bullet that ends ``dados dos respectivos eventos.``) with a Markdown table translated from §17.6: columns `Evento | Payload | Quando é emitido`, one row per non-message event (`connection.update`, `messages.update`, `message-receipt.update`, `messages.reaction`, `messages.delete`, `messages.media-update`, `messaging-history.set`, `chats.update`, `chats.delete`, `contacts.upsert`, `contacts.update`, `groups.upsert`, `groups.update`, `group-participants.update`, `presence.update`, `call`, `blocklist.set`, `blocklist.update`, `labels.edit`, `labels.association`). Keep the payload cells short (the shapes from §17.6, in code spans). After the table add this sentence:
+
+   > Os eventos `chats.upsert`, `chats.phoneNumberShare` e `group.join-request` continuam aceitos na configuração, mas nunca são emitidos.
+6. **Realtime wording.** `replaceAllText` `Socket.IO` → `WebSocket` (count 2 in the baseline: the DTO note and the `logs.entry` note).
+7. **MCP transport note.** In `/info/description`, after the sentence that starts `Conecte por **Streamable HTTP** em`, append (with a leading space):
+
+   > O endpoint aceita apenas POST; GET e DELETE em `/mcp` respondem 405, pois o servidor não mantém sessões nem stream SSE separado.
+8. **Voice notes.** Append to the operation `description` of `POST /api/v1/session/{sessionId}/message/audio` (with a leading space):
+
+   > Para que o WhatsApp exiba o áudio como nota de voz (`asVoiceNote: true`), envie OGG/Opus com Content-Type `audio/ogg; codecs=opus`; outros formatos são entregues como áudio comum.
+9. **Placeholders for runtime values** (filled by `Document`, §21.3):
+   - every `schema.default` of the `startDate` query parameters whose baseline value matches `^\d{4}-\d{2}-\d{2}T00:00:00\.000[+-]\d{2}:\d{2}$` → `"__DEFAULT_START_DATE__"`; every `endDate` default matching `T23:59:59\.999` → `"__DEFAULT_END_DATE__"` (3 + 3 in the baseline: both send-history operations and the webhook logs operation; assert the count);
+   - in the `description` of `POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/media`: `Limite por arquivo: 25 MiB; body multipart: 26 MiB.` → `Limite por arquivo: __MEDIA_MAX_MB__ MiB; body multipart: __MEDIA_MULTIPART_MB__ MiB.` (the baseline was captured with the default 25).
+10. **Final assertions** (in the generator, failing the run): no string contains `Zappaz Lite`, `Baileys`, `Socket.IO`, `Better Auth` or `better-auth`; `openapi == "3.1.1"`; the path count is still 82.
+
+Never change `operationId`s, tags, schemas or path keys through edits: those are the contract. If Go behaviour forces a schema change, it must be listed in §29 first, then added as a `setValue` edit with a comment that names the §29 entry.
+
+### 21.3 Serving
+
+```go
+//go:embed openapi.json
+var raw []byte
+
+// Document returns the OpenAPI JSON with runtime values filled in.
+func Document(now time.Time, cfg *config.Config) []byte
+```
+
+- Built once at startup: a `strings.Replacer` for the two MiB placeholders (from `cfg.MediaMaxFileSizeMB` and `cfg.MediaMaxFileSizeMB + 1`).
+- Per request: replace `__DEFAULT_START_DATE__` and `__DEFAULT_END_DATE__` with the values TS showed: start = `now − 30 days` at 00:00:00.000, end = today at 23:59:59.999, both in the **server's local zone** (Luxon parity; UTC in Docker), formatted `2006-01-02T15:04:05.000-07:00` (Luxon `toISO()` prints `+00:00`, never `Z`). Use `bytes.Replace` on the raw slice; the document is about 240 KB, so this costs microseconds.
+- Routes (§19.1): `GET /openapi.json` and `GET /docs`, both behind `Auth > Role(user, admin)` (TS `authMiddleware` + `requireRole(['user','admin'])`), both with `Cache-Control: private, no-store` (already guaranteed by `privateResponse`, §8.2, but set it explicitly as TS did).
+- `/openapi.json` → `200`, `Content-Type: application/json`, the document bytes.
+- `/docs` → `200`, `Content-Type: text/html; charset=UTF-8`, the Scalar page below. The CSP for this route is the `/docs` variant of §8.7, with the nonce from the request context.
+
+### 21.4 The Scalar page
+
+Reproduce the captured page (`@scalar/hono-api-reference` 0.12.17 output) with `html/template`. The configuration object must be exactly:
+
+```js
+Scalar.createApiReference('#app', {
+  "_integration": "hono",          // keep: harmless, and it is what TS sent
+  "content": <the OpenAPI document>,
+  "showDeveloperTools": "never",
+  "defaultHttpClient": {"targetKey": "shell", "clientKey": "curl"},
+  "withDefaultFonts": false,
+  "proxyUrl": "",                  // requests stay in the browser; credentials never pass through Scalar's proxy
+  "theme": "default"
+})
+```
+
+Template:
+
+```html
+<!doctype html>
+<html>
+  <head>
+    <title>Zappaz API — Documentação</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta property="csp-nonce" content="{{.Nonce}}" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@{{.ScalarVersion}}"{{if .SRI}} integrity="{{.SRI}}" crossorigin="anonymous"{{end}} nonce="{{.Nonce}}"></script>
+    <script type="text/javascript" nonce="{{.Nonce}}">
+      Scalar.createApiReference('#app', {{.Config}})
+    </script>
+  </body>
+</html>
+```
+
+- `.Config` is a `template.JS` built with `json.Marshal` of a struct whose `Content` field is `json.RawMessage(Document(...))`. Escape `<`, `>` and `&` in that JSON (`json.Marshal` already does with `SetEscapeHTML(true)` semantics; keep it on here) so `</script>` inside a description can never close the tag.
+- **Pin the Scalar bundle** (TS loaded the unpinned latest, §29): `const ScalarVersion = "1.86.1"` (the latest release when this plan was written). Compute its Subresource Integrity once on a machine with network access and commit it as `const ScalarSRI = "sha384-…"`:
+
+  ```bash
+  curl -fsSL "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.1" | openssl dgst -sha384 -binary | openssl base64 -A
+  ```
+
+  If you cannot fetch it, leave `ScalarSRI` empty (the template then omits `integrity`) and record that in `docs/DECISIONS.md`. Bumping the version later means updating both constants together.
+
+### 21.5 Contract checks
+
+The OpenAPI document is also a test oracle (§26.4):
+
+- **Route parity.** A test walks the chi router (`chi.Walk`) and compares the set of `METHOD /path` under `/api/v1/` and `/admin/` with the document's `paths` (convert `{param}` names; ignore `HEAD` and `OPTIONS`). Every documented operation must exist and every such route must be documented. `/api/auth/*` operations in the document are checked against the §9.4 allow-list.
+- **Response shapes.** For every operation that a Go integration test exercises, validate the response body against the operation's `200`/`201` schema with a small JSON-Schema subset validator in `internal/testutil/jsonschema` (types, `required`, `properties`, `additionalProperties`, `enum`, `nullable` via `type` arrays, `items`, `anyOf`/`oneOf`, `$ref` to `#/components/schemas`). About 250 lines; it only runs in tests. Do not add a JSON Schema library.
+- `openapi_test.go`: `Document` replaces all four placeholders (no `__` tokens remain), the result is valid JSON, the dates have the Luxon format, and `/docs` HTML contains the nonce three times and no unescaped `</script>` inside the config.
+
+---
+
+## 22. Background jobs
+
+References: TS `lib/utils.ts#runScheduledTasks` (`removeMessages`, `removeWebhookLogs`, `updateProfilePicture`), `lib/chat-retention.ts`, `lib/media-cleanup.ts#reconcileMediaFiles`, `lib/conversation-media-cleanup.ts#startConversationMediaCleanup`. Package: `internal/jobs`.
+
+### 22.1 Scheduler
+
+No cron library. `jobs.Scheduler` runs named jobs on goroutines owned by `internal/app`:
+
+```go
+type Job struct {
+    Name     string
+    Schedule Schedule                       // Hourly (at minute 0, like Bun.cron("@hourly")) or Every(d)
+    RunAtStart bool
+    Timeout  time.Duration                  // per run
+    Run      func(ctx context.Context) error
+}
+func (s *Scheduler) Add(j Job)
+func (s *Scheduler) Start(ctx context.Context)
+func (s *Scheduler) Stop()                   // cancel and wait (bounded by the shutdown deadline, §8.12)
+```
+
+- `Hourly` computes the next top of the hour in the **server's local zone** with `time.Now().Truncate(time.Hour).Add(time.Hour)` (`Truncate` on hours is zone-safe for whole-hour offsets; Docker runs in UTC) and sleeps with a `time.Timer`. `Every(d)` uses a `time.Ticker`.
+- **No overlapping runs** per job: an `atomic.Bool`. A tick that finds the previous run still active is skipped with a debug log `Job still running, skipping tick` (`job`).
+- Each run: `context.WithTimeout(root, j.Timeout)`, `defer` a `recover` that logs `Job panicked` with the stack, then logs the returned error as `Job failed` (`job`, `error`) unless the job already logged it in TS words (the jobs below do).
+- Jobs use `clock.Now()` (§7.1) for every timestamp they compute, so tests can drive them with a fake clock. The scheduler itself takes an injectable `now func() time.Time` and `after func(time.Duration) <-chan time.Time` for tests.
+
+### 22.2 The jobs
+
+| Job | Schedule | Timeout | Behaviour |
+|---|---|---|---|
+| `remove-messages` (TS `removeMessages`) | hourly | 50 min | If `cfg.MessageRetentionDays != nil`: `n, err := chat.PruneMessages(ctx, clock.Now().Add(-days*24h), "")` and log info `Periodical message clean up removed <n> messages at <ISO now>`. Then **always** `media.ReconcileOrphans(ctx)` (§16.7; it returns early when storage is disabled). Any error → error log `Unknown error during periodical message clean up` (`source: "removeMessages"`) and return. |
+| `remove-webhook-logs` (TS `removeWebhookLogs`) | hourly; **registered only when** `cfg.WebhookLogRetentionDays != nil` | 10 min | `DELETE FROM webhook_logs WHERE created_at <= $cutoff` in batches of 10,000 ids (`WHERE id IN (SELECT id … LIMIT 10000)`) until a batch deletes fewer rows, so a large backlog never holds one huge transaction. Log info `Periodical webhook log clean up removed <n> logs at <ISO now>`. Error → `Unknown error during periodical webhook log clean up`. No realtime event (TS sent none). |
+| `update-profile-picture` (TS `updateProfilePicture`) | hourly | 10 min | Load sessions with `status = 'open' AND archived = false AND enabled = true`. None → info `No sessions require profile picture update at <ISO now>`. For each with a non-null `jid`, sequentially: `engine.RefreshProfilePicture(ctx, id)` (§12.15 "refresh own profile picture"). A missing runtime → error `Session not found`; any error → error log `Error updating profile picture for session <id>` (`sessionId`) and continue. Outer failure → `Error during profile picture update`. |
+| `delete-expired-auth-sessions` (new, §29) | hourly | 1 min | `DELETE FROM auth_sessions WHERE expires_at <= now()`; log debug with the count. Better Auth deleted expired sessions lazily on read; Go does both (reads already ignore expired rows, §9.5). |
+| `conversation-media-cleanup` (TS `startConversationMediaCleanup`) | every 1 min, `RunAtStart` | 55 s | `media.CleanupPendingReceipts(ctx)`: the 50 oldest receipts with `files_deleted_at IS NULL` (§16.7 retry worker). Errors → `Conversation cleanup worker failed`. TS registered this before loading sessions; Go starts it right after migrations (§22.3). |
+
+`chat.PruneMessages(ctx, cutoff, onlySessionID string) (int64, error)` is the port of `pruneChatMessages` and belongs in `internal/chat/retention.go`:
+
+1. `SELECT DISTINCT session_id FROM wa_messages WHERE created_at <= $cutoff [AND session_id = $only]`.
+2. For each session, one chat transaction (session advisory lock, §7.4): find the distinct affected `conversation_id`s; delete the old messages (cascades their media rows and receipts); then for each affected conversation recompute `last_message_id`/`last_activity_at` from the newest remaining message (`ORDER BY order_at DESC, id DESC`), recompute `unread_count` with the §14.3 rule (`from_me = false`, `liveReceived`, after the read marker), and `revision + 1`.
+3. After commit, publish `ChatChange{SessionID, ConversationID, MessagesPruned: true}` for each affected conversation.
+4. Return the total deleted count.
+
+Media **files** of pruned messages are not deleted here: their rows are gone, so they become orphans and the same job's `ReconcileOrphans` deletes them (TS order, kept). Note that `ReconcileOrphans` skips objects younger than 24 hours (§16.7), so files of messages pruned in this run disappear within the next day.
+
+### 22.3 Start order
+
+In `internal/app`, after migrations and before the HTTP server starts listening: start `conversation-media-cleanup` (TS ran it before `loadStoredSessions`); then `engine.Start`; then the HTTP server; then the hourly jobs (TS logged `🔄 Running scheduled tasks` right after `serve`; Go logs `Running scheduled tasks` at the same point). Stop order is the reverse (§8.12).
+
+### 22.4 Tests
+
+- Scheduler with a fake clock: hourly alignment (a start at 10:59:30 fires at 11:00:00), no overlap (a slow run makes the next tick skip), panic recovery, `Stop` waits for the running job and cancels its context.
+- `PruneMessages` against PostgreSQL: messages older than the cutoff go, newer ones stay; `last_message_id` and `unread_count` recomputed; a conversation that loses every message gets NULL `last_message_id`; events published once per affected conversation; `onlySessionID` limits the scope.
+- `remove-webhook-logs` batching (insert 25,000 rows, cutoff deletes the right subset in three batches).
+- `update-profile-picture` with a fake engine: only open, enabled, non-archived sessions with a JID are refreshed; one failure does not stop the others.
+
+---
+
+## 23. Logging and redaction
+
+References: TS `lib/logger.ts`, `lib/log-sanitizer.ts`, `middleware/access-log.ts`, `common/http/error-handler.ts`. Package: `internal/logging`.
+
+### 23.1 Setup
+
+- `log/slog` only. `logging.New(cfg) *slog.Logger` builds the handler chain and `main` calls `slog.SetDefault` once. Every package logs through `slog.Default()` or a logger passed in at construction; no package creates its own handler.
+- **Production** (`APP_ENV=production`): `slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})`. Keys: `time` (RFC 3339 with milliseconds, UTC), `level`, `msg`, then attributes.
+- **Development and test**: `slog.NewTextHandler(os.Stderr, …)` at debug level (the TS dev setup used `pino-pretty`; plain text is enough). Tests that assert on logs use a handler that writes to a buffer, through the same redaction wrapper.
+- `logging.Redacting(next slog.Handler) slog.Handler` wraps whichever handler is chosen. Every log line passes through it, including attributes added with `With` (TS `protectChildBindings`).
+
+### 23.2 Conventions
+
+- The message is the TS `msg` text verbatim where a TS equivalent exists (they are listed in the sections that define each behaviour). Grep TS for `logger.` and keep a checklist in the PR, as for events (§10).
+- TS nested context under `extra: {source, function, …}`. Go flattens it: `slog.String("source", "WhatsappSession")`, `slog.String("function", "handleQRCodeReceived")`, `slog.String("sessionId", id)`. Log lines are not a contract; keeping `source` and `function` makes the TS-to-Go correspondence greppable.
+- Errors go under the key `error` as an `error` value: `slog.Any("error", err)`. Never log a request body, a webhook payload, a message text, a raw protobuf, a QR code, a key or a token, even at debug level.
+- Levels: error for failures that need attention, warn for client errors and recoverable problems, info for lifecycle events (session connected, job results), debug for noisy diagnostics. Production drops debug.
+- The access log (§8.2 item 6) and the HTTP error log (§8.4) are the only per-request lines.
+
+### 23.3 Redaction rules (port of `log-sanitizer.ts`)
+
+`SanitizeText(s string) string`, applied to the message and to every string value, in this order:
+
+1. PEM blocks: `(?s)-----BEGIN [^\n]*?-----.*?-----END [^-]+-----` → `[REDACTED]`.
+2. `(?i)\b(?:Bearer|Basic)\s+[^\s,;"']+` → `[REDACTED]`.
+3. API keys: `\bzappaz_[A-Za-z0-9_-]+` → `[REDACTED]`.
+4. URLs: `(?i)https?://[^\s<>"']+` → `<origin>/[REDACTED]`, where origin is `scheme://host[:port]` with the host lower-cased and the default port dropped (JS `new URL(v).origin`). If parsing fails or the host is empty → `[REDACTED]`.
+5. `(?i)\b(password|secret|token|api[-_]?key|authorization|cookie)\s*[:=]\s*[^\s,;]+` → `$1=[REDACTED]`.
+6. Truncate to 2,048 UTF-16 code units with `jsutil.TruncateUTF16` (§13.1).
+
+`Redacting.Handle` rewrites each attribute recursively (resolve `slog.LogValuer` first; groups recurse):
+
+- **Key check.** `normalized = lower(remove every non-[A-Za-z0-9] rune from key)`. The value is replaced by the string `[REDACTED]` when `normalized` matches `password|secret|token|apikey|authorization|cookie|credential|key$|registrationid|signalidentities|pairingcode|routinginfo|qrcode`, or is one of `body, payload, raw, rawcontent, content, data, message, stack, config, creds, qr`, or is `error`, `err` or `cause` **and** the value is a plain string. (So `sessionId` passes, `apiKey`, `x-api-key`, `qrCodeBase64` and `token` do not; `messageId` passes because only the exact key `message` is redacted.)
+- **Values.** Strings → `SanitizeText`. `[]byte` → `[BINARY]`. `time.Time` → `toISOString` format (§7.1). `error` → a group `{type, code?, message}`: `type` = the Go type name of the innermost error in the `errors.Unwrap` chain (`fmt.Sprintf("%T")`, e.g. `*pgconn.PgError`), `code` = the `apperr` code or the `SQLSTATE` when present, `message` = `SanitizeText(err.Error())`. Maps and slices (from `slog.Any`) are walked with the same rules, at most 100 entries each and depth 8 (deeper → `[REDACTED]`). Structs passed through `slog.Any` are first marshalled to JSON and walked as maps; prefer explicit attributes so this path stays rare.
+- The `time`, `level` and `source` (the slog source location, disabled anyway) built-ins are untouched.
+
+**Deviation (§29):** TS logged only an error's type name and code, never its message. Go logs the sanitized message too, because Go errors carry the wrapping context (`load whatsmeow device: …`) that makes a log line actionable. The text passes through `SanitizeText`, so URLs, tokens, keys and credentials are still removed.
+
+### 23.4 whatsmeow adapter
+
+```go
+// WhatsmeowLogger adapts slog.Default() to whatsmeow's waLog.Logger.
+func WhatsmeowLogger(sessionID string) waLog.Logger
+```
+
+- Implements `Errorf`, `Warnf`, `Infof`, `Debugf` and `Sub(module string) waLog.Logger` (verified interface in `go.mau.fi/whatsmeow/util/log`). Each call formats with `fmt.Sprintf` and logs with attributes `source: "whatsmeow"`, `module: <dot-joined Sub path>` and `sessionId` (omitted when empty, for the store container).
+- **Level floor**: production forwards `Errorf` only (TS `baileysLogger` level `error`). Development forwards `Warnf` and `Errorf`. `Infof` and `Debugf` are dropped in every mode; whatsmeow is very chatty and its debug output includes node dumps. Check the level before formatting, so dropped calls cost nothing.
+- The formatted text still goes through `Redacting`, which removes URLs (media URLs contain auth tokens) and tokens.
+- One known noisy error is expected and harmless: decrypt failures for messages sent before the device was paired. Do not suppress it; it is useful when diagnosing history sync.
+
+### 23.5 Tests
+
+Port `test/**/log-sanitizer*.test.ts` case by case (PEM, Bearer, `zappaz_` keys, URL origins with ports and credentials, `key=value` pairs, truncation at 2,048, every sensitive key name, nested maps, depth limit, cycles are impossible in Go so drop those cases). Add: an `error` attribute renders `{type, code, message}` with the message sanitized; `With(slog.String("apiKey", …))` child attributes are redacted; the whatsmeow adapter respects the level floor and does not call `Sprintf` for dropped levels (count calls with a `fmt.Stringer` argument).
+
+---
+
+## 24. Frontend migration
+
+References: the zappaz-lite repository root (`src/`, `shared/`, `public/`, `index.html`, `vite.config.ts`, `package.json`, `bun.lock`, `tsconfig*.json`, `biome.json`, `components.json`), plus `src/atoms/realtime-{app,chat,logs}.ts`, `src/lib/auth-client.ts` and `src/services/{auth,users,api-keys}.ts`.
+
+The React app keeps its toolchain (Bun, Vite, React 19, TanStack Query, jotai, zod) and its behaviour. Only **three files are rewritten** (the realtime client, the auth client and `toUser`), one import line changes in three atoms, and a handful of build and copy settings change. Everything else moves unchanged.
+
+### 24.1 Move the app into `web/`
+
+Copy (do not symlink) from the pinned zappaz-lite checkout into `web/`:
+
+| From zappaz-lite | To zappaz-go |
+|---|---|
+| `src/`, `shared/`, `public/` | `web/src/`, `web/shared/`, `web/public/` |
+| `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `biome.json`, `components.json` | `web/` |
+| `package.json`, `bun.lock` | `web/` (then edited, §24.2) |
+| `DESIGN.md` | `docs/DESIGN.md` |
+| frontend tests (§24.8) | `web/test/` |
+
+Do **not** copy `server/`, `docker/`, `test/` wholesale, `.env*`, `node_modules/`, `dist/`, `storage/`, or the TS root `AGENTS.md` (zappaz-go has its own, §2.3). Keep the `AGENTS.md` files inside `src/**` (pt-BR guidance for the frontend) and update them as §24.7 says.
+
+`shared/edit-message.ts` and `shared/whatsapp-format.ts` stay in `web/shared/` for the frontend. Their server-side uses are ported to Go: the edit-message schema in §15.6 and `hasWhatsAppLink` in §13.10.
+
+Remove the one server import in the frontend: `src/lib/auth-client.ts` imported `type { auth } from '../../server/src/lib/auth'` (gone with §24.4). After the move, `grep -rn "server/" web/src web/shared` must print nothing.
+
+### 24.2 `web/package.json`
+
+- `"name": "zappaz-web"`, keep `"private": true`, `"type": "module"`, `packageManager: "bun@1.4.3"`, and the version.
+- **Scripts**: keep `dev` → `vite`, `build` → `tsc -b && vite build`, `preview`, `test` → `bun test ./test`, `lint` → `biome lint src shared vite.config.ts`, `format` → `biome format --write src shared vite.config.ts`, `check` → `biome check --write src shared vite.config.ts && tsc -b`. Delete every `dev:backend`, `build:backend`, `start`, `db:*`, `docker:*` and `check:backend` script: the Makefile owns those now (§25.2).
+- **Remove these dependencies** (server-only in TS; none is imported by `src/` or `shared/`): `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@better-auth/api-key`, `@better-auth/prisma-adapter`, `@hapi/boom`, `@hono/node-server`, `@isaacs/ttlcache`, `@modelcontextprotocol/hono`, `@modelcontextprotocol/server`, `@prisma/adapter-pg`, `@prisma/client`, `@scalar/hono-api-reference`, `@socket.io/bun-engine`, `baileys`, `better-auth`, `dotenv`, `file-type`, `flydrive`, `hono`, `hono-openapi`, `hono-rate-limiter`, `jsonwebtoken`, `link-preview-js`, `lodash`, `mime`, `pg`, `pino`, `qrcode`, `sharp`, `socket.io`, `socket.io-client`, `uuid`, `validator`; and the dev dependencies `@faker-js/faker`, `@types/cli-progress`, `@types/jsonwebtoken`, `@types/lodash`, `@types/pg`, `@types/qrcode`, `@types/uuid`, `@types/validator`, `ansi-colors`, `cli-progress`, `pino-pretty`, `prisma`.
+- Keep everything else, including `axios` and `luxon` (used by `src/`), `@types/luxon`, `@types/node` (Vite config), `@types/bun` (tests), and the CSS-only packages (`tailwindcss`, `tw-animate-css`, `@fontsource-variable/geist`, `@tailwindcss/typography`).
+- Run `bun install` to refresh `bun.lock`. Then `bun run build` and `bun test ./test` must pass. If a removed package turns out to be imported somewhere, put it back and note it in the PR.
+
+### 24.3 `web/src/lib/realtime-socket.ts` (replaces `socket.io-client`)
+
+A ~250-line class that speaks the §11.1 protocol and exposes exactly the subset of the `socket.io-client` v4 API the frontend uses, with the same names, so the three atoms change only their import line:
+
+```ts
+// before: import { io, type Socket } from 'socket.io-client'
+import { io, type Socket } from '@/lib/realtime-socket'
+```
+
+**Surface** (everything the frontend touches; grep `socket\.` in `src/atoms` to confirm nothing else is used):
+
+```ts
+export interface SocketOptions { path?: string; transports?: string[]; withCredentials?: boolean; autoConnect?: boolean }
+export function io(url: string, options?: SocketOptions): Socket
+
+export class Socket {
+  id: string | undefined            // set from the server's "open" frame
+  connected: boolean
+  readonly io: Manager               // only .on/.off('reconnect_attempt', fn(attempt: number))
+  connect(): this                    // also used to reconnect after a server disconnect
+  disconnect(): this
+  on(event: string, fn: (...args: any[]) => void): this
+  off(event: string, fn?: (...args: any[]) => void): this
+  removeAllListeners(event?: string): this
+  emit(event: string, data: unknown, ack?: (response: unknown) => void): this
+  timeout(ms: number): {
+    emit(event: string, data: unknown, ack: (err: Error | null, response?: unknown) => void): void
+    emitWithAck(event: string, data: unknown): Promise<unknown>
+  }
+}
+```
+
+**Behaviour** (Socket.IO v4 semantics that the atoms rely on):
+
+| Situation | What the class does |
+|---|---|
+| `io(url, {path:'/api/ws', autoConnect:false})` | Store the target `ws(s)://<host of url><path>` (`http:`→`ws:`, `https:`→`wss:`). `transports` and `withCredentials` are accepted and ignored (a same-origin WebSocket sends cookies by itself). `autoConnect` defaults to `true` like Socket.IO. |
+| `connect()` | No-op when connected or a connection attempt is open. Otherwise cancel any pending reconnect timer and open a `WebSocket`. |
+| server frame `{"t":"open","id"}` | `id = id`, `connected = true`, flush the send buffer, then emit `connect`. |
+| server frame `{"t":"connect_error","data"}` | Emit `connect_error` with `Object.assign(new Error(data.message), {data})`. **Do not** auto-reconnect (Socket.IO does not retry after a middleware error; the atoms decide: `UNAUTHORIZED` blocks, `RATE_LIMITED` retries on their own timer). |
+| WebSocket fails or closes **before** `open` without a `connect_error` frame (server down, network) | Emit `connect_error` with `new Error('websocket error')` and schedule a reconnect (below). |
+| close **after** `open` | `connected = false`, `id = undefined`; reject pending timed acks with `new Error('socket has been disconnected')` and drop plain acks; emit `disconnect` with a reason: code `4000` → `'io server disconnect'` (no auto-reconnect), code `4408` or a missed heartbeat → `'ping timeout'`, `disconnect()` by the app → `'io client disconnect'` (no auto-reconnect), anything else, including `1001` → `'transport close'`. Auto-reconnect for every reason except the two marked. |
+| reconnect schedule (Socket.IO Manager defaults) | Attempt `n` (from 1) waits `min(1000·2^(n−1), 5000)` ms with ±50% jitter, then emits `reconnect_attempt` on `socket.io` with `n` and connects. Unlimited attempts. Reset `n` after a successful `open`. |
+| `{"t":"ping"}` | Reply `{"t":"pong"}`. If no ping arrives for 25 s (15 s interval + 10 s grace, §11.1) while connected, close the WebSocket and treat it as `'ping timeout'`. |
+| `emit(event, data, ack?)` | When connected, send `{"t":"emit","event","data","ack"?}` with a per-socket increasing ack id when `ack` is given. When not connected, push to a send buffer (Socket.IO default) and flush it in order on the next `open`. |
+| `timeout(ms).emit(event, data, cb)` | Like `emit` with an ack, plus a timer: after `ms` without an ack call `cb(new Error('operation has timed out'))`; an ack calls `cb(null, data)`; whichever comes first wins and the other is ignored. |
+| `timeout(ms).emitWithAck(event, data)` | Promise form of the above: resolves with the ack data or rejects with the error. |
+| server frame `{"t":"ack","ack","data"}` | Call and remove the matching ack callback; unknown ids are ignored. |
+| server frame `{"t":"event","event","data"}` | Emit `event` to listeners with `data` as the single argument. Never emit an incoming event whose name is reserved (`connect`, `connect_error`, `disconnect`). |
+| malformed frame or unknown `t` | Ignore it (log with `console.debug` in development builds only). |
+| `disconnect()` | Cancel the reconnect timer, clear the send buffer, close with code `1000`, and run the "close after open" path with reason `'io client disconnect'` if it was connected. |
+| `removeAllListeners(event?)` | Remove socket listeners (not the manager's). |
+
+Listener errors must not break the socket: call each listener in a `try/catch` and report with `queueMicrotask(() => { throw err })`, which is what an `EventEmitter` user would see.
+
+**Tests** (`web/test/realtime/realtime-socket.test.ts`, no browser): install a fake `WebSocket` class on `globalThis` that records sent frames and lets the test deliver frames and closes. Cover every row of the table above, including buffered emits flushed before the `connect` listener runs, ack timeout racing a late ack, jitter bounds (inject `Math.random`), and no reconnect after `4000`, after a `connect_error` frame and after `disconnect()`.
+
+**Existing frontend tests** mock the transport with `mock.module('socket.io-client', () => ({ io: () => fakeSocket }))`. Change only the module specifier to the new file, relative to the fixture (for example `mock.module('../../src/lib/realtime-socket.ts', …)`); the fake sockets already implement the subset above.
+
+### 24.4 `web/src/lib/auth-client.ts` (replaces the Better Auth client)
+
+The services call `authClient.<method>(...)` and pass the result to `unwrapAuthResult`. Keep that shape so `src/services/{auth,users,api-keys}.ts` do not change at all:
+
+```ts
+type AuthError = { message?: string; status: number; code?: string }
+type AuthResult<T> = { data: T | null; error: AuthError | null }
+type FetchOptions = { fetchOptions?: { signal?: AbortSignal } }
+
+async function call<T>(method: 'GET' | 'POST', path: string, init: {
+  body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal
+} = {}): Promise<AuthResult<T>>
+```
+
+- `fetch('/api/auth' + path + queryString, { method, credentials: 'same-origin', signal, headers: body === undefined ? undefined : {'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body) })`. Omit `undefined` query values.
+- Read the body as text. Empty → `null`; otherwise `JSON.parse`. A parse failure on a 2xx is an error result with the HTTP status.
+- 2xx → `{data: parsed, error: null}` (`GET /get-session` legitimately returns `null`; `unwrapAuthResult` turns that into "Sessão expirada, faça login novamente"). Non-2xx → `{data: null, error: {status, message: parsed?.message, code: parsed?.code}}`; an empty error body leaves `message` undefined so the existing fallback "Erro de autenticação" shows (§9.4).
+- Network failures and aborts **throw** (TanStack Query needs the `AbortError` to cancel cleanly). This matches the old client for aborts.
+- Dates stay ISO strings. Better Auth's client turned them into `Date` objects; the only consumer that needed `Date` is `toUser`, fixed below. `dateLabel` in the API keys table already accepts strings.
+
+```ts
+export const authClient = {
+  getSession: (o?: FetchOptions) => call<{ session: unknown; user: unknown } | null>('GET', '/get-session', { signal: o?.fetchOptions?.signal }),
+  signIn: { email: (b: { email: string; password: string }) => call('POST', '/sign-in/email', { body: b }) },
+  signOut: () => call('POST', '/sign-out'),
+  updateUser: (b: Record<string, unknown>) => call('POST', '/update-user', { body: b }),
+  changeEmail: (b: { newEmail: string }) => call('POST', '/change-email', { body: b }),
+  changePassword: (b: { currentPassword: string; newPassword: string; revokeOtherSessions?: boolean }) => call('POST', '/change-password', { body: b }),
+  apiKey: {
+    list: (o: { query?: Record<string, string>; fetchOptions?: { signal?: AbortSignal } }) => call('GET', '/api-key/list', { query: o.query, signal: o.fetchOptions?.signal }),
+    create: (b: unknown) => call('POST', '/api-key/create', { body: b }),
+    delete: (b: { keyId: string }) => call('POST', '/api-key/delete', { body: b }),
+  },
+  admin: {
+    listUsers: (o: { query?: Record<string, string | number | undefined>; fetchOptions?: { signal?: AbortSignal } }) => call('GET', '/admin/list-users', { query: o.query, signal: o.fetchOptions?.signal }),
+    createUser: (b: unknown) => call('POST', '/admin/create-user', { body: b }),
+    updateUser: (b: unknown) => call('POST', '/admin/update-user', { body: b }),
+    setUserPassword: (b: { userId: string; newPassword: string }) => call('POST', '/admin/set-user-password', { body: b }),
+    setRole: (b: { userId: string; role: 'USER' | 'ADMIN' }) => call('POST', '/admin/set-role', { body: b }),
+    removeUser: (b: { userId: string }) => call('POST', '/admin/remove-user', { body: b }),
+  },
+}
+```
+
+Give each method a precise result type taken from the §9.4 response shapes (for example `call<{ users: AuthUser[]; total: number; limit?: number; offset?: number }>`), so the services keep type-checking without `inferAdditionalFields`.
+
+`toUser`: change `createdAt: z.date()` to `createdAt: z.coerce.date()`; everything else in `toUser` and `unwrapAuthResult` stays.
+
+`POST /sign-out` sends no body. Because the request carries the session cookie, the browser adds an `Origin` header to the `fetch` POST, which passes the §9.4 origin check.
+
+**Tests** (`web/test/account/auth-client.test.ts`): stub `globalThis.fetch` and check method, URL, query string, body and `credentials` for every method; success, JSON error, empty error body, `null` session, abort propagation.
+
+### 24.5 Build and dev integration
+
+- `web/vite.config.ts`: add `build: { outDir: '../internal/web/dist', emptyOutDir: true }`. The dev server proxy block stays as is: it already forwards `/api` (with `ws: true` for `/api/ws`), `/admin`, `/mcp`, `/health`, `/docs` and `/openapi.json` to `http://localhost:3001`, where the Go server listens in development.
+- Vite's `emptyOutDir` deletes `internal/web/dist/.gitkeep`. The `make web-build` target recreates it after the build (§25.2). `.gitignore` ignores `internal/web/dist/*` except `.gitkeep`.
+- **Product name** (§29): `index.html` `<title>Zappaz Lite</title>` → `<title>Zappaz</title>`; `public/offline.html` `Sem conexão · Zappaz Lite` → `Sem conexão · Zappaz`; the PWA manifest `name: 'Zappaz Lite'` → `'Zappaz'` (`short_name` is already `Zappaz`).
+- Nothing else in `vite.config.ts` changes: the PWA `runtimeCaching` rules already treat `/api`, `/admin`, `/mcp`, `/health` and `/docs` as network-only, which matches the Go routes.
+
+### 24.6 Development workflow
+
+Two processes, as in TS:
+
+1. `make dev-db` (PostgreSQL 17 in Docker, §25.4) once.
+2. `make dev` runs the Go server on `:3001` (with `APP_ENV=development`, `.env` loaded, §6.1) and `bun run dev` in `web/` on `:5173`. Open `http://localhost:5173`. `APP_URL` defaults to `http://localhost:5173`, and §6.3's development origin list allows both ports.
+
+For a production-like run on one port: `make build && ./bin/zappaz` and open `http://localhost:3001`.
+
+### 24.7 Documentation in pt-BR
+
+Port the TS `docs/*.md` and `docs/chat/**` into zappaz-go `docs/` and update every statement that the Go rewrite makes false. At minimum:
+
+| File | What changes |
+|---|---|
+| `README.md` (root) | Stack (Go + whatsmeow + PostgreSQL + React), commands (`make …` instead of `bun run …`), Docker usage, "Zappaz Lite" → "Zappaz". |
+| `docs/architecture.md` | The Mermaid diagram (Go server, whatsmeow, native WebSocket at `/api/ws`, PostgreSQL with `whatsmeow_*` tables), module list, data flow. |
+| `docs/backend.md` | Rewrite for the Go packages (§4), jobs (§22), configuration loading (§6), migrations (goose, §7.5). |
+| `docs/environment.md` | `NODE_ENV` → `APP_ENV`; remove `MASTERPASS`, Prisma and Better Auth wording (`CLIENT_SECRET` signs session cookies and cursors); keep every other variable and its pt-BR description. |
+| `docs/realtime.md` | Socket.IO → the §11.1 protocol; keep the event names and payloads; document close codes. |
+| `docs/frontend.md` | `web/` location, the realtime and auth clients (§24.3, §24.4). |
+| `docs/deployment.md` | The Go Dockerfile and compose files (§25.3, §25.4), healthcheck command, `ffmpeg` in the image. |
+| `docs/mcp.md`, `docs/api.md`, `docs/sdk.md`, `docs/webhook-payloads.md` | Server name `zappaz`, GET 405 note, the §17.6 event table, "Zappaz Lite" → "Zappaz". |
+| `web/src/**/AGENTS.md` | "Socket.IO" → "WebSocket (`@/lib/realtime-socket`)"; "Better Auth" client wording → "cliente de autenticação próprio (`@/lib/auth-client`)". |
+
+Keep the Portuguese tone and formatting of the originals. Do not translate them to English.
+
+### 24.8 Frontend tests
+
+TS kept frontend and backend tests together under `test/`. Move a test file to `web/test/<same area>/` when **neither it nor any file it imports or spawns** (fixtures included) imports `server/`, `@server`, `@lib/`, `@db/`, `@services/`, `@modules`, `baileys`, `better-auth/crypto` or Prisma. Use this check from the zappaz-lite root to list candidates, then confirm by reading each fixture:
+
+```bash
+for f in $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort); do
+  dir=$(dirname "$f")
+  fixtures=$(grep -oE "[A-Za-z0-9_-]+-fixture\.tsx?" "$f" | sort -u | sed "s|^|$dir/|")
+  if ! cat "$f" $fixtures 2>/dev/null | grep -qE "server/|@server|@lib/|@db/|@services/|@modules|'baileys'|better-auth|prisma|@socket\.io/bun-engine|from 'socket\.io'"; then echo "$f"; fi
+done
+```
+
+At the pinned commit this selects 86 files: 64 in `test/chat/`, 7 in `test/realtime/` (the client side), 5 in `test/account/`, 4 in `test/frontend/` (not `routes.test.ts`), 3 in `test/webhooks/`, and one each in `test/hooks/`, `test/layout/` and `test/sessions/`. The `*-browser.test.ts` files among them skip when `google-chrome` is missing. Fix their relative imports (`../../src/…` keeps working because the folder depth is the same inside `web/`). Update the `socket.io-client` mocks as §24.3 says.
+
+Everything else in TS `test/` is **backend behaviour**: port its cases to Go tests in the owning package (each plan section names the TS tests to port), then leave the TS files behind. `test/frontend/routes.test.ts` becomes the Go SPA handler test (§8.10).
+
+`bun test ./test` in `web/` must pass, and `bunx tsc -b` must type-check. Both run in CI (§25.5).
+
+---
+
+## 25. Build, tooling, Docker and CI
+
+### 25.1 The binary
+
+`cmd/zappaz/main.go` is a thin dispatcher (no CLI library):
+
+| Command | Behaviour |
+|---|---|
+| `zappaz` or `zappaz serve` | Load config (§6), set up logging (§23), open the pool, run migrations (§7.5), bootstrap the admin (§9.7), start jobs, engine and HTTP server (§22.3), wait for a signal (§8.12). |
+| `zappaz migrate` | Config, pool, migrations, exit 0. Errors → exit 1 with one log line. |
+| `zappaz create-admin` | §9.7. |
+| `zappaz healthcheck` | `GET http://127.0.0.1:$PORT/health` (PORT default `3001`, read directly from the environment: this command must not require the full configuration) with a 3 s timeout; exit 0 on 200, else 1. Used by Docker (§25.3), so the runtime image needs no `curl`. |
+| `zappaz version` | Print `zappaz <Version> (<Commit>)` and exit. |
+| anything else | Print a short usage text to stderr, exit 2. |
+
+`internal/buildinfo` holds `var Version = "dev"` and `var Commit = ""`, set at build time with `-ldflags "-X github.com/benalexb/zappaz-go/internal/buildinfo.Version=… -X …Commit=…"`. Users: the MCP server implementation version (§20.1), the Nominatim `User-Agent` (§15.9) and `zappaz version`.
+
+Build with `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X …" -o bin/zappaz ./cmd/zappaz`. Every dependency in §5 is pure Go, so the binary is static.
+
+### 25.2 Makefile
+
+Targets (each a few lines; `.PHONY` all of them):
+
+| Target | Does |
+|---|---|
+| `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d` / `down` |
+| `dev` | Run the Go server (`go run ./cmd/zappaz serve`) and `cd web && bun run dev` together; stop both on Ctrl-C (`trap 'kill 0' INT TERM` in a subshell). |
+| `generate` | `sqlc generate` (§7.6) and `go generate ./internal/openapi` (§21.1). |
+| `web-build` | `cd web && bun install --frozen-lockfile && bun run build && touch ../internal/web/dist/.gitkeep` |
+| `build` | `web-build`, then the `go build` line above with `VERSION ?= $(shell git describe --tags --always --dirty)` and `COMMIT ?= $(shell git rev-parse --short HEAD)`. |
+| `test` | `go test -race -count=1 ./...` (needs `ZAPPAZ_TEST_DATABASE_URL` or the dev database, §26.2). |
+| `test-web` | `cd web && bun test ./test` |
+| `lint` | `golangci-lint run` and `cd web && bunx biome ci src shared vite.config.ts` |
+| `vuln` | `govulncheck ./...` |
+| `check` | `generate`, then `git diff --exit-code` on generated files, then `lint`, `test`, `test-web`. The one command to run before every commit. |
+| `docker` | `docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t zappaz:$(VERSION) .` |
+| `golden-ts` | §26.5 |
+| `clean` | remove `bin/` and `internal/web/dist/*` except `.gitkeep` |
+
+**Tools** (pinned; document the install commands in `README.md`):
+
+- `sqlc` v1.31.1: `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1` (needs a C compiler for its PostgreSQL parser) or the `sqlc/sqlc:1.31.1` Docker image. Do **not** add sqlc to `go.mod` as a tool dependency: it would pull its whole dependency tree into the module graph.
+- `golangci-lint` v2.15.0 (the official install script or `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`).
+- `govulncheck` from `golang.org/x/vuln` v1.10.0 (`go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`).
+- Bun 1.4.x for the frontend (the lockfile was written by 1.4.3; 1.4.5 is current).
+
+### 25.3 Docker image (`docker/Dockerfile`)
+
+Three stages. Pin every base image by tag (add digests when you first build it):
+
+```dockerfile
+# syntax=docker/dockerfile:1.7
+FROM oven/bun:1.4.5-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY web/ ./
+RUN mkdir -p ../internal/web/dist && bun run build
+
+FROM golang:1.27.4-alpine3.24 AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+COPY --from=web /src/internal/web/dist/ ./internal/web/dist/
+ARG VERSION=dev
+ARG COMMIT=
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags "-s -w -X github.com/benalexb/zappaz-go/internal/buildinfo.Version=${VERSION} -X github.com/benalexb/zappaz-go/internal/buildinfo.Commit=${COMMIT}" \
+    -o /out/zappaz ./cmd/zappaz
+
+FROM alpine:3.24
+RUN apk add --no-cache ffmpeg ca-certificates tzdata \
+ && addgroup -S zappaz && adduser -S -G zappaz -u 10001 zappaz \
+ && mkdir -p /app/storage/media && chown -R zappaz:zappaz /app
+WORKDIR /app
+COPY --from=build /out/zappaz /usr/local/bin/zappaz
+USER zappaz
+ENV APP_ENV=production PORT=3001 MEDIA_STORAGE_PATH=/app/storage/media
+EXPOSE 3001
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 CMD ["zappaz", "healthcheck"]
+ENTRYPOINT ["zappaz"]
+CMD ["serve"]
+```
+
+- Alpine's `ffmpeg` package ships both `ffmpeg` and `ffprobe` (§16.6). Check with `docker run --rm --entrypoint sh zappaz:dev -c 'ffmpeg -version && ffprobe -version'`.
+- Migrations run inside `serve` (§7.5); there is no separate migrate step like TS's `db:migrate:deploy && start`.
+- `.dockerignore`: `.git`, `**/node_modules`, `bin`, `internal/web/dist/*` (except `.gitkeep`), `storage`, `.env*`, `**/*.test`, `coverage*`, `docs/reference` (not needed in the image).
+- Size budget: < 160 MB compressed (§1.3). If ffmpeg pushes it over, record the measured size in `docs/DECISIONS.md` rather than dropping features.
+
+### 25.4 Compose files
+
+- `docker/docker-compose.dev.yml`: only `postgres:17-alpine` (TS used 14; the plan targets ≥ 16, §7.1) with the same healthcheck, volume and `127.0.0.1:5432:5432` port as TS. Drop the `drizzle-gateway` service and `MASTERPASS`.
+- `docker/docker-compose.prod.yml`: port the TS file service by service. Changes: `NODE_ENV` → `APP_ENV: production`; the app healthcheck becomes `test: ["CMD", "zappaz", "healthcheck"]` with `start_period: 30s` (TS needed 120 s for Bun and Prisma); everything else (networks `backend` internal plus external `dokploy-network`, volumes, logging limits, `init: true`, `postgres:17-alpine`, every environment variable and its default) stays.
+- `docker/.env.compose.example` and `docker/.env.dockerfile.example`: port with the same comments (§6.4).
+
+### 25.5 Continuous integration (`.github/workflows/ci.yml`)
+
+Trigger on `push` to `main` and on `pull_request`. Use the current major versions of the official actions (`actions/checkout`, `actions/setup-go`, `oven-sh/setup-bun`, `golangci/golangci-lint-action`); pin them by major tag and let Dependabot bump them (`.github/dependabot.yml` for `gomod`, `npm` in `/web`, `github-actions` and `docker`, weekly).
+
+| Job | Steps |
+|---|---|
+| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.4`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `go generate ./internal/openapi && git diff --exit-code`. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
+| `web` | `setup-bun` 1.4.5. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`, `bun test ./test` (includes the contract tests against the committed `testdata/contracts`, §26.4), `bun run build`. |
+| `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then a smoke test with compose: start `postgres:17-alpine` and the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s), `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
+
+The `go` job must not depend on the frontend build: `internal/web/dist/.gitkeep` keeps the embed valid, and the SPA handler test (§8.10) builds its own fake `dist` in a temp dir.
+
+### 25.6 Lint configuration (`.golangci.yml`, golangci-lint v2 format)
+
+```yaml
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard            # errcheck, govet, ineffassign, staticcheck, unused
+  enable: [bodyclose, errorlint, forbidigo, gosec, misspell, nilerr, noctx, rowserrcheck, sqlclosecheck, unconvert, usestdlibvars]
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.Now$
+          msg: "use clock.Now() (UTC, millisecond precision, fakeable; §7.1)"
+        - pattern: ^http\.(Get|Head|Post|PostForm)$
+          msg: "outbound HTTP goes through internal/outbound (§18)"
+        - pattern: ^http\.(DefaultClient|DefaultTransport)$
+          msg: "outbound HTTP goes through internal/outbound (§18)"
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: "only internal/config reads the environment (§6.1)"
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: "log with slog (§23)"
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [forbidigo, gosec, noctx]
+      - path: ^internal/clock/
+        linters: [forbidigo]
+      - path: ^internal/outbound/
+        text: "http\\."
+        linters: [forbidigo]
+      - path: ^internal/config/
+        text: "os\\."
+        linters: [forbidigo]
+      - path: ^cmd/zappaz/
+        linters: [forbidigo]
+```
+
+`forbidigo` cannot see composite literals, so add an **architecture test**, `internal/archtest/archtest_test.go`, that parses every non-test `.go` file under `internal/` and `cmd/` with `go/parser` and fails on:
+
+- a composite literal of type `http.Client` or `http.Transport` outside `internal/outbound/` and `cmd/zappaz/` (the healthcheck client, loopback only);
+- an import of `os/exec` outside `internal/media/` (ffmpeg, §16.6), or of the client package `go.mau.fi/whatsmeow` itself outside `internal/wa/…` and `internal/app/` (only the engine talks to WhatsApp; the `proto/…`, `types` and `util/log` subpackages may be imported where the plan uses them);
+- an import of `internal/httpapi` from any package except `internal/app` (§4).
+
+Keep the allow-lists in one table at the top of the test, each entry with the section that justifies it.
+
+---
+
+## 26. Testing strategy
+
+### 26.1 Principles
+
+- Port **test cases**, not test code. Every plan section ends with its test list; the TS tests under `test/` (named in each section) are the source of the cases and their expected values. Keep a checklist in each PR of the TS test files whose cases were ported.
+- Standard library only: `testing`, `httptest`, `go-cmp` for diffs. Table-driven tests with `t.Run`. `t.Parallel()` wherever the test does not touch process-global state.
+- Process-global state is limited to `clock` and `slog.Default()`. Tests that swap them use `clock.Set(t, fn)` / `logging.Capture(t)` (both restore on `t.Cleanup`) and do **not** call `t.Parallel()`.
+- No sleeps to wait for asynchronous work. Use channels, `testutil.Eventually(t, cond, 2*time.Second)` (polls every 10 ms) only where the code under test is truly asynchronous (webhook workers, realtime fan-out), and fake clocks for timers.
+- Every bug fix starts with a failing test.
+- `go test -race ./...` is always green. Do not mark a milestone done with a skipped database test (§26.2).
+
+### 26.2 Database tests
+
+`internal/testutil/testdb`:
+
+```go
+// New returns a pool connected to a fresh, fully migrated database that is dropped when the test ends.
+func New(t testing.TB) *pgxpool.Pool
+```
+
+- Connection: `ZAPPAZ_TEST_DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` (the dev compose database). Unreachable → `t.Skip("PostgreSQL not available")` locally, but `t.Fatal` when `CI=true`.
+- **Template database.** The first call in a test binary takes `pg_advisory_lock(<fixed key>)` on the admin connection (packages run as parallel processes), creates `zappaz_test_tpl_<hash of the migration files>` if it does not exist, runs goose `Up` and the whatsmeow `Upgrade` in it, closes every connection to it, and releases the lock. Each `New(t)` then runs `CREATE DATABASE zappaz_test_<random> TEMPLATE zappaz_test_tpl_<hash>` (milliseconds) and registers `DROP DATABASE … WITH (FORCE)` on cleanup. Changing a migration changes the hash, so a stale template is never reused.
+- Fixture builders in `internal/testutil/fixtures` (`fixtures.User(t, pool, opts)`, `fixtures.Session(...)`, `fixtures.Conversation(...)`, `fixtures.Message(...)`, `fixtures.APIKey(...)` returning the plaintext key). Builders insert through the real queries, never raw SQL that could drift from the schema.
+
+### 26.3 Fakes and seams
+
+| Seam | Fake | Used by |
+|---|---|---|
+| WhatsApp engine, as seen by handlers | small interfaces declared by each consumer (§12.2), with fakes in the consumer's `_test.go` | `sessions`, `waapi`, `chat`, `mcpserver`, `realtime` |
+| whatsmeow client, as seen by the runtime | an unexported `waClient` interface in `internal/wa` listing exactly the `*whatsmeow.Client` methods the runtime calls (signatures in Appendix C); production passes the real client | `wa` lifecycle, send and action tests |
+| `MessageSink`, `SessionStore`, `Forwarder` (§12.2) | in-memory recorders | `wa` |
+| Outbound HTTP | `httptest.Server` plus the test-only `AllowPrivate` option of §18.6 | `outbound`, `webhooks`, `media`, link previews |
+| Storage | the fs driver in `t.TempDir()`; an S3 fake built on `httptest` that implements PutObject, GetObject (with Range), HeadObject, ListObjectsV2 and DeleteObjects (about 200 lines) | `media` |
+| ffmpeg | the real binary when present, else `t.Skip`; CI installs it, so these tests always run there | `media`, `waapi` voice |
+| Time | `clock.Set` and injectable timers | jobs, budgets, rate limiters, cursors, retention |
+
+### 26.4 Contract tests
+
+The frontend and API consumers depend on exact JSON. Three layers protect it:
+
+1. **Golden DTOs (Go → frontend).** Go tests in `chat`, `realtime`, `webhooks` and `sessions` build representative DTOs and events from fixtures and compare them with `testdata/contracts/<name>.json` (`go test ./... -update` rewrites the files; review the diff). Cover at least: every message type in `MessageDTO` (text, each media kind with and without thumbnail, location, live location, contacts, reaction list, poll with votes, reply, deleted), `ConversationDTO` with and without contact and last message, `ContactDTO`, `MediaDTO` page, library page, message page with cursors and boundaries, every §11.7 server event (`chat.session.state` with and without `syncProgress`, `chat.contact.upserted`, `chat.message.upserted`, `chat.media.updated`, `chat.conversation.upserted`, `chat.conversation.deleted`, `chat.typing`, `chat.session.revoked`), `app.invalidate` for each resource, `app.resync`, `logs.entry`, `logs.revoked`, the subscribe acks (success and each error), and `WebhookLog`.
+2. **Frontend validation.** `web/test/contracts/contracts.test.ts` maps each golden file to the zod schema that parses it in the app (`messageSchema`, `conversationSchema`, `messagePageSchema`, `mediaPageSchema`, `libraryPageSchema`, `chatEventSchema(...)`, `subscribeAckSchema`, `historySyncProgressSchema`, `webhookLogSchema`, `logEventSchema`, `logSubscriptionAckSchema`, and the invalidation schema in `realtime-app.ts`, exported for the test) and asserts `safeParse(...).success`, printing the issues on failure. A golden file without a mapping fails the test, so new contracts cannot be forgotten.
+3. **Captured responses (TS → Go).** For endpoints the frontend types only with TypeScript interfaces (sessions, webhooks, users, API keys, auth), compare Go responses with the TS responses in `docs/reference/http-captures.md` and the OpenAPI schemas (§21.5): same key set, same JSON types, same nullability. Values such as ids and timestamps are masked before comparing.
+
+### 26.5 Golden fixtures generated from TS
+
+Used by the normalizer (§13.13) and the send-response JSON (§15.10, whose reference test parses `WAProto.proto`):
+
+- `tools/ts-golden/normalize.ts` reads `internal/wa/normalize/testdata/*.input.json`, decodes each envelope with Baileys' `proto.WebMessageInfo.fromObject`, runs zappaz-lite's `normalizeWhatsappMessage` (and `webhookMessage` where the case covers it) and writes `*.ts.json` next to the input.
+- Run it from the zappaz-lite checkout so Bun resolves zappaz-lite's dependencies and path aliases, and with a throwaway environment so its config loads without touching a database:
+
+  ```bash
+  cd ../zappaz-lite && bun install --frozen-lockfile
+  CLIENT_SECRET=golden DATABASE_URL=postgres://golden@127.0.0.1:1/golden NODE_ENV=test \
+    bun --no-env-file --tsconfig-override ./server/tsconfig.json ../zappaz-go/tools/ts-golden/normalize.ts ../zappaz-go/internal/wa/normalize/testdata
+  ```
+
+  The script imports zappaz-lite modules by path (`../zappaz-lite/server/src/lib/whatsapp-event-normalizer.ts`) and Baileys through `../zappaz-lite/node_modules/baileys`. `make golden-ts` wraps this command.
+- The generated `*.ts.json` files are committed. The Go test normalizes the same input and compares with `cmp.Diff` after decoding both to `any`. A deliberate difference (§29) is expressed as a small, commented patch applied to the TS output inside the test, never by editing the committed file.
+- `tools/` is excluded from the Docker build context and from `go build` (it contains no Go files).
+
+### 26.6 Manual end-to-end (before calling M12 done)
+
+With a real phone and a test WhatsApp account (never a personal one), on a fresh database:
+
+1. Log in as the bootstrap admin; create a user, a session-scoped and a global API key.
+2. Create a session, scan the QR, see `open`, the profile picture and contact names appear; restart the server and see it reconnect without a QR.
+3. Exchange text, image, voice note, video, document, sticker, location, contact, reaction, edit, delete-for-everyone and a poll in a DM and in a group; check the chat UI, the API message queries, media download (including Range requests in the browser's video player) and the webhooks (use a local receiver such as `python3 -m http.server` behind a tiny handler, or a `webhook.site`-style service you control).
+4. Send through the API with each media source (URL and base64), `delay`, `quoted` and the signature; send a voice recording from the chat UI.
+5. Group actions: create, rename, add/remove/promote/demote, invite link, picture; privacy settings; block and unblock.
+6. MCP: connect Claude Code (or another MCP client) with the `session` preset and call `send_text_message` and `get_webhook_logs`.
+7. Log out from the phone and from the app; delete the session; confirm the `whatsmeow_*` device row and the media files are gone.
+8. Run the `//go:build whatsapp` integration test (§12.17).
+
+Record the date, the phone's WhatsApp version and any issue in `docs/DECISIONS.md`.
+
+---
+
+## 27. Milestones and acceptance criteria
+
+Work through the milestones **in order**. Each one ends in a working, tested state, so the project can pause after any of them. A milestone is done only when every acceptance item is true and was **checked by running it**, not by reading code.
+
+**Every milestone** also requires, in addition to its own list:
+
+- `make check` passes (generated code clean, lint, `go test -race ./...` with a real database, and, from M3 on, the frontend tests);
+- new behaviour has the tests listed in its plan section, and the TS test files whose cases were ported are listed in the milestone's commit message or `docs/PROGRESS.md`;
+- every deliberate difference from TS found while implementing is in §29 (or `docs/DECISIONS.md` if the plan did not foresee it);
+- `docs/PROGRESS.md` is updated: milestone, date, what was done, what was deferred and why.
+
+Commit at the end of each milestone (and at smaller checkpoints) with a message starting `M<n>:`. Do not push, rewrite published history or open pull requests unless your human asks you to.
+
+### M0: Bootstrap
+
+Scope: §2.3, §4, §5, §6, §23, §25.1, §25.2, §25.6; packages `buildinfo`, `clock`, `jsutil`, `apperr`, `validate`, `logging`, `config`, `archtest`.
+
+- [ ] `go.mod` has the module path, `go 1.26.0`, `toolchain go1.27.4`, and exactly the §5 dependencies at the pinned versions (`go list -m all | grep -E 'whatsmeow|pgx|chi|coder/websocket|go-sdk|minio|goose|mimetype|go-qrcode|x/image|x/sync|go-cmp'`).
+- [ ] The directory layout of §4 exists (empty packages may hold a `doc.go`), plus `AGENTS.md`, `LICENSE` (MIT, copyright line kept), `README.md` (skeleton), `docs/DECISIONS.md`, `docs/PROGRESS.md`, `.env.example`, `.gitignore`, `.dockerignore`, `docker/docker-compose.dev.yml`.
+- [ ] `config.Load` implements every variable and rule of §6 with table tests (each error message, the never-print-values rule, `.env` loading only in development).
+- [ ] `jsutil` passes `testdata/jsutil.json` (§13.1); `logging` passes §23.5; `clock` and `apperr` have tests.
+- [ ] `zappaz version` prints the injected version; unknown commands exit 2.
+- [ ] `.golangci.yml` and the architecture test are in place and pass.
+- [ ] `.github/workflows/ci.yml` exists with the three jobs of §25.5 (the `web` and `docker` jobs may be marked `if: false` until M3 and M11, with a comment).
+
+### M1: Database
+
+Scope: §7 (schema, pool, transactions, advisory locks, migrations, sqlc), §26.2, `zappaz migrate`.
+
+- [ ] `00001_init.sql` creates every table, index, constraint and the last-admin trigger of §7.2 and §7.4; `goose down` then `up` round-trips on a test database.
+- [ ] `zappaz migrate` on an empty database creates the app tables **and** the `whatsmeow_*` tables; running it twice is a no-op.
+- [ ] `testdb.New` works with the template database; ten parallel tests each get an isolated database.
+- [ ] Tests for: the last-admin trigger (demote, ban and delete of the last non-banned admin fail; other admins can be changed), every advisory-lock key function (§7.4, exact `int64` values), `db.InTx` commit, rollback and panic paths, pg error mapping (unique → 409 path).
+- [ ] `sqlc generate` is clean and the generated code is committed.
+
+### M2: HTTP platform and authentication
+
+Scope: §8 (all), §9 (all), the `/api/auth/*` and admin-user parts of §19.1, `zappaz serve` (without engine), `zappaz create-admin`, `zappaz healthcheck`.
+
+- [ ] Every response in §9.4, including error bodies, empty 401/403 bodies and `Set-Cookie` attributes, is reproduced by a handler test (compare with the captures in `docs/reference/http-captures.md`).
+- [ ] Security headers, CORS headers (with and without `Origin`, preflight), `privateResponse`, body limits (`413` shape), the rate limiter headers and message, client IP with and without `TRUST_PROXY`: one test each, values from §8.
+- [ ] API key verification order and its rate limit (one atomic SQL statement) under concurrency: 200 parallel requests on a key with `rateLimitMax=120` give exactly 120 successes.
+- [ ] Guard order tests for every guard stack of §9.6 with cookie, global key, session key, foreign session, unknown session, banned user, admin.
+- [ ] First start on an empty database creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; `ADMIN_RESET_PASSWORD=true` resets it; the warning text matches TS.
+- [ ] Manual: `curl` sign-in returns the cookie; `/api/auth/get-session` with it returns the user; `/health` returns `{"ok":true}`; `zappaz healthcheck` exits 0; `SIGTERM` shuts down within the deadline.
+
+### M3: Events, realtime and the frontend swap
+
+Scope: §10, §11, §24 (all), the app-invalidation publishers for users and API keys.
+
+- [ ] `web/` builds (`make web-build`), `bun test ./test` in `web/` passes with the 86 moved tests (§24.8), and `bunx tsc -b` is clean.
+- [ ] `realtime-socket.ts` and `auth-client.ts` tests (§24.3, §24.4) pass.
+- [ ] The Go realtime server passes §11.9: handshake rejections reach the client as `connect_error` frames, budgets, heartbeat timeout (`4408`), periodic re-authentication (`4000` after revoking the cookie), saturation resync, subscription limits and acks.
+- [ ] Manual, in a browser against `make dev`: log in, the WebSocket opens (one connection per tab), edit the profile, change the password (other tabs get logged out), create/list/revoke API keys, manage users as admin, and see another tab update through `app.invalidate` without a reload. The browser console has no CSP violations.
+
+### M4: WhatsApp engine core and sessions
+
+Scope: §12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2, the session parts of §11 (`chat.session.state`) and §17's `connection.update` forwarding (log-only until M9).
+
+- [ ] Engine unit tests of §12.17 for lifecycle, QR and stale generations pass with the fake client.
+- [ ] Session REST routes of §19.2 match the OpenAPI document and the TS response bodies (create quota of 20 per user under concurrency, `waitUntil` ceiling, archive/un-archive, remove).
+- [ ] Manual with a test phone: create a session in the UI, the QR appears, scan it, the status becomes `open` and the profile picture shows; restart the server and the session reconnects **without** a QR; disable and enable; log out from the app (device row deleted); log out from the phone (status `close`, `reason` logged out); let a QR expire (closed, QR cleared); delete the session (device and data gone).
+
+### M5: Normalization and ingestion
+
+Scope: §12.8–§12.10, §12.12, §13 (all), §14.1–§14.4, §26.5.
+
+- [ ] `tools/ts-golden` produces the TS outputs and every golden case of §13.13 passes against them (differences only through commented §29 patches).
+- [ ] Chat-store integration tests of §14.11 for identity, inserts, edits, revokes, reactions, polls, receipts, unread counts and history resurrection pass.
+- [ ] History sync (with `syncFullHistory` on a test account) imports conversations and messages without marking them unread, reports progress, and completes once.
+- [ ] Manual: messages, edits, deletes, reactions and receipts from the phone appear in the database within a second; nothing is persisted for newsletters, peer messages or ignored groups.
+
+### M6: Chat UI backend
+
+Scope: §14.5–§14.9, §19.6, the chat publisher of §11.8, §26.4 layers 1 and 2 for chat DTOs and events.
+
+- [ ] Contract goldens for every DTO and chat event exist and validate in `web/test/contracts`.
+- [ ] Every chat route of §19.6 matches the OpenAPI document; cursor tests (forward, backward, boundaries, tampered, foreign scope) pass.
+- [ ] Manual: the chat UI lists conversations, opens history with infinite scroll, searches, filters unread, marks read, manages labels and quick messages, edits contacts, and shows new messages, typing and deletions live in two tabs.
+
+### M7: Sending
+
+Scope: §15 (all), §18 (all), §16.6 and §16.8 (helpers that sending needs), §19.4 send/edit/delete routes, the chat composer routes.
+
+- [ ] SSRF tests of §18.7 pass, including DNS rebinding and redirects; the lint and architecture rules keep every outbound request inside `internal/outbound`.
+- [ ] Send tests of §15.11 pass: response JSON shape (string timestamp, `PENDING`, Baileys key names), signature, mentions, quotes, link previews, delay and typing, edit and delete rules, media from URL and base64 with every size and MIME rule, location (with and without geocoding), contact vCard.
+- [ ] Manual: send each message type through the API and the chat composer to a test phone (text with link preview, image, video, audio, voice note recorded in the browser, document, location, contact, reply, edit, delete for everyone) and check it on the phone.
+
+### M8: Media
+
+Scope: §16.1–§16.5, §16.7, §16.9, §16.10, §12.13, the media routes of §19.
+
+- [ ] Range tests ported from TS pass, plus HEAD, unsafe types as attachments and file-name encoding.
+- [ ] Retrieval tests: stored copy, download on demand, concurrent requests share one download (singleflight), size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request.
+- [ ] fs and fake-S3 drivers pass the same storage test suite; orphan reconciliation and conversation cleanup tests pass.
+- [ ] Manual: with persistence off and on (fs), images, videos (seek in the player), voice notes and documents load in the chat UI and through the API; deleting a conversation removes its files.
+
+### M9: Webhooks
+
+Scope: §17 (all), §19.3, the global webhook routes, the log publisher of §11.8.
+
+- [ ] Payload goldens for all 23 emitted events (§17.6) exist; the 3 never-emitted events are accepted in configuration.
+- [ ] Dispatcher tests: per-destination order, a slow endpoint does not delay others, overflow drops with a rate-limited warning, snapshot taken at event time, 200-only success, policy refusals write no log row.
+- [ ] CRUD quotas (100 per user, 20 per session, 50 global), validation messages, log listing with date rules, synchronous retry.
+- [ ] Manual: configure a webhook in the UI pointing at a local receiver, see deliveries live in the log drawer, retry one, and check the global webhook receives the same events with its own envelope.
+
+### M10: WhatsApp actions and MCP
+
+Scope: §12.15, §19.5, §20.
+
+- [ ] Action handlers return the TS bodies (§12.15) and the documented errors; JID input handling matches `CreateJID` call sites.
+- [ ] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization.
+- [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool.
+
+### M11: OpenAPI, jobs, Docker and documentation
+
+Scope: §21, §22, §24.7, §25.3–§25.5.
+
+- [ ] `go generate ./internal/openapi` is reproducible; route parity (§21.5) passes; response-schema validation runs in the handler tests of M2–M10.
+- [ ] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads.
+- [ ] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them.
+- [ ] `make docker` builds; the compose smoke test passes; the image size is recorded.
+- [ ] The pt-BR docs of §24.7 are updated; no doc mentions Prisma, Hono, Baileys, Socket.IO, Better Auth or `NODE_ENV` except in a historical note.
+
+### M12: Parity and hardening
+
+Scope: §26.6, §28, §1.3.
+
+- [ ] Every item of §28 is checked, with a note for anything partial.
+- [ ] The manual end-to-end run of §26.6 is complete and recorded.
+- [ ] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size).
+- [ ] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded.
+- [ ] `govulncheck ./...` is clean or every finding is documented as not reachable.
+- [ ] `go test -race -count=3 ./...` passes three times in a row (flake check).
+
+---
+
+## 28. Parity checklist
+
+Tick each item when Go matches TS (or the §29 entry). Section numbers say where the behaviour is specified.
+
+**Platform**
+- [ ] Configuration variables, defaults and validation messages (§6)
+- [ ] Startup order, migrations, admin bootstrap, graceful shutdown (§7.5, §9.7, §8.12, §22.3)
+- [ ] Health endpoint and Docker healthcheck (§8.11, §25.1)
+- [ ] Security headers, CSP (including `/docs` nonce), CORS, private responses, body limits, rate limiter (§8.5–§8.9)
+- [ ] Error envelope, zod-like validation issues, 404/405 JSON (§8.2–§8.4)
+- [ ] SPA serving and cache headers, PWA files (§8.10, §24.5)
+- [ ] Log redaction (§23)
+
+**Accounts**
+- [ ] Sign-in, sign-out, session lookup, cookie attributes and lifetime (§9.2, §9.4)
+- [ ] Profile update, email change (anti-enumeration), password change (revokes sessions and API keys) (§9.4)
+- [ ] API keys: create (scopes, expiry), list, delete, verification order, per-key rate limit, `Expirada` display (§9.3)
+- [ ] Admin users: list (role filter, paging), create, update, set role, set password, remove (last-admin and self rules) (§9.4)
+- [ ] Guards for every route (§9.6, §19)
+
+**Sessions and WhatsApp connection**
+- [ ] Session CRUD, quotas, public DTO, config edits applied live (§14.10, §19.2)
+- [ ] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7)
+- [ ] Profile picture refresh (on connect and hourly) (§12.15, §22)
+- [ ] Session state and history-sync progress in the UI (§11.7, §12.10)
+
+**Chat**
+- [ ] Ingestion of every message type, edits, revokes, reactions, polls, receipts, live location (§12.9, §13, §14.2)
+- [ ] Identity merge of phone numbers and LIDs (§14.1)
+- [ ] Unread counts and read state; no read receipts sent (§14.3)
+- [ ] Conversation list, search, filters, history paging with cursors (§14.6, §14.7)
+- [ ] Contacts library, labels, quick messages, media gallery, library (§14.7, §14.8)
+- [ ] Conversation deletion with media cleanup receipts (§14.4, §16.7)
+- [ ] Message retention job (§22)
+
+**Sending**
+- [ ] API sends: text, image, video, audio, voice note, document, location, contact; `delay`, `quoted`, mentions, signature, link preview (§15)
+- [ ] Chat composer sends, including browser voice recordings (§15.8)
+- [ ] Edit and delete for everyone, API and chat (§15.6)
+- [ ] Send history and usage invalidation (§14.10)
+- [ ] Response shapes (§15.10)
+
+**Media**
+- [ ] Download on demand, persistence (fs and S3), pending/ready/failed states (§16.5)
+- [ ] Range and HEAD requests, safe content types, file names (§16.9)
+- [ ] Thumbnails (stored, sent, link previews) (§16.6)
+- [ ] Orphan reconciliation and conversation cleanup worker (§16.7)
+- [ ] Media REST routes and base64 endpoint (§19)
+
+**Webhooks**
+- [ ] Session webhooks CRUD, quotas, secret handling, headers (§17.2, §17.5)
+- [ ] All 23 emitted events with the §17.6 payloads; 3 accepted but never emitted
+- [ ] Delivery, logging of every attempt, retry, log listing and live log drawer (§17.4, §17.5, §11.8)
+- [ ] Global webhooks and their envelope (§17.7)
+- [ ] Log retention job (§22)
+
+**WhatsApp actions**
+- [ ] Groups: list, participants, create, update, participants actions, invite link, picture, leave (§12.15)
+- [ ] Privacy settings, profile name/status/picture, about, block/unblock, `isOnWhatsApp`, message queries (§12.15, §19.4, §19.5)
+
+**Realtime**
+- [ ] Handshake, budgets, heartbeat, re-authentication, close codes (§11.1–§11.6)
+- [ ] Every server event of §11.7 and every client event of §11.3
+- [ ] Origin suppression of `app.invalidate` for the originating tab (§10, §11.8)
+
+**MCP**
+- [ ] Access rules, presets, host and origin checks, stateless transport (§20.1, §20.2)
+- [ ] All 41 tools with identical schemas and results (§20.3)
+
+**Documentation and tooling**
+- [ ] `/docs` and `/openapi.json` (§21)
+- [ ] pt-BR documentation updated (§24.7)
+- [ ] Docker image, compose files, CI (§25)
+
+---
+
+## 29. Intentional deviations from zappaz-lite
+
+This is the complete list of behaviour that differs from TS on purpose. Anything not listed here must match TS. If you find another difference you cannot avoid, add it here (or to `docs/DECISIONS.md` with a pointer from here) in the same commit that introduces it.
+
+Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was a bug), **Hardening** (security), **Perf**, **Product** (a visible change the owner asked for or that the rewrite requires).
+
+### 29.1 Platform and operations
+
+| # | Area | TS | Go | Kind | Section |
+|---|---|---|---|---|---|
+| 1 | Data | Baileys auth state in `BaileysAuthState`, Prisma schema | whatsmeow `sqlstore` tables and a new app schema. No data migration: start from an empty database and pair every session again. | Platform | §1.2, §7 |
+| 2 | Environment | `NODE_ENV` | `APP_ENV` (same values); `MASTERPASS` removed | Platform | §6.2 |
+| 3 | Media size limit | `MEDIA_MAX_FILE_SIZE_MB` capped by a Node buffer limit | capped at 1024 | Platform | §6.2 |
+| 4 | Passwords | Better Auth scrypt hashes | argon2id (PHC string) | Platform | §9.1 |
+| 5 | IDs | random UUID v4 | UUID v7 (time-ordered). Still canonical UUID strings; treat them as opaque | Perf | §7.1 |
+| 6 | Sign-in body | Better Auth returned the session `token` in JSON | never returned; the cookie is the only carrier | Hardening | §9.2 |
+| 7 | Expired browser sessions | deleted lazily on read | also deleted by an hourly job | Platform | §22.2 |
+| 8 | Panics | crashed the request with Hono's default handling | `recoverer` logs and answers the 500 JSON envelope | Platform | §8.2 |
+| 9 | Static assets | `/assets/*` served with the default cache policy | `Cache-Control: public, max-age=31536000, immutable` for content-hashed assets | Perf | §8.10 |
+| 10 | Logs | pino JSON with nested `extra`; error messages never logged | slog JSON with flat attributes; error messages logged after the same sanitizer; whatsmeow warnings forwarded in development | Platform | §23 |
+| 11 | Docker | Bun image; `db:migrate:deploy && start`; healthcheck through `bun -e fetch` | static Go binary on Alpine with ffmpeg; migrations inside `serve`; `zappaz healthcheck`; dev database `postgres:17-alpine` | Platform | §25.3, §25.4 |
+| 12 | WhatsApp devices | n/a | orphan whatsmeow devices (no session row) deleted at startup | Platform | §12.4 |
+
+### 29.2 Realtime
+
+| # | TS | Go | Kind | Section |
+|---|---|---|---|---|
+| 13 | Socket.IO (Engine.IO framing, polling fallback) at `/api/ws` | native WebSocket with the §11.1 JSON protocol at the same path; a small client class keeps the `socket.io-client` API for the frontend | Platform | §11.1, §24.3 |
+| 14 | API key accepted in `handshake.auth.apiKey` | only the `X-Api-Key` header (or the cookie) on the upgrade request | Hardening | §11.2 |
+| 15 | Authorization re-queried for every event and socket | cached per socket for 5 s (revocation still propagates within 5 s, plus the 15 s sweep) | Perf | §11.4 |
+
+### 29.3 WhatsApp engine
+
+| # | TS (Baileys) | Go (whatsmeow) | Kind | Section |
+|---|---|---|---|---|
+| 16 | QR timeout left the last QR in the session | QR fields cleared | Fix | §12.6 |
+| 17 | `waitUntil` could poll forever in one path | `WaitForQR` always returns within 30 s | Fix | §12.6 |
+| 18 | Passkey confirmation not handled (Baileys had none) | treated as a pairing failure with `reason: "passkey_required"` | Platform | §12.6, §30 |
+| 19 | Reconnected after `440` (stream replaced) and fought the other client | no reconnect; status `close` | Fix | §12.7 |
+| 20 | `connectSession` created a duplicate runtime object | reuses the runtime | Fix | §12.7 |
+| 21 | Undecryptable messages stored as placeholder rows | not stored; whatsmeow re-requests them from the phone | Platform | §12.9 |
+| 22 | Peer (own-device) protocol messages could reach the pipeline | skipped | Fix | §12.9 |
+| 23 | Poll vote envelopes stored as `unknown` rows; live vote decryption disabled | votes decrypted live and applied to the poll; no row for the vote envelope | Fix | §12.9 |
+| 24 | `messaging-history.set` forwarded raw arrays | forwards a counts summary `{syncType, progress, chunkOrder, conversations, contacts, messages}` | Perf | §12.10, §17.6 |
+| 25 | Call `offline` from the stanza | always `false` (not exposed by whatsmeow) | Platform | §12.12 |
+| 26 | Actions on a missing or disconnected runtime answered `200 null` | `409 SESSION_NOT_ENABLED` / `409 SESSION_NOT_CONNECTED` (routes with the connected-session guard still answer its 400 first) | Fix | §12.15 |
+| 27 | "get about" returned `setAt` | `setAt: null` (whatsmeow's user info has no timestamp) | Platform | §12.15 |
+| 28 | Display picture update errors (other than access denied) were logged and answered success | errors propagate | Fix | §12.15 |
+| 29 | Media `directPath` trusted when building download URLs; downloads through the default HTTP stack | `directPath` validated; whatsmeow uses the SSRF-safe media client | Hardening | §12.5, §16.5 |
+
+### 29.4 Sending
+
+| # | TS | Go | Kind | Section |
+|---|---|---|---|---|
+| 30 | Store failure after a successful send answered 500 (clients retried into duplicates) | logged; the API answers success with the send result | Fix | §15.1 |
+| 31 | Presence (typing) errors failed the send | logged at debug; the send continues | Fix | §15.5 |
+| 32 | Link previews for sends and edits fetched by Baileys without SSRF checks | fetched by the SSRF-safe client with size limits | Hardening | §15.3, §15.6 |
+| 33 | API delete-for-everyone left the row visible in the app's own UI | the stored row becomes a tombstone | Fix | §15.6 |
+| 34 | Media MIME = the raw `Content-Type` header only | header parsed (keeping `codecs` for audio), then sniffing, then the file extension; base64 sources are sniffed | Fix | §15.7 |
+| 35 | `getFileName` gave `file.jpeg` for `file`; `mime` extensions (`jpeg`, `mpga`) | bug fixed; `mimetype` extensions (`jpg`, `mp3`) | Fix | §15.7 |
+| 36 | URL media over the size limit answered a generic 400 | `413 PAYLOAD_TOO_LARGE` "File exceeds N MiB" | Fix | §15.7 |
+| 37 | Base64 media with an unknown type | `400` "Could not determine mimetype from the provided source" when sniffing and the file name both fail | Fix | §15.7 |
+| 38 | Single contact sent without `displayName` | `ContactMessage.DisplayName` set | Fix | §15.9 |
+
+### 29.5 Media
+
+| # | TS | Go | Kind | Section |
+|---|---|---|---|---|
+| 39 | Whole files buffered in memory for downloads, storage reads, base64 and range responses | streamed end to end | Perf | §16 |
+| 40 | Media over the size limit on download answered 404 | `413` "Media exceeds N MiB" | Fix | §16.5 |
+| 41 | `file-type` MIME names | `mimetype` names (`audio/mpeg`, `audio/wav`); consumers only use prefixes or types both libraries agree on | Platform | §16.3 |
+
+### 29.6 Webhooks
+
+| # | TS | Go | Kind | Section |
+|---|---|---|---|---|
+| 42 | Every delivery a fire-and-forget task; deliveries could interleave | one ordered queue per destination (1,000 items, overflow dropped with a warning); a slow endpoint only delays itself | Fix | §17.3 |
+| 43 | Deliveries shared the non-blocking outbound limiter with link previews (bursts caused 429s) | a separate blocking `WebhookDelivery` semaphore | Fix | §17.3 |
+| 44 | Session snapshot (`status`, `jid`) read at send time | taken at event time | Fix | §17.3 |
+| 45 | A large response body failed the delivery | at most 64 KiB read; the status is recorded | Fix | §17.4 |
+| 46 | Retry rebuilt `base64Media` for legacy logs | legacy branch dropped; logs replay as stored | Platform | §17.5 |
+| 47 | Webhook log and send-history date defaults computed once at process start | computed per request | Fix | §14.10, §17.5, §20.3, §21.3 |
+| 48 | `chats.upsert`, `chats.phoneNumberShare`, `group.join-request` emitted by Baileys | never emitted (no whatsmeow equivalent); still accepted in configuration | Platform | §17.6 |
+| 49 | Webhook payload docs said shapes "vary with WhatsApp and Baileys" | stable documented shapes (§17.6 table in the docs) | Product | §17.6, §21.2 |
+
+### 29.7 Product surface
+
+| # | TS | Go | Kind | Section |
+|---|---|---|---|---|
+| 50 | Product name "Zappaz Lite" in the page title, offline page, PWA manifest and API docs | "Zappaz" | Product | §21.2, §24.5 |
+| 51 | MCP server implementation name `zappaz-lite`, version `1.0.0` | `zappaz`, build version | Product | §20.1 |
+| 52 | Session cookie `better-auth.session_token` (and `__Secure-` in HTTPS) | `zappaz.session_token` (and `__Secure-zappaz.session_token` in production) | Platform | §9.2, §21.2 |
+| 53 | Scalar bundle loaded unpinned from the CDN | pinned version with Subresource Integrity | Hardening | §21.4 |
+| 54 | OpenAPI generated per request from zod | the TS document, edited by a reviewed generator and embedded | Platform | §21 |
+
+---
+
+## 30. Risks, mitigations and defaults for open questions
+
+| Risk | Impact | Mitigation and default |
+|---|---|---|
+| **WhatsApp protocol changes** or the server rejecting the client version (`*events.ClientOutdated`, status 405) | Sessions cannot connect | whatsmeow is pinned (§5). Upgrade procedure: `go get go.mau.fi/whatsmeow@<new commit>`, `go mod tidy`, fix compile errors using whatsmeow's commit log, run `go test -race ./...` and the manual pairing and messaging steps of §26.6 on a test phone, record the bump in `docs/DECISIONS.md`. The engine logs `WhatsApp rejected the client version; update whatsmeow` (§12.7) so the cause is obvious. |
+| **whatsmeow API drift** between the plan and what you have | Compile errors in code copied from the plan | Every whatsmeow call here was compiled against the pinned commit (Appendix C). If a name fails, check `go.mod` first; never "fix" it by guessing a different API. |
+| **Account bans** (WhatsApp's terms do not allow unofficial clients) | A paired number can be banned | Same exposure as TS (Baileys is unofficial too). Test only with test numbers. Keep TS's typing delays (§15.5); add no bulk-messaging features. `*events.TemporaryBan` is surfaced (§12.7). |
+| **Passkey pairing** (WhatsApp may ask the companion to confirm pairing with the phone's passkey) | Pairing fails for such accounts | Not supported (§1.2): the engine ends pairing with `reason: "passkey_required"` (§12.6) and logs a warning. Supporting it needs a WebAuthn flow in the browser plus `cli.SendPasskeyResponse`; leave it for a later decision. |
+| **`SetStatusMessage` semantics.** whatsmeow's `SetStatusMessage` sets the About text, which is what TS's "profile status (about)" endpoint changed through Baileys | If WhatsApp changes the About/status model, the endpoint may change the wrong field | Keep the endpoint's wording ("Profile status (about) updated"). Verify it on a test phone in M10: the About text in the phone's profile changes. If it does not, record it in §29 and `docs/DECISIONS.md` rather than inventing another API. |
+| **History sync memory.** whatsmeow downloads and inflates each history notification blob into one protobuf; large accounts send many big chunks | Memory spikes during the first sync with `syncFullHistory` | `syncFullHistory` defaults to `false` (TS default). Handlers run sequentially, so only one chunk is in flight per session; drop references after each chunk. Set `GOMEMLIMIT` in Docker to about 80% of the container limit (document it in `docs/deployment.md`). If spikes remain a problem, switch to `cli.ManualHistorySyncDownload = true` and download chunks with `cli.DownloadHistorySync` under the media semaphore (§16.8). |
+| **ffmpeg** missing or slow | Voice recordings from the browser, video thumbnails and audio durations fail | The Docker image ships ffmpeg. Missing binary → 503 for voice (TS parity) and skipped thumbnails/durations elsewhere; a 30 s timeout with `SIGKILL` bounds every run; the media semaphore bounds concurrency (§16.6, §16.8). |
+| **Advisory-lock contention** on very busy sessions | Slower writes | Same design as TS (one lock per session). Keep transactions short: no network I/O inside them (§12.16). Measure in the M12 load test before optimizing. |
+| **Frontend contract drift** | UI breaks on a field rename | §26.4 golden contracts validated by the real zod schemas in CI. |
+| **Scalar from a CDN** | `/docs` breaks offline or if the CDN changes | Pinned version with SRI (§21.4). `/docs` is a convenience; `/openapi.json` works without the CDN. |
+| **Single instance** | No horizontal scaling | Accepted (§1.2): in-memory budgets, one WhatsApp socket per session and process-local pub/sub. Do not run two replicas against one database: two processes would both connect the same devices. Document this in `docs/deployment.md`. |
+
+**Defaults for open questions.** When the plan and TS are both silent, choose in this order: (1) what keeps the frontend working unchanged, (2) what TS's tests imply, (3) the simplest secure behaviour. Record the choice in `docs/DECISIONS.md` with the date and the section it touches. Never block on a question you can answer this way; flag it in `docs/PROGRESS.md` for human review instead.
+
+---
+
+## Appendix A: TypeScript to Go file map
+
+Paths on the left are relative to zappaz-lite `server/src/` unless they start with `src/` (frontend) or `server/prisma`. "—" means the file has no Go counterpart.
+
+**Entry points and platform**
+
+| TS | Go |
+|---|---|
+| `app.ts` | `cmd/zappaz/main.go`, `internal/app` (§22.3, §25.1) |
+| `create-app.ts` | `internal/httpapi` router assembly and global middleware (§8.2) |
+| `config.ts`, `config-schema.ts`, `lib/app-url.ts` | `internal/config` (§6) |
+| `common/errors/*.ts`, `services/errors.ts` | `internal/apperr` (§8.3, Appendix B) |
+| `common/http/error-handler.ts`, `common/http/not-found-handler.ts` | `internal/httpapi/errors.go` (§8.4) |
+| `common/pagination.ts` | `internal/validate/page.go` (string `page`/`pageSize`, §8.4) |
+| `common/schema.ts` | `internal/sessions/schema.go` (session config and signature schemas; `DEFAULT_CLIENT_CONN_NAME = "ZappaZ"`) |
+| `common/webhook-headers.ts` | `internal/webhooks/headers.go` (§17.2) |
+| `middleware/access-log.ts`, `cors.ts`, `private-response.ts`, `rate-limiter.ts`, `request-limits.ts`, `security-headers.ts`, `lib/client-ip.ts`, `lib/ttl-cache-store.ts` | `internal/httpapi/middleware/*` (§8.2–§8.9) |
+| `middleware/auth.ts`, `middleware/role.ts`, `middleware/session.ts` | `internal/auth/guards.go` (§9.6) and `internal/mcpserver/access.go` (`requireMcpAccess`, §20.2) |
+| `lib/logger.ts`, `lib/log-sanitizer.ts` | `internal/logging` (§23) |
+| `lib/path.ts` | — (the SPA is embedded, §8.10) |
+| `lib/utils.ts` | split: scheduled tasks → `internal/jobs` (§22); `isUrl`/`isBase64`/`getBase64Buffer`/`urlToBase64` → `internal/outbound/mediasource.go` (§18.4, §15.7); MIME helpers and `getFileName` → `internal/media/mimeext.go` (§15.7, §16.3); geocoding → `internal/outbound/geocode.go` (§15.9); `waitUntil` → `Engine.WaitForQR` (§12.6); `sleep` → `select` on a timer |
+
+**Database and accounts**
+
+| TS | Go |
+|---|---|
+| `server/prisma/schema.prisma`, `server/prisma/migrations/20261109222113_init` | `internal/db/migrations/00001_init.sql` (§7.2) |
+| `db/prisma.ts` | `internal/db` (§7.3) |
+| `db/initialize-admin.ts`, `db/create-admin.ts`, `db/utils.ts` | `internal/auth/bootstrap.go`, `cmd/zappaz` `create-admin` (§9.7); password hashing in `internal/auth/password.go` (§9.1) |
+| `db/seed.ts`, `db/seed-config.ts` | — (a destructive dev reset; not ported. `create-admin` and a fresh database cover it) |
+| `lib/auth.ts`, `modules/auth/route.ts` | `internal/auth` (`sessions.go`, `cookie.go`, `apikeys.go`, `router.go`, §9.2–§9.4) |
+| `lib/auth-policy.ts` | `internal/auth/policy.go` (§9.4 remove-user, last admin) |
+| `lib/api-key-scope.ts` | `internal/auth/scope.go` (§9.3) |
+
+**Events and realtime**
+
+| TS | Go |
+|---|---|
+| `lib/pub-sub.ts`, `lib/app-events.ts`, `lib/chat-events.ts`, `lib/webhook-log-events.ts` | `internal/events` (§10) |
+| `realtime/server.ts`, `realtime/handlers.ts`, `realtime/types.ts` | `internal/realtime/{server,socket,protocol,handlers}.go` (§11.1–§11.3, §11.6) |
+| `realtime/limits.ts` | `internal/realtime/budget.go` (§11.5) |
+| `realtime/publisher.ts`, `realtime/app-publisher.ts`, `realtime/logs.ts`, `lib/webhook-log-publisher.ts` | `internal/realtime/publish_*.go` (§11.8) |
+| `realtime/reconciliation.ts` | `internal/realtime/resync.go` (§11.6 saturation policy) |
+| `src/atoms/realtime-{app,chat,logs}.ts` (frontend) | unchanged except the import line (§24.3) |
+| `socket.io-client` (frontend dependency) | `web/src/lib/realtime-socket.ts` (§24.3) |
+| `src/lib/auth-client.ts` (frontend) | rewritten in place (§24.4) |
+
+**WhatsApp engine and normalization**
+
+| TS | Go |
+|---|---|
+| `services/whatsapp.ts` | `internal/wa/engine.go` (§12.2, §12.16) |
+| `lib/whatsapp-session.ts` | `internal/wa/{runtime,client,pairing,lifecycle,handlers,send,actions,calls}.go` (§12.3–§12.15, §15) |
+| `lib/baileys-auth-state.ts` | — (whatsmeow `sqlstore`, §12.4) |
+| `lib/chat-history-sync.ts` | `internal/wa/history.go` (§12.10) |
+| `lib/chat-presence.ts` | `internal/wa/presence.go` (§12.11) |
+| `lib/whatsapp-media-download.ts` | `internal/wa/media.go` (§12.13) |
+| `lib/jid-creator.ts`, `lib/phone-number-formatter.ts`, `lib/whatsapp-contact-identity.ts` | `internal/wa/jidutil` (§12.14) |
+| `lib/whatsapp-event-normalizer.ts` | `internal/wa/normalize` (§13.2–§13.6, §13.11) |
+| `lib/whatsapp-interactive.ts` | `internal/wa/normalize/interactive.go` (§13.7) |
+| `lib/whatsapp-poll.ts` | `internal/wa/normalize/poll.go` (§13.8) |
+| `lib/vcard.ts` | `internal/wa/normalize/vcard.go` (parse, §13.9) and `internal/wa/send/vcard.go` (build, §15.9) |
+| `lib/chat-thumbnail.ts`, `lib/chat-link-preview.ts` | `internal/wa/normalize/{thumbnail,linkpreview}.go` (§13.10) |
+| `lib/webhook-message.ts` | `internal/wa/normalize/webhook.go` (§13.12) |
+| `lib/message-signature.ts` | `internal/wa/send/signature.go` (§15.3) |
+
+**Chat**
+
+| TS | Go |
+|---|---|
+| `lib/chat-store.ts` | `internal/chat/store.go` (§14.2, §14.3) |
+| `lib/chat-identity.ts` | `internal/chat/identity.go` (§14.1) |
+| `lib/chat-contract.ts`, `lib/chat-dto.ts` | `internal/chat/{types,dto}.go` (§14.5) |
+| `lib/chat-cursor.ts` | `internal/chat/cursor.go` (§14.6) |
+| `lib/chat-contact-enrichment.ts` | `internal/chat/enrichment.go` (§14.2 `EnrichContactPhones`) |
+| `lib/chat-retention.ts` | `internal/chat/retention.go` (§22.2) |
+| `modules/conversations/*`, `modules/conversation-messages/*` (except below), `modules/contacts/*`, `modules/conversation-labels/*`, `modules/quick-messages/*`, `modules/chat-library/*` | `internal/chat/handlers_*.go` (§14.7, §14.8, §19.6) |
+| `modules/conversation-messages/send-service.ts` | `internal/chat/send.go` (§15.8) |
+| `modules/conversation-messages/voice-audio.ts` | `internal/media/voice.go` (`EncodeVoice`, §15.8) |
+
+**Sessions, sending and WhatsApp REST**
+
+| TS | Go |
+|---|---|
+| `modules/sessions/*` (incl. `public-session.ts`) | `internal/sessions` (§14.10, §19.2) |
+| `lib/session-deletion.ts` | `internal/sessions/cleanup.go` (§14.10) |
+| `modules/send-message-history/*` | `internal/sessions/history.go` (§14.10) |
+| `modules/whatsapp-messages/*` (incl. `edit-service.ts`, `query-service.ts`) | `internal/waapi/messages.go` (§15, §19.4) |
+| `modules/whatsapp-actions/*`, `modules/whatsapp-groups/*`, `modules/whatsapp-privacy/*` | `internal/waapi/{actions,groups,privacy}.go` (§12.15, §19.5) |
+
+**Media, outbound and webhooks**
+
+| TS | Go |
+|---|---|
+| `lib/media-storage.ts` | `internal/media/storage_{fs,s3}.go`, `internal/media/key.go` (§16.2) |
+| `lib/chat-media.ts` | `internal/media/retrieve.go` (§16.5) |
+| `lib/chat-media-lock.ts` | `internal/media/lock.go` (§16.4) |
+| `lib/chat-media-response.ts` | `internal/media/serve.go` (§16.9) |
+| `lib/generate-thumb.ts` | `internal/media/thumb.go` (§16.6) |
+| `lib/media-cleanup.ts`, `lib/conversation-media-cleanup.ts` | `internal/media/cleanup.go` (§16.7) |
+| `lib/resource-limit.ts` | `internal/limits` (§16.8) |
+| `modules/media/*` | `internal/waapi/media.go` (§19) |
+| `lib/outbound-policy.ts`, `lib/axios-instance.ts` | `internal/outbound/{policy,dialer,client}.go` (§18.1–§18.3) |
+| `lib/outbound-link-preview.ts` | `internal/outbound/linkpreview.go` (§15.3) |
+| `modules/webhooks/*`, `modules/global-webhooks/*` | `internal/webhooks` (§17) |
+
+**MCP, docs and frontend serving**
+
+| TS | Go |
+|---|---|
+| `modules/mcp/*` | `internal/mcpserver` (§20) |
+| `modules/docs/*` | `internal/openapi` (generator, embedded document, Scalar page; §21) |
+| `modules/frontend/route.ts` | `internal/web` (§8.10) |
+
+---
+
+## Appendix B: Error code catalog
+
+`apperr.Code` constants (TS `common/errors/error-codes.ts`). The table gives each code's usual status and the main messages; the exact message for every situation is in the section that defines the behaviour. To check completeness, grep TS for `new [A-Za-z]+Error(` and `new AppError(`: every message there must exist verbatim in Go, except where §29 changes it.
+
+| Code | Status | Typical messages | Defined in |
+|---|---|---|---|
+| `VALIDATION_ERROR` | 400 | `Invalid request data` (with `issues`), `Invalid JSON in request body`, `Invalid data` (default), `Start and end date must be valid ISO 8601 dates`, `Failed to create group`, `Failed to send group invite`, `Failed to retrieve group invite code` | §8.4, §12.15, §14.10, §17.5 |
+| `BAD_REQUEST` | 400 | `Invalid request` (default), `Session not enabled`, `Session not connected`, `Session is already connected`, `Session not found`, `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, `Informe um nome para assinar a mensagem`, `Informe um nome para ativar a assinatura`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
+| `UNAUTHORIZED` | 401 | `Unauthorized` (default), `Access denied`, `Unknown session`, `Invalid user`, `Invalid or expired API key`, `Invalid API key`, `Invalid API key scope` | §9.3, §9.6, §20.2 |
+| `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Untrusted request origin`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
+| `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Session not found`, `Message not found`, `Quoted message not found`, `Media not found`, `Media unavailable or expired`, `Conversation not found`, `Conversa não encontrada`, `Contact not found`, `Contato não encontrado`, `Contato com conversa não encontrado`, `Etiqueta não encontrada`, `Etiqueta não encontrada nesta sessão`, `Mensagem rápida não encontrada`, `Group not found`, `Display picture not found`, `Webhook not found`, `Webhook log not found`, `Webhook log not found or has no payload to retry`, `Global webhook not found` | §14, §16, §17, §12.15 |
+| `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
+| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `Já existe uma mensagem rápida com este comando nesta sessão.`, `Este telefone já está salvo nos contatos desta sessão` | §8.4, §14.8 |
+| `SESSION_NOT_ENABLED` | 409 | `Session is disabled` | §12.2, §15, §16.5 |
+| `SESSION_NOT_CONNECTED` | 409 (503 in one TS path; keep each call site's status) | `Session is disconnected` | §12.2, §15, §16.5 |
+| `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
+| `CONTACT_IDENTITY_CONFLICT` | 409 | `Conflicting WhatsApp contact identifiers; existing history was preserved` | §14.1 |
+| `MESSAGE_NOT_EDITABLE` | 409 | `Only existing text messages and text replies can be edited` | §15.6 |
+| `MESSAGE_EDIT_FAILED` | 502 | `WhatsApp edit could not be confirmed; do not retry automatically` | §15.6 |
+| `MEDIA_UNAVAILABLE` | 404 | `Media is no longer available` | §16.5 |
+| `PROFILE_PICTURE_UNAVAILABLE` | 502 | `Não foi possível atualizar a foto de perfil` | §14.8 (contact avatar refresh) |
+| `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Não foi possível remover todas as mídias da sessão. Tente novamente.` | §16.5, §14.10 |
+| `PAYLOAD_TOO_LARGE` | 413 | `Request body exceeds the configured request limit`, `Request body is too large`, `Upload body is too large`, `File exceeds N MiB`, `Media exceeds N MiB`, `Encoded voice note exceeds N MiB` | §8.5, §15.7, §15.8, §16.5 |
+| `REQUEST_TIMEOUT` | 408 | `Request body read timed out` | §8.5 |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | `File is empty`, `File bytes do not match media kind`, `Could not decode the audio recording`, `Audio encoding timed out` | §15.8 |
+| `RANGE_NOT_SATISFIABLE` | 416 | adds `Content-Range: bytes */<size>` and `Cache-Control: private, no-store` | §8.3, §16.9 |
+| `RATE_LIMITED` | 429 | `Too many requests` (default), `Rate limit exceeded. Blocked until <T>, five seconds.`, `API key rate limit exceeded`, `Resource capacity exceeded; retry later`, `Maximum 20 sessions per user`, `Webhook quota exceeded (100 per user, 20 per session)`, `Maximum 50 global webhooks` | §8.9, §9.3, §16.8, §14.10, §17 |
+| `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
+
+The `/api/auth/*` router uses Better Auth style bodies instead (§9.4); those messages and codes are listed there.
+
+---
+
+## Appendix C: whatsmeow cheat sheet (verified)
+
+Signatures printed with `go doc` from `go.mau.fi/whatsmeow@v0.0.0-20261130232652-189ca997a8a8`. Use them as written. The `waClient` interface of §26.3 is the subset of the `Client` methods below that the runtime calls.
+
+**Construction and store** (`go.mau.fi/whatsmeow`, `…/store`, `…/store/sqlstore`, `…/util/log`)
+
+```go
+func sqlstore.NewWithDB(db *sql.DB, dialect string, log waLog.Logger) *sqlstore.Container   // dialect "postgres"
+func (c *Container) Upgrade(ctx context.Context) error
+func (c *Container) GetDevice(ctx context.Context, jid types.JID) (*store.Device, error)   // nil, nil when missing
+func (c *Container) NewDevice() *store.Device
+func (c *Container) GetAllDevices(ctx context.Context) ([]*store.Device, error)
+func (device *store.Device) Delete(ctx context.Context) error
+func (device *store.Device) GetClientPayload() *waWa6.ClientPayload
+func whatsmeow.NewClient(deviceStore *store.Device, log waLog.Logger) *Client
+
+type waLog.Logger interface { Warnf(msg string, args ...any); Errorf(…); Infof(…); Debugf(…); Sub(module string) Logger }
+```
+
+**Client fields set by the engine** (§12.5): `Store *store.Device`, `EnableAutoReconnect bool`, `InitialAutoReconnect bool`, `AutoReconnectErrors int`, `AutoReconnectHook func(error) bool`, `SynchronousAck bool`, `EnableDecryptedEventBuffer bool`, `UseRetryMessageStore bool`, `AutomaticMessageRerequestFromPhone bool`, `GetMessageForRetry func(requester, to types.JID, id types.MessageID) *waE2E.Message`, `GetClientPayload func() *waWa6.ClientPayload`, `ManualHistorySyncDownload bool` (§30 only).
+
+**Connection and pairing**
+
+```go
+func (cli *Client) Connect() error
+func (cli *Client) Disconnect()
+func (cli *Client) Logout(ctx context.Context) error
+func (cli *Client) GetQRChannel(ctx context.Context) (<-chan QRChannelItem, error)  // call before Connect
+type QRChannelItem struct { Event string; Error error; Code string; Timeout time.Duration; PasskeyRequest *events.PairPasskeyRequest; … }
+// Event values: QRChannelEventCode, QRChannelEventError; sentinel items: QRChannelSuccess, QRChannelTimeout,
+// QRChannelClientOutdated, QRChannelScannedWithoutMultidevice, QRChannelErrUnexpectedEvent
+// Errors: ErrQRStoreContainsID, ErrQRAlreadyConnected
+func (cli *Client) AddEventHandlerWithSuccessStatus(handler EventHandlerWithSuccessStatus) uint32  // func(evt any) bool
+func (cli *Client) AddEventHandler(handler EventHandler) uint32
+func (cli *Client) SetMediaHTTPClient(h *http.Client)
+```
+
+**Sending and message building**
+
+```go
+func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...SendRequestExtra) (resp SendResponse, err error)
+type SendResponse struct { Timestamp time.Time; ID types.MessageID; ServerID types.MessageServerID; DebugTimings MessageDebugTimings; Sender types.JID; Chat types.JID }
+type SendRequestExtra struct { ID types.MessageID; InlineBotJID types.JID; Peer bool; Timeout time.Duration; MediaHandle string; Meta *types.MsgMetaInfo; AdditionalNodes *[]waBinary.Node; CheckPermissions bool }
+func (cli *Client) GenerateMessageID() types.MessageID
+func (cli *Client) BuildEdit(chat types.JID, id types.MessageID, newContent *waE2E.Message) *waE2E.Message
+func (cli *Client) BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message   // §15.6 builds the revoke from the stored key instead
+func (cli *Client) Upload(ctx context.Context, plaintext []byte, appInfo MediaType) (resp UploadResponse, err error)
+type UploadResponse struct { URL, DirectPath, Handle, ObjectID string; MediaKey, FileEncSHA256, FileSHA256 []byte; FileLength uint64 }
+// MediaType values: MediaImage, MediaVideo, MediaAudio, MediaDocument
+// Send errors: ErrNotConnected, ErrNotLoggedIn, ErrClientIsNil (→ 409 SESSION_NOT_CONNECTED, §15.1)
+```
+
+**Receiving, decryption and media**
+
+```go
+type events.Message struct { Info types.MessageInfo; Message *waE2E.Message; IsEphemeral, IsViewOnce, IsDocumentWithCaption, IsEdit, … bool; SourceWebMsg *waWeb.WebMessageInfo; UnavailableRequestID types.MessageID; RetryCount int; RawMessage *waE2E.Message; … }
+type types.MessageInfo struct { types.MessageSource; ID types.MessageID; ServerID; Type string; PushName string; Timestamp time.Time; Category string; Multicast bool; MediaType string; Edit types.EditAttribute; … }
+type types.MessageSource struct { Chat, Sender types.JID; IsFromMe, IsGroup bool; AddressingMode types.AddressingMode; SenderAlt, RecipientAlt types.JID; BroadcastListOwner types.JID; … }
+func (cli *Client) ParseWebMessage(chatJID types.JID, webMsg *waWeb.WebMessageInfo) (*events.Message, error)   // history sync
+func (cli *Client) DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error)
+func (cli *Client) DecryptReaction(ctx context.Context, reaction *events.Message) (*waE2E.ReactionMessage, error)
+func (cli *Client) DownloadToFile(ctx context.Context, msg DownloadableMessage, file File) error   // File = *os.File works
+// Download errors: ErrMediaDownloadFailedWith403, ErrMediaDownloadFailedWith404, ErrMediaDownloadFailedWith410
+func (cli *Client) SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error
+func whatsmeow.DecryptMediaRetryNotification(evt *events.MediaRetry, mediaKey []byte) (*waMmsRetry.MediaRetryNotification, error)
+func (cli *Client) DownloadHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification, synchronousStorage bool) (*waHistorySync.HistorySync, error)  // only with ManualHistorySyncDownload
+```
+
+**Presence**
+
+```go
+func (cli *Client) SendPresence(ctx context.Context, state types.Presence) error
+func (cli *Client) SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error
+// types.ChatPresenceComposing, types.ChatPresencePaused; types.ChatPresenceMediaText, types.ChatPresenceMediaAudio
+func (cli *Client) SubscribePresence(ctx context.Context, jid types.JID) error
+```
+
+**Users, groups, privacy and profile** (§12.15)
+
+```go
+func (cli *Client) IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
+func (cli *Client) GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error)
+func (cli *Client) GetUserDevices(ctx context.Context, jids []types.JID) ([]types.JID, error)
+func (cli *Client) GetProfilePictureInfo(ctx context.Context, jid types.JID, params *GetProfilePictureParams) (*types.ProfilePictureInfo, error)
+type GetProfilePictureParams struct { Preview bool; ExistingID string; IsCommunity bool; CommonGID types.JID; InviteCode string; PersonaID string }
+func (cli *Client) GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+func (cli *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+func (cli *Client) CreateGroup(ctx context.Context, req ReqCreateGroup) (*types.GroupInfo, error)
+type ReqCreateGroup struct { Name string /* ≤ 25 chars */; Participants []types.JID; types.GroupEphemeral; types.GroupAnnounce; types.GroupLocked; types.GroupMembershipApprovalMode; MemberAddMode types.GroupMemberAddMode; … }
+func (cli *Client) UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action ParticipantChange) ([]types.GroupParticipant, error)
+// ParticipantChangeAdd, ParticipantChangeRemove, ParticipantChangePromote, ParticipantChangeDemote
+func (cli *Client) SetGroupName(ctx context.Context, jid types.JID, name string) error
+func (cli *Client) SetGroupTopic(ctx context.Context, jid types.JID, previousID, newID, topic string) error
+func (cli *Client) SetGroupAnnounce(ctx context.Context, jid types.JID, announce bool) error
+func (cli *Client) SetGroupLocked(ctx context.Context, jid types.JID, locked bool) error
+func (cli *Client) SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)   // types.EmptyJID = own profile picture
+func (cli *Client) GetGroupInviteLink(ctx context.Context, jid types.JID, reset bool) (string, error)
+func (cli *Client) LeaveGroup(ctx context.Context, jid types.JID) error
+func (cli *Client) TryFetchPrivacySettings(ctx context.Context, ignoreCache bool) (*types.PrivacySettings, error)
+func (cli *Client) SetPrivacySetting(ctx context.Context, name types.PrivacySettingType, value types.PrivacySetting) (types.PrivacySettings, error)
+func (cli *Client) SetDefaultDisappearingTimer(ctx context.Context, timer time.Duration) error
+func (cli *Client) SetStatusMessage(ctx context.Context, status types.SetStatusInput) error   // SetStatusInput{Text *string; Emoji *SetStatusEmoji; Duration jsontime.Seconds}
+func (cli *Client) SendAppState(ctx context.Context, patch appstate.PatchInfo) error
+func appstate.BuildSettingPushName(pushName string) appstate.PatchInfo   // profile name (§12.15); ErrNoPushName when the store has none
+func (cli *Client) GetBlocklist(ctx context.Context, dhash string) (*types.Blocklist, error)
+func (cli *Client) UpdateBlocklist(ctx context.Context, jid types.JID, action events.BlocklistChangeAction, dhash string) (*types.Blocklist, error)
+func (cli *Client) RejectCall(ctx context.Context, callFrom types.JID, callID string) error
+func (cli *Client) MarkRead(ctx context.Context, ids []types.MessageID, timestamp time.Time, chat, sender types.JID, receiptTypeExtra ...types.ReceiptType) error   // not used: TS never sent read receipts (§14.3)
+```
+
+**Event types the engine handles** (`go.mau.fi/whatsmeow/types/events`; behaviour in §12.6, §12.7, §12.9–§12.13): `Connected`, `Disconnected`, `KeepAliveTimeout`, `KeepAliveRestored`, `LoggedOut`, `TemporaryBan`, `ConnectFailure`, `ClientOutdated`, `StreamReplaced`, `StreamError`, `PairSuccess`, `PairPasskeyRequest`, `Message`, `UndecryptableMessage`, `Receipt`, `ChatPresence`, `Presence`, `HistorySync`, `OfflineSyncPreview`, `OfflineSyncCompleted`, `PushName`, `Contact`, `Picture`, `GroupInfo`, `JoinedGroup`, `Archive`, `Mute`, `Pin`, `MarkChatAsRead`, `DeleteChat`, `DeleteForMe`, `ClearChat`, `LabelEdit`, `LabelAssociationChat`, `Blocklist`, `MediaRetry`, `CallOffer`, `CallOfferNotice`, `CallAccept`, `CallReject`, `CallTerminate`. Every other type is ignored with a debug log that names the type.
+
+When a signature here and the module disagree, the module wins: run `go doc go.mau.fi/whatsmeow.Client.<Method>` and fix this appendix in the same commit.
