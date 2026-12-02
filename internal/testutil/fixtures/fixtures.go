@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PasswordHash is a placeholder. Password verification arrives with authentication.
+// PasswordHash is not a PHC string. Sign-in tests hash a real password; this placeholder must not verify.
 const PasswordHash = "fixture-password-hash"
 
 var seq atomic.Int64

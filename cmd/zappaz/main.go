@@ -18,8 +18,10 @@ func main() {
 	switch cmd {
 	case "migrate":
 		os.Exit(runMigrate())
-	case "serve", "create-admin":
-		os.Exit(notReady(cmd))
+	case "serve":
+		os.Exit(runServe())
+	case "create-admin":
+		os.Exit(runCreateAdmin())
 	case "healthcheck":
 		os.Exit(runHealthcheck())
 	case "version":
@@ -28,9 +30,4 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-}
-
-func notReady(cmd string) int {
-	fmt.Fprintf(os.Stderr, "zappaz %s: not implemented\n", cmd)
-	return 1
 }

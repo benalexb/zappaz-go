@@ -26,13 +26,14 @@ test:
 	go test -race -count=1 ./...
 
 # web/ arrives in M3. Until then these targets succeed so make check can run.
+# One recipe line: exit 0 in a separate line would not stop Make.
 test-web:
-	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping frontend tests until M3"; exit 0; fi
+	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping frontend tests until M3"; exit 0; fi; \
 	cd web && bun test ./test
 
 lint:
 	golangci-lint run
-	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping biome until M3"; exit 0; fi
+	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping biome until M3"; exit 0; fi; \
 	cd web && bunx biome ci src shared vite.config.ts
 
 vuln:

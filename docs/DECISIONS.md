@@ -24,7 +24,7 @@ Go maps have no insertion order. A map logged with `slog.Any` keeps at most 100 
 
 ## 2026-12-02 — sqlc install
 
-This machine has no C compiler and `sudo` needs a password, so `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1` cannot be built. sqlc v1.31.1 is the official `sqlc_1.31.1_linux_amd64.tar.gz` release in `~/go/bin`. Same version as §25.2.
+Superseded the same day: gcc is installed. sqlc is still the official tarball, recorded under "host compiler and sqlc".
 
 ## 2026-12-02 — `make check` before the frontend exists (§25.2, M0)
 
@@ -36,8 +36,24 @@ This machine has no C compiler and `sudo` needs a password, so `go install githu
 
 ## 2026-12-02 — `go test -race` on this machine (§25.2)
 
-There is no C compiler and `sudo` needs a password, so the race detector cannot be built on the host (`go: -race requires cgo`). The same `go test -race -count=1 ./...` passed inside `golang:1.27.4`, which has gcc. GitHub-hosted runners already include gcc, so the CI job is unchanged.
+Superseded the same day: gcc is installed and the race detector runs on the host. See "host compiler and sqlc".
 
 ## 2026-12-02 — error log messages (§29 item 10)
 
 Go logs a sanitized `message` on error values. The ported sanitizer tests therefore assert specific secret strings, not that the substring `synthetic` is absent from a message that is not itself a credential pattern. Non-secret text in the error (`load device:`) stays.
+
+## 2026-12-02 — host compiler and sqlc
+
+`sudo dnf install go` also installed gcc. `go test -race` now runs on the host. The earlier note that the race detector needed the `golang:1.27.4` container is out of date. sqlc stays the official `sqlc_1.31.1_linux_amd64.tar.gz` in `~/go/bin`, the same version as §25.2. `golang.org/x/crypto` is a direct requirement because `argon2.IDKey` lives there. The version is still the §5 pin, v0.59.0.
+
+## 2026-12-02 — body-read semaphore (§8.5)
+
+The plan says a full body-read semaphore waits 15 seconds and then returns 429. The TypeScript limiter rejects immediately when four reads are active. The 15 second deadline is the read timeout (408), not the wait for a slot. Go matches TypeScript. Password hashing does wait, up to 10 seconds, as §9.1 says.
+
+## 2026-12-02 — rate-limit clock (§8.9)
+
+`time.Now` is forbidden outside `internal/clock`. The rate-limit message uses `clock.Now()`, so the zone text is UTC. §8.9 says the exact zone text is not contractual.
+
+## 2026-12-02 — session removal before the engine exists (§9.4, §14.10)
+
+`sessions.Remove` deletes the `wa_sessions` row. Dependent rows cascade. whatsmeow device logout waits for the engine in M4. M2 has no client to disconnect.

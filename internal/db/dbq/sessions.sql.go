@@ -10,6 +10,35 @@ import (
 	"time"
 )
 
+const deleteWASession = `-- name: DeleteWASession :exec
+DELETE FROM wa_sessions
+WHERE id = $1
+`
+
+func (q *Queries) DeleteWASession(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteWASession, id)
+	return err
+}
+
+const getWASession = `-- name: GetWASession :one
+SELECT id, user_id, enabled
+FROM wa_sessions
+WHERE id = $1
+`
+
+type GetWASessionRow struct {
+	ID      string
+	UserID  *string
+	Enabled bool
+}
+
+func (q *Queries) GetWASession(ctx context.Context, id string) (GetWASessionRow, error) {
+	row := q.db.QueryRow(ctx, getWASession, id)
+	var i GetWASessionRow
+	err := row.Scan(&i.ID, &i.UserID, &i.Enabled)
+	return i, err
+}
+
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO wa_sessions (id, user_id, display_name, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $4)
@@ -30,4 +59,31 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.Now,
 	)
 	return err
+}
+
+const listUserWASessionIDs = `-- name: ListUserWASessionIDs :many
+SELECT id
+FROM wa_sessions
+WHERE user_id = $1
+ORDER BY id
+`
+
+func (q *Queries) ListUserWASessionIDs(ctx context.Context, userID *string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUserWASessionIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
