@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.4"
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: modules
+        run: go mod verify
+      - name: sqlc
+        run: docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.31.1 diff
+      - name: openapi
+        run: go generate ./internal/openapi && git diff --exit-code
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+      - name: test
+        run: go test -race -count=1 ./...
+        env:
+          ZAPPAZ_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+          CI: "true"
+      - name: govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...
+
+  # Enabled in M3, when web/ exists.
+  web:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: frontend
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bunx biome ci src shared vite.config.ts
+          bunx tsc -b
+          bun test ./test
+          bun run build
+
+  # Enabled in M11, when the image builds.
+  docker:
+    if: false
+    needs: [go, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: build
+        run: docker build -f docker/Dockerfile -t zappaz:ci .
+      - name: version
+        run: docker run --rm zappaz:ci version
+      - name: smoke
+        run: |
+          docker run -d --name zappaz-pg -e POSTGRES_PASSWORD=postgres postgres:17-alpine
+          docker run -d --name zappaz-app --link zappaz-pg:postgres -p 3001:3001 \
+            -e APP_ENV=production -e APP_URL=https://zappaz.test \
+            -e CLIENT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e DATABASE_URL=postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable \
+            zappaz:ci
+          for i in $(seq 1 60); do
+            if docker exec zappaz-app zappaz healthcheck; then break; fi
+            sleep 1
+          done
+          curl -fsS localhost:3001/health
+      - name: image size
+        run: |
+          bytes=$(docker save zappaz:ci | gzip | wc -c)
+          echo "compressed image bytes: $bytes" >> "$GITHUB_STEP_SUMMARY"

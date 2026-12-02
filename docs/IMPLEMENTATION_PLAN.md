@@ -4078,6 +4078,8 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 53 | Scalar bundle loaded unpinned from the CDN | pinned version with Subresource Integrity | Hardening | §21.4 |
 | 54 | OpenAPI generated per request from zod | the TS document, edited by a reviewed generator and embedded | Platform | §21 |
 
+Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
+
 ---
 
 ## 30. Risks, mitigations and defaults for open questions

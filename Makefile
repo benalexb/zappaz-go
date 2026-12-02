@@ -1,0 +1,58 @@
+.PHONY: dev-db dev-db-down dev generate web-build build test test-web lint vuln check docker golden-ts clean
+
+VERSION ?= $(shell git describe --tags --always --dirty)
+COMMIT ?= $(shell git rev-parse --short HEAD)
+
+dev-db:
+	docker compose -f docker/docker-compose.dev.yml up -d
+
+dev-db-down:
+	docker compose -f docker/docker-compose.dev.yml down
+
+dev:
+	trap 'kill 0' INT TERM; go run ./cmd/zappaz serve & cd web && bun run dev & wait
+
+generate:
+	sqlc generate
+	go generate ./internal/openapi
+
+web-build:
+	cd web && bun install --frozen-lockfile && bun run build && touch ../internal/web/dist/.gitkeep
+
+build: web-build
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/benalexb/zappaz-go/internal/buildinfo.Version=$(VERSION) -X github.com/benalexb/zappaz-go/internal/buildinfo.Commit=$(COMMIT)" -o bin/zappaz ./cmd/zappaz
+
+test:
+	go test -race -count=1 ./...
+
+# web/ arrives in M3. Until then these targets succeed so make check can run.
+test-web:
+	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping frontend tests until M3"; exit 0; fi
+	cd web && bun test ./test
+
+lint:
+	golangci-lint run
+	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping biome until M3"; exit 0; fi
+	cd web && bunx biome ci src shared vite.config.ts
+
+vuln:
+	govulncheck ./...
+
+check: generate
+	git diff --exit-code -- internal/db/dbq internal/openapi/openapi.json
+	@if git ls-files --others --exclude-standard -- internal/db/dbq internal/openapi | grep -q .; then echo "untracked generated files"; exit 1; fi
+	$(MAKE) lint
+	$(MAKE) test
+	$(MAKE) test-web
+
+docker:
+	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t zappaz:$(VERSION) .
+
+golden-ts:
+	cd ../zappaz-lite && bun install --frozen-lockfile
+	cd ../zappaz-lite && CLIENT_SECRET=golden DATABASE_URL=postgres://golden@127.0.0.1:1/golden NODE_ENV=test \
+		bun --no-env-file --tsconfig-override ./server/tsconfig.json ../zappaz-go/tools/ts-golden/normalize.ts ../zappaz-go/internal/wa/normalize/testdata
+
+clean:
+	rm -rf bin
+	find internal/web/dist -mindepth 1 ! -name .gitkeep -delete

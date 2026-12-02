@@ -1,0 +1,49 @@
+{
+  "len": [
+    {"in": "", "out": 0},
+    {"in": "a", "out": 1},
+    {"in": "é", "out": 1},
+    {"in": "😀", "out": 2},
+    {"in": "a😀b", "out": 4},
+    {"in": "\uFEFF", "out": 1},
+    {"in": "abc", "out": 3}
+  ],
+  "truncate": [
+    {"in": "😀", "n": 1, "out": ""},
+    {"in": "😀", "n": 2, "out": "😀"},
+    {"in": "abc", "n": 2, "out": "ab"},
+    {"in": "a😀b", "n": 1, "out": "a"},
+    {"in": "a😀b", "n": 2, "out": "a"},
+    {"in": "a😀b", "n": 3, "out": "a😀"},
+    {"in": "hello", "n": 0, "out": ""},
+    {"in": "hello", "n": 100, "out": "hello"},
+    {"in": "éé", "n": 1, "out": "é"},
+    {"in": "éé", "n": 2, "out": "éé"},
+    {"in": "x😀", "n": 2, "out": "x"}
+  ],
+  "trim": [
+    {"in": "  a  ", "out": "a"},
+    {"in": "\uFEFFa\uFEFF", "out": "a"},
+    {"in": "\u0085a\u0085", "out": "\u0085a\u0085"},
+    {"in": "\u00A0a\u00A0", "out": "a"},
+    {"in": "\n\ta\t\n", "out": "a"},
+    {"in": "a\u0085b", "out": "a\u0085b"},
+    {"in": "\u2003x\u2003", "out": "x"},
+    {"in": " \uFEFF ", "out": ""},
+    {"in": "", "out": ""}
+  ],
+  "encode": [
+    {"in": "", "out": ""},
+    {"in": "a b", "out": "a%20b"},
+    {"in": "ã", "out": "%C3%A3"},
+    {"in": "AZaz09-_.!~*'()", "out": "AZaz09-_.!~*'()"},
+    {"in": "你好", "out": "%E4%BD%A0%E5%A5%BD"},
+    {"in": "😀", "out": "%F0%9F%98%80"},
+    {"in": "a+b", "out": "a%2Bb"},
+    {"in": " ", "out": "%20"},
+    {"in": "a/b", "out": "a%2Fb"},
+    {"in": "a?b=c&d", "out": "a%3Fb%3Dc%26d"},
+    {"in": "\u0000", "out": "%00"},
+    {"in": "👍", "out": "%F0%9F%91%8D"}
+  ]
+}

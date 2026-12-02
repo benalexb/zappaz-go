@@ -1,0 +1,11 @@
+/bin/
+/storage/
+.env
+.env.local
+coverage*
+*.out
+node_modules/
+web/node_modules/
+web/dist/
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep
