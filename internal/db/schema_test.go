@@ -1,0 +1,248 @@
+package db_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/db"
+	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestInTxCommitRollbackAndPanic(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	now := clock.Now()
+
+	err := db.InTx(ctx, pool, func(q *dbq.Queries, _ pgx.Tx) error {
+		return q.InsertUser(ctx, userParams("commit@example.com", "ADMIN", false, now))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countUsers(t, pool, "commit@example.com"); got != 1 {
+		t.Fatalf("committed rows %d", got)
+	}
+
+	err = db.InTx(ctx, pool, func(q *dbq.Queries, _ pgx.Tx) error {
+		if err := q.InsertUser(ctx, userParams("rollback@example.com", "USER", false, now)); err != nil {
+			return err
+		}
+		return errors.New("reject")
+	})
+	if err == nil || err.Error() != "reject" {
+		t.Fatalf("rollback err %v", err)
+	}
+	if got := countUsers(t, pool, "rollback@example.com"); got != 0 {
+		t.Fatalf("rolled-back rows %d", got)
+	}
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected panic")
+			}
+		}()
+		_ = db.InTx(ctx, pool, func(q *dbq.Queries, _ pgx.Tx) error {
+			if err := q.InsertUser(ctx, userParams("panic@example.com", "USER", false, now)); err != nil {
+				t.Fatal(err)
+			}
+			panic("boom")
+		})
+	}()
+	if got := countUsers(t, pool, "panic@example.com"); got != 0 {
+		t.Fatalf("panic rows %d", got)
+	}
+}
+
+func TestMapError(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	q := dbq.New(pool)
+	now := clock.Now()
+	if err := q.InsertUser(ctx, userParams("same@example.com", "USER", false, now)); err != nil {
+		t.Fatal(err)
+	}
+	err := db.MapError(q.InsertUser(ctx, userParams("same@example.com", "USER", false, now)))
+	var app *apperr.Error
+	if !errors.As(err, &app) || app.Status != 409 || app.Code != apperr.CodeConflict || app.Message != "A resource with the same unique fields already exists" {
+		t.Fatalf("%#v", err)
+	}
+
+	missing := db.MapError(pgx.ErrNoRows)
+	if !errors.As(missing, &app) || app.Status != 404 || app.Message != "Resource not found" {
+		t.Fatalf("%#v", missing)
+	}
+	if !errors.Is(missing, pgx.ErrNoRows) {
+		t.Fatal("cause was dropped")
+	}
+}
+
+func TestLastAdminTrigger(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	q := dbq.New(pool)
+	now := clock.Now()
+	if err := q.InsertUser(ctx, userParams("admin@example.com", "ADMIN", false, now)); err != nil {
+		t.Fatal(err)
+	}
+	id := userID(t, pool, "admin@example.com")
+
+	for _, tc := range []struct {
+		name string
+		run  func() error
+	}{
+		{"demote", func() error {
+			return q.UpdateUserAccess(ctx, dbq.UpdateUserAccessParams{ID: id, Role: "USER", Now: now})
+		}},
+		{"ban", func() error {
+			return q.UpdateUserAccess(ctx, dbq.UpdateUserAccessParams{ID: id, Role: "ADMIN", Banned: true, Now: now})
+		}},
+		{"delete", func() error { return q.DeleteUser(ctx, id) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := db.MapError(tc.run())
+			var app *apperr.Error
+			if !errors.As(err, &app) || app.Status != 409 || app.Message != "Não é possível remover o último administrador." {
+				t.Fatalf("%#v", err)
+			}
+		})
+	}
+	if role, banned := access(t, pool, id); role != "ADMIN" || banned {
+		t.Fatalf("last admin changed to %s banned=%v", role, banned)
+	}
+
+	if err := q.InsertUser(ctx, userParams("other@example.com", "ADMIN", false, now)); err != nil {
+		t.Fatal(err)
+	}
+	other := userID(t, pool, "other@example.com")
+	if err := q.UpdateUserAccess(ctx, dbq.UpdateUserAccessParams{ID: other, Role: "USER", Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	if role, _ := access(t, pool, other); role != "USER" {
+		t.Fatalf("other admin role %s", role)
+	}
+	if err := q.InsertUser(ctx, userParams("plain@example.com", "USER", false, now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.DeleteUser(ctx, userID(t, pool, "plain@example.com")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAdvisoryLockKeys(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	cases := []struct {
+		name string
+		key  string
+		hash int64
+	}{
+		{"session", db.SessionLockKey("sess-1"), 3018236251312441482},
+		{"media-session", db.MediaSessionLockKey("sess-1"), 4811726184248428683},
+		{"media", db.MediaLockKey("sess-1", "conv-1"), -2059267390807643836},
+		{"session-quota", db.SessionQuotaLockKey("user-1"), 4806400229382010207},
+		{"webhook-quota", db.WebhookQuotaLockKey("user-1"), -6976015366616720902},
+		{"global-webhook", db.GlobalWebhookQuotaLockKey(), 8962191926295110329},
+		{"admin-setup", db.AdminSetupLockKey(), 6969016455412293981},
+		{"last-admin", db.LastAdminLockKey(), -6570615438537411933},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got int64
+			if err := pool.QueryRow(ctx, `SELECT hashtextextended($1::text, 0)`, tc.key).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.hash {
+				t.Fatalf("hash %d", got)
+			}
+		})
+	}
+	err := db.InTx(ctx, pool, func(_ *dbq.Queries, tx pgx.Tx) error {
+		if err := db.LockXact(ctx, tx, db.SessionLockKey("sess-1")); err != nil {
+			return err
+		}
+		return db.LockXactShared(ctx, tx, db.MediaSessionLockKey("sess-1"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGooseDownThenUp(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.DownTo(ctx, sqlDB, 0); err != nil {
+		t.Fatal(err)
+	}
+	if tableExists(t, pool, "users") {
+		t.Fatal("users survived down")
+	}
+	if !tableExists(t, pool, "whatsmeow_device") {
+		t.Fatal("whatsmeow table was dropped with the app schema")
+	}
+	if err := db.Up(ctx, sqlDB); err != nil {
+		t.Fatal(err)
+	}
+	if !tableExists(t, pool, "users") || !tableExists(t, pool, "wa_messages") {
+		t.Fatal("up did not restore the app schema")
+	}
+}
+
+func userParams(email, role string, banned bool, now time.Time) dbq.InsertUserParams {
+	return dbq.InsertUserParams{
+		ID: email, Email: email, FirstName: "Ada", LastName: "Lovelace",
+		PasswordHash: "fixture-password-hash", Role: role, Banned: banned, Now: now,
+	}
+}
+
+func countUsers(t *testing.T, pool *pgxpool.Pool, email string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email = $1`, email).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func userID(t *testing.T, pool *pgxpool.Pool, email string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), `SELECT id FROM users WHERE email = $1`, email).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func access(t *testing.T, pool *pgxpool.Pool, id string) (string, bool) {
+	t.Helper()
+	var role string
+	var banned bool
+	if err := pool.QueryRow(context.Background(), `SELECT role, banned FROM users WHERE id = $1`, id).Scan(&role, &banned); err != nil {
+		t.Fatal(err)
+	}
+	return role, banned
+}
+
+func tableExists(t *testing.T, pool *pgxpool.Pool, name string) bool {
+	t.Helper()
+	var ok bool
+	if err := pool.QueryRow(context.Background(), `SELECT to_regclass($1) IS NOT NULL`, "public."+name).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}

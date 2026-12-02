@@ -3,3 +3,243 @@
 //   sqlc v1.31.1
 
 package dbq
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type ApiKey struct {
+	ID                string
+	UserID            string
+	Name              string
+	Start             string
+	Prefix            string
+	KeyHash           string
+	Enabled           bool
+	Scope             string
+	ScopeSessionID    *string
+	RateLimitWindowMs int32
+	RateLimitMax      int32
+	RequestCount      int32
+	LastRequest       *time.Time
+	ExpiresAt         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type AuthSession struct {
+	ID        string
+	TokenHash []byte
+	UserID    string
+	ExpiresAt time.Time
+	IpAddress *string
+	UserAgent *string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type GlobalWebhook struct {
+	ID        string
+	Url       string
+	Enabled   bool
+	Events    json.RawMessage
+	Headers   json.RawMessage
+	CreatedAt time.Time
+}
+
+type User struct {
+	ID           string
+	Email        string
+	FirstName    string
+	LastName     string
+	Phone        *string
+	Role         string
+	Banned       bool
+	PasswordHash string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type WaConfig struct {
+	SessionID            string
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+type WaContact struct {
+	ID              string
+	SessionID       string
+	Jid             string
+	PhoneNumber     *string
+	Lid             *string
+	Name            *string
+	PushName        *string
+	LocalName       *string
+	IsSaved         bool
+	Email           *string
+	Annotations     *string
+	AvatarUrl       *string
+	AvatarCheckedAt *time.Time
+	Revision        int32
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type WaConversation struct {
+	ID                string
+	SessionID         string
+	ContactID         *string
+	Jid               string
+	IsGroup           bool
+	LastMessageID     *string
+	LastActivityAt    *time.Time
+	UnreadCount       int32
+	LastReadMessageID *string
+	LastReadOrderAt   *time.Time
+	Revision          int32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type WaConversationDeletion struct {
+	ConversationID string
+	SessionID      string
+	Jid            string
+	DeletedAt      time.Time
+	HistoryBefore  time.Time
+	Storages       []string
+	FilesDeletedAt *time.Time
+}
+
+type WaConversationLabel struct {
+	ID          string
+	SessionID   string
+	Name        string
+	Description string
+	Color       string
+}
+
+type WaConversationLabelLink struct {
+	SessionID      string
+	ConversationID string
+	LabelID        string
+}
+
+type WaMessage struct {
+	ID              string
+	SessionID       string
+	ConversationID  string
+	MessageID       string
+	FromMe          bool
+	SenderJid       *string
+	SenderName      *string
+	Type            string
+	Text            *string
+	HasLink         bool
+	SentAt          *time.Time
+	OrderAt         time.Time
+	Revision        int32
+	EditedAt        *time.Time
+	DeletedAt       *time.Time
+	ClientRequestID *string
+	Status          *int32
+	Content         json.RawMessage
+	RawContent      json.RawMessage
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type WaMessageMedium struct {
+	ID                string
+	SessionID         string
+	ConversationID    string
+	MessageID         string
+	Kind              string
+	MimeType          *string
+	FileName          *string
+	Size              *float64
+	Duration          *float64
+	Width             *int32
+	Height            *int32
+	Voice             bool
+	ThumbnailBase64   *string
+	ThumbnailMimeType *string
+	ThumbnailWidth    *int32
+	ThumbnailHeight   *int32
+	Storage           *string
+	Key               *string
+	PersistedAt       *time.Time
+	StorageStatus     string
+	Revision          int32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type WaQuickMessage struct {
+	ID        string
+	SessionID string
+	Name      string
+	Command   string
+	Message   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type WaSendMessageHistory struct {
+	ID           string
+	SessionID    string
+	RecipientJid string
+	Type         *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type WaSession struct {
+	ID                string
+	UserID            *string
+	Status            *string
+	Jid               *string
+	DeviceJid         *string
+	Enabled           bool
+	Archived          bool
+	DisplayName       *string
+	ProfilePictureUrl *string
+	ConnectedAt       *time.Time
+	DisconnectedAt    *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type Webhook struct {
+	ID          string
+	WaSessionID string
+	Url         string
+	DisplayName *string
+	Enabled     bool
+	Events      json.RawMessage
+	Headers     json.RawMessage
+	CreatedAt   time.Time
+}
+
+type WebhookLog struct {
+	ID                 string
+	WebhookID          string
+	ParentLogID        *string
+	SessionID          *string
+	Event              *string
+	Url                *string
+	WebhookDisplayName *string
+	Response           json.RawMessage
+	Payload            []byte
+	MessageID          *string
+	CreatedAt          time.Time
+}

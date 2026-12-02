@@ -16,7 +16,9 @@ func main() {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "serve", "migrate", "create-admin":
+	case "migrate":
+		os.Exit(runMigrate())
+	case "serve", "create-admin":
 		os.Exit(notReady(cmd))
 	case "healthcheck":
 		os.Exit(runHealthcheck())
