@@ -1,0 +1,24 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "ephemeralMessage": {
+        "message": {
+          "imageMessage": {
+            "mimetype": "image/jpeg",
+            "caption": "foto"
+          }
+        }
+      }
+    },
+    "pushName": "Alice"
+  }
+}

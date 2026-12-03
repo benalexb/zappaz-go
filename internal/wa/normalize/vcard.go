@@ -10,26 +10,26 @@ import (
 
 // ParsedVCard is the subset of a vCard WhatsApp shares.
 type ParsedVCard struct {
-	Name         *string
-	FirstName    *string
-	LastName     *string
-	Phones       []VCardPhone
-	Emails       []string
-	Organization *string
+	Name         *string      `json:"name"`
+	FirstName    *string      `json:"firstName"`
+	LastName     *string      `json:"lastName"`
+	Phones       []VCardPhone `json:"phones"`
+	Emails       []string     `json:"emails"`
+	Organization *string      `json:"organization"`
 }
 
 // VCardPhone is one TEL line.
 type VCardPhone struct {
-	Number string
-	WAID   *string
-	Types  []string
+	Number string   `json:"number"`
+	WAID   *string  `json:"waid"`
+	Types  []string `json:"types"`
 }
 
 // SharedContact is a contact card on a message. VCard is the original text.
 type SharedContact struct {
-	Name   *string
-	VCard  *string
-	Parsed *ParsedVCard
+	Name   *string      `json:"name"`
+	VCard  *string      `json:"vcard"`
+	Parsed *ParsedVCard `json:"parsed"`
 }
 
 // VCardInput is the contact sent as a vCard. A nil DisplayName falls back to

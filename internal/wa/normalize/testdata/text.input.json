@@ -1,0 +1,21 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "5511888000001@s.whatsapp.net",
+      "id": "m",
+      "fromMe": false
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "conversation": "Olá"
+    },
+    "pushName": "Ada"
+  },
+  "webhook": {
+    "id": "row-1",
+    "conversationId": "conv-1",
+    "messageId": "m"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "text",
+    "text": "Escolha",
+    "interactive": {
+      "title": "Menu",
+      "footer": null,
+      "buttons": [],
+      "list": {
+        "buttonText": "Ver opções",
+        "sections": [
+          {
+            "title": "A",
+            "rows": [
+              {
+                "id": "1",
+                "title": "Um",
+                "description": null
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

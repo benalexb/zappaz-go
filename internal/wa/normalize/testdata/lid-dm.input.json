@@ -1,0 +1,17 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "123456789012345@lid",
+      "id": "m",
+      "fromMe": false
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "conversation": "oi"
+    }
+  },
+  "remoteJidAlt": "5511900000000@s.whatsapp.net",
+  "addressingMode": "lid"
+}

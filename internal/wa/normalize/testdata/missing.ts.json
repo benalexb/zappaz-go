@@ -1,0 +1,40 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "unavailable",
+    "unavailable": {
+      "reason": "missing_content"
+    },
+    "text": "Mensagem sem conteúdo disponível"
+  },
+  "webhook": {
+    "id": null,
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "unavailable",
+    "unavailable": {
+      "reason": "missing_content"
+    },
+    "text": "Mensagem sem conteúdo disponível",
+    "messageId": "message/1",
+    "conversationId": null
+  }
+}

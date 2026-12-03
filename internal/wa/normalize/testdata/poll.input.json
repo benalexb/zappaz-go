@@ -1,0 +1,56 @@
+{
+  "sessionId": "s",
+  "ownJid": "me@s.whatsapp.net",
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "pollCreationMessageV3": {
+        "name": "Pergunta",
+        "selectableOptionsCount": 1,
+        "options": [
+          {
+            "optionName": "Sim"
+          },
+          {
+            "optionName": ""
+          }
+        ]
+      }
+    },
+    "pushName": "Alice",
+    "pollUpdates": [
+      {
+        "pollUpdateMessageKey": {
+          "remoteJid": "a@lid",
+          "fromMe": false
+        },
+        "vote": {
+          "selectedOptions": [
+            "kxNFXkWqIkMKkv3btw8hMS08lEq1kN+x2oRcGpa2ZP4="
+          ]
+        },
+        "senderTimestampMs": 2000
+      },
+      {
+        "pollUpdateMessageKey": {
+          "fromMe": true
+        },
+        "vote": {},
+        "senderTimestampMs": 1000
+      },
+      {
+        "pollUpdateMessageKey": {
+          "remoteJid": "a@lid"
+        },
+        "vote": {},
+        "senderTimestampMs": 1500
+      }
+    ]
+  }
+}

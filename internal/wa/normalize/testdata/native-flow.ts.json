@@ -1,0 +1,62 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "text",
+    "text": "Pague",
+    "interactive": {
+      "title": null,
+      "footer": null,
+      "buttons": [
+        {
+          "kind": "url",
+          "text": "Abrir",
+          "id": null,
+          "url": "https://example.com/a"
+        },
+        {
+          "kind": "reply",
+          "text": "Ok",
+          "id": "ok",
+          "url": null
+        },
+        {
+          "kind": "unsupported",
+          "text": "Ação não suportada",
+          "id": null,
+          "url": null
+        },
+        {
+          "kind": "unsupported",
+          "text": "Ação não suportada",
+          "id": null,
+          "url": null
+        }
+      ],
+      "payment": {
+        "referenceId": "ref",
+        "currency": "BRL",
+        "totalAmount": {
+          "value": 10,
+          "offset": 100
+        },
+        "items": [
+          {
+            "name": "Item",
+            "quantity": 2
+          }
+        ],
+        "pixCode": "pix"
+      }
+    }
+  }
+}

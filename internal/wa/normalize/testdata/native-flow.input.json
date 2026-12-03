@@ -1,0 +1,45 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "interactiveMessage": {
+        "body": {
+          "text": "Pague"
+        },
+        "nativeFlowMessage": {
+          "buttons": [
+            {
+              "name": "cta_url",
+              "buttonParamsJson": "{\"display_text\":\"Abrir\",\"url\":\"https://example.com/a\"}"
+            },
+            {
+              "name": "quick_reply",
+              "buttonParamsJson": "{\"display_text\":\"Ok\",\"id\":\"ok\"}"
+            },
+            {
+              "name": "cta_url",
+              "buttonParamsJson": "{"
+            },
+            {
+              "name": "review_and_pay",
+              "buttonParamsJson": "{\"reference_id\":\" ref \",\"currency\":\"BRL\",\"total_amount\":{\"value\":10,\"offset\":100},\"order\":{\"items\":[{\"name\":\" Item \",\"quantity\":2}]},\"payment_settings\":[{\"type\":\"pix_dynamic_code\",\"pix_dynamic_code\":{\"code\":\" pix \"}}]}"
+            },
+            {
+              "name": "review_and_pay",
+              "buttonParamsJson": "{}"
+            }
+          ]
+        }
+      }
+    },
+    "pushName": "Alice"
+  }
+}

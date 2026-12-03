@@ -1,0 +1,22 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "location",
+    "location": {
+      "name": "Google",
+      "address": "Av.",
+      "url": "www.google.com"
+    },
+    "status": "pending"
+  }
+}

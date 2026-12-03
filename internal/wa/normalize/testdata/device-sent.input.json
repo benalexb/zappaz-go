@@ -1,0 +1,19 @@
+{
+  "sessionId": "s",
+  "ownJid": "5511000000000@s.whatsapp.net",
+  "info": {
+    "key": {
+      "remoteJid": "5511888000001@s.whatsapp.net",
+      "id": "out",
+      "fromMe": true
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "deviceSentMessage": {
+        "message": {
+          "conversation": "enviado"
+        }
+      }
+    }
+  }
+}

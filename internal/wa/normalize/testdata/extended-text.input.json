@@ -1,0 +1,21 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "5511888000001@s.whatsapp.net",
+      "id": "link",
+      "fromMe": false
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "extendedTextMessage": {
+        "text": "see https://example.com/a",
+        "matchedText": "https://example.com/a",
+        "title": "Example",
+        "description": "Site"
+      }
+    },
+    "pushName": "Ada"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "contact",
+    "contacts": [
+      {
+        "name": "Contato",
+        "vcard": "BEGIN:VCARD\nVERSION:3.0\nN:de teste Zappaz;Contato;;;\nFN:undefined\nTEL;type=CELL;type=VOICE;waid=5511999999999:+5511999999999\nEND:VCARD",
+        "parsed": {
+          "name": "Contato de teste Zappaz",
+          "firstName": "Contato",
+          "lastName": "de teste Zappaz",
+          "phones": [
+            {
+              "number": "+5511999999999",
+              "waid": "5511999999999",
+              "types": [
+                "CELL",
+                "VOICE"
+              ]
+            }
+          ],
+          "emails": [],
+          "organization": null
+        }
+      }
+    ]
+  }
+}

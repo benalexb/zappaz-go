@@ -1,0 +1,44 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "templateMessage": {
+        "hydratedTemplate": {
+          "hydratedContentText": "Escolha",
+          "hydratedButtons": [
+            {
+              "urlButton": {
+                "displayText": "Site",
+                "url": "https://example.com"
+              },
+              "index": 0
+            },
+            {
+              "quickReplyButton": {
+                "displayText": "Ok",
+                "id": "ok"
+              },
+              "index": 1
+            },
+            {
+              "callButton": {
+                "displayText": "Ligar",
+                "phoneNumber": "+5511999999999"
+              },
+              "index": 2
+            }
+          ]
+        }
+      }
+    },
+    "pushName": "Alice"
+  }
+}

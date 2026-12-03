@@ -1,0 +1,49 @@
+{
+  "normalized": {
+    "id": "message/1",
+    "chatId": "group@g.us",
+    "remoteJid": null,
+    "lid": null,
+    "fromMe": false,
+    "isGroup": true,
+    "sender": {
+      "id": "alice@lid",
+      "name": "Alice"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "poll",
+    "text": "Pergunta",
+    "poll": {
+      "name": "Pergunta",
+      "selectableOptionsCount": 1,
+      "options": [
+        {
+          "name": "Sim",
+          "hash": "kxNFXkWqIkMKkv3btw8hMS08lEq1kN+x2oRcGpa2ZP4=",
+          "votes": 1
+        },
+        {
+          "name": "",
+          "hash": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+          "votes": 0
+        }
+      ],
+      "votes": [
+        {
+          "voterId": "a@lid",
+          "fromMe": false,
+          "selectedOptions": [
+            "kxNFXkWqIkMKkv3btw8hMS08lEq1kN+x2oRcGpa2ZP4="
+          ],
+          "timestamp": "1970-01-01T00:00:02.000Z"
+        },
+        {
+          "voterId": "me@s.whatsapp.net",
+          "fromMe": true,
+          "selectedOptions": [],
+          "timestamp": "1970-01-01T00:00:01.000Z"
+        }
+      ]
+    }
+  }
+}

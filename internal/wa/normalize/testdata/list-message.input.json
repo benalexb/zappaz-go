@@ -1,0 +1,31 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "listMessage": {
+        "title": "Menu",
+        "description": "Escolha",
+        "sections": [
+          {
+            "title": "A",
+            "rows": [
+              {
+                "rowId": "1",
+                "title": "Um"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "pushName": "Alice"
+  }
+}

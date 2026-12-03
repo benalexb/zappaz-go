@@ -1,0 +1,16 @@
+{
+  "normalized": {
+    "id": "m",
+    "chatId": "123456789012345@lid",
+    "remoteJid": "5511900000000@s.whatsapp.net",
+    "lid": "123456789012345@lid",
+    "fromMe": false,
+    "isGroup": false,
+    "sender": {
+      "id": "123456789012345@lid"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "text",
+    "text": "oi"
+  }
+}

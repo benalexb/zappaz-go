@@ -1,0 +1,22 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "group@g.us",
+      "id": "message/1",
+      "fromMe": false,
+      "participant": "alice@lid"
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "listResponseMessage": {
+        "title": "Azul",
+        "singleSelectReply": {
+          "selectedRowId": "row-1"
+        }
+      }
+    },
+    "pushName": "Alice"
+  }
+}

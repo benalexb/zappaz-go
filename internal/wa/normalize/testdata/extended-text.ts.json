@@ -1,0 +1,17 @@
+{
+  "normalized": {
+    "id": "link",
+    "chatId": "5511888000001@s.whatsapp.net",
+    "remoteJid": "5511888000001@s.whatsapp.net",
+    "lid": null,
+    "fromMe": false,
+    "isGroup": false,
+    "sender": {
+      "id": "5511888000001@s.whatsapp.net",
+      "name": "Ada"
+    },
+    "timestamp": "2023-11-14T22:13:20.000Z",
+    "type": "text",
+    "text": "see https://example.com/a"
+  }
+}
