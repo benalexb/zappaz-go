@@ -4,7 +4,7 @@ Updated: 2026-12-02
 
 ## Milestone
 
-M4 code is in. Pairing a phone is the remaining M4 acceptance step and needs a person.
+M4 code is in and `make check` is green. Pairing a phone is the remaining M4 acceptance step and needs a person. M5 is next.
 
 ## Done
 
@@ -16,7 +16,7 @@ M4 code is in. Pairing a phone is the remaining M4 acceptance step and needs a p
 
 ## Verified
 
-- `make lint` and `go test -race -count=1 ./...` passed. A heartbeat or revoked-session close could arrive as EOF when the read context was canceled before the close frame. The socket now writes the close frame first. `frontend-delete-browser` failed once while the race detector was also running and passed alone.
+- `make check` exited 0 on commit `8235407`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail. A heartbeat or revoked-session close could arrive as EOF when the read context was canceled before the close frame. The socket now writes the close frame first.
 - Engine tests with a fake client: connect, disconnect (close then connecting, 428), remote logout clears messages, locked logout keeps them, temporary ban deletes the device, stream replacement keeps it, the 7th QR and a QR timeout clear the code, a stale generation is ignored.
 - Session routes: empty list, signature blank 400, non-admin `enabled:false` 403, non-admin `enabled` on update 403, admin missing session 404, API missing session 401 `Unknown session`, archive / un-archive / remove messages, send history week bucket `1-2025`, 20-session cap under 21 concurrent creates (exactly one 429).
 - Cleanup of an unknown storage name returns 503 and leaves the row. Logout cleanup deletes messages and resets unread.
