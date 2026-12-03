@@ -258,11 +258,7 @@ func loadMessages(ctx context.Context, pool *pgxpool.Pool, sessionID string, ids
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := pool.Query(ctx, `
-		SELECT id, session_id, conversation_id, message_id, from_me, sender_jid, sender_name, type, text, has_link,
-			sent_at, order_at, revision, edited_at, deleted_at, client_request_id, status, content, raw_content,
-			created_at, updated_at
-		FROM wa_messages WHERE session_id = $1 AND id = ANY($2::text[])`, sessionID, ids)
+	rows, err := pool.Query(ctx, `SELECT `+messageColumns+` FROM wa_messages WHERE session_id = $1 AND id = ANY($2::text[])`, sessionID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list conversation messages: %w", err)
 	}

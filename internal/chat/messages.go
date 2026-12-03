@@ -1,0 +1,187 @@
+package chat
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/jsutil"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// MessageQuery is one history page. Before walks older messages. After walks newer ones.
+type MessageQuery struct {
+	Limit  int
+	Before string
+	After  string
+}
+
+// MessageList is one page in ascending order, plus the cursors around it.
+type MessageList struct {
+	Data       []MessageDTO
+	HasMore    bool
+	NextCursor *string
+	First      *string
+	Last       *string
+}
+
+// ParseMessageQuery reads the history query string.
+func ParseMessageQuery(values url.Values) (MessageQuery, error) {
+	var issues []apperr.Issue
+	query := MessageQuery{Limit: 50}
+	if values.Has("limit") {
+		n, more := coerceLimit(values.Get("limit"))
+		issues = append(issues, more...)
+		if len(more) == 0 {
+			query.Limit = n
+		}
+	}
+	if values.Has("before") {
+		query.Before = values.Get("before")
+		if jsutil.LenUTF16(query.Before) > 4096 {
+			issues = append(issues, apperr.Issue{Path: "before", Code: "too_big", Message: "Too big: expected string to have <=4096 characters"})
+		}
+	}
+	if values.Has("after") {
+		query.After = values.Get("after")
+		if jsutil.LenUTF16(query.After) > 4096 {
+			issues = append(issues, apperr.Issue{Path: "after", Code: "too_big", Message: "Too big: expected string to have <=4096 characters"})
+		}
+	}
+	if query.Before != "" && query.After != "" {
+		issues = append(issues, apperr.Issue{Path: "", Code: "custom", Message: "before and after are mutually exclusive"})
+	}
+	if len(issues) > 0 {
+		return MessageQuery{}, &apperr.Error{
+			Status: 400, Code: apperr.CodeValidationError, Message: "Invalid request data", Issues: issues,
+		}
+	}
+	return query, nil
+}
+
+// ListMessages returns one history page. The conversation must be a private chat.
+func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, secret string, query MessageQuery) (MessageList, error) {
+	if !zodUUID.MatchString(conversationID) {
+		return MessageList{}, invalidID("conversationId")
+	}
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false
+		)`, sessionID, conversationID).Scan(&exists)
+	if err != nil {
+		return MessageList{}, fmt.Errorf("list messages: %w", err)
+	}
+	if !exists {
+		return MessageList{}, apperr.NotFound("Conversation not found")
+	}
+	cursor := query.Before
+	forward := false
+	if query.Before == "" {
+		cursor = query.After
+		forward = query.After != ""
+	}
+	scope := []any{"messages", sessionID, conversationID}
+	cursorID, cursorValue, err := DecodeCursor(secret, cursor, scope)
+	if err != nil {
+		return MessageList{}, err
+	}
+	var cursorAt *time.Time
+	if cursorID != "" {
+		if cursorValue == nil {
+			return MessageList{}, invalidCursor()
+		}
+		at, err := time.Parse(dtoTime, *cursorValue)
+		if err != nil {
+			return MessageList{}, invalidCursor()
+		}
+		cursorAt = &at
+	}
+	sql, args := messageListSQL(sessionID, conversationID, query.Limit+1, cursorID, cursorAt, forward)
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return MessageList{}, fmt.Errorf("list messages: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, scanMessage)
+	if err != nil {
+		return MessageList{}, fmt.Errorf("list messages: %w", err)
+	}
+	hasMore := len(found) > query.Limit
+	if hasMore {
+		found = found[:query.Limit]
+	}
+	var edge dbq.WaMessage
+	if len(found) > 0 {
+		edge = found[len(found)-1]
+	}
+	if !forward {
+		slices.Reverse(found)
+	}
+	data, err := messageDTOs(ctx, s.pool, sessionID, found)
+	if err != nil {
+		return MessageList{}, err
+	}
+	out := MessageList{Data: data, HasMore: hasMore}
+	if len(found) == 0 {
+		return out, nil
+	}
+	first, err := EncodeCursor(secret, scope, found[0].ID, timePtr(found[0].OrderAt))
+	if err != nil {
+		return MessageList{}, err
+	}
+	last, err := EncodeCursor(secret, scope, found[len(found)-1].ID, timePtr(found[len(found)-1].OrderAt))
+	if err != nil {
+		return MessageList{}, err
+	}
+	out.First = &first
+	out.Last = &last
+	if !hasMore {
+		return out, nil
+	}
+	next, err := EncodeCursor(secret, scope, edge.ID, timePtr(edge.OrderAt))
+	if err != nil {
+		return MessageList{}, err
+	}
+	out.NextCursor = &next
+	return out, nil
+}
+
+func messageDTOs(ctx context.Context, pool *pgxpool.Pool, sessionID string, rows []dbq.WaMessage) ([]MessageDTO, error) {
+	if len(rows) == 0 {
+		return []MessageDTO{}, nil
+	}
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	media, err := loadMedia(ctx, pool, sessionID, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MessageDTO, len(rows))
+	for i, row := range rows {
+		var attached *dbq.WaMessageMedium
+		if item, ok := media[row.ID]; ok {
+			attached = &item
+		}
+		out[i] = MessageDTOOf(row, attached)
+	}
+	return out, nil
+}
+
+func timePtr(t time.Time) *string {
+	s := isoTime(t)
+	return &s
+}
+
+func invalidID(path string) error {
+	return &apperr.Error{
+		Status: 400, Code: apperr.CodeValidationError, Message: "Invalid request data",
+		Issues: []apperr.Issue{{Path: path, Code: "invalid_format", Message: "Invalid UUID"}},
+	}
+}

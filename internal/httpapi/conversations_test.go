@@ -31,4 +31,16 @@ func TestListConversationsRoute(t *testing.T) {
 	if empty.Code != http.StatusOK || !strings.Contains(empty.Body.String(), `"data":[]`) || !strings.Contains(empty.Body.String(), `"hasMore":false`) || !strings.Contains(empty.Body.String(), `"nextCursor":null`) {
 		t.Fatalf("empty %d %s", empty.Code, empty.Body)
 	}
+	missingChat := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/01900000-0000-7000-8000-000000000099/messages", "", cookie, "")
+	if missingChat.Code != http.StatusNotFound || !strings.Contains(missingChat.Body.String(), "Conversation not found") {
+		t.Fatalf("missing chat %d %s", missingChat.Code, missingChat.Body)
+	}
+	badID := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/nope/messages", "", cookie, "")
+	if badID.Code != http.StatusBadRequest || !strings.Contains(badID.Body.String(), "Invalid UUID") {
+		t.Fatalf("bad id %d %s", badID.Code, badID.Body)
+	}
+	both := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/01900000-0000-7000-8000-000000000099/messages?before=a&after=b", "", cookie, "")
+	if both.Code != http.StatusBadRequest || !strings.Contains(both.Body.String(), "before and after are mutually exclusive") {
+		t.Fatalf("both %d %s", both.Code, both.Body)
+	}
 }

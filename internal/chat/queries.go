@@ -53,3 +53,27 @@ func conversationListSQL(sessionID string, query ConversationQuery, cursorID str
 		` ORDER BY c.last_activity_at DESC NULLS LAST, c.id DESC LIMIT ` + args.add(query.Limit+1)
 	return sql, args.values
 }
+
+const messageColumns = `id, session_id, conversation_id, message_id, from_me, sender_jid, sender_name, type, text, has_link, sent_at, order_at, revision, edited_at, deleted_at, client_request_id, status, content, raw_content, created_at, updated_at`
+
+func messageListSQL(sessionID, conversationID string, limit int, cursorID string, cursorAt *time.Time, forward bool) (string, []any) {
+	args := &sqlArgs{}
+	where := []string{
+		"m.session_id = " + args.add(sessionID),
+		"m.conversation_id = " + args.add(conversationID),
+	}
+	op := "<"
+	dir := "DESC"
+	if forward {
+		op = ">"
+		dir = "ASC"
+	}
+	if cursorID != "" && cursorAt != nil {
+		at := args.add(*cursorAt)
+		id := args.add(cursorID)
+		where = append(where, "(m.order_at "+op+" "+at+" OR (m.order_at = "+at+" AND m.id "+op+" "+id+"))")
+	}
+	sql := `SELECT ` + messageColumns + ` FROM wa_messages m WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY m.order_at ` + dir + `, m.id ` + dir + ` LIMIT ` + args.add(limit)
+	return sql, args.values
+}

@@ -11,6 +11,7 @@ import (
 func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, secret string) {
 	h := conversationAPI{chat: store, secret: secret}
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations", h.list)
+	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages", h.messages)
 }
 
 type conversationAPI struct {
@@ -36,5 +37,27 @@ func (h conversationAPI) list(w http.ResponseWriter, r *http.Request) {
 		"status": "success",
 		"data":   body.Data,
 		"page":   map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
+	})
+}
+
+func (h conversationAPI) messages(w http.ResponseWriter, r *http.Request) {
+	query, err := chat.ParseMessageQuery(r.URL.Query())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	body, err := h.chat.ListMessages(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "conversationId"), h.secret, query)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if body.Data == nil {
+		body.Data = []chat.MessageDTO{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "success",
+		"data":       body.Data,
+		"page":       map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
+		"boundaries": map[string]any{"first": body.First, "last": body.Last},
 	})
 }
