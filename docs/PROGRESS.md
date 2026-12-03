@@ -4,7 +4,7 @@ Updated: 2026-12-02
 
 ## Milestone
 
-M5 started: message envelope and content unwrap. Pairing a phone is still the remaining M4 acceptance step and needs a person.
+M5 started: message envelope, content unwrap and vCard parse/create. Pairing a phone is still the remaining M4 acceptance step and needs a person.
 
 ## Done
 
@@ -33,7 +33,7 @@ M5 started: message envelope and content unwrap. Pairing a phone is still the re
 ## Pending
 
 - M4 manual: scan a QR with a test phone. Do not use a personal number.
-- M5: inbound messages and contact identity. Envelope and content unwrap are in. Typing still matches the exact sender JID. Content fields, the chat store and history sync are next.
+- M5: inbound messages and contact identity. Envelope, content unwrap and vCards are in. Typing still matches the exact sender JID. Content fields, the chat store and history sync are next.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run after `zappaz serve` is restarted on a build that includes `GET /api/v1/session`. The process that was already running still has the M3 binary.
 - `docker/Dockerfile` is M11.

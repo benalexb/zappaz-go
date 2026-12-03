@@ -62,15 +62,17 @@ func FromLive(evt *events.Message) *Envelope {
 	}
 	msg := unwrapDeviceSent(evt.RawMessage)
 	chat := evt.Info.Chat.ToNonAD().String()
-	ts := uint64(evt.Info.Timestamp.Unix())
 	info := &waWeb.WebMessageInfo{
 		Key: &waCommon.MessageKey{
 			RemoteJID: proto.String(chat),
 			FromMe:    proto.Bool(evt.Info.IsFromMe),
 			ID:        proto.String(evt.Info.ID),
 		},
-		Message:          msg,
-		MessageTimestamp: &ts,
+		Message: msg,
+	}
+	if unix := evt.Info.Timestamp.Unix(); unix >= 0 {
+		ts := uint64(unix)
+		info.MessageTimestamp = &ts
 	}
 	if evt.Info.IsGroup && !evt.Info.Sender.IsEmpty() {
 		info.Key.Participant = proto.String(evt.Info.Sender.String())
