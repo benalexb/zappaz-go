@@ -49,7 +49,33 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 		rt.onChatPresence(ctx, evt)
 	case *events.Presence:
 		rt.onPresence(evt)
-	case *events.KeepAliveTimeout, *events.KeepAliveRestored, *events.StreamError, *events.OfflineSyncPreview, *events.OfflineSyncCompleted:
+	case *events.Message:
+		return rt.onMessage(ctx, evt)
+	case *events.Receipt:
+		return rt.onReceipt(ctx, evt)
+	case *events.HistorySync:
+		return rt.onHistory(ctx, evt)
+	case *events.Contact:
+		return rt.onContact(ctx, evt)
+	case *events.PushName:
+		return rt.onPushName(ctx, evt)
+	case *events.Picture:
+		return rt.onPicture(ctx, evt)
+	case *events.ClearChat:
+		return rt.onClear(ctx, evt)
+	case *events.DeleteForMe:
+		return rt.onDeleteForMe(ctx, evt)
+	case *events.DeleteChat:
+		return rt.onDeleteChat(evt)
+	case *events.Archive:
+		return rt.onArchive(ctx, evt)
+	case *events.Mute:
+		return rt.onMute(ctx, evt)
+	case *events.Pin:
+		return rt.onPin(ctx, evt)
+	case *events.MarkChatAsRead:
+		return rt.onMarkRead(ctx, evt)
+	case *events.KeepAliveTimeout, *events.KeepAliveRestored, *events.StreamError, *events.OfflineSyncPreview, *events.OfflineSyncCompleted, *events.UndecryptableMessage:
 		slog.Debug("whatsapp event", "sessionId", rt.id, "type", eventType(evt))
 	default:
 		slog.Debug("whatsapp event", "sessionId", rt.id, "type", eventType(evt))

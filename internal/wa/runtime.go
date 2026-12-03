@@ -45,6 +45,7 @@ type Runtime struct {
 	logout       *logoutOp
 	notify       chan struct{}
 	pending      sync.WaitGroup
+	history      *historySync
 	parent       context.Context
 	bg           context.Context
 	cancel       context.CancelFunc
@@ -159,8 +160,11 @@ func (rt *Runtime) persist(ctx context.Context) {
 }
 
 func (rt *Runtime) publishState() {
+	status, progress := rt.syncSnapshot()
 	rt.mu.Lock()
-	state := events.SessionState{Connected: rt.status == "open", Enabled: rt.enabled, SyncStatus: "idle"}
+	state := events.SessionState{
+		Connected: rt.status == "open", Enabled: rt.enabled, SyncStatus: status, SyncProgress: progress,
+	}
 	id := rt.id
 	rt.mu.Unlock()
 	events.PublishChat(events.ChatChange{SessionID: id, State: &state})

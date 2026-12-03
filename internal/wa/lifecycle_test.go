@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	appev "github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -324,6 +326,28 @@ func (s *recSink) ClearSessionMessages(context.Context, string) error {
 	s.mu.Lock()
 	s.n++
 	s.mu.Unlock()
+	return nil
+}
+
+func (s *recSink) StoreMessage(context.Context, string, *normalize.Envelope, appev.Source, string, string) (*StoredRef, error) {
+	return nil, nil
+}
+
+func (s *recSink) UpdateMessage(context.Context, string, normalize.Key, MessageUpdate, string) error {
+	return nil
+}
+
+func (s *recSink) DeleteChatMessages(context.Context, string, string) error { return nil }
+
+func (s *recSink) StoreContacts(context.Context, string, []ContactChange) (BatchCounts, error) {
+	return BatchCounts{}, nil
+}
+
+func (s *recSink) StoreChatSummaries(context.Context, string, []ChatSummary) (BatchCounts, error) {
+	return BatchCounts{}, nil
+}
+
+func (s *recSink) EnrichContactPhones(context.Context, string, func(context.Context, string) (string, error), []string) error {
 	return nil
 }
 

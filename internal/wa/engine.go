@@ -262,11 +262,30 @@ func (e *Engine) Status(id string) (string, bool) {
 	return rt.statusNow(), true
 }
 
-// SyncState is idle until history sync is implemented.
-func (e *Engine) SyncState(string) SyncState { return SyncState{Status: "idle"} }
+// SyncState is the history-sync snapshot for one session. A missing runtime is idle.
+func (e *Engine) SyncState(id string) SyncState {
+	rt := e.runtime(id)
+	if rt == nil {
+		return SyncState{Status: "idle"}
+	}
+	status, progress := rt.syncSnapshot()
+	return SyncState{Status: status, Progress: progress}
+}
 
-// AcknowledgeHistorySyncError is a no-op until history sync exists.
-func (e *Engine) AcknowledgeHistorySyncError(string, string) {}
+// AcknowledgeHistorySyncError clears a failed sync when errorID is the current one.
+func (e *Engine) AcknowledgeHistorySyncError(sessionID, errorID string) {
+	rt := e.runtime(sessionID)
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	h := rt.history
+	rt.mu.Unlock()
+	if h == nil {
+		return
+	}
+	h.acknowledge(errorID)
+}
 
 // SubscribeConversationPresence subscribes to a private chat. A failed precondition is false, not an error.
 func (e *Engine) SubscribeConversationPresence(ctx context.Context, sessionID, conversationID string) (bool, error) {

@@ -74,15 +74,10 @@ type RuntimeInfo struct {
 	ProfilePictureURL string
 }
 
-// SyncState is the history-sync half of chat.session.state. Idle until history sync exists.
+// SyncState is the history-sync half of chat.session.state.
 type SyncState struct {
 	Status   string
 	Progress json.RawMessage
-}
-
-// MessageSink clears chat rows on logout. The chat store replaces it in a later milestone.
-type MessageSink interface {
-	ClearSessionMessages(ctx context.Context, sessionID string) error
 }
 
 // Forwarder receives connection.update. It must not block. Until webhooks exist it only logs.

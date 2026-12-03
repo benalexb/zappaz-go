@@ -169,6 +169,22 @@ func (m *meowClient) OnEvent(fn func(any) bool) {
 	m.cli.AddEventHandlerWithSuccessStatus(fn)
 }
 
+// PNForLID resolves a LID to a phone JID from the device's LID map. Empty means unknown.
+func (m *meowClient) PNForLID(ctx context.Context, lid string) (string, error) {
+	if m.cli == nil || m.cli.Store == nil || m.cli.Store.LIDs == nil {
+		return "", nil
+	}
+	parsed, err := types.ParseJID(lid)
+	if err != nil {
+		return "", err
+	}
+	pn, err := m.cli.Store.LIDs.GetPNForLID(ctx, parsed)
+	if err != nil || pn.IsEmpty() {
+		return "", err
+	}
+	return pn.ToNonAD().String(), nil
+}
+
 func (m *meowClient) SendPresence(ctx context.Context, available bool) error {
 	state := types.PresenceUnavailable
 	if available {

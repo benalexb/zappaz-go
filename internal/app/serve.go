@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
@@ -52,7 +53,7 @@ func Run() error {
 	}
 
 	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
-	engine := wa.Open(sqlDB, wa.NewStore(pool), clean)
+	engine := wa.Open(sqlDB, wa.NewStore(pool), engineSink{chat: chat.New(pool), clear: clean})
 	startCtx, startCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	err = engine.Start(startCtx)
 	startCancel()
