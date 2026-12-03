@@ -91,7 +91,8 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	if err != nil {
 		return nil, err
 	}
-	body, err := storedContent(normalized, fromMe, source == events.SourceLive)
+	preview := normalize.ExtractLinkPreview(env.Info.Message)
+	body, err := storedContent(normalized, env.Info.Message, preview, fromMe, source == events.SourceLive)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +162,8 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 			}
 			return nil
 		}
-		saved, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, env.Info.Status)
+		hasLink := preview != nil || (normalized.Text != nil && normalize.HasWhatsAppLink(*normalized.Text))
+		saved, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, hasLink, env.Info.Status)
 		if err != nil {
 			return err
 		}
@@ -349,7 +351,7 @@ func findMessageByWAID(ctx context.Context, tx pgx.Tx, sessionID, conversationID
 	return &row, nil
 }
 
-func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, status *waWeb.WebMessageInfo_Status) (storedMessage, error) {
+func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, hasLink bool, status *waWeb.WebMessageInfo_Status) (storedMessage, error) {
 	id, err := newID()
 	if err != nil {
 		return storedMessage{}, err
@@ -381,7 +383,6 @@ func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversatio
 		value := int32(*status)
 		statusValue = &value
 	}
-	hasLink := message.Text != nil && normalize.HasWhatsAppLink(*message.Text)
 	_, err = tx.Exec(ctx, `
 		INSERT INTO wa_messages (
 			id, session_id, conversation_id, message_id, from_me, sender_jid, sender_name, type, text,

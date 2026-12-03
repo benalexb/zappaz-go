@@ -85,7 +85,7 @@ type chatPatch struct {
 }
 
 // webhookMessage overlays the stored row onto the normalized message.
-// Thumbnails stay null until §13.10.
+// The caller passes NormalizeWithThumbnails so media previews are already set.
 func webhookMessage(n *normalize.NormalizedMessage, ref *StoredRef) (map[string]any, error) {
 	raw, err := json.Marshal(n)
 	if err != nil {

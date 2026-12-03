@@ -15,28 +15,18 @@ import (
 
 const maxSafeInteger = 9007199254740991
 
-// storedContent is the normalized message plus the columns §13.12 adds.
-// Link-preview and thumbnail bytes wait for §13.10, so those fields stay null.
-func storedContent(message *normalize.NormalizedMessage, fromMe *bool, live bool) (json.RawMessage, error) {
-	raw, err := json.Marshal(message)
+// storedContent is Normalize plus the §13.12 columns. Webhook thumbnails stay off this copy.
+func storedContent(message *normalize.NormalizedMessage, protoMsg *waE2E.Message, preview *normalize.LinkPreview, fromMe *bool, live bool) (json.RawMessage, error) {
+	encoded, err := json.Marshal(message)
 	if err != nil {
 		return nil, fmt.Errorf("encode stored content: %w", err)
 	}
 	doc := map[string]any{}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := json.Unmarshal(encoded, &doc); err != nil {
 		return nil, fmt.Errorf("encode stored content: %w", err)
 	}
-	doc["linkPreview"] = nil
-	if message.Location != nil {
-		loc, _ := doc["location"].(map[string]any)
-		if loc == nil {
-			loc = map[string]any{}
-		}
-		loc["thumbnail"] = nil
-		doc["location"] = loc
-	} else {
-		doc["location"] = nil
-	}
+	doc["linkPreview"] = previewValue(preview)
+	assignLocation(doc, message, protoMsg)
 	doc["liveReceived"] = live && !message.FromMe
 	if len(message.Reactions) > 0 {
 		versions := map[string]any{}
@@ -59,12 +49,47 @@ func storedContent(message *normalize.NormalizedMessage, fromMe *bool, live bool
 			if media == nil {
 				media = map[string]any{}
 			}
-			media["thumbnail"] = nil
+			media["thumbnail"] = thumbValue(normalize.ExtractReplyThumbnail(protoMsg))
 			reply["media"] = media
 		}
 		doc["replyTo"] = reply
 	}
+	if message.GroupInvite != nil {
+		invite, _ := doc["groupInvite"].(map[string]any)
+		if invite == nil {
+			invite = map[string]any{}
+		}
+		invite["thumbnail"] = thumbValue(normalize.ExtractChatThumbnail(normalize.NormalizeContent(protoMsg).GetGroupInviteMessage().GetJPEGThumbnail()))
+		doc["groupInvite"] = invite
+	}
 	return marshalContent(doc)
+}
+
+func assignLocation(doc map[string]any, message *normalize.NormalizedMessage, raw *waE2E.Message) {
+	if message == nil || message.Location == nil {
+		doc["location"] = nil
+		return
+	}
+	loc, _ := doc["location"].(map[string]any)
+	if loc == nil {
+		loc = map[string]any{}
+	}
+	loc["thumbnail"] = thumbValue(normalize.ExtractMessageThumbnail(normalize.InteractiveContent(raw)))
+	doc["location"] = loc
+}
+
+func previewValue(preview *normalize.LinkPreview) any {
+	if preview == nil {
+		return nil
+	}
+	return preview
+}
+
+func thumbValue(thumb *normalize.Thumbnail) any {
+	if thumb == nil {
+		return nil
+	}
+	return thumb
 }
 
 func stringOrNil(value *string) any {
@@ -122,29 +147,20 @@ func marshalContent(doc map[string]any) (json.RawMessage, error) {
 	return out, nil
 }
 
-func editedContent(message *normalize.NormalizedMessage, previous map[string]any) (json.RawMessage, error) {
-	raw, err := json.Marshal(message)
+func editedContent(message *normalize.NormalizedMessage, protoMsg *waE2E.Message, preview *normalize.LinkPreview, previous map[string]any) (json.RawMessage, error) {
+	encoded, err := json.Marshal(message)
 	if err != nil {
 		return nil, fmt.Errorf("encode edited content: %w", err)
 	}
 	doc := map[string]any{}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := json.Unmarshal(encoded, &doc); err != nil {
 		return nil, fmt.Errorf("encode edited content: %w", err)
 	}
 	if message.ReplyTo == nil {
 		doc["replyTo"] = previous["replyTo"]
 	}
-	if message.Location != nil {
-		loc, _ := doc["location"].(map[string]any)
-		if loc == nil {
-			loc = map[string]any{}
-		}
-		loc["thumbnail"] = nil
-		doc["location"] = loc
-	} else {
-		doc["location"] = nil
-	}
-	doc["linkPreview"] = nil
+	assignLocation(doc, message, protoMsg)
+	doc["linkPreview"] = previewValue(preview)
 	doc["reactions"] = orEmpty(previous["reactions"], []any{})
 	doc["reactionVersions"] = orEmpty(previous["reactionVersions"], map[string]any{})
 	doc["liveReceived"] = orEmpty(previous["liveReceived"], false)

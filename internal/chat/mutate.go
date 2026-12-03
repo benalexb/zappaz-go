@@ -149,7 +149,8 @@ func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normali
 			next.Raw = raw
 		}
 		if edited != nil && !deleted && row.DeletedAt == nil {
-			body, err := editedContent(edited, doc)
+			preview := normalize.ExtractLinkPreview(update.Message)
+			body, err := editedContent(edited, update.Message, preview, doc)
 			if err != nil {
 				return err
 			}
@@ -159,7 +160,7 @@ func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normali
 			}
 			now := clock.Now()
 			next.Text = edited.Text
-			next.HasLink = edited.Text != nil && normalize.HasWhatsAppLink(*edited.Text)
+			next.HasLink = preview != nil || (edited.Text != nil && normalize.HasWhatsAppLink(*edited.Text))
 			next.Content = body
 			next.Raw = raw
 			next.EditedAt = &now

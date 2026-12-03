@@ -113,7 +113,7 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	if err != nil {
 		return rt.ack(err)
 	}
-	normalized, err := normalize.Normalize(rt.id, env, own)
+	normalized, err := normalize.NormalizeWithThumbnails(rt.id, env, own)
 	if err != nil {
 		return rt.ack(err)
 	}

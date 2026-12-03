@@ -329,6 +329,57 @@ func TestReactionsReplaceOnlyNewer(t *testing.T) {
 	}
 }
 
+func TestStoreLinkPreview(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	env := textEnv(phoneJID, "link", "", false, 1700000000, "Ada")
+	env.Info.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String("see https://example.com/a"), MatchedText: proto.String("https://example.com/a"), Title: proto.String("Example"),
+	}}
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	assertPreview(t, pool, "link", true, "https://example.com/a")
+	editType := waE2E.ProtocolMessage_MESSAGE_EDIT
+	edit := textEnv(phoneJID, "edit-link", "", false, 1700000002, "")
+	edit.Info.Message = &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Key:  &waCommon.MessageKey{RemoteJID: proto.String(phoneJID), ID: proto.String("link"), FromMe: proto.Bool(false)},
+		Type: &editType,
+		EditedMessage: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text: proto.String("oi"),
+		}},
+	}}
+	if ref, err := store.StoreMessage(t.Context(), sessionID, edit, events.SourceLive, "", ""); err != nil || ref != nil {
+		t.Fatal(err, ref)
+	}
+	assertPreview(t, pool, "link", false, "")
+}
+
+func assertPreview(t *testing.T, pool *pgxpool.Pool, messageID string, hasLink bool, url string) {
+	t.Helper()
+	var linked bool
+	var content []byte
+	if err := pool.QueryRow(t.Context(), `SELECT has_link, content FROM wa_messages WHERE message_id = $1`, messageID).Scan(&linked, &content); err != nil {
+		t.Fatal(err)
+	}
+	if linked != hasLink {
+		t.Fatalf("has_link %v", linked)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(content, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if url == "" {
+		if doc["linkPreview"] != nil {
+			t.Fatal(doc["linkPreview"])
+		}
+		return
+	}
+	preview, _ := doc["linkPreview"].(map[string]any)
+	if preview["url"] != url || preview["title"] != "Example" {
+		t.Fatal(preview)
+	}
+}
+
 func TestDeleteChatMessages(t *testing.T) {
 	store, pool, sessionID := testStore(t)
 	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {
