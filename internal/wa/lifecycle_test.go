@@ -148,8 +148,9 @@ func TestLifecycle(t *testing.T) {
 			cli.qr <- QRItem{Event: "code", Code: "pairing-code"}
 		}
 		waitStatus(t, eng, "close")
-		if eng.QRCodeBase64("s") != nil || fwd.lastReason() != "qr_timeout" {
-			t.Fatalf("qr still set or reason %s", fwd.lastReason())
+		waitReason(t, fwd, "qr_timeout")
+		if eng.QRCodeBase64("s") != nil {
+			t.Fatal("qr still set")
 		}
 	})
 
@@ -164,8 +165,9 @@ func TestLifecycle(t *testing.T) {
 		waitQR(t, eng)
 		cli.qr <- QRItem{Event: "timeout"}
 		waitStatus(t, eng, "close")
-		if eng.QRCodeBase64("s") != nil || fwd.lastReason() != "qr_timeout" {
-			t.Fatalf("reason %s", fwd.lastReason())
+		waitReason(t, fwd, "qr_timeout")
+		if eng.QRCodeBase64("s") != nil {
+			t.Fatal("qr still set")
 		}
 	})
 }
@@ -196,6 +198,18 @@ func waitStatus(t *testing.T, eng *Engine, want string) {
 	}
 	status, _ := eng.Status("s")
 	t.Fatalf("status %s want %s", status, want)
+}
+
+func waitReason(t *testing.T, fwd *recForward, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if fwd.lastReason() == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("reason %s", fwd.lastReason())
 }
 
 func waitQR(t *testing.T, eng *Engine) {
