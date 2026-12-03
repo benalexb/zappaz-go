@@ -200,15 +200,21 @@ FROM wa_conversations
 WHERE session_id = sqlc.arg(session_id) AND id = sqlc.arg(id);
 
 -- name: FindPrivateConversation :one
-SELECT wa_conversations.id
-FROM wa_conversations
-WHERE wa_conversations.session_id = sqlc.arg(session_id)
-  AND wa_conversations.is_group = false
-  AND wa_conversations.jid = sqlc.arg(jid)
+SELECT c.id
+FROM wa_conversations c
+LEFT JOIN wa_contacts ct ON ct.session_id = c.session_id AND ct.id = c.contact_id
+WHERE c.session_id = sqlc.arg(session_id)
+  AND c.is_group = false
+  AND (
+    c.jid = sqlc.arg(jid)
+    OR ct.jid = sqlc.arg(jid)
+    OR (sqlc.arg(phone)::text <> '' AND ct.phone_number = sqlc.arg(phone))
+    OR (sqlc.arg(lid)::text <> '' AND ct.lid = sqlc.arg(lid))
+  )
   AND EXISTS (
     SELECT 1 FROM wa_messages m
-    WHERE m.session_id = wa_conversations.session_id
-      AND m.conversation_id = wa_conversations.id
+    WHERE m.session_id = c.session_id
+      AND m.conversation_id = c.id
   )
 LIMIT 1;
 

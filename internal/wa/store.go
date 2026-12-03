@@ -6,6 +6,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -74,7 +75,14 @@ func (s *dbStore) Conversation(ctx context.Context, sessionID, conversationID st
 }
 
 func (s *dbStore) PrivateConversation(ctx context.Context, sessionID, jid string) (string, bool, error) {
-	id, err := s.q().FindPrivateConversation(ctx, dbq.FindPrivateConversationParams{SessionID: sessionID, Jid: jid})
+	normalized := jidutil.NormalizedUser(jid)
+	phone, lid, err := jidutil.ContactIdentifiers(normalized)
+	if err != nil {
+		return "", false, err
+	}
+	id, err := s.q().FindPrivateConversation(ctx, dbq.FindPrivateConversationParams{
+		SessionID: sessionID, Jid: normalized, Phone: phone, Lid: lid,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}

@@ -93,15 +93,21 @@ func (q *Queries) DeleteWebhookLogsBySession(ctx context.Context, sessionID *str
 }
 
 const findPrivateConversation = `-- name: FindPrivateConversation :one
-SELECT wa_conversations.id
-FROM wa_conversations
-WHERE wa_conversations.session_id = $1
-  AND wa_conversations.is_group = false
-  AND wa_conversations.jid = $2
+SELECT c.id
+FROM wa_conversations c
+LEFT JOIN wa_contacts ct ON ct.session_id = c.session_id AND ct.id = c.contact_id
+WHERE c.session_id = $1
+  AND c.is_group = false
+  AND (
+    c.jid = $2
+    OR ct.jid = $2
+    OR ($3::text <> '' AND ct.phone_number = $3)
+    OR ($4::text <> '' AND ct.lid = $4)
+  )
   AND EXISTS (
     SELECT 1 FROM wa_messages m
-    WHERE m.session_id = wa_conversations.session_id
-      AND m.conversation_id = wa_conversations.id
+    WHERE m.session_id = c.session_id
+      AND m.conversation_id = c.id
   )
 LIMIT 1
 `
@@ -109,10 +115,17 @@ LIMIT 1
 type FindPrivateConversationParams struct {
 	SessionID string
 	Jid       string
+	Phone     string
+	Lid       string
 }
 
 func (q *Queries) FindPrivateConversation(ctx context.Context, arg FindPrivateConversationParams) (string, error) {
-	row := q.db.QueryRow(ctx, findPrivateConversation, arg.SessionID, arg.Jid)
+	row := q.db.QueryRow(ctx, findPrivateConversation,
+		arg.SessionID,
+		arg.Jid,
+		arg.Phone,
+		arg.Lid,
+	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
