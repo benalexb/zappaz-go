@@ -13,7 +13,7 @@ M5 started: message envelope and content unwrap. Pairing a phone is still the re
 - M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
 - M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
 - M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
-- M5 (in progress): versioned `raw_content` envelope (§12.8) and `NormalizeContent` (five unwraps, §13.3). Content fields, ingestion and history sync are not in yet.
+- M5 (in progress): versioned `raw_content` envelope (§12.8), `NormalizeContent` (five unwraps, §13.3) and vCard parse/create (§13.9). Content fields, ingestion and history sync are not in yet.
 
 ## Verified
 
@@ -26,6 +26,7 @@ M5 started: message envelope and content unwrap. Pairing a phone is still the re
 ## TypeScript cases ported
 
 - `lib/jid-creator.ts`, `lib/phone-number-formatter.ts`, `lib/chat-identity.ts` and `test/whatsapp/chat-identity-helpers.test.ts`.
+- `lib/vcard.ts` and `test/whatsapp/vcard.test.ts`, except the cases that go through `normalizeWhatsappMessage`.
 - `modules/sessions/*`, `services/whatsapp.ts` create/update/load/connect/archive/un-archive/remove/logout, `lib/session-deletion.ts`, `modules/send-message-history`.
 - Lifecycle cases from §12.7 and §12.17 with a fake client. No personal WhatsApp number is paired.
 
