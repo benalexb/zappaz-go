@@ -4,7 +4,7 @@ Updated: 2026-12-02
 
 ## Milestone
 
-M4 code is in and `make check` is green. Pairing a phone is the remaining M4 acceptance step and needs a person. M5 is next.
+M5 started: message envelope and content unwrap. Pairing a phone is still the remaining M4 acceptance step and needs a person.
 
 ## Done
 
@@ -13,6 +13,7 @@ M4 code is in and `make check` is green. Pairing a phone is the remaining M4 acc
 - M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
 - M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
 - M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
+- M5 (in progress): versioned `raw_content` envelope (§12.8) and `NormalizeContent` (five unwraps, §13.3). Content fields, ingestion and history sync are not in yet.
 
 ## Verified
 
@@ -31,7 +32,7 @@ M4 code is in and `make check` is green. Pairing a phone is the remaining M4 acc
 ## Pending
 
 - M4 manual: scan a QR with a test phone. Do not use a personal number.
-- M5: inbound messages and contact identity. Typing currently matches the exact sender JID.
+- M5: inbound messages and contact identity. Envelope and content unwrap are in. Typing still matches the exact sender JID. Content fields, the chat store and history sync are next.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run after `zappaz serve` is restarted on a build that includes `GET /api/v1/session`. The process that was already running still has the M3 binary.
 - `docker/Dockerfile` is M11.
