@@ -8,6 +8,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/realtime"
+	sess "github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/web"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,12 +21,50 @@ type Server struct {
 	hub     *realtime.Hub
 }
 
+// Option wires the session service and the WhatsApp runtime.
+type Option func(*serverOptions)
+
+type serverOptions struct {
+	sessions  *sess.Service
+	realtime  realtime.Engine
+	connected func(string) bool
+}
+
+// WithSessions registers the session routes and the user-removal cleanup.
+func WithSessions(svc *sess.Service) Option {
+	return func(o *serverOptions) { o.sessions = svc }
+}
+
+// WithRealtime connects chat.session.state and presence to the engine.
+func WithRealtime(engine realtime.Engine) Option {
+	return func(o *serverOptions) { o.realtime = engine }
+}
+
+// WithConnected reports whether a session socket is open.
+func WithConnected(fn func(string) bool) Option {
+	return func(o *serverOptions) { o.connected = fn }
+}
+
 // New builds the router. The caller closes it on shutdown.
-func New(cfg *config.Config, pool *pgxpool.Pool) *Server {
+func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
+	var opt serverOptions
+	for _, o := range opts {
+		o(&opt)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	sessions := auth.New(pool, cfg, WriteError, ctx)
-	hub := realtime.New(cfg, sessions, pool)
-	_ = newLimiter(ctx)
+	accounts := auth.New(pool, cfg, WriteError, ctx)
+	var hubOpts []realtime.Option
+	if opt.realtime != nil {
+		hubOpts = append(hubOpts, realtime.WithEngine(opt.realtime))
+	}
+	hub := realtime.New(cfg, accounts, pool, hubOpts...)
+	if opt.connected != nil {
+		accounts.Connected = opt.connected
+	}
+	if opt.sessions != nil {
+		accounts.UseRemover(opt.sessions)
+	}
+	lim := newLimiter(ctx)
 	r := chi.NewRouter()
 	r.Use(
 		recoverer,
@@ -40,7 +79,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool) *Server {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	r.Get("/api/ws", hub.ServeHTTP)
-	r.Handle("/api/auth/*", sessions)
+	r.Handle("/api/auth/*", accounts)
+	if opt.sessions != nil {
+		mountSessions(r, accounts, lim, opt.sessions)
+	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {
 			return

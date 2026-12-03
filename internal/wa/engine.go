@@ -1,0 +1,350 @@
+package wa
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+)
+
+// Engine owns one runtime per enabled session.
+type Engine struct {
+	mu       sync.RWMutex
+	runtimes map[string]*Runtime
+	store    Store
+	devices  Devices
+	opener   Opener
+	sink     MessageSink
+	forward  Forwarder
+	ctx      context.Context
+	cancel   context.CancelFunc
+	stopping bool
+}
+
+// NewWith builds an engine from replaceable edges. Tests and Open use it.
+func NewWith(deps Deps) *Engine {
+	if deps.Forward == nil {
+		deps.Forward = logForwarder{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Engine{
+		runtimes: map[string]*Runtime{},
+		store:    deps.Store,
+		devices:  deps.Devices,
+		opener:   deps.Opener,
+		sink:     deps.Sink,
+		forward:  deps.Forward,
+		ctx:      ctx,
+		cancel:   cancel,
+	}
+}
+
+// Start removes orphan devices, then connects enabled sessions with at most four in flight.
+func (e *Engine) Start(ctx context.Context) error {
+	if err := e.deleteOrphans(ctx); err != nil {
+		return err
+	}
+	rows, err := e.store.Active(ctx)
+	if err != nil {
+		return err
+	}
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for _, row := range rows {
+		if !row.Enabled {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(row Row) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			rt := e.add(row)
+			if err := rt.beginConnect(e.ctx); err != nil {
+				slog.Error("connect session", "sessionId", row.ID, "err", err)
+			}
+		}(row)
+	}
+	wg.Wait()
+	slog.Info(fmt.Sprintf("Loaded %d whatsapp session(s)", len(rows)))
+	return nil
+}
+
+// Stop disconnects every client and waits up to 10s for handler work. It never logs a device out.
+func (e *Engine) Stop(ctx context.Context) {
+	e.mu.Lock()
+	e.stopping = true
+	rts := make([]*Runtime, 0, len(e.runtimes))
+	clients := make([]Client, 0, len(e.runtimes))
+	for _, rt := range e.runtimes {
+		rt.mu.Lock()
+		rt.stopping = true
+		if rt.client != nil {
+			clients = append(clients, rt.client)
+		}
+		rt.mu.Unlock()
+		rts = append(rts, rt)
+	}
+	e.mu.Unlock()
+	e.cancel()
+	for _, cli := range clients {
+		cli.Disconnect()
+	}
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for _, rt := range rts {
+		done := make(chan struct{})
+		go func(rt *Runtime) {
+			rt.pending.Wait()
+			close(done)
+		}(rt)
+		select {
+		case <-done:
+		case <-wait.Done():
+			return
+		}
+	}
+}
+
+// Load starts an enabled session. A disabled row gets no runtime.
+func (e *Engine) Load(ctx context.Context, row Row) error {
+	if !row.Enabled {
+		return nil
+	}
+	rt := e.add(row)
+	return rt.beginConnect(ctx)
+}
+
+// WaitForQR returns when a QR exists or the session is open. The maximum wait is max.
+func (e *Engine) WaitForQR(ctx context.Context, id string, max time.Duration) *string {
+	ctx, cancel := context.WithTimeout(ctx, max)
+	defer cancel()
+	rt := e.runtime(id)
+	if rt == nil {
+		return nil
+	}
+	for {
+		b64, open, ch := rt.qrSnapshot()
+		if b64 != nil || open {
+			return b64
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ch:
+		}
+	}
+}
+
+// Logout unlinks the device and clears the session's chat rows.
+func (e *Engine) Logout(ctx context.Context, id string) error {
+	rt := e.runtime(id)
+	if rt == nil {
+		return apperr.BadRequest("Session not found")
+	}
+	return rt.beginLogout(ctx, false)
+}
+
+// Unload applies Disable, Archive or Delete.
+func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
+	rt := e.runtime(id)
+	if rt == nil {
+		return nil
+	}
+	switch mode {
+	case UnloadDisable:
+		err := rt.beginLogout(ctx, false)
+		e.remove(id)
+		return err
+	case UnloadArchive:
+		rt.mu.Lock()
+		rt.marked = true
+		status := rt.status
+		rt.mu.Unlock()
+		if status != "close" {
+			_ = rt.beginLogout(ctx, false)
+		}
+		e.remove(id)
+		return nil
+	case UnloadDelete:
+		rt.mu.Lock()
+		rt.marked = true
+		cli := rt.client
+		status := rt.status
+		rt.mu.Unlock()
+		if cli != nil && status != "close" {
+			if err := cli.Logout(ctx); err != nil {
+				slog.Warn("Remote logout failed during session deletion", "sessionId", id, "err", err)
+			}
+		}
+		if cli != nil {
+			cli.Disconnect()
+		}
+		rt.mu.Lock()
+		rt.client = nil
+		rt.gen++
+		rt.mu.Unlock()
+		if rt.cancel != nil {
+			rt.cancel()
+		}
+		rt.pending.Wait()
+		if cli != nil {
+			if err := cli.Delete(context.WithoutCancel(ctx)); err != nil {
+				slog.Warn("delete whatsapp device", "sessionId", id, "err", err)
+			}
+		}
+		e.remove(id)
+		return nil
+	default:
+		return nil
+	}
+}
+
+// Reconfigure applies a saved config to a running runtime.
+func (e *Engine) Reconfigure(id string, cfg Config, displayName string) {
+	rt := e.runtime(id)
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	rt.cfg = cfg
+	if displayName != "" {
+		rt.displayName = displayName
+	}
+	rt.mu.Unlock()
+}
+
+// Info returns the runtime snapshot. ok is false when the session is not loaded.
+func (e *Engine) Info(id string) (RuntimeInfo, bool) {
+	rt := e.runtime(id)
+	if rt == nil {
+		return RuntimeInfo{}, false
+	}
+	return rt.info(), true
+}
+
+// IsConnected reports status open.
+func (e *Engine) IsConnected(id string) bool {
+	rt := e.runtime(id)
+	if rt == nil {
+		return false
+	}
+	return rt.statusNow() == "open"
+}
+
+// QRCodeBase64 is set only while the runtime is connecting.
+func (e *Engine) QRCodeBase64(id string) *string {
+	rt := e.runtime(id)
+	if rt == nil {
+		return nil
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.status != "connecting" {
+		return nil
+	}
+	if rt.qrB64 == nil {
+		return nil
+	}
+	s := *rt.qrB64
+	return &s
+}
+
+// Status is the runtime status. ok is false when nothing is loaded.
+func (e *Engine) Status(id string) (string, bool) {
+	rt := e.runtime(id)
+	if rt == nil {
+		return "", false
+	}
+	return rt.statusNow(), true
+}
+
+// SyncState is idle until history sync is implemented.
+func (e *Engine) SyncState(string) SyncState { return SyncState{Status: "idle"} }
+
+// AcknowledgeHistorySyncError is a no-op until history sync exists.
+func (e *Engine) AcknowledgeHistorySyncError(string, string) {}
+
+// SubscribeConversationPresence subscribes to a private chat. A failed precondition is false, not an error.
+func (e *Engine) SubscribeConversationPresence(ctx context.Context, sessionID, conversationID string) (bool, error) {
+	rt := e.runtime(sessionID)
+	if rt == nil || !rt.enabledNow() || rt.statusNow() != "open" || e.store == nil {
+		return false, nil
+	}
+	jid, group, ok, err := e.store.Conversation(ctx, sessionID, conversationID)
+	if err != nil || !ok || group || jid == "" {
+		return false, err
+	}
+	rt.mu.Lock()
+	cli := rt.client
+	rt.mu.Unlock()
+	if cli == nil {
+		return false, nil
+	}
+	if err := cli.SubscribePresence(ctx, jid); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (e *Engine) deleteOrphans(ctx context.Context) error {
+	if e.devices == nil || e.store == nil {
+		return nil
+	}
+	known, err := e.store.DeviceJIDs(ctx)
+	if err != nil {
+		return err
+	}
+	ids, err := e.devices.IDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, ok := known[id]; ok {
+			continue
+		}
+		if err := e.devices.Delete(ctx, id); err != nil {
+			return fmt.Errorf("delete orphan device: %w", err)
+		}
+		slog.Info("Deleted orphan WhatsApp device")
+	}
+	return nil
+}
+
+func (e *Engine) runtime(id string) *Runtime {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.runtimes[id]
+}
+
+func (e *Engine) add(row Row) *Runtime {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if rt := e.runtimes[row.ID]; rt != nil {
+		rt.mu.Lock()
+		rt.enabled = row.Enabled
+		rt.displayName = row.DisplayName
+		rt.cfg = row.Config
+		if row.JID != "" {
+			rt.jid = row.JID
+		}
+		if row.DeviceJID != "" {
+			rt.deviceJID = row.DeviceJID
+		}
+		rt.userID = row.UserID
+		rt.mu.Unlock()
+		return rt
+	}
+	rt := newRuntime(e, row, e.ctx)
+	e.runtimes[row.ID] = rt
+	return rt
+}
+
+func (e *Engine) remove(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.runtimes, id)
+}

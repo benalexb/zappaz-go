@@ -1,0 +1,219 @@
+package wa
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/benalexb/zappaz-go/internal/logging"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/proto/waWa6"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+)
+
+// Open builds the process engine on the shared SQL connection.
+func Open(sqlDB *sql.DB, db Store, sink MessageSink) *Engine {
+	container := sqlstore.NewWithDB(sqlDB, "postgres", logging.WhatsmeowLogger(""))
+	return NewWith(Deps{
+		Store:   db,
+		Devices: &sqlDevices{container: container},
+		Opener:  &meowOpener{container: container},
+		Sink:    sink,
+	})
+}
+
+type meowOpener struct{ container *sqlstore.Container }
+
+func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payload func() (string, bool), reconnect func(error) bool) (Client, string, error) {
+	var device *store.Device
+	used := ""
+	if deviceJID != "" {
+		jid, err := types.ParseJID(deviceJID)
+		if err != nil {
+			return nil, "", fmt.Errorf("parse device jid: %w", err)
+		}
+		loaded, err := o.container.GetDevice(ctx, jid)
+		if err != nil {
+			return nil, "", fmt.Errorf("load whatsmeow device: %w", err)
+		}
+		device = loaded
+		if device != nil && device.ID != nil {
+			used = device.ID.String()
+		}
+	}
+	if device == nil {
+		device = o.container.NewDevice()
+		used = ""
+	}
+	cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(sessionID))
+	cli.EnableAutoReconnect = true
+	cli.InitialAutoReconnect = true
+	cli.SynchronousAck = true
+	cli.EnableDecryptedEventBuffer = true
+	cli.UseRetryMessageStore = true
+	cli.AutomaticMessageRerequestFromPhone = true
+	cli.AutoReconnectHook = func(err error) bool {
+		if cli.AutoReconnectErrors > 30 {
+			cli.AutoReconnectErrors = 30
+		}
+		if reconnect == nil {
+			return true
+		}
+		return reconnect(err)
+	}
+	cli.GetClientPayload = func() *waWa6.ClientPayload {
+		body := cli.Store.GetClientPayload()
+		reg := body.GetDevicePairingData()
+		if reg == nil || payload == nil {
+			return body
+		}
+		var props waCompanionReg.DeviceProps
+		if err := proto.Unmarshal(reg.GetDeviceProps(), &props); err != nil {
+			return body
+		}
+		name, full := payload()
+		props.Os = proto.String(name)
+		props.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
+		props.RequireFullSync = proto.Bool(full)
+		if raw, err := proto.Marshal(&props); err == nil {
+			reg.DeviceProps = raw
+		}
+		return body
+	}
+	// Media downloads use the SSRF client once internal/outbound exists (M7).
+	return &meowClient{cli: cli}, used, nil
+}
+
+type meowClient struct{ cli *whatsmeow.Client }
+
+func (m *meowClient) Connect() error                   { return m.cli.Connect() }
+func (m *meowClient) Disconnect()                      { m.cli.Disconnect() }
+func (m *meowClient) Logout(ctx context.Context) error { return m.cli.Logout(ctx) }
+
+func (m *meowClient) Paired() bool {
+	return m.cli.Store != nil && m.cli.Store.ID != nil
+}
+
+func (m *meowClient) DeviceJID() string {
+	if m.cli.Store == nil || m.cli.Store.ID == nil {
+		return ""
+	}
+	return m.cli.Store.ID.String()
+}
+
+func (m *meowClient) UserJID() string {
+	if m.cli.Store == nil || m.cli.Store.ID == nil {
+		return ""
+	}
+	return m.cli.Store.ID.ToNonAD().String()
+}
+
+func (m *meowClient) LID() string {
+	if m.cli.Store == nil || m.cli.Store.LID.User == "" {
+		return ""
+	}
+	return m.cli.Store.LID.ToNonAD().String()
+}
+
+func (m *meowClient) QR(ctx context.Context) (<-chan QRItem, error) {
+	ch, err := m.cli.GetQRChannel(ctx)
+	if errors.Is(err, whatsmeow.ErrQRStoreContainsID) {
+		return nil, ErrAlreadyPaired
+	}
+	if errors.Is(err, whatsmeow.ErrQRAlreadyConnected) {
+		return nil, ErrQRConnected
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan QRItem)
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case item, ok := <-ch:
+				if !ok {
+					return
+				}
+				next := QRItem{Event: item.Event, Code: item.Code, Err: item.Error, Passkey: item.PasskeyRequest != nil || item.Event == whatsmeow.QRChannelEventPasskeyRequest}
+				select {
+				case out <- next:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
+}
+
+func (m *meowClient) Delete(ctx context.Context) error {
+	if m.cli.Store == nil {
+		return nil
+	}
+	err := m.cli.Store.Delete(ctx)
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+func (m *meowClient) OnEvent(fn func(any) bool) {
+	m.cli.AddEventHandlerWithSuccessStatus(fn)
+}
+
+func (m *meowClient) SendPresence(ctx context.Context, available bool) error {
+	state := types.PresenceUnavailable
+	if available {
+		state = types.PresenceAvailable
+	}
+	return m.cli.SendPresence(ctx, state)
+}
+
+func (m *meowClient) SubscribePresence(ctx context.Context, raw string) error {
+	jid, err := types.ParseJID(raw)
+	if err != nil {
+		return err
+	}
+	return m.cli.SubscribePresence(ctx, jid)
+}
+
+func (m *meowClient) SetAutoReconnect(on bool) { m.cli.EnableAutoReconnect = on }
+
+type sqlDevices struct{ container *sqlstore.Container }
+
+func (s *sqlDevices) IDs(ctx context.Context) ([]string, error) {
+	all, err := s.container.GetAllDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(all))
+	for _, device := range all {
+		if device.ID == nil {
+			continue
+		}
+		ids = append(ids, device.ID.String())
+	}
+	return ids, nil
+}
+
+func (s *sqlDevices) Delete(ctx context.Context, id string) error {
+	all, err := s.container.GetAllDevices(ctx)
+	if err != nil {
+		return err
+	}
+	for _, device := range all {
+		if device.ID == nil || device.ID.String() != id {
+			continue
+		}
+		return device.Delete(ctx)
+	}
+	return nil
+}

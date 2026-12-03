@@ -1,0 +1,100 @@
+package wa
+
+import (
+	"context"
+	"errors"
+
+	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type dbStore struct{ pool *pgxpool.Pool }
+
+// NewStore reads and updates wa_sessions through the pool.
+func NewStore(pool *pgxpool.Pool) Store { return &dbStore{pool: pool} }
+
+func (s *dbStore) q() *dbq.Queries { return dbq.New(s.pool) }
+
+func (s *dbStore) Persist(ctx context.Context, id string, state Persisted) error {
+	return s.q().PersistWASession(ctx, dbq.PersistWASessionParams{
+		Status: state.Status, Jid: state.JID, DeviceJid: state.DeviceJID,
+		ProfilePictureUrl: state.Picture, ConnectedAt: state.Connected,
+		DisconnectedAt: state.Disconnected, Now: clock.Now(), ID: id,
+	})
+}
+
+func (s *dbStore) DeviceJIDs(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := s.q().ListDeviceJIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]struct{}, len(rows))
+	for _, id := range rows {
+		if id != nil && *id != "" {
+			out[*id] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
+func (s *dbStore) Active(ctx context.Context) ([]Row, error) {
+	rows, err := s.q().ListUnarchivedSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Row, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, runtimeRow(row.ID, row.UserID, row.Enabled, row.DisplayName, row.Jid, row.DeviceJid, row.Status, row.SyncFullHistory, row.MarkOnlineOnConnect, row.IgnoreGroups, row.ClientConnectionName, row.RejectCalls, row.MessageOnCall, row.SignatureEnabled, row.SignatureName))
+	}
+	return out, nil
+}
+
+func (s *dbStore) Get(ctx context.Context, id string) (Row, error) {
+	row, err := s.q().GetRuntimeSession(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Row{}, ErrNotFound
+	}
+	if err != nil {
+		return Row{}, err
+	}
+	return runtimeRow(row.ID, row.UserID, row.Enabled, row.DisplayName, row.Jid, row.DeviceJid, row.Status, row.SyncFullHistory, row.MarkOnlineOnConnect, row.IgnoreGroups, row.ClientConnectionName, row.RejectCalls, row.MessageOnCall, row.SignatureEnabled, row.SignatureName), nil
+}
+
+func (s *dbStore) Conversation(ctx context.Context, sessionID, conversationID string) (string, bool, bool, error) {
+	row, err := s.q().GetConversationMeta(ctx, dbq.GetConversationMetaParams{SessionID: sessionID, ID: conversationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, false, nil
+	}
+	if err != nil {
+		return "", false, false, err
+	}
+	return row.Jid, row.IsGroup, true, nil
+}
+
+func (s *dbStore) PrivateConversation(ctx context.Context, sessionID, jid string) (string, bool, error) {
+	id, err := s.q().FindPrivateConversation(ctx, dbq.FindPrivateConversationParams{SessionID: sessionID, Jid: jid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+func runtimeRow(id string, userID *string, enabled bool, display, jid, device, status *string, sync, online, ignore bool, name *string, reject bool, onCall *string, sign bool, signName string) Row {
+	cfg := Config{
+		SyncFullHistory: sync, MarkOnlineOnConnect: online, IgnoreGroups: ignore,
+		ClientConnectionName: deref(name), RejectCalls: reject, MessageOnCall: deref(onCall),
+		SignatureEnabled: sign, SignatureName: signName,
+	}
+	if cfg.ClientConnectionName == "" {
+		cfg.ClientConnectionName = "ZappaZ"
+	}
+	return Row{
+		ID: id, UserID: deref(userID), DisplayName: deref(display), Enabled: enabled,
+		JID: deref(jid), DeviceJID: deref(device), Status: deref(status), Config: cfg,
+	}
+}

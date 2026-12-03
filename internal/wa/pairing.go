@@ -1,0 +1,213 @@
+package wa
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/clock"
+)
+
+const qrCodeLimit = 6
+
+func (rt *Runtime) beginConnect(ctx context.Context) error {
+	rt.mu.Lock()
+	if rt.stopping || rt.marked || rt.status == "connecting" || rt.status == "open" {
+		rt.mu.Unlock()
+		return nil
+	}
+	if rt.cancel != nil {
+		rt.cancel()
+	}
+	rt.bg, rt.cancel = context.WithCancel(rt.parent)
+	rt.status = "connecting"
+	rt.qrCount = 0
+	rt.qrCode = ""
+	rt.qrB64 = nil
+	rt.changedLocked()
+	rt.mu.Unlock()
+	rt.persist(ctx)
+	rt.publishState()
+
+	if rt.engine.opener == nil {
+		return errors.New("whatsapp client opener is not configured")
+	}
+	rt.mu.Lock()
+	deviceJID := rt.deviceJID
+	rt.mu.Unlock()
+	cli, used, err := rt.engine.opener.Open(rt.bg, rt.id, deviceJID, rt.payloadConfig, func(error) bool {
+		return rt.allowReconnect()
+	})
+	if err != nil {
+		rt.failConnect(ctx, nil, "connect_failed")
+		return err
+	}
+	if used == "" && deviceJID != "" {
+		rt.mu.Lock()
+		rt.deviceJID = ""
+		rt.mu.Unlock()
+		rt.persist(ctx)
+	}
+	gen := rt.adopt(cli)
+	cli.OnEvent(func(evt any) bool { return rt.handle(gen, evt) })
+	qrCh, err := cli.QR(rt.bg)
+	if err != nil && !errors.Is(err, ErrAlreadyPaired) {
+		if errors.Is(err, ErrQRConnected) {
+			slog.Error("qr channel requested while connected", "sessionId", rt.id)
+		}
+		rt.failConnect(ctx, cli, "connect_failed")
+		return err
+	}
+	if err == nil {
+		rt.pending.Add(1)
+		go rt.consumeQR(gen, cli, qrCh)
+	}
+	if err := cli.Connect(); err != nil {
+		rt.failConnect(ctx, cli, "connect_failed")
+		return err
+	}
+	return nil
+}
+
+func (rt *Runtime) failConnect(ctx context.Context, cli Client, reason string) {
+	if cli != nil {
+		cli.Disconnect()
+	}
+	now := clock.Now()
+	rt.mu.Lock()
+	rt.client = nil
+	rt.gen++
+	rt.status = "close"
+	rt.qrCode = ""
+	rt.qrB64 = nil
+	rt.disconnected = &now
+	rt.changedLocked()
+	rt.mu.Unlock()
+	rt.persist(ctx)
+	rt.forwardConnection("close", nil, false, &lastDisconnect{Reason: reason, Date: iso(now)})
+	rt.publishState()
+}
+
+func (rt *Runtime) consumeQR(gen uint64, cli Client, ch <-chan QRItem) {
+	defer rt.pending.Done()
+	for {
+		select {
+		case <-rt.bg.Done():
+			return
+		case item, ok := <-ch:
+			if !ok || rt.stale(gen) {
+				return
+			}
+			if item.Passkey {
+				slog.Warn("WhatsApp requested passkey confirmation; pairing with passkeys is not supported", "sessionId", rt.id)
+				rt.failPair(cli, gen, "passkey_required", nil)
+				return
+			}
+			switch item.Event {
+			case "code":
+				if rt.acceptCode(cli, gen, item.Code) {
+					return
+				}
+			case "success":
+				return
+			case "timeout":
+				rt.failPair(cli, gen, "qr_timeout", intPtr(408))
+				return
+			default:
+				if item.Event == "" {
+					continue
+				}
+				slog.Warn("whatsapp pairing failed", "sessionId", rt.id, "reason", item.Event)
+				rt.failPair(cli, gen, item.Event, nil)
+				return
+			}
+		}
+	}
+}
+
+// acceptCode stores one QR. It returns true when the code limit closed the session.
+func (rt *Runtime) acceptCode(cli Client, gen uint64, code string) bool {
+	rt.mu.Lock()
+	if rt.gen != gen || rt.marked || rt.logout != nil {
+		rt.mu.Unlock()
+		return true
+	}
+	rt.qrCount++
+	over := rt.qrCount > qrCodeLimit
+	rt.mu.Unlock()
+	if over {
+		rt.failPair(cli, gen, "qr_timeout", intPtr(408))
+		return true
+	}
+	png, err := QRCodePNG(code)
+	if err != nil {
+		slog.Warn("qr render failed", "sessionId", rt.id, "err", err)
+		return false
+	}
+	rt.mu.Lock()
+	if rt.gen != gen || rt.marked || rt.logout != nil {
+		rt.mu.Unlock()
+		return true
+	}
+	rt.qrCode = code
+	rt.qrB64 = &png
+	rt.changedLocked()
+	rt.mu.Unlock()
+	rt.persist(rt.bg)
+	raw := code
+	rt.forwardConnection("connecting", &raw, false, nil)
+	rt.publishState()
+	return false
+}
+
+func (rt *Runtime) failPair(cli Client, gen uint64, reason string, code *int) {
+	if cli != nil {
+		cli.Disconnect()
+	}
+	now := clock.Now()
+	rt.mu.Lock()
+	if rt.gen != gen || rt.marked || rt.logout != nil {
+		rt.mu.Unlock()
+		return
+	}
+	rt.client = nil
+	rt.gen++
+	rt.status = "close"
+	rt.qrCode = ""
+	rt.qrB64 = nil
+	rt.disconnected = &now
+	rt.changedLocked()
+	rt.mu.Unlock()
+	rt.persist(rt.bg)
+	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: code, Reason: reason, Date: iso(now)})
+	rt.publishState()
+}
+
+func intPtr(n int) *int { return &n }
+
+func (e *Engine) Connect(ctx context.Context, id string) error {
+	if rt := e.runtime(id); rt != nil {
+		switch rt.statusNow() {
+		case "connecting":
+			return nil
+		case "open":
+			return apperr.BadRequest("Session is already connected")
+		}
+	}
+	row, err := e.store.Get(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return apperr.BadRequest("Session not found")
+	}
+	if err != nil {
+		return err
+	}
+	rt := e.add(row)
+	switch rt.statusNow() {
+	case "connecting":
+		return nil
+	case "open":
+		return apperr.BadRequest("Session is already connected")
+	}
+	return rt.beginConnect(ctx)
+}

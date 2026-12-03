@@ -56,7 +56,15 @@ The plan says a full body-read semaphore waits 15 seconds and then returns 429. 
 
 ## 2026-12-02 — session removal before the engine exists (§9.4, §14.10)
 
-`sessions.Remove` deletes the `wa_sessions` row. Dependent rows cascade. whatsmeow device logout waits for the engine in M4. M2 has no client to disconnect.
+Superseded by the M4 cleanup entry below. M2 deleted the `wa_sessions` row only.
+
+## 2026-12-02 — M4 session cleanup and JID formatting (§12.14, §14.10)
+
+`sessions.Service.Remove` unloads the socket, deletes the media prefix, then deletes the row. User deletion calls that method when the HTTP server was given the service. A missing session is skipped so a retry can finish. Auth tests that build `Auth` without the service still delete the row inside the user transaction.
+
+`CreateJID` follows `JidCreator.createJid`, not the shorter wording in §12.14. Only `@g.us`, `@s.whatsapp.net`, `@lid` and `@broadcast` are returned unchanged. `formatBR` treats the first digit of the last eight as the joker and drops the unmatched digit before that group. `5531987654321` becomes `553187654321`. `5531912345678` stays.
+
+Typing presence matches the sender JID exactly. Phone and LID identity matching waits for M5. Profile-picture refresh on connect waits for M10 because it needs the SSRF client. `SetMediaHTTPClient` waits for `internal/outbound` in M7. `connection.update` is logged until webhooks exist in M9. The log line has the session id, event, connection and reason. It does not include the QR text or a JID.
 
 ## 2026-12-02 — realtime ping and refresh tickers (§11)
 

@@ -337,6 +337,14 @@ type BoolField struct {
 	failed  bool
 }
 
+// Optional allows a missing key. Null and other types still fail.
+func (f *BoolField) Optional() *BoolField {
+	if f.missing {
+		return f
+	}
+	return f.Required()
+}
+
 // Required rejects a missing or non-boolean value.
 func (f *BoolField) Required() *BoolField {
 	if f.failed {

@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
-	"github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -336,7 +336,17 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for _, id := range ids {
-			if err := sessions.Remove(r.Context(), q, id); err != nil {
+			if a.remover != nil {
+				if err := a.remover.Remove(r.Context(), id); err != nil {
+					var app *apperr.Error
+					if errors.As(err, &app) && app.Message == "Session not found" {
+						continue
+					}
+					return err
+				}
+				continue
+			}
+			if err := q.DeleteWASession(r.Context(), id); err != nil {
 				return err
 			}
 		}

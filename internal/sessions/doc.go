@@ -1,3 +1,3 @@
-// Package sessions is session CRUD and lifecycle.
-// Remove deletes the row. Engine disconnect arrives with the WhatsApp client.
+// Package sessions is session CRUD, cleanup and send history.
+// The WhatsApp socket lives in internal/wa. This package tells it when to load and unload.
 package sessions

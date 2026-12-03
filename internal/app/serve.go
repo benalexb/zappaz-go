@@ -16,6 +16,9 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/realtime"
+	"github.com/benalexb/zappaz-go/internal/sessions"
+	"github.com/benalexb/zappaz-go/internal/wa"
 )
 
 // Run loads configuration, migrates, bootstraps the administrator and serves until SIGINT or SIGTERM.
@@ -48,7 +51,20 @@ func Run() error {
 		return err
 	}
 
-	api := httpapi.New(cfg, pool)
+	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
+	engine := wa.Open(sqlDB, wa.NewStore(pool), clean)
+	startCtx, startCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	err = engine.Start(startCtx)
+	startCancel()
+	if err != nil {
+		return fmt.Errorf("start whatsapp: %w", err)
+	}
+	svc := sessions.New(pool, cfg.MediaStorage, engine, clean)
+	api := httpapi.New(cfg, pool,
+		httpapi.WithSessions(svc),
+		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
+		httpapi.WithConnected(engine.IsConnected),
+	)
 	defer api.Close()
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
@@ -82,5 +98,27 @@ func Run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer stopCancel()
+	engine.Stop(stopCtx)
+	return nil
+}
+
+// runtimeAdapter maps the WhatsApp engine onto the socket hub.
+type runtimeAdapter struct{ engine *wa.Engine }
+
+func (a runtimeAdapter) Connected(sessionID string) bool { return a.engine.IsConnected(sessionID) }
+
+func (a runtimeAdapter) Sync(sessionID string) realtime.SyncView {
+	state := a.engine.SyncState(sessionID)
+	return realtime.SyncView{Status: state.Status, Progress: state.Progress}
+}
+
+func (a runtimeAdapter) SubscribePresence(ctx context.Context, sessionID, conversationID string) (bool, error) {
+	return a.engine.SubscribeConversationPresence(ctx, sessionID, conversationID)
+}
+
+func (a runtimeAdapter) AckSyncError(_ context.Context, sessionID, errorID string) error {
+	a.engine.AcknowledgeHistorySyncError(sessionID, errorID)
 	return nil
 }

@@ -83,6 +83,7 @@ type Auth struct {
 	writeErr  func(http.ResponseWriter, *http.Request, error)
 	windows   *limits.Windows
 	Connected func(sessionID string) bool
+	remover   SessionRemover
 }
 
 // New builds the auth service. writeErr renders application errors.
@@ -98,6 +99,14 @@ func New(pool *pgxpool.Pool, cfg *config.Config, writeErr func(http.ResponseWrit
 	}
 	return &Auth{pool: pool, cfg: cfg, writeErr: writeErr, windows: limits.NewWindows(ctx)}
 }
+
+// SessionRemover deletes one WhatsApp session, including its media and device.
+type SessionRemover interface {
+	Remove(ctx context.Context, id string) error
+}
+
+// UseRemover makes user deletion run the full session cleanup.
+func (a *Auth) UseRemover(r SessionRemover) { a.remover = r }
 
 func (a *Auth) q() *dbq.Queries { return dbq.New(a.pool) }
 

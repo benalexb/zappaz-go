@@ -1,0 +1,356 @@
+package wa
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"image/png"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/skip2/go-qrcode"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+func TestQRCodePNGSize(t *testing.T) {
+	t.Parallel()
+	raw, err := QRCodePNG("pairing-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(buf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := qrcode.New("pairing-code", qrcode.Highest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.DisableBorder = true
+	want := (len(q.Bitmap()) + 6) * 4
+	if img.Bounds().Dx() != want || img.Bounds().Dy() != want {
+		t.Fatalf("size %d want %d", img.Bounds().Dx(), want)
+	}
+}
+
+func TestLifecycle(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("connected and disconnect", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(true)
+		eng, fwd := testEngine(t, cli)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.emit(&events.Connected{})
+		if status, _ := eng.Status("s"); status != "open" {
+			t.Fatalf("status %s", status)
+		}
+		cli.emit(&events.Disconnected{})
+		if status, _ := eng.Status("s"); status != "connecting" {
+			t.Fatalf("after disconnect %s", status)
+		}
+		reasons := fwd.reasons()
+		if len(reasons) < 2 || reasons[len(reasons)-2] != "connection_closed" || reasons[len(reasons)-1] != "" {
+			t.Fatalf("reasons %v", reasons)
+		}
+	})
+
+	t.Run("remote logout clears messages", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(true)
+		eng, fwd := testEngine(t, cli)
+		sink := eng.sink.(*recSink)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.emit(&events.Connected{})
+		cli.emit(&events.LoggedOut{OnConnect: true, Reason: events.ConnectFailureLoggedOut})
+		if status, _ := eng.Status("s"); status != "close" {
+			t.Fatalf("status %s", status)
+		}
+		if sink.count() != 1 || !cli.deleted() {
+			t.Fatalf("cleared %d deleted %v", sink.count(), cli.deleted())
+		}
+		cli.emit(&events.Connected{})
+		if status, _ := eng.Status("s"); status != "close" {
+			t.Fatalf("stale connected %s", status)
+		}
+		if sink.count() != 1 {
+			t.Fatalf("cleared again %d", sink.count())
+		}
+		_ = fwd
+	})
+
+	t.Run("locked keeps messages", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(true)
+		eng, fwd := testEngine(t, cli)
+		sink := eng.sink.(*recSink)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.user = "1555@s.whatsapp.net"
+		cli.emit(&events.Connected{})
+		cli.emit(&events.LoggedOut{OnConnect: true, Reason: events.ConnectFailureMainDeviceGone})
+		if status, _ := eng.Status("s"); status != "close" {
+			t.Fatalf("status %s", status)
+		}
+		if sink.count() != 0 || cli.deleted() {
+			t.Fatalf("cleared %d deleted %v", sink.count(), cli.deleted())
+		}
+		if got := fwd.lastReason(); got != "locked" {
+			t.Fatalf("reason %s", got)
+		}
+	})
+
+	t.Run("temporary ban deletes the device", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(true)
+		eng, fwd := testEngine(t, cli)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.emit(&events.TemporaryBan{Code: events.TempBanBlockedByUsers, Expire: time.Hour})
+		if !cli.deleted() || fwd.lastReason() != "temporary_ban" {
+			t.Fatalf("deleted %v reason %s", cli.deleted(), fwd.lastReason())
+		}
+	})
+
+	t.Run("stream replaced keeps the device", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(true)
+		eng, fwd := testEngine(t, cli)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.emit(&events.StreamReplaced{})
+		if cli.deleted() || cli.reconnect || fwd.lastReason() != "replaced" {
+			t.Fatalf("deleted %v reconnect %v reason %s", cli.deleted(), cli.reconnect, fwd.lastReason())
+		}
+	})
+
+	t.Run("seventh qr closes", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(false)
+		eng, fwd := testEngine(t, cli)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 7; i++ {
+			cli.qr <- QRItem{Event: "code", Code: "pairing-code"}
+		}
+		waitStatus(t, eng, "close")
+		if eng.QRCodeBase64("s") != nil || fwd.lastReason() != "qr_timeout" {
+			t.Fatalf("qr still set or reason %s", fwd.lastReason())
+		}
+	})
+
+	t.Run("qr timeout clears the code", func(t *testing.T) {
+		t.Parallel()
+		cli := newFake(false)
+		eng, fwd := testEngine(t, cli)
+		if err := eng.Connect(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		cli.qr <- QRItem{Event: "code", Code: "pairing-code"}
+		waitQR(t, eng)
+		cli.qr <- QRItem{Event: "timeout"}
+		waitStatus(t, eng, "close")
+		if eng.QRCodeBase64("s") != nil || fwd.lastReason() != "qr_timeout" {
+			t.Fatalf("reason %s", fwd.lastReason())
+		}
+	})
+}
+
+func testEngine(t *testing.T, cli *fakeClient) (*Engine, *recForward) {
+	t.Helper()
+	fwd := &recForward{}
+	eng := NewWith(Deps{
+		Store: &memStore{rows: map[string]Row{
+			"s": {ID: "s", UserID: "u", Enabled: true, Status: "close", DisplayName: "n", Config: Config{ClientConnectionName: "ZappaZ"}},
+		}},
+		Opener:  &fakeOpener{cli: cli},
+		Sink:    &recSink{},
+		Forward: fwd,
+	})
+	t.Cleanup(func() { eng.Stop(context.Background()) })
+	return eng, fwd
+}
+
+func waitStatus(t *testing.T, eng *Engine, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if status, _ := eng.Status("s"); status == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	status, _ := eng.Status("s")
+	t.Fatalf("status %s want %s", status, want)
+}
+
+func waitQR(t *testing.T, eng *Engine) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if eng.QRCodeBase64("s") != nil {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("qr missing")
+}
+
+type fakeClient struct {
+	mu        sync.Mutex
+	handler   func(any) bool
+	paired    bool
+	qr        chan QRItem
+	gone      bool
+	reconnect bool
+	user      string
+}
+
+func newFake(paired bool) *fakeClient {
+	return &fakeClient{paired: paired, qr: make(chan QRItem, 8), reconnect: true}
+}
+
+func (f *fakeClient) emit(evt any) bool {
+	f.mu.Lock()
+	h := f.handler
+	f.mu.Unlock()
+	if h == nil {
+		return false
+	}
+	return h(evt)
+}
+
+func (f *fakeClient) Connect() error               { return nil }
+func (f *fakeClient) Disconnect()                  {}
+func (f *fakeClient) Logout(context.Context) error { return nil }
+func (f *fakeClient) Paired() bool                 { return f.paired }
+func (f *fakeClient) DeviceJID() string            { return "" }
+func (f *fakeClient) UserJID() string              { return f.user }
+func (f *fakeClient) LID() string                  { return "" }
+func (f *fakeClient) QR(context.Context) (<-chan QRItem, error) {
+	if f.paired {
+		return nil, ErrAlreadyPaired
+	}
+	return f.qr, nil
+}
+func (f *fakeClient) Delete(context.Context) error {
+	f.mu.Lock()
+	f.gone = true
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeClient) deleted() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gone
+}
+func (f *fakeClient) OnEvent(fn func(any) bool) {
+	f.mu.Lock()
+	f.handler = fn
+	f.mu.Unlock()
+}
+func (f *fakeClient) SendPresence(context.Context, bool) error { return nil }
+func (f *fakeClient) SubscribePresence(context.Context, string) error {
+	return nil
+}
+func (f *fakeClient) SetAutoReconnect(on bool) { f.reconnect = on }
+
+type fakeOpener struct{ cli Client }
+
+func (o *fakeOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (Client, string, error) {
+	return o.cli, "", nil
+}
+
+type memStore struct {
+	mu   sync.Mutex
+	rows map[string]Row
+}
+
+func (s *memStore) Persist(context.Context, string, Persisted) error { return nil }
+func (s *memStore) DeviceJIDs(context.Context) (map[string]struct{}, error) {
+	return map[string]struct{}{}, nil
+}
+func (s *memStore) Active(context.Context) ([]Row, error) { return nil, nil }
+func (s *memStore) Get(_ context.Context, id string) (Row, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok {
+		return Row{}, ErrNotFound
+	}
+	return row, nil
+}
+func (s *memStore) Conversation(context.Context, string, string) (string, bool, bool, error) {
+	return "", false, false, nil
+}
+func (s *memStore) PrivateConversation(context.Context, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
+type recSink struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (s *recSink) ClearSessionMessages(context.Context, string) error {
+	s.mu.Lock()
+	s.n++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *recSink) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.n
+}
+
+type recForward struct {
+	mu    sync.Mutex
+	items []connectionUpdate
+}
+
+func (f *recForward) Forward(_ string, _ string, payload any) {
+	body, ok := payload.(connectionUpdate)
+	if !ok {
+		return
+	}
+	f.mu.Lock()
+	f.items = append(f.items, body)
+	f.mu.Unlock()
+}
+
+func (f *recForward) reasons() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, len(f.items))
+	for i, item := range f.items {
+		if item.LastDisconnect != nil {
+			out[i] = item.LastDisconnect.Reason
+		}
+	}
+	return out
+}
+
+func (f *recForward) lastReason() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.items) == 0 || f.items[len(f.items)-1].LastDisconnect == nil {
+		return ""
+	}
+	return f.items[len(f.items)-1].LastDisconnect.Reason
+}

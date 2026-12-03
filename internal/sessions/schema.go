@@ -1,0 +1,278 @@
+package sessions
+
+import (
+	"net/http"
+	"regexp"
+	"strconv"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/jsutil"
+	"github.com/benalexb/zappaz-go/internal/validate"
+)
+
+var (
+	pagePattern = regexp.MustCompile(`^[1-9]\d{0,4}$`)
+	sizePattern = regexp.MustCompile(`^[1-9]\d{0,2}$`)
+	linePattern = regexp.MustCompile(`^[^\r\n]*$`)
+)
+
+// Caller is the authenticated user. ScopeSession is set for a session-scoped API key.
+type Caller struct {
+	UserID       string
+	Role         string
+	ScopeSession string
+}
+
+type createInput struct {
+	Enabled        bool
+	DisplayName    string
+	HasDisplayName bool
+	Config         configInput
+}
+
+type configInput struct {
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName string
+	HasClientName        bool
+	RejectCalls          bool
+	MessageOnCall        string
+	HasMessageOnCall     bool
+	SignatureEnabled     bool
+	SignatureName        string
+}
+
+type updateInput struct {
+	HasEnabled       bool
+	Enabled          bool
+	HasDisplayName   bool
+	DisplayName      string
+	HasConfig        bool
+	SyncFullHistory  *bool
+	MarkOnline       *bool
+	IgnoreGroups     *bool
+	ClientName       *string
+	RejectCalls      *bool
+	MessageOnCall    *string
+	HasMessageOnCall bool
+	SignatureEnabled *bool
+	SignatureName    *string
+}
+
+type listQuery struct {
+	Archived bool
+	Page     string
+	PageSize string
+	Offset   int32
+	Limit    int32
+}
+
+func parseCreate(body map[string]any) (createInput, error) {
+	v := validate.New(body)
+	enabled, hasEnabled := v.Bool("enabled").Optional().Value()
+	name, hasName := v.String("displayName").Optional().Max(100).Value()
+	raw, exists := body["config"]
+	cfgMap, cfgOK := raw.(map[string]any)
+	if !exists || raw == nil || !cfgOK {
+		v.String("config").Required()
+	}
+	if err := v.Err(); err != nil {
+		return createInput{}, err
+	}
+	var in createInput
+	in.Enabled = true
+	if hasEnabled {
+		in.Enabled = enabled
+	}
+	in.HasDisplayName = hasName
+	in.DisplayName = name
+	if !cfgOK {
+		return createInput{}, v.Err()
+	}
+	cfg, err := parseConfig(cfgMap, true)
+	if err != nil {
+		return createInput{}, err
+	}
+	in.Config = cfg
+	if cfg.SignatureEnabled && jsutil.Trim(cfg.SignatureName) == "" {
+		return createInput{}, apperr.BadRequest("Informe um nome para ativar a assinatura")
+	}
+	return in, nil
+}
+
+func parseUpdate(body map[string]any) (updateInput, error) {
+	v := validate.New(body)
+	v.Strict("enabled", "displayName", "config")
+	enabled, hasEnabled := v.Bool("enabled").Optional().Value()
+	name, hasName := v.String("displayName").Optional().Max(100).Value()
+	raw, exists := body["config"]
+	if exists && raw == nil {
+		v.String("config").Optional()
+	}
+	cfgMap, cfgOK := raw.(map[string]any)
+	if exists && raw != nil && !cfgOK {
+		v.String("config").Required()
+	}
+	if err := v.Err(); err != nil {
+		return updateInput{}, err
+	}
+	var in updateInput
+	in.HasEnabled = hasEnabled
+	in.Enabled = enabled
+	in.HasDisplayName = hasName
+	in.DisplayName = name
+	if !exists || !cfgOK {
+		return in, nil
+	}
+	cfg, err := parseConfig(cfgMap, false)
+	if err != nil {
+		return updateInput{}, err
+	}
+	in.HasConfig = true
+	if _, ok := cfgMap["syncFullHistory"]; ok {
+		in.SyncFullHistory = &cfg.SyncFullHistory
+	}
+	if _, ok := cfgMap["markOnlineOnConnect"]; ok {
+		in.MarkOnline = &cfg.MarkOnlineOnConnect
+	}
+	if _, ok := cfgMap["ignoreGroups"]; ok {
+		in.IgnoreGroups = &cfg.IgnoreGroups
+	}
+	if _, ok := cfgMap["clientConnectionName"]; ok {
+		in.ClientName = &cfg.ClientConnectionName
+	}
+	if _, ok := cfgMap["rejectCalls"]; ok {
+		in.RejectCalls = &cfg.RejectCalls
+	}
+	if _, ok := cfgMap["messageOnCall"]; ok {
+		in.HasMessageOnCall = true
+		in.MessageOnCall = &cfg.MessageOnCall
+	}
+	if _, ok := cfgMap["signatureEnabled"]; ok {
+		in.SignatureEnabled = &cfg.SignatureEnabled
+	}
+	if _, ok := cfgMap["signatureName"]; ok {
+		in.SignatureName = &cfg.SignatureName
+	}
+	return in, nil
+}
+
+func parseConfig(body map[string]any, defaults bool) (configInput, error) {
+	v := validate.New(body)
+	signOn, hasSignOn := v.Bool("signatureEnabled").Optional().Value()
+	signName, hasSignName := v.String("signatureName").Optional().Value()
+	onCall, hasOnCall := v.String("messageOnCall").Optional().Max(4096).Value()
+	reject, hasReject := v.Bool("rejectCalls").Optional().Value()
+	ignore, hasIgnore := v.Bool("ignoreGroups").Optional().Value()
+	sync, hasSync := v.Bool("syncFullHistory").Optional().Value()
+	online, hasOnline := v.Bool("markOnlineOnConnect").Optional().Value()
+	clientName, hasClient := v.String("clientConnectionName").Optional().Max(100).Value()
+	if defaults {
+		if !hasSignOn {
+			v.Bool("signatureEnabled").Optional()
+		}
+		if !hasSignName {
+			v.String("signatureName").Optional()
+		}
+	}
+	if err := v.Err(); err != nil {
+		return configInput{}, err
+	}
+	if hasSignName {
+		signName = jsutil.Trim(signName)
+		if jsutil.LenUTF16(signName) > 100 || !linePattern.MatchString(signName) {
+			return configInput{}, signatureNameError(signName)
+		}
+	}
+	var cfg configInput
+	if hasSignOn {
+		cfg.SignatureEnabled = signOn
+	}
+	if hasSignName {
+		cfg.SignatureName = signName
+	}
+	cfg.HasMessageOnCall = hasOnCall
+	cfg.MessageOnCall = onCall
+	if hasReject {
+		cfg.RejectCalls = reject
+	}
+	if hasIgnore {
+		cfg.IgnoreGroups = ignore
+	}
+	if hasSync {
+		cfg.SyncFullHistory = sync
+	}
+	if hasOnline {
+		cfg.MarkOnlineOnConnect = online
+	}
+	cfg.HasClientName = hasClient
+	if hasClient {
+		cfg.ClientConnectionName = clientName
+	} else if defaults {
+		cfg.ClientConnectionName = "ZappaZ"
+		cfg.HasClientName = true
+	}
+	return cfg, nil
+}
+
+func signatureNameError(name string) error {
+	if !linePattern.MatchString(name) {
+		return &apperr.Error{
+			Status: http.StatusBadRequest, Code: apperr.CodeValidationError, Message: "Invalid request data",
+			Issues: []apperr.Issue{{Path: "signatureName", Code: "invalid_string", Message: "Use uma única linha para a assinatura"}},
+		}
+	}
+	return &apperr.Error{
+		Status: http.StatusBadRequest, Code: apperr.CodeValidationError, Message: "Invalid request data",
+		Issues: []apperr.Issue{{Path: "signatureName", Code: "too_big", Message: "Too big: expected string to have <=100 characters"}},
+	}
+}
+
+func ParseList(values map[string][]string, has func(string) bool) (listQuery, error) {
+	page, size, archived := "1", "100", "false"
+	if has("page") {
+		page = first(values["page"])
+	}
+	if has("pageSize") {
+		size = first(values["pageSize"])
+	}
+	if has("archived") {
+		archived = first(values["archived"])
+	}
+	v := validate.New(map[string]any{"page": page, "pageSize": size, "archived": archived})
+	v.String("page").Required().Pattern(pagePattern, "Invalid")
+	v.String("pageSize").Required().Pattern(sizePattern, "Invalid")
+	v.String("archived").Required().Enum("true", "false")
+	if pagePattern.MatchString(page) {
+		n, _ := strconv.Atoi(page)
+		if n > 10000 {
+			v.String("page").Required().Pattern(regexp.MustCompile(`$^`), "Invalid")
+		}
+	}
+	if sizePattern.MatchString(size) {
+		n, _ := strconv.Atoi(size)
+		if n > 100 {
+			v.String("pageSize").Required().Pattern(regexp.MustCompile(`$^`), "Invalid")
+		}
+	}
+	if err := v.Err(); err != nil {
+		return listQuery{}, err
+	}
+	pn, _ := strconv.Atoi(page)
+	sn, _ := strconv.Atoi(size)
+	// page is at most 10000 and pageSize at most 100, so the product fits in int32.
+	offset := int32((pn - 1) * sn)                                                                                    //nolint:gosec // bounds checked above
+	return listQuery{Archived: archived == "true", Page: page, PageSize: size, Offset: offset, Limit: int32(sn)}, nil //nolint:gosec // pageSize <= 100
+}
+
+func first(v []string) string {
+	if len(v) == 0 {
+		return ""
+	}
+	return v[0]
+}
+
+func blankSignature(enabled bool, name string) bool {
+	return enabled && jsutil.Trim(name) == ""
+}

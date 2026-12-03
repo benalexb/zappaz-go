@@ -10,6 +10,68 @@ import (
 	"time"
 )
 
+const countFilteredSessions = `-- name: CountFilteredSessions :one
+SELECT count(*)::bigint AS count
+FROM wa_sessions
+WHERE archived = $1
+  AND (NOT $2::boolean OR user_id = $3)
+  AND (NOT $4::boolean OR id = $5)
+`
+
+type CountFilteredSessionsParams struct {
+	Archived   bool
+	FilterUser bool
+	UserID     *string
+	FilterID   bool
+	ID         string
+}
+
+func (q *Queries) CountFilteredSessions(ctx context.Context, arg CountFilteredSessionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countFilteredSessions,
+		arg.Archived,
+		arg.FilterUser,
+		arg.UserID,
+		arg.FilterID,
+		arg.ID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUserSessions = `-- name: CountUserSessions :one
+SELECT count(*)::bigint AS count
+FROM wa_sessions
+WHERE user_id = $1
+`
+
+func (q *Queries) CountUserSessions(ctx context.Context, userID *string) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserSessions, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteConversationDeletions = `-- name: DeleteConversationDeletions :exec
+DELETE FROM wa_conversation_deletions
+WHERE session_id = $1
+`
+
+func (q *Queries) DeleteConversationDeletions(ctx context.Context, sessionID string) error {
+	_, err := q.db.Exec(ctx, deleteConversationDeletions, sessionID)
+	return err
+}
+
+const deleteMessagesBySession = `-- name: DeleteMessagesBySession :exec
+DELETE FROM wa_messages
+WHERE session_id = $1
+`
+
+func (q *Queries) DeleteMessagesBySession(ctx context.Context, sessionID string) error {
+	_, err := q.db.Exec(ctx, deleteMessagesBySession, sessionID)
+	return err
+}
+
 const deleteWASession = `-- name: DeleteWASession :exec
 DELETE FROM wa_sessions
 WHERE id = $1
@@ -18,6 +80,189 @@ WHERE id = $1
 func (q *Queries) DeleteWASession(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, deleteWASession, id)
 	return err
+}
+
+const deleteWebhookLogsBySession = `-- name: DeleteWebhookLogsBySession :exec
+DELETE FROM webhook_logs
+WHERE session_id = $1
+`
+
+func (q *Queries) DeleteWebhookLogsBySession(ctx context.Context, sessionID *string) error {
+	_, err := q.db.Exec(ctx, deleteWebhookLogsBySession, sessionID)
+	return err
+}
+
+const findPrivateConversation = `-- name: FindPrivateConversation :one
+SELECT wa_conversations.id
+FROM wa_conversations
+WHERE wa_conversations.session_id = $1
+  AND wa_conversations.is_group = false
+  AND wa_conversations.jid = $2
+  AND EXISTS (
+    SELECT 1 FROM wa_messages m
+    WHERE m.session_id = wa_conversations.session_id
+      AND m.conversation_id = wa_conversations.id
+  )
+LIMIT 1
+`
+
+type FindPrivateConversationParams struct {
+	SessionID string
+	Jid       string
+}
+
+func (q *Queries) FindPrivateConversation(ctx context.Context, arg FindPrivateConversationParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPrivateConversation, arg.SessionID, arg.Jid)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getConversationMeta = `-- name: GetConversationMeta :one
+SELECT jid, is_group
+FROM wa_conversations
+WHERE session_id = $1 AND id = $2
+`
+
+type GetConversationMetaParams struct {
+	SessionID string
+	ID        string
+}
+
+type GetConversationMetaRow struct {
+	Jid     string
+	IsGroup bool
+}
+
+func (q *Queries) GetConversationMeta(ctx context.Context, arg GetConversationMetaParams) (GetConversationMetaRow, error) {
+	row := q.db.QueryRow(ctx, getConversationMeta, arg.SessionID, arg.ID)
+	var i GetConversationMetaRow
+	err := row.Scan(&i.Jid, &i.IsGroup)
+	return i, err
+}
+
+const getPublicSession = `-- name: GetPublicSession :one
+SELECT
+  s.id, s.user_id, s.status, s.jid, s.enabled, s.archived, s.display_name,
+  s.profile_picture_url, s.connected_at, s.disconnected_at,
+  (c.session_id IS NOT NULL)::boolean AS has_config,
+  COALESCE(c.sync_full_history, false) AS sync_full_history,
+  COALESCE(c.mark_online_on_connect, false) AS mark_online_on_connect,
+  COALESCE(c.ignore_groups, false) AS ignore_groups,
+  c.client_connection_name,
+  COALESCE(c.reject_calls, false) AS reject_calls,
+  c.message_on_call,
+  COALESCE(c.signature_enabled, false) AS signature_enabled,
+  COALESCE(c.signature_name, '') AS signature_name
+FROM wa_sessions s
+LEFT JOIN wa_configs c ON c.session_id = s.id
+WHERE s.id = $1
+`
+
+type GetPublicSessionRow struct {
+	ID                   string
+	UserID               *string
+	Status               *string
+	Jid                  *string
+	Enabled              bool
+	Archived             bool
+	DisplayName          *string
+	ProfilePictureUrl    *string
+	ConnectedAt          *time.Time
+	DisconnectedAt       *time.Time
+	HasConfig            bool
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+}
+
+func (q *Queries) GetPublicSession(ctx context.Context, id string) (GetPublicSessionRow, error) {
+	row := q.db.QueryRow(ctx, getPublicSession, id)
+	var i GetPublicSessionRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Status,
+		&i.Jid,
+		&i.Enabled,
+		&i.Archived,
+		&i.DisplayName,
+		&i.ProfilePictureUrl,
+		&i.ConnectedAt,
+		&i.DisconnectedAt,
+		&i.HasConfig,
+		&i.SyncFullHistory,
+		&i.MarkOnlineOnConnect,
+		&i.IgnoreGroups,
+		&i.ClientConnectionName,
+		&i.RejectCalls,
+		&i.MessageOnCall,
+		&i.SignatureEnabled,
+		&i.SignatureName,
+	)
+	return i, err
+}
+
+const getRuntimeSession = `-- name: GetRuntimeSession :one
+SELECT
+  s.id, s.user_id, s.enabled, s.display_name, s.jid, s.device_jid, s.status,
+  COALESCE(c.sync_full_history, false) AS sync_full_history,
+  COALESCE(c.mark_online_on_connect, false) AS mark_online_on_connect,
+  COALESCE(c.ignore_groups, false) AS ignore_groups,
+  c.client_connection_name,
+  COALESCE(c.reject_calls, false) AS reject_calls,
+  c.message_on_call,
+  COALESCE(c.signature_enabled, false) AS signature_enabled,
+  COALESCE(c.signature_name, '') AS signature_name
+FROM wa_sessions s
+LEFT JOIN wa_configs c ON c.session_id = s.id
+WHERE s.id = $1
+`
+
+type GetRuntimeSessionRow struct {
+	ID                   string
+	UserID               *string
+	Enabled              bool
+	DisplayName          *string
+	Jid                  *string
+	DeviceJid            *string
+	Status               *string
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+}
+
+func (q *Queries) GetRuntimeSession(ctx context.Context, id string) (GetRuntimeSessionRow, error) {
+	row := q.db.QueryRow(ctx, getRuntimeSession, id)
+	var i GetRuntimeSessionRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Enabled,
+		&i.DisplayName,
+		&i.Jid,
+		&i.DeviceJid,
+		&i.Status,
+		&i.SyncFullHistory,
+		&i.MarkOnlineOnConnect,
+		&i.IgnoreGroups,
+		&i.ClientConnectionName,
+		&i.RejectCalls,
+		&i.MessageOnCall,
+		&i.SignatureEnabled,
+		&i.SignatureName,
+	)
+	return i, err
 }
 
 const getWASession = `-- name: GetWASession :one
@@ -61,6 +306,395 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 	return err
 }
 
+const insertWAConfig = `-- name: InsertWAConfig :exec
+INSERT INTO wa_configs (
+  session_id, sync_full_history, mark_online_on_connect, ignore_groups,
+  client_connection_name, reject_calls, message_on_call, signature_enabled, signature_name,
+  created_at, updated_at
+) VALUES (
+  $1, $2, $3,
+  $4, $5, $6,
+  $7, $8, $9,
+  $10, $10
+)
+`
+
+type InsertWAConfigParams struct {
+	SessionID            string
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+	Now                  time.Time
+}
+
+func (q *Queries) InsertWAConfig(ctx context.Context, arg InsertWAConfigParams) error {
+	_, err := q.db.Exec(ctx, insertWAConfig,
+		arg.SessionID,
+		arg.SyncFullHistory,
+		arg.MarkOnlineOnConnect,
+		arg.IgnoreGroups,
+		arg.ClientConnectionName,
+		arg.RejectCalls,
+		arg.MessageOnCall,
+		arg.SignatureEnabled,
+		arg.SignatureName,
+		arg.Now,
+	)
+	return err
+}
+
+const insertWASession = `-- name: InsertWASession :exec
+INSERT INTO wa_sessions (
+  id, user_id, status, enabled, archived, display_name, created_at, updated_at
+) VALUES (
+  $1, $2, 'close', $3, false,
+  $4, $5, $5
+)
+`
+
+type InsertWASessionParams struct {
+	ID          string
+	UserID      *string
+	Enabled     bool
+	DisplayName *string
+	Now         time.Time
+}
+
+func (q *Queries) InsertWASession(ctx context.Context, arg InsertWASessionParams) error {
+	_, err := q.db.Exec(ctx, insertWASession,
+		arg.ID,
+		arg.UserID,
+		arg.Enabled,
+		arg.DisplayName,
+		arg.Now,
+	)
+	return err
+}
+
+const listConversationIDs = `-- name: ListConversationIDs :many
+SELECT id
+FROM wa_conversations
+WHERE session_id = $1
+`
+
+func (q *Queries) ListConversationIDs(ctx context.Context, sessionID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listConversationIDs, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeletionStorages = `-- name: ListDeletionStorages :many
+SELECT storages
+FROM wa_conversation_deletions
+WHERE session_id = $1
+`
+
+func (q *Queries) ListDeletionStorages(ctx context.Context, sessionID string) ([][]string, error) {
+	rows, err := q.db.Query(ctx, listDeletionStorages, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]string{}
+	for rows.Next() {
+		var storages []string
+		if err := rows.Scan(&storages); err != nil {
+			return nil, err
+		}
+		items = append(items, storages)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeviceJIDs = `-- name: ListDeviceJIDs :many
+SELECT device_jid
+FROM wa_sessions
+WHERE device_jid IS NOT NULL
+`
+
+func (q *Queries) ListDeviceJIDs(ctx context.Context) ([]*string, error) {
+	rows, err := q.db.Query(ctx, listDeviceJIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var device_jid *string
+		if err := rows.Scan(&device_jid); err != nil {
+			return nil, err
+		}
+		items = append(items, device_jid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilteredSessions = `-- name: ListFilteredSessions :many
+SELECT
+  s.id, s.user_id, s.status, s.jid, s.enabled, s.archived, s.display_name,
+  s.profile_picture_url, s.connected_at, s.disconnected_at,
+  (c.session_id IS NOT NULL)::boolean AS has_config,
+  COALESCE(c.sync_full_history, false) AS sync_full_history,
+  COALESCE(c.mark_online_on_connect, false) AS mark_online_on_connect,
+  COALESCE(c.ignore_groups, false) AS ignore_groups,
+  c.client_connection_name,
+  COALESCE(c.reject_calls, false) AS reject_calls,
+  c.message_on_call,
+  COALESCE(c.signature_enabled, false) AS signature_enabled,
+  COALESCE(c.signature_name, '') AS signature_name
+FROM wa_sessions s
+LEFT JOIN wa_configs c ON c.session_id = s.id
+WHERE s.archived = $1
+  AND (NOT $2::boolean OR s.user_id = $3)
+  AND (NOT $4::boolean OR s.id = $5)
+ORDER BY s.display_name ASC
+LIMIT $7 OFFSET $6
+`
+
+type ListFilteredSessionsParams struct {
+	Archived   bool
+	FilterUser bool
+	UserID     *string
+	FilterID   bool
+	ID         string
+	RowOffset  int32
+	RowLimit   int32
+}
+
+type ListFilteredSessionsRow struct {
+	ID                   string
+	UserID               *string
+	Status               *string
+	Jid                  *string
+	Enabled              bool
+	Archived             bool
+	DisplayName          *string
+	ProfilePictureUrl    *string
+	ConnectedAt          *time.Time
+	DisconnectedAt       *time.Time
+	HasConfig            bool
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+}
+
+func (q *Queries) ListFilteredSessions(ctx context.Context, arg ListFilteredSessionsParams) ([]ListFilteredSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listFilteredSessions,
+		arg.Archived,
+		arg.FilterUser,
+		arg.UserID,
+		arg.FilterID,
+		arg.ID,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilteredSessionsRow{}
+	for rows.Next() {
+		var i ListFilteredSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Status,
+			&i.Jid,
+			&i.Enabled,
+			&i.Archived,
+			&i.DisplayName,
+			&i.ProfilePictureUrl,
+			&i.ConnectedAt,
+			&i.DisconnectedAt,
+			&i.HasConfig,
+			&i.SyncFullHistory,
+			&i.MarkOnlineOnConnect,
+			&i.IgnoreGroups,
+			&i.ClientConnectionName,
+			&i.RejectCalls,
+			&i.MessageOnCall,
+			&i.SignatureEnabled,
+			&i.SignatureName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMediaStorages = `-- name: ListMediaStorages :many
+SELECT DISTINCT storage
+FROM wa_message_media
+WHERE session_id = $1 AND storage IS NOT NULL
+`
+
+func (q *Queries) ListMediaStorages(ctx context.Context, sessionID string) ([]*string, error) {
+	rows, err := q.db.Query(ctx, listMediaStorages, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var storage *string
+		if err := rows.Scan(&storage); err != nil {
+			return nil, err
+		}
+		items = append(items, storage)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSendHistory = `-- name: ListSendHistory :many
+SELECT id, session_id, recipient_jid, type, created_at, updated_at
+FROM wa_send_message_history
+WHERE session_id = $1
+  AND created_at >= $2
+  AND created_at <= $3
+ORDER BY created_at DESC
+`
+
+type ListSendHistoryParams struct {
+	SessionID string
+	StartAt   time.Time
+	EndAt     time.Time
+}
+
+func (q *Queries) ListSendHistory(ctx context.Context, arg ListSendHistoryParams) ([]WaSendMessageHistory, error) {
+	rows, err := q.db.Query(ctx, listSendHistory, arg.SessionID, arg.StartAt, arg.EndAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WaSendMessageHistory{}
+	for rows.Next() {
+		var i WaSendMessageHistory
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.RecipientJid,
+			&i.Type,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnarchivedSessions = `-- name: ListUnarchivedSessions :many
+SELECT
+  s.id, s.user_id, s.enabled, s.display_name, s.jid, s.device_jid, s.status,
+  COALESCE(c.sync_full_history, false) AS sync_full_history,
+  COALESCE(c.mark_online_on_connect, false) AS mark_online_on_connect,
+  COALESCE(c.ignore_groups, false) AS ignore_groups,
+  c.client_connection_name,
+  COALESCE(c.reject_calls, false) AS reject_calls,
+  c.message_on_call,
+  COALESCE(c.signature_enabled, false) AS signature_enabled,
+  COALESCE(c.signature_name, '') AS signature_name
+FROM wa_sessions s
+LEFT JOIN wa_configs c ON c.session_id = s.id
+WHERE s.archived = false
+ORDER BY s.id
+`
+
+type ListUnarchivedSessionsRow struct {
+	ID                   string
+	UserID               *string
+	Enabled              bool
+	DisplayName          *string
+	Jid                  *string
+	DeviceJid            *string
+	Status               *string
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+}
+
+func (q *Queries) ListUnarchivedSessions(ctx context.Context) ([]ListUnarchivedSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listUnarchivedSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnarchivedSessionsRow{}
+	for rows.Next() {
+		var i ListUnarchivedSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Enabled,
+			&i.DisplayName,
+			&i.Jid,
+			&i.DeviceJid,
+			&i.Status,
+			&i.SyncFullHistory,
+			&i.MarkOnlineOnConnect,
+			&i.IgnoreGroups,
+			&i.ClientConnectionName,
+			&i.RejectCalls,
+			&i.MessageOnCall,
+			&i.SignatureEnabled,
+			&i.SignatureName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserWASessionIDs = `-- name: ListUserWASessionIDs :many
 SELECT id
 FROM wa_sessions
@@ -86,4 +720,145 @@ func (q *Queries) ListUserWASessionIDs(ctx context.Context, userID *string) ([]s
 		return nil, err
 	}
 	return items, nil
+}
+
+const persistWASession = `-- name: PersistWASession :exec
+UPDATE wa_sessions SET
+  status = $1,
+  jid = $2,
+  device_jid = $3,
+  profile_picture_url = $4,
+  connected_at = $5,
+  disconnected_at = $6,
+  updated_at = $7
+WHERE id = $8
+`
+
+type PersistWASessionParams struct {
+	Status            *string
+	Jid               *string
+	DeviceJid         *string
+	ProfilePictureUrl *string
+	ConnectedAt       *time.Time
+	DisconnectedAt    *time.Time
+	Now               time.Time
+	ID                string
+}
+
+func (q *Queries) PersistWASession(ctx context.Context, arg PersistWASessionParams) error {
+	_, err := q.db.Exec(ctx, persistWASession,
+		arg.Status,
+		arg.Jid,
+		arg.DeviceJid,
+		arg.ProfilePictureUrl,
+		arg.ConnectedAt,
+		arg.DisconnectedAt,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
+const resetConversations = `-- name: ResetConversations :exec
+UPDATE wa_conversations SET
+  last_message_id = NULL,
+  last_activity_at = NULL,
+  last_read_message_id = NULL,
+  last_read_order_at = NULL,
+  unread_count = 0,
+  revision = revision + 1,
+  updated_at = $1
+WHERE session_id = $2
+`
+
+type ResetConversationsParams struct {
+	Now       time.Time
+	SessionID string
+}
+
+func (q *Queries) ResetConversations(ctx context.Context, arg ResetConversationsParams) error {
+	_, err := q.db.Exec(ctx, resetConversations, arg.Now, arg.SessionID)
+	return err
+}
+
+const updateWAConfig = `-- name: UpdateWAConfig :exec
+UPDATE wa_configs SET
+  sync_full_history = $1,
+  mark_online_on_connect = $2,
+  ignore_groups = $3,
+  client_connection_name = $4,
+  reject_calls = $5,
+  message_on_call = $6,
+  signature_enabled = $7,
+  signature_name = $8,
+  updated_at = $9
+WHERE session_id = $10
+`
+
+type UpdateWAConfigParams struct {
+	SyncFullHistory      bool
+	MarkOnlineOnConnect  bool
+	IgnoreGroups         bool
+	ClientConnectionName *string
+	RejectCalls          bool
+	MessageOnCall        *string
+	SignatureEnabled     bool
+	SignatureName        string
+	Now                  time.Time
+	SessionID            string
+}
+
+func (q *Queries) UpdateWAConfig(ctx context.Context, arg UpdateWAConfigParams) error {
+	_, err := q.db.Exec(ctx, updateWAConfig,
+		arg.SyncFullHistory,
+		arg.MarkOnlineOnConnect,
+		arg.IgnoreGroups,
+		arg.ClientConnectionName,
+		arg.RejectCalls,
+		arg.MessageOnCall,
+		arg.SignatureEnabled,
+		arg.SignatureName,
+		arg.Now,
+		arg.SessionID,
+	)
+	return err
+}
+
+const updateWASessionFields = `-- name: UpdateWASessionFields :exec
+UPDATE wa_sessions SET
+  enabled = CASE WHEN $1::boolean THEN $2 ELSE enabled END,
+  display_name = CASE WHEN $3::boolean THEN $4 ELSE display_name END,
+  archived = CASE WHEN $5::boolean THEN $6 ELSE archived END,
+  status = CASE WHEN $7::boolean THEN $8 ELSE status END,
+  updated_at = $9
+WHERE id = $10
+`
+
+type UpdateWASessionFieldsParams struct {
+	SetEnabled     bool
+	Enabled        bool
+	SetDisplayName bool
+	DisplayName    *string
+	SetArchived    bool
+	Archived       bool
+	SetStatus      bool
+	Status         *string
+	Now            time.Time
+	ID             string
+}
+
+func (q *Queries) UpdateWASessionFields(ctx context.Context, arg UpdateWASessionFieldsParams) error {
+	_, err := q.db.Exec(ctx, updateWASessionFields,
+		arg.SetEnabled,
+		arg.Enabled,
+		arg.SetDisplayName,
+		arg.DisplayName,
+		arg.SetArchived,
+		arg.Archived,
+		arg.SetStatus,
+		arg.Status,
+		arg.Now,
+		arg.ID,
+	)
+	return err
 }
