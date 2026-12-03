@@ -86,3 +86,14 @@ func (s engineSink) EnrichContactPhones(ctx context.Context, sessionID string, l
 	}
 	return s.chat.EnrichContactPhones(ctx, sessionID, lookup, lids)
 }
+
+func (s engineSink) FindRawMessage(ctx context.Context, sessionID, waID, chatJID string) (*normalize.Envelope, error) {
+	if s.chat == nil {
+		return nil, nil
+	}
+	raw, err := s.chat.FindRawMessage(ctx, sessionID, waID, chatJID)
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	return raw.Envelope, nil
+}

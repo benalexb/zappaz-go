@@ -60,4 +60,5 @@ type MessageSink interface {
 	StoreContacts(ctx context.Context, sessionID string, contacts []ContactChange) (BatchCounts, error)
 	StoreChatSummaries(ctx context.Context, sessionID string, chats []ChatSummary) (BatchCounts, error)
 	EnrichContactPhones(ctx context.Context, sessionID string, lookup func(context.Context, string) (string, error), lids []string) error
+	FindRawMessage(ctx context.Context, sessionID, waID, chatJID string) (*normalize.Envelope, error)
 }

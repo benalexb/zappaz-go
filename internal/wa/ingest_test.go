@@ -295,6 +295,10 @@ func (s *memSink) EnrichContactPhones(context.Context, string, func(context.Cont
 	return nil
 }
 
+func (s *memSink) FindRawMessage(context.Context, string, string, string) (*normalize.Envelope, error) {
+	return nil, nil
+}
+
 func (s *memSink) sources() []appev.Source {
 	s.mu.Lock()
 	defer s.mu.Unlock()

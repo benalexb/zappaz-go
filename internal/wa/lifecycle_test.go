@@ -327,8 +327,9 @@ func (s *memStore) PrivateConversation(context.Context, string, string) (string,
 }
 
 type recSink struct {
-	mu sync.Mutex
-	n  int
+	mu  sync.Mutex
+	n   int
+	raw func(waID, chatJID string) (*normalize.Envelope, error)
 }
 
 func (s *recSink) ClearSessionMessages(context.Context, string) error {
@@ -358,6 +359,13 @@ func (s *recSink) StoreChatSummaries(context.Context, string, []ChatSummary) (Ba
 
 func (s *recSink) EnrichContactPhones(context.Context, string, func(context.Context, string) (string, error), []string) error {
 	return nil
+}
+
+func (s *recSink) FindRawMessage(_ context.Context, _, waID, chatJID string) (*normalize.Envelope, error) {
+	if s.raw == nil {
+		return nil, nil
+	}
+	return s.raw(waID, chatJID)
 }
 
 func (s *recSink) count() int {
