@@ -79,3 +79,35 @@ func messageListSQL(sessionID, conversationID string, limit int, cursorID string
 		` ORDER BY m.order_at ` + dir + `, m.id ` + dir + ` LIMIT ` + args.add(limit)
 	return sql, args.values
 }
+
+const mediumColumns = `id, session_id, conversation_id, message_id, kind, mime_type, file_name, size, duration, width, height, voice, thumbnail_base64, thumbnail_mime_type, thumbnail_width, thumbnail_height, storage_status, revision, created_at, updated_at`
+
+// mediaFilterSQL is the media page filter. gallery is newest first. Every other kind is oldest first.
+func mediaFilterSQL(sessionID, conversationID, kind, cursorID string, cursorAt *time.Time) (string, []any, string) {
+	args := &sqlArgs{}
+	where := []string{
+		"m.session_id = " + args.add(sessionID),
+		"m.conversation_id = " + args.add(conversationID),
+		"m.deleted_at IS NULL",
+		"c.is_group = false",
+	}
+	switch kind {
+	case "gallery":
+		where = append(where, "md.kind IN ('image', 'video', 'audio', 'document')")
+	case "":
+	default:
+		where = append(where, "md.kind = "+args.add(kind))
+	}
+	dir := "ASC"
+	op := ">"
+	if kind == "gallery" {
+		dir = "DESC"
+		op = "<"
+	}
+	if cursorID != "" && cursorAt != nil {
+		at := args.add(*cursorAt)
+		id := args.add(cursorID)
+		where = append(where, "(m.order_at "+op+" "+at+" OR (m.order_at = "+at+" AND m.id "+op+" "+id+"))")
+	}
+	return strings.Join(where, " AND "), args.values, dir
+}

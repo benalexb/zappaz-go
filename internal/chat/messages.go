@@ -185,3 +185,11 @@ func invalidID(path string) error {
 		Issues: []apperr.Issue{{Path: path, Code: "invalid_format", Message: "Invalid UUID"}},
 	}
 }
+
+// RequireUUID reports the zod UUID error. A valid id returns nil.
+func RequireUUID(path, id string) error {
+	if zodUUID.MatchString(id) {
+		return nil
+	}
+	return invalidID(path)
+}

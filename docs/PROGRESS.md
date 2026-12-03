@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M6 in progress: cursors, chat DTOs, the conversation list, the message page, one conversation and one message are in. Media, library and contacts are next.
+M6 in progress: cursors, chat DTOs, the conversation list, the message page, one conversation, one message and the media list are in. Library and contacts are next.
 
 ## Done
 
@@ -35,6 +35,7 @@ M6 in progress: cursors, chat DTOs, the conversation list, the message page, one
 - `go test -race ./internal/chat/ -run 'TestParseConversationQuery|TestListConversationsPages|TestConversationListUsesTheIndex'` and `./internal/httpapi/ -run TestListConversationsRoute` passed. The list keeps the activity order, skips groups and empty chats, and the 100k plan uses `wa_conversations_list_idx`.
 - `go test -race ./internal/chat/ -run 'TestParseMessageQuery|TestListMessagesPages|TestMessagePageUsesTheIndex'` passed. History comes back oldest first. `before` and `after` cannot both be set. The 100k plan uses `wa_messages_conversation_order_idx`.
 - `go test -race ./internal/chat/ -run TestGetConversationAndMessage` and `./internal/httpapi/ -run TestListConversationsRoute` passed. A private chat with no messages is returned. A group is not. A deleted message stays, with an empty body.
+- `go test -race ./internal/chat/ -run 'TestParseMediaQuery|TestListMediaPages'` passed. Gallery is newest first and includes audio and documents. Other kinds are oldest first. A sticker stays out of the gallery. Count ignores the cursor.
 
 ## TypeScript cases ported
 
@@ -50,7 +51,7 @@ M6 in progress: cursors, chat DTOs, the conversation list, the message page, one
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
 - M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
-- M6: cursors (§14.6), the DTO mappers (§14.5), `GET .../conversations`, `GET .../conversations/{id}`, `GET .../conversations/{id}/messages` and `GET .../messages/{messageRecordId}` are in. Next are media, library, contacts and the API message query. Then §14.8 chat writes except send (§15), then §14.9 publish. Contract goldens land with the page responses. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start.
+- M6: cursors (§14.6), the DTO mappers (§14.5), `GET .../conversations`, `GET .../conversations/{id}`, `GET .../conversations/{id}/messages`, `GET .../messages/{messageRecordId}` and `GET .../media` are in. Next are library, contacts and the API message query. Then §14.8 chat writes except send (§15), then §14.9 publish. Contract goldens land with the page responses. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.

@@ -60,4 +60,12 @@ func TestListConversationsRoute(t *testing.T) {
 	if badMessage.Code != http.StatusBadRequest || !strings.Contains(badMessage.Body.String(), `"path":"conversationId"`) || !strings.Contains(badMessage.Body.String(), `"path":"messageRecordId"`) {
 		t.Fatalf("bad message %d %s", badMessage.Code, badMessage.Body)
 	}
+	badMediaID := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/nope/media?kind=nope", "", cookie, "")
+	if badMediaID.Code != http.StatusBadRequest || !strings.Contains(badMediaID.Body.String(), "Invalid UUID") || strings.Contains(badMediaID.Body.String(), "Invalid option") {
+		t.Fatalf("bad media id %d %s", badMediaID.Code, badMediaID.Body)
+	}
+	badKind := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/01900000-0000-7000-8000-000000000099/media?kind=nope", "", cookie, "")
+	if badKind.Code != http.StatusBadRequest || !strings.Contains(badKind.Body.String(), "Invalid option: expected one of") {
+		t.Fatalf("bad kind %d %s", badKind.Code, badKind.Body)
+	}
 }
