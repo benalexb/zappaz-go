@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M6 in progress: cursors, DTOs, conversation and message reads, media, labels, quick messages, creating and deleting a chat, and avatar refresh are in. Library, saved contacts and the API message query are next.
+M6 in progress: chat reads, labels, quick messages, conversation writes, avatar refresh, the library, saved contacts and the API message query are in. Contract goldens are next.
 
 ## Done
 
@@ -52,7 +52,7 @@ M6 in progress: cursors, DTOs, conversation and message reads, media, labels, qu
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
 - M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
-- M6: cursors (§14.6), the DTO mappers (§14.5), the conversation and message reads, `GET .../media`, labels, quick messages, create/read/delete conversation, and contact avatar refresh are in. Next are library, saved contacts and the API message query. Then §14.9 publish checklist and the §26.4 contract goldens. Sending stays in §15. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start.
+- M6: cursors (§14.6), the DTO mappers (§14.5), the conversation and message reads, `GET .../media`, labels, quick messages, create/read/delete conversation, contact avatar refresh, the library, saved contacts and the API message query are in. Next are the §26.4 contract goldens and the §14.9 publish checklist. Sending stays in §15. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.

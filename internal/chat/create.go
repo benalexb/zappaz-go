@@ -207,16 +207,3 @@ func unrecognized(data map[string]any, allowed string) error {
 	v.Strict(allowed)
 	return v.Err()
 }
-
-func stripPhone(raw string) string {
-	out := make([]rune, 0, len(raw))
-	for _, r := range raw {
-		switch r {
-		case '+', ' ', '(', ')', '-':
-			continue
-		default:
-			out = append(out, r)
-		}
-	}
-	return string(out)
-}

@@ -101,6 +101,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		mountLabels(r, accounts, lim, opt.chat)
 		mountQuick(r, accounts, lim, opt.chat)
 		mountAvatar(r, accounts, lim, opt.chat, opt.pictures)
+		MountLibrary(r, accounts, lim, opt.chat, cfg.ClientSecret)
+		MountContacts(r, accounts, lim, opt.chat, cfg.ClientSecret)
+		MountAPIMessages(r, accounts, lim, opt.chat, cfg.ClientSecret)
 	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {

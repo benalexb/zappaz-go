@@ -45,10 +45,23 @@ func TestRefreshAvatar(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true WHERE id = $1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
+	groupID := "01900000-0000-7000-8000-000000000053"
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversations (id, session_id, contact_id, jid, is_group, revision, created_at, updated_at)
+		VALUES ($1, $2, $3, '120363000000050@g.us', true, 1, now(), now())`, groupID, sessionID, contactID); err != nil {
+		t.Fatal(err)
+	}
 	fake := &avatarFake{url: "https://cdn.example/a.jpg"}
 	dto, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake)
 	if err != nil || dto.AvatarURL == nil || *dto.AvatarURL != fake.url || fake.jid != phone+"@s.whatsapp.net" {
 		t.Fatalf("%+v %v %s", dto, err, fake.jid)
+	}
+	var groupRevision int
+	if err := pool.QueryRow(t.Context(), `SELECT revision FROM wa_conversations WHERE id = $1`, groupID).Scan(&groupRevision); err != nil {
+		t.Fatal(err)
+	}
+	if groupRevision != 2 {
+		t.Fatalf("group revision %d", groupRevision)
 	}
 	fake.calls = 0
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_contacts SET avatar_checked_at = $2 WHERE id = $1`, contactID, time.Now().UTC()); err != nil {

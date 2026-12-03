@@ -65,26 +65,26 @@ func (s *Store) refreshAvatar(ctx context.Context, sessionID, contactID string, 
 	var dto ContactDTO
 	var conversationIDs []string
 	err = s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
-		current, ids, err := avatarContactTx(ctx, tx, sessionID, contactID)
+		current, bumpIDs, publishIDs, err := avatarContactTx(ctx, tx, sessionID, contactID)
 		if err != nil {
 			return err
 		}
 		if current.ID == "" {
 			return apperr.NotFound("Contato com conversa não encontrado")
 		}
-		conversationIDs = ids
+		conversationIDs = publishIDs
 		now := clock.Now()
 		if _, err := tx.Exec(ctx, `
 			UPDATE wa_contacts SET avatar_url = $3, avatar_checked_at = $4, revision = revision + 1, updated_at = $4
 			WHERE session_id = $1 AND id = $2`, sessionID, contactID, url, now); err != nil {
 			return fmt.Errorf("save avatar: %w", err)
 		}
-		if len(ids) == 0 {
+		if len(bumpIDs) == 0 {
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE wa_conversations SET revision = revision + 1, updated_at = $3
-			WHERE session_id = $1 AND id = ANY($2::text[])`, sessionID, ids, now); err != nil {
+			WHERE session_id = $1 AND id = ANY($2::text[])`, sessionID, bumpIDs, now); err != nil {
 			return fmt.Errorf("save avatar: %w", err)
 		}
 		return nil
@@ -123,33 +123,46 @@ func (s *Store) avatarContact(ctx context.Context, sessionID, contactID string) 
 	return found[0], nil
 }
 
-func avatarContactTx(ctx context.Context, tx pgx.Tx, sessionID, contactID string) (dbq.WaContact, []string, error) {
+func avatarContactTx(ctx context.Context, tx pgx.Tx, sessionID, contactID string) (dbq.WaContact, []string, []string, error) {
 	rows, err := tx.Query(ctx, avatarContactSQL, sessionID, contactID)
 	if err != nil {
-		return dbq.WaContact{}, nil, fmt.Errorf("load avatar contact: %w", err)
+		return dbq.WaContact{}, nil, nil, fmt.Errorf("load avatar contact: %w", err)
 	}
 	found, err := pgx.CollectRows(rows, scanContact)
 	if err != nil {
-		return dbq.WaContact{}, nil, fmt.Errorf("load avatar contact: %w", err)
+		return dbq.WaContact{}, nil, nil, fmt.Errorf("load avatar contact: %w", err)
 	}
 	if len(found) == 0 {
-		return dbq.WaContact{}, nil, nil
+		return dbq.WaContact{}, nil, nil, nil
 	}
 	linkRows, err := tx.Query(ctx, `
-		SELECT id FROM wa_conversations
-		WHERE session_id = $1 AND contact_id = $2 AND is_group = false`, sessionID, contactID)
+		SELECT id, is_group FROM wa_conversations
+		WHERE session_id = $1 AND contact_id = $2`, sessionID, contactID)
 	if err != nil {
-		return dbq.WaContact{}, nil, fmt.Errorf("load avatar conversations: %w", err)
+		return dbq.WaContact{}, nil, nil, fmt.Errorf("load avatar conversations: %w", err)
 	}
-	ids, err := pgx.CollectRows(linkRows, func(row pgx.CollectableRow) (string, error) {
-		var id string
-		err := row.Scan(&id)
-		return id, err
+	type link struct {
+		id    string
+		group bool
+	}
+	links, err := pgx.CollectRows(linkRows, func(row pgx.CollectableRow) (link, error) {
+		var item link
+		err := row.Scan(&item.id, &item.group)
+		return item, err
 	})
 	if err != nil {
-		return dbq.WaContact{}, nil, fmt.Errorf("load avatar conversations: %w", err)
+		return dbq.WaContact{}, nil, nil, fmt.Errorf("load avatar conversations: %w", err)
 	}
-	return found[0], ids, nil
+	bumpIDs := make([]string, 0, len(links))
+	publishIDs := make([]string, 0, len(links))
+	for _, item := range links {
+		bumpIDs = append(bumpIDs, item.id)
+		if item.group {
+			continue
+		}
+		publishIDs = append(publishIDs, item.id)
+	}
+	return found[0], bumpIDs, publishIDs, nil
 }
 
 const avatarContactSQL = `
