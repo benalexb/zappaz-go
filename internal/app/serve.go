@@ -63,6 +63,7 @@ func Run() error {
 	svc := sessions.New(pool, cfg.MediaStorage, engine, clean)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
+		httpapi.WithChat(chat.New(pool)),
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
 		httpapi.WithConnected(engine.IsConnected),
 	)

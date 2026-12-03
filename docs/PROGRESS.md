@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M6 in progress: cursors and the chat DTOs are in. List routes are next.
+M6 in progress: cursors, chat DTOs and the conversation list are in. Message pages are next.
 
 ## Done
 
@@ -32,6 +32,7 @@ M6 in progress: cursors and the chat DTOs are in. List routes are next.
 - `make check` after the media-retry commit: generate clean, lint 0 issues, `go test -race ./...` green. Frontend: 324 pass, 8 skip, 1 fail (`audio-auto-download`, Chrome exit 139). That file passed alone. The test stays as written.
 - The §14.11 store cases are covered: identity merge and conflict, field precedence, insert plus a new `clientRequestId`, edit, revoke, receipt order, reaction order, poll votes, final live location, clear, history resurrection, unread recount, read marker, deletion idempotency and storages.
 - `go test -race ./internal/chat/ -run 'TestCursor|TestContactDTO|TestMediaDTO|TestMessageDTO|TestConversationDTO'` and golangci-lint on that package passed. A cursor from another filter is rejected. A deleted message clears its body. A contact display name skips blank fields.
+- `go test -race ./internal/chat/ -run 'TestParseConversationQuery|TestListConversationsPages|TestConversationListUsesTheIndex'` and `./internal/httpapi/ -run TestListConversationsRoute` passed. The list keeps the activity order, skips groups and empty chats, and the 100k plan uses `wa_conversations_list_idx`.
 
 ## TypeScript cases ported
 
@@ -47,7 +48,7 @@ M6 in progress: cursors and the chat DTOs are in. List routes are next.
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
 - M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
-- M6: cursors (§14.6) and the DTO mappers (§14.5) are in. Next is the §14.7 read routes, then §14.8 chat writes except send (§15), then §14.9 publish. Contract goldens land with the first page response. `messageOnCall` still waits on §15.
+- M6: cursors (§14.6), the DTO mappers (§14.5) and `GET .../conversations` are in. Next are the other §14.7 reads (one conversation, messages, media, library, contacts). Then §14.8 chat writes except send (§15), then §14.9 publish. Contract goldens land with the first page response. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.

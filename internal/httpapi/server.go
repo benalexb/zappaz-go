@@ -6,6 +6,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	sess "github.com/benalexb/zappaz-go/internal/sessions"
@@ -26,6 +27,7 @@ type Option func(*serverOptions)
 
 type serverOptions struct {
 	sessions  *sess.Service
+	chat      *chat.Store
 	realtime  realtime.Engine
 	connected func(string) bool
 }
@@ -33,6 +35,11 @@ type serverOptions struct {
 // WithSessions registers the session routes and the user-removal cleanup.
 func WithSessions(svc *sess.Service) Option {
 	return func(o *serverOptions) { o.sessions = svc }
+}
+
+// WithChat registers the chat routes.
+func WithChat(store *chat.Store) Option {
+	return func(o *serverOptions) { o.chat = store }
 }
 
 // WithRealtime connects chat.session.state and presence to the engine.
@@ -82,6 +89,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	r.Handle("/api/auth/*", accounts)
 	if opt.sessions != nil {
 		mountSessions(r, accounts, lim, opt.sessions)
+	}
+	if opt.chat != nil {
+		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret)
 	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {

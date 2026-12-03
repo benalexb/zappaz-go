@@ -510,7 +510,7 @@ CREATE TABLE wa_conversations (
   UNIQUE (session_id, id),
   FOREIGN KEY (session_id, contact_id) REFERENCES wa_contacts (session_id, id) ON DELETE NO ACTION
 );
-CREATE INDEX wa_conversations_list_idx ON wa_conversations (session_id, is_group, last_activity_at, id);
+CREATE INDEX wa_conversations_list_idx ON wa_conversations (session_id, is_group, last_activity_at DESC NULLS LAST, id DESC);
 CREATE INDEX wa_conversations_contact_idx ON wa_conversations (session_id, contact_id);
 
 CREATE TABLE wa_messages (

@@ -85,3 +85,7 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 ## 2026-12-03 — message key type stays out of the JID helper (§13.6)
 
 `jidutil` identifies contacts. `normalize` turns a message into the public DTO and calls `jidutil`. Giving `MessageContactIdentifiers` a small `MessageKey` (remote JID, alt, addressing mode) avoids an import cycle. The identifier rules are unchanged. A safe interactive URL is the original string when it parses as `http` or `https` with a host, which is what zod returned for the same inputs.
+
+## 2026-12-03 — conversation list index direction (§7.2, §14.7)
+
+The list order is `last_activity_at DESC NULLS LAST, id DESC`. A default btree is `ASC NULLS LAST`, and a backward scan of that is `DESC NULLS FIRST`, so Postgres will not use it for this order. `wa_conversations_list_idx` is `(session_id, is_group, last_activity_at DESC NULLS LAST, id DESC)`. The columns are the ones in §7.2.
