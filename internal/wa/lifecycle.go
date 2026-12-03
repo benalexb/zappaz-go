@@ -89,6 +89,16 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 			status = "timeout"
 		}
 		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: status})
+	case *events.JoinedGroup:
+		rt.onJoinedGroup(evt)
+	case *events.GroupInfo:
+		rt.onGroupInfo(evt)
+	case *events.Blocklist:
+		rt.onBlocklist(evt)
+	case *events.LabelEdit:
+		rt.onLabelEdit(evt)
+	case *events.LabelAssociationChat:
+		rt.onLabelAssociation(evt)
 	case *events.KeepAliveTimeout, *events.KeepAliveRestored, *events.StreamError, *events.OfflineSyncPreview, *events.OfflineSyncCompleted, *events.UndecryptableMessage:
 		slog.Debug("whatsapp event", "sessionId", rt.id, "type", eventType(evt))
 	default:
