@@ -21,7 +21,7 @@ export const appResyncSchema = z.object({ version: z.literal(1) })
 export const appConnectionStatusAtom = atom<
   'idle' | 'connecting' | 'open' | 'closed' | 'error' | 'unauthorized'
 >('idle')
-const invalidationSchema = z
+export const invalidationSchema = z
   .object({
     version: z.literal(1),
     eventId: z.uuid(),

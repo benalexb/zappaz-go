@@ -1,0 +1,60 @@
+{
+  "id": "00000000-0000-4000-8000-000000000015",
+  "sessionId": "00000000-0000-4000-8000-000000000001",
+  "createdAt": "2006-01-02T15:04:05.000Z",
+  "updatedAt": "2006-01-02T15:04:05.000Z",
+  "revision": 1,
+  "conversationId": "00000000-0000-4000-8000-000000000002",
+  "messageId": "WA0015",
+  "clientRequestId": null,
+  "fromMe": false,
+  "sender": {
+    "jid": "5511999990000@s.whatsapp.net",
+    "name": "Ada"
+  },
+  "type": "contact",
+  "text": null,
+  "linkPreview": null,
+  "hasLink": false,
+  "interactive": null,
+  "poll": null,
+  "album": null,
+  "groupInvite": null,
+  "system": null,
+  "unavailable": null,
+  "selection": null,
+  "status": "delivered",
+  "sentAt": "2006-01-02T15:04:05.000Z",
+  "orderAt": "2006-01-02T15:04:05.000Z",
+  "editedAt": null,
+  "deletedAt": null,
+  "media": null,
+  "replyTo": null,
+  "location": null,
+  "contacts": [
+    {
+      "name": "Ada Lovelace",
+      "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Ada Lovelace\nEND:VCARD",
+      "parsed": {
+        "name": "Ada Lovelace",
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "phones": [
+          {
+            "number": "+5511999990000",
+            "waid": "5511999990000",
+            "types": [
+              "CELL"
+            ]
+          }
+        ],
+        "emails": [
+          "ada@example.com"
+        ],
+        "organization": "Analytical Engines"
+      }
+    }
+  ],
+  "mentions": [],
+  "reactions": []
+}

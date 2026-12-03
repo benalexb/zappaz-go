@@ -1,0 +1,19 @@
+{
+  "data": {
+    "connected": true,
+    "enabled": true,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "syncProgress": {
+      "contacts": 2,
+      "conversations": 1,
+      "errorId": "00000000-0000-4000-8000-000000000077",
+      "messages": 4,
+      "phase": "error"
+    },
+    "syncStatus": "error"
+  },
+  "eventId": "00000000-0000-4000-8000-000000000067",
+  "occurredAt": "2006-01-02T15:04:05.000Z",
+  "sessionId": "00000000-0000-4000-8000-000000000001",
+  "version": 1
+}

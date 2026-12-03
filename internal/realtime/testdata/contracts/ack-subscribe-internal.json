@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "INTERNAL_SERVER_ERROR",
+    "message": "Subscription failed"
+  },
+  "ok": false
+}

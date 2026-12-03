@@ -1,0 +1,21 @@
+{
+  "data": {
+    "id": "00000000-0000-4000-8000-000000000075",
+    "url": "https://hooks.example/zap",
+    "webhookId": "00000000-0000-4000-8000-000000000005",
+    "createdAt": "2006-01-02T15:04:05.000Z",
+    "response": {
+      "status": 200
+    },
+    "event": "messages.upsert",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "webhookDisplayName": "Entregas",
+    "waSessionEventId": "00000000-0000-4000-8000-000000000076",
+    "payload": {
+      "event": "messages.upsert"
+    },
+    "messageId": null
+  },
+  "type": "webhook-log.created",
+  "version": 1
+}

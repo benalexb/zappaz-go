@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "Subscription limit reached"
+  },
+  "ok": false
+}

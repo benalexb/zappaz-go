@@ -1,0 +1,84 @@
+{
+  "data": {
+    "conversation": {
+      "labelIds": [
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "id": "00000000-0000-4000-8000-000000000002",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2006-01-02T15:04:05.000Z",
+      "updatedAt": "2006-01-02T15:04:05.000Z",
+      "revision": 1,
+      "jid": "5511999990000@s.whatsapp.net",
+      "contactId": "00000000-0000-4000-8000-000000000003",
+      "contact": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "createdAt": "2006-01-02T15:04:05.000Z",
+        "updatedAt": "2006-01-02T15:04:05.000Z",
+        "revision": 1,
+        "jid": "5511999990000@s.whatsapp.net",
+        "phoneNumber": "5511999990000",
+        "lid": "5511999990000@lid",
+        "name": "Ada Name",
+        "localName": "Ada",
+        "isSaved": true,
+        "email": "ada@example.com",
+        "annotations": "cliente",
+        "pushName": "Ada Push",
+        "displayName": "Ada",
+        "avatarUrl": "https://cdn.example/ada.jpg",
+        "avatarCheckedAt": "2006-01-02T15:04:05.000Z"
+      },
+      "displayName": "Ada",
+      "avatarUrl": "https://cdn.example/ada.jpg",
+      "isGroup": false,
+      "lastMessage": {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "createdAt": "2006-01-02T15:04:05.000Z",
+        "updatedAt": "2006-01-02T15:04:05.000Z",
+        "revision": 1,
+        "conversationId": "00000000-0000-4000-8000-000000000002",
+        "messageId": "WA0010",
+        "clientRequestId": "00000000-0000-4000-8000-000000000006",
+        "fromMe": true,
+        "sender": {
+          "jid": "5511999990000@s.whatsapp.net",
+          "name": "Ada"
+        },
+        "type": "text",
+        "text": "Oi",
+        "linkPreview": null,
+        "hasLink": false,
+        "interactive": null,
+        "poll": null,
+        "album": null,
+        "groupInvite": null,
+        "system": null,
+        "unavailable": null,
+        "selection": null,
+        "status": "sent",
+        "sentAt": "2006-01-02T15:04:05.000Z",
+        "orderAt": "2006-01-02T15:04:05.000Z",
+        "editedAt": null,
+        "deletedAt": null,
+        "media": null,
+        "replyTo": null,
+        "location": null,
+        "contacts": [],
+        "mentions": [
+          "5511888880000@s.whatsapp.net"
+        ],
+        "reactions": []
+      },
+      "lastActivityAt": "2006-01-02T15:04:05.000Z",
+      "unreadCount": 2,
+      "lastReadMessageRecordId": "00000000-0000-4000-8000-000000000010"
+    }
+  },
+  "eventId": "00000000-0000-4000-8000-000000000062",
+  "occurredAt": "2006-01-02T15:04:05.000Z",
+  "sessionId": "00000000-0000-4000-8000-000000000001",
+  "version": 1
+}
