@@ -3,10 +3,12 @@ package wa
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -72,6 +74,16 @@ func (s *dbStore) Conversation(ctx context.Context, sessionID, conversationID st
 		return "", false, false, err
 	}
 	return row.Jid, row.IsGroup, true, nil
+}
+
+func (s *dbStore) RecordSend(ctx context.Context, sessionID, recipient, kind string) error {
+	err := s.q().InsertSendHistory(ctx, dbq.InsertSendHistoryParams{
+		ID: uuid.NewString(), SessionID: sessionID, RecipientJid: recipient, Type: &kind,
+	})
+	if err != nil {
+		return fmt.Errorf("insert send history: %w", err)
+	}
+	return nil
 }
 
 func (s *dbStore) PrivateConversation(ctx context.Context, sessionID, jid string) (string, bool, error) {

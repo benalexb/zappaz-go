@@ -10,6 +10,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	sess "github.com/benalexb/zappaz-go/internal/sessions"
+	"github.com/benalexb/zappaz-go/internal/waapi"
 	"github.com/benalexb/zappaz-go/internal/web"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +32,8 @@ type serverOptions struct {
 	realtime  realtime.Engine
 	connected func(string) bool
 	pictures  chat.AvatarPictures
+	sender    chat.Composer
+	messages  *waapi.Handler
 }
 
 // WithSessions registers the session routes and the user-removal cleanup.
@@ -51,6 +54,16 @@ func WithRealtime(engine realtime.Engine) Option {
 // WithPictures refreshes contact avatars through the open WhatsApp session.
 func WithPictures(pictures chat.AvatarPictures) Option {
 	return func(o *serverOptions) { o.pictures = pictures }
+}
+
+// WithSender registers chat text, media, edit and delete.
+func WithSender(sender chat.Composer) Option {
+	return func(o *serverOptions) { o.sender = sender }
+}
+
+// WithMessages registers the integration send, edit and delete routes.
+func WithMessages(h waapi.Handler) Option {
+	return func(o *serverOptions) { o.messages = &h }
 }
 
 // WithConnected reports whether a session socket is open.
@@ -104,6 +117,12 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		MountLibrary(r, accounts, lim, opt.chat, cfg.ClientSecret)
 		MountContacts(r, accounts, lim, opt.chat, cfg.ClientSecret)
 		MountAPIMessages(r, accounts, lim, opt.chat, cfg.ClientSecret)
+		if opt.sender != nil {
+			MountChatSend(r, accounts, lim, opt.chat, opt.sender, cfg.ClientSecret, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB, cfg.MediaMultipartBodyBytes)
+		}
+	}
+	if opt.messages != nil {
+		waapi.Mount(r, waGuards(accounts, lim), *opt.messages)
 	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {
@@ -115,6 +134,12 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		WriteError(w, r, apperr.New(http.StatusNotFound, apperr.CodeRouteNotFound, "Route not found"))
 	}))
 	return &Server{handler: stripSlash(r), stop: cancel, hub: hub}
+}
+
+func waGuards(accounts *auth.Auth, lim *limiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return lim.middleware(accounts.RequireSession(accounts.RequireSessionAuth(accounts.RequireEnabledSession(accounts.RequireConnectedSession(next)))))
+	}
 }
 
 // ServeHTTP dispatches one request.

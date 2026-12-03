@@ -20,6 +20,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	"github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/wa"
+	"github.com/benalexb/zappaz-go/internal/waapi"
 )
 
 // Run loads configuration, migrates, bootstraps the administrator and serves until SIGINT or SIGTERM.
@@ -53,7 +54,8 @@ func Run() error {
 	}
 
 	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
-	engine := wa.Open(sqlDB, wa.NewStore(pool), engineSink{chat: chat.New(pool), clear: clean})
+	store := chat.New(pool)
+	engine := wa.Open(sqlDB, wa.NewStore(pool), engineSink{chat: store, clear: clean})
 	startCtx, startCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	err = engine.Start(startCtx)
 	startCancel()
@@ -63,7 +65,15 @@ func Run() error {
 	svc := sessions.New(pool, cfg.MediaStorage, engine, clean)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
-		httpapi.WithChat(chat.New(pool)),
+		httpapi.WithChat(store),
+		httpapi.WithSender(engineSender{engine: engine}),
+		httpapi.WithMessages(waapi.Handler{
+			Sender:        engine,
+			Signatures:    store.SessionSignature,
+			Limits:        waapi.MediaLimits{MaxBase64Chars: cfg.MediaMaxBase64Chars, MaxFileBytes: cfg.MediaMaxFileSizeBytes, MaxMB: cfg.MediaMaxFileSizeMB},
+			PrepareUpload: engine.Uploader,
+			Store:         store,
+		}),
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
 		httpapi.WithConnected(engine.IsConnected),
 		httpapi.WithPictures(pictureAdapter{engine: engine}),

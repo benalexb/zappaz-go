@@ -1,4 +1,4 @@
-package wa
+package wa_test
 
 import (
 	"testing"
@@ -7,6 +7,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
+	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -37,7 +38,7 @@ func TestPrivateConversationMatchesPhoneOrLID(t *testing.T) {
 	if _, err := chats.StoreMessage(t.Context(), session.ID, privateText("group@g.us", "g", "g", 1700000002), events.SourceLive, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(pool)
+	store := wa.NewStore(pool)
 	for _, jid := range []string{phone, lid, "5511888000001:4@s.whatsapp.net"} {
 		id, ok, err := store.PrivateConversation(t.Context(), session.ID, jid)
 		if err != nil || !ok || id != first.ConversationID {

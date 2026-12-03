@@ -11,10 +11,10 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/validate"
+	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5"
 	"go.mau.fi/whatsmeow/proto/waE2E"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -26,8 +26,8 @@ const (
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
 type MessageEditor interface {
 	Connected(sessionID string) bool
-	EditText(ctx context.Context, sessionID string, key normalize.Key, text string) error
-	Revoke(ctx context.Context, sessionID string, key normalize.Key) error
+	EditText(ctx context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error)
+	Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error)
 }
 
 // APIDeleteResult is the API delete-for-everyone result.
@@ -37,9 +37,10 @@ type APIDeleteResult struct {
 }
 
 // APIDeletedMessage records a revoke WhatsApp accepted.
-// The Baileys send JSON is left to the HTTP layer: building it needs the live send response.
+// Envelope is that revoke proto. The HTTP layer turns it into the Baileys send JSON.
 type APIDeletedMessage struct {
 	MessageID string
+	Envelope  *normalize.Envelope
 }
 
 type loadedMessage struct {
@@ -108,14 +109,17 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}
-	if err := editor.EditText(ctx, sessionID, key, text); err != nil {
+	content, err := editor.EditText(ctx, sessionID, key, text)
+	if err != nil {
 		slog.Warn("WhatsApp edit could not be confirmed", "sessionId", sessionID, "err", err)
 		failed := apperr.New(http.StatusBadGateway, apperr.CodeMessageEditFailed, "WhatsApp edit could not be confirmed; do not retry automatically")
 		failed.Cause = err
 		return MessageDTO{}, failed
 	}
-	// Same inner text as wa.BuildEditContent. The whatsmeow edit wrapper needs a live client, which this package does not import.
-	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
+	// A confirmed edit may omit the proto. Store the same inner text the editor was given.
+	if content == nil {
+		content = wa.BuildEditContent(text)
+	}
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Message: content}, own); err != nil {
 		return MessageDTO{}, err
 	}
@@ -150,7 +154,7 @@ func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: jid, FromMe: true}
-	if err := editor.Revoke(ctx, sessionID, key); err != nil {
+	if _, err := editor.Revoke(ctx, sessionID, key); err != nil {
 		slog.Warn("WhatsApp deletion could not be confirmed", "sessionId", sessionID, "err", err)
 		failed := apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
 		failed.Cause = err
@@ -182,7 +186,8 @@ func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, message
 		warnAPIDelete(sessionID, messageID, nil)
 		return APIDeleteResult{}
 	}
-	if err := editor.Revoke(ctx, sessionID, key); err != nil {
+	revoked, err := editor.Revoke(ctx, sessionID, key)
+	if err != nil {
 		warnAPIDelete(sessionID, messageID, err)
 		return APIDeleteResult{}
 	}
@@ -194,7 +199,7 @@ func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, message
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
 		slog.Error("WhatsApp deletion was confirmed but the chat row was not updated", "sessionId", sessionID, "err", err)
 	}
-	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID}}
+	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID, Envelope: revoked}}
 }
 
 func warnAPIDelete(sessionID, messageID string, err error) {

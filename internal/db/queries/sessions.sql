@@ -225,3 +225,7 @@ WHERE session_id = sqlc.arg(session_id)
   AND created_at >= sqlc.arg(start_at)
   AND created_at <= sqlc.arg(end_at)
 ORDER BY created_at DESC;
+
+-- name: InsertSendHistory :exec
+INSERT INTO wa_send_message_history (id, session_id, recipient_jid, type)
+VALUES ($1, $2, $3, $4);

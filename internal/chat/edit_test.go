@@ -9,9 +9,14 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 )
+
+// The live engine is the editor the HTTP layer will pass in.
+var _ MessageEditor = (*wa.Engine)(nil)
 
 func TestParseEditMessage(t *testing.T) {
 	got, err := ParseEditMessage(map[string]any{"text": "  a  "})
@@ -315,17 +320,17 @@ type editFake struct {
 
 func (f *editFake) Connected(string) bool { return f != nil && f.connected }
 
-func (f *editFake) EditText(_ context.Context, sessionID string, key normalize.Key, text string) error {
+func (f *editFake) EditText(_ context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error) {
 	f.edits = append(f.edits, editCall{sessionID: sessionID, key: key, text: text})
-	return f.editErr
+	return nil, f.editErr
 }
 
-func (f *editFake) Revoke(_ context.Context, _ string, key normalize.Key) error {
+func (f *editFake) Revoke(_ context.Context, _ string, key normalize.Key) (*normalize.Envelope, error) {
 	f.revokes = append(f.revokes, key)
 	if f.onRevoke != nil {
 		f.onRevoke()
 	}
-	return f.revokeErr
+	return nil, f.revokeErr
 }
 
 func seedText(t *testing.T, store *Store, sessionID, jid, waID, text string, fromMe bool) *Ref {

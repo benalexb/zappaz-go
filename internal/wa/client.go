@@ -7,8 +7,10 @@ import (
 	"fmt"
 
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/outbound"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWa6"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -51,6 +53,7 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 		used = ""
 	}
 	cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(sessionID))
+	cli.SetMediaHTTPClient(outbound.MediaHTTPClient())
 	cli.EnableAutoReconnect = true
 	cli.InitialAutoReconnect = true
 	cli.SynchronousAck = true
@@ -209,6 +212,38 @@ func (m *meowClient) RejectCall(ctx context.Context, from, callID string) error 
 		return err
 	}
 	return m.cli.RejectCall(ctx, jid, callID)
+}
+
+func (m *meowClient) Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	return m.cli.Upload(ctx, plaintext, appInfo)
+}
+
+func (m *meowClient) SendMessage(ctx context.Context, to types.JID, message *waE2E.Message) (whatsmeow.SendResponse, error) {
+	return m.cli.SendMessage(ctx, to, message)
+}
+
+func (m *meowClient) SendChatPresence(ctx context.Context, to types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error {
+	return m.cli.SendChatPresence(ctx, to, state, media)
+}
+
+func (m *meowClient) BuildEdit(chat types.JID, id types.MessageID, newContent *waE2E.Message) *waE2E.Message {
+	return m.cli.BuildEdit(chat, id, newContent)
+}
+
+// LIDForPN resolves a phone JID to a LID from the device's LID map. Empty means unknown.
+func (m *meowClient) LIDForPN(ctx context.Context, pn string) (string, error) {
+	if m.cli == nil || m.cli.Store == nil || m.cli.Store.LIDs == nil {
+		return "", nil
+	}
+	parsed, err := types.ParseJID(pn)
+	if err != nil {
+		return "", err
+	}
+	lid, err := m.cli.Store.LIDs.GetLIDForPN(ctx, parsed)
+	if err != nil || lid.IsEmpty() {
+		return "", err
+	}
+	return lid.ToNonAD().String(), nil
 }
 
 type sqlDevices struct{ container *sqlstore.Container }

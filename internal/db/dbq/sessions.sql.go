@@ -297,6 +297,28 @@ func (q *Queries) GetWASession(ctx context.Context, id string) (GetWASessionRow,
 	return i, err
 }
 
+const insertSendHistory = `-- name: InsertSendHistory :exec
+INSERT INTO wa_send_message_history (id, session_id, recipient_jid, type)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertSendHistoryParams struct {
+	ID           string
+	SessionID    string
+	RecipientJid string
+	Type         *string
+}
+
+func (q *Queries) InsertSendHistory(ctx context.Context, arg InsertSendHistoryParams) error {
+	_, err := q.db.Exec(ctx, insertSendHistory,
+		arg.ID,
+		arg.SessionID,
+		arg.RecipientJid,
+		arg.Type,
+	)
+	return err
+}
+
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO wa_sessions (id, user_id, display_name, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $4)

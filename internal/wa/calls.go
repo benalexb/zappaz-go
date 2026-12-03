@@ -7,7 +7,9 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	waBinary "go.mau.fi/whatsmeow/binary"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 )
 
 // callEvent is one Baileys WACallEvent. Date is an ISO-8601 string with milliseconds.
@@ -66,11 +68,11 @@ func (rt *Runtime) onCall(ctx context.Context, in callInput) {
 	}})
 }
 
-// rejectOrNote rejects the offer when configured. The text reply waits for the send path (§15).
+// rejectOrNote rejects the offer when configured and sends the configured reply when the client can send.
 func (rt *Runtime) rejectOrNote(ctx context.Context, from, callID string) {
 	rt.mu.Lock()
 	reject := rt.cfg.RejectCalls
-	reply := rt.cfg.MessageOnCall != ""
+	note := rt.cfg.MessageOnCall
 	cli := rt.client
 	rt.mu.Unlock()
 	if reject && cli != nil && from != "" {
@@ -78,8 +80,27 @@ func (rt *Runtime) rejectOrNote(ctx context.Context, from, callID string) {
 			slog.Warn("reject call", "sessionId", rt.id, "err", err)
 		}
 	}
-	if reply {
-		slog.Debug("message on call skipped", "sessionId", rt.id)
+	if note == "" || cli == nil || from == "" || rt.engine == nil {
+		return
+	}
+	if _, ok := cli.(messageSender); !ok {
+		return
+	}
+	to, err := types.ParseJID(from)
+	if err != nil {
+		slog.Warn("message on call", "sessionId", rt.id, "err", err)
+		return
+	}
+	_, err = rt.engine.Send(ctx, rt.id, SendRequest{
+		To:              to,
+		Content:         &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(note)}},
+		Type:            "text",
+		DelayMS:         1000,
+		Presence:        types.ChatPresenceMediaText,
+		AutoLinkPreview: true,
+	})
+	if err != nil {
+		slog.Warn("message on call", "sessionId", rt.id, "err", err)
 	}
 }
 
