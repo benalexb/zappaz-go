@@ -33,6 +33,31 @@ func EncodeKey(parts ...string) (string, error) {
 	return strings.Join(out, "/"), nil
 }
 
+// ConversationPrefix is the object prefix for one conversation, including the trailing slash.
+func ConversationPrefix(sessionID, conversationID string) (string, error) {
+	key, err := EncodeKey(sessionID, conversationID, "file")
+	if err != nil {
+		return "", err
+	}
+	head, rest, ok := strings.Cut(key, "/")
+	if !ok {
+		return "", errors.New("invalid media identity")
+	}
+	tail, _, ok := strings.Cut(rest, "/")
+	if !ok {
+		return "", errors.New("invalid media identity")
+	}
+	return head + "/" + tail + "/", nil
+}
+
+// ConfiguredName is the receipt storage name for a driver. An empty driver is the local disk.
+func ConfiguredName(driver string) string {
+	if driver == "" || driver == "fs" {
+		return "local"
+	}
+	return "s3"
+}
+
 // DeletePrefix removes every object under prefix. prefix must end with a slash.
 // name is "local" or "s3", which may differ from the active driver when a receipt names the other one.
 func DeletePrefix(ctx context.Context, store config.MediaStorage, name, prefix string) error {

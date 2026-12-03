@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M5 in progress: live messages, history sync, thumbnails, link previews, golden fixtures, `FindRawMessage` and read state are in. Conversation deletion receipts and calls are still out. Pairing already happened in the UI.
+M5 in progress: live messages, history sync, thumbnails, link previews, golden fixtures, read state and conversation deletion receipts are in. Calls are still out. Pairing already happened in the UI.
 
 ## Done
 
@@ -13,7 +13,7 @@ M5 in progress: live messages, history sync, thumbnails, link previews, golden f
 - M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
 - M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
 - M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
-- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), `Normalize` (§13.4–§13.8, §13.11), `HasWhatsAppLink` (§13.10), and chat-store writes (§14.1–§14.2, §14.4 clear). Live dispatch (§12.9) persists messages, receipts, contacts, push names, picture removal, clear, delete-for-me and chat summaries, and forwards the matching webhook names. History sync (§12.10) queues batches of 4, tracks progress and runs `EnrichContactPhones`. `ExtractChatThumbnail`, link previews and `NormalizeWithThumbnails` (§13.10, §13.12) fill stored and webhook previews. The media semaphore skips a preview when it is full. `make golden-ts` writes the §13.13 fixtures and the Go tests match them. `FindRawMessage` returns the envelope, `nil` when the id is missing, and 409 `AMBIGUOUS_MESSAGE_ID` when two rows match. `ReadConversation` and `SetReadState` (§14.3) move the marker, recount only later live inbound messages, and publish even when the marker does not move. Groups, blocklist, labels, calls and media retry still log only.
+- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), `Normalize` (§13.4–§13.8, §13.11), `HasWhatsAppLink` (§13.10), and chat-store writes (§14.1–§14.2, §14.4 clear). Live dispatch (§12.9) persists messages, receipts, contacts, push names, picture removal, clear, delete-for-me and chat summaries, and forwards the matching webhook names. History sync (§12.10) queues batches of 4, tracks progress and runs `EnrichContactPhones`. `ExtractChatThumbnail`, link previews and `NormalizeWithThumbnails` (§13.10, §13.12) fill stored and webhook previews. The media semaphore skips a preview when it is full. `make golden-ts` writes the §13.13 fixtures and the Go tests match them. `FindRawMessage` returns the envelope, `nil` when the id is missing, and 409 `AMBIGUOUS_MESSAGE_ID` when two rows match. `ReadConversation` and `SetReadState` (§14.3) move the marker, recount only later live inbound messages, and publish even when the marker does not move. `DeleteConversation` (§14.4) writes the receipt before the row goes away, so history and chat summaries cannot recreate it, then deletes the conversation prefix. An unknown storage name leaves `files_deleted_at` empty. Groups, blocklist, labels, calls and media retry still log only.
 
 ## Verified
 
@@ -23,14 +23,15 @@ M5 in progress: live messages, history sync, thumbnails, link previews, golden f
 - Cleanup of an unknown storage name returns 503 and leaves the row. Logout cleanup deletes messages and resets unread.
 - `make check` exited 0 on the live-dispatch slice: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail.
 - Host Go is the dnf package (`go1.27.4`). sqlc v1.31.1, golangci-lint v2.15.0 and govulncheck v1.10.0 are in `~/go/bin`.
-- `go test -race ./internal/chat` and golangci-lint on that package passed for `FindRawMessage`, `ReadConversation` and `SetReadState`. A full `make check` was not re-run for this slice.
+- `go test -race ./internal/chat` and golangci-lint on that package passed for `FindRawMessage`, `ReadConversation` and `SetReadState`. A full `make check` was not re-run for that slice.
+- `go test -race ./internal/chat/ ./internal/media/` and golangci-lint on those packages passed for conversation deletion receipts and local file cleanup. The retry worker is still M8.
 
 ## TypeScript cases ported
 
 - `lib/jid-creator.ts`, `lib/phone-number-formatter.ts`, `lib/chat-identity.ts` and `test/whatsapp/chat-identity-helpers.test.ts`.
 - `lib/vcard.ts` and `test/whatsapp/vcard.test.ts`, except the cases that go through `normalizeWhatsappMessage`.
 - `lib/whatsapp-event-normalizer.ts`, `lib/whatsapp-interactive.ts` and `lib/whatsapp-poll.ts` for the cases in `internal/wa/normalize/message_test.go` and `testdata/*.ts.json`. `lib/chat-thumbnail.ts` and `lib/chat-link-preview.ts` for the byte branch. `lib/vcard.ts` and `lib/webhook-message.ts` for those fixtures.
-- `shared/whatsapp-format.ts` `hasWhatsAppLink` cases, `lib/chat-store.ts` and `lib/chat-identity.ts` `ensureChatContact` for identity merge, inserts, edits, revokes, reactions, polls, receipt status, unread, history resurrection, clear, contact batches and chat summaries. `findLegacyMessage`, `readConversation` and `setConversationReadState` for the raw lookup, the unread recount and the read/unread marker.
+- `shared/whatsapp-format.ts` `hasWhatsAppLink` cases, `lib/chat-store.ts` and `lib/chat-identity.ts` `ensureChatContact` for identity merge, inserts, edits, revokes, reactions, polls, receipt status, unread, history resurrection, clear, contact batches and chat summaries. `findLegacyMessage`, `readConversation` and `setConversationReadState` for the raw lookup, the unread recount and the read/unread marker. `deleteConversation` for the receipt, the history block and local file cleanup.
 - `lib/chat-history-sync.ts`, `lib/chat-contact-enrichment.ts`, and the live `messages.upsert` / receipt / contact / chat-summary path in `lib/whatsapp-session.ts`. Call text-on-offer is not sent: the send path is §15.
 - `modules/sessions/*`, `services/whatsapp.ts` create/update/load/connect/archive/un-archive/remove/logout, `lib/session-deletion.ts`, `modules/send-message-history`.
 - Lifecycle cases from §12.7 and §12.17 with a fake client. No personal WhatsApp number is paired.
@@ -38,7 +39,7 @@ M5 in progress: live messages, history sync, thumbnails, link previews, golden f
 ## Pending
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
-- M5: live dispatch, history sync, thumbnails, link previews, the golden normalizer fixtures and read state are in. Typing still matches the exact sender JID. Next code is conversation deletion receipts (§14.4). Groups, blocklist, labels, calls and media-retry forwards are still the debug log. `messageOnCall` cannot be sent until §15.
+- M5: live dispatch, history sync, thumbnails, link previews, the golden normalizer fixtures, read state and conversation deletion receipts are in. Typing still matches the exact sender JID. Next code is calls (§12.12) without sending `messageOnCall`. Groups, blocklist, labels and media-retry forwards are still the debug log. `messageOnCall` cannot be sent until §15.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.
