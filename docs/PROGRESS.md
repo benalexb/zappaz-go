@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M6 code is in: chat reads and writes, library, saved contacts, the API message query, and the §26.4 contract goldens. A full `make check` is still owed. The manual chat UI pass is human.
+M6 code is done. `make check` on `8165aea`: generate clean, lint 0 issues, `go test -race ./...` green. Frontend 381 pass, 8 skip, 1 fail (`frontend-delete-browser`, "Batch success kept selection"). That file passed alone. The test stays as written. The manual chat UI pass is still human.
 
 ## Done
 
@@ -38,6 +38,7 @@ M6 code is in: chat reads and writes, library, saved contacts, the API message q
 - `go test -race ./internal/chat/ -run 'TestParseMediaQuery|TestListMediaPages'` passed. Gallery is newest first and includes audio and documents. Other kinds are oldest first. A sticker stays out of the gallery. Count ignores the cursor.
 - `go test -race ./internal/chat/ -run 'TestParseLabelQuickAndCreate|TestLabelsQuickMessagesAndCreate|TestRefreshAvatar'` and `./internal/httpapi/ -run TestChatWriteRoutes` passed. A duplicate label is the generic 409. A duplicate quick command names the command. Creating the same phone twice returns the existing chat. An avatar check younger than an hour skips WhatsApp.
 - `go test -count=1 -run TestContract ./internal/chat/ ./internal/realtime/` passed, and `bun test --max-concurrency 1 ./test/contracts/contracts.test.ts` passed 57 files. Each golden is built by the DTO mappers or the realtime event shape, then parsed by the frontend zod schema.
+- `make check` on `8165aea`: generate clean, lint 0 issues, `go test -race ./...` green. Frontend 381 pass, 8 skip, 1 fail (`test/chat/frontend-delete-browser.test.ts`, "Batch success kept selection"). `bun test --max-concurrency 1 ./test/chat/frontend-delete-browser.test.ts` then passed. The test stays as written.
 
 ## TypeScript cases ported
 
@@ -53,7 +54,7 @@ M6 code is in: chat reads and writes, library, saved contacts, the API message q
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
 - M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
-- M6 code: cursors, DTOs, conversation and message reads, media, labels, quick messages, create/read/delete, avatar refresh, library, saved contacts, the API message query, and §26.4 layers 1 and 2. Go compares `internal/chat/testdata/contracts` and `internal/realtime/testdata/contracts`. `web/test/contracts/contracts.test.ts` parses each file. `go test ./internal/chat ./internal/realtime -update` rewrites them. Layer 3 HTTP captures stay with OpenAPI in M11. Writes publish after commit: create, read, read-state, delete, labels, quick messages, avatar, and saved-contact save/update/unsave. Reads do not publish. Sending stays in §15. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start. Manual: list, scroll, search, unread, labels, quick messages, contacts, and two live tabs. Do not restart the running `make dev` for this.
+- M6 code is done: cursors, DTOs, conversation and message reads, media, labels, quick messages, create/read/delete, avatar refresh, library, saved contacts, the API message query, and §26.4 layers 1 and 2. Go compares `internal/chat/testdata/contracts` and `internal/realtime/testdata/contracts`. `web/test/contracts/contracts.test.ts` parses each file. `go test ./internal/chat ./internal/realtime -update` rewrites them. Layer 3 HTTP captures stay with OpenAPI in M11. Writes publish after commit: create, read, read-state, delete, labels, quick messages, avatar, and saved-contact save/update/unsave. Reads do not publish. Sending stays in §15. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start. Manual: list, scroll, search, unread, labels, quick messages, contacts, and two live tabs. Do not restart the running `make dev` for this.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.
