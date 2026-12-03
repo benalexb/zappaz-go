@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M5 in progress: ingestion, read state, deletion receipts, calls, typing, group/blocklist/label forwards and media-retry forwards are in. `messageOnCall` is still out. Pairing already happened in the UI.
+M5 code is in. Manual history sync and a live phone check stay open. Next is M6: chat DTOs, cursors and list routes.
 
 ## Done
 
@@ -29,6 +29,8 @@ M5 in progress: ingestion, read state, deletion receipts, calls, typing, group/b
 - `go test -race ./internal/wa/ -run TestPrivateConversationMatchesPhoneOrLID` passed. A chat with no messages does not count as typing.
 - `go test -race ./internal/wa/ -run TestGroupBlocklistAndLabelForwards` and golangci-lint on `internal/wa` passed.
 - `go test -race ./internal/wa/ -run TestMediaRetryForward` passed. The decrypted direct path is forwarded. A missing message is 404 `Message not found`. The download waiter is still §12.13.
+- `make check` after the media-retry commit: generate clean, lint 0 issues, `go test -race ./...` green. Frontend: 324 pass, 8 skip, 1 fail (`audio-auto-download`, Chrome exit 139). That file passed alone. The test stays as written.
+- The §14.11 store cases are covered: identity merge and conflict, field precedence, insert plus a new `clientRequestId`, edit, revoke, receipt order, reaction order, poll votes, final live location, clear, history resurrection, unread recount, read marker, deletion idempotency and storages.
 
 ## TypeScript cases ported
 
@@ -43,7 +45,8 @@ M5 in progress: ingestion, read state, deletion receipts, calls, typing, group/b
 ## Pending
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
-- M5: live dispatch, history sync, thumbnails, link previews, the golden normalizer fixtures, read state, conversation deletion and call events are in. Typing matches a private chat by phone or LID, and only when it has a message. Group, blocklist, label and media-retry events are forwarded. Next code is the §14.11 pass and a full `make check` before M5 can close. `messageOnCall` waits on §15. `messageOnCall` cannot be sent until §15.
+- M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
+- M6: §14.5 DTOs, §14.6 cursors, §14.7 read routes, §14.8 chat writes except send (§15), §14.9 publish. List paging, contact conflicts and label validation belong to this milestone. `messageOnCall` still waits on §15.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.
