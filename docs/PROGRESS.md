@@ -17,7 +17,7 @@ M5 started: message envelope, content unwrap and vCard parse/create. Pairing a p
 
 ## Verified
 
-- `make check` exited 0 on commit `8235407`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail. A heartbeat or revoked-session close could arrive as EOF when the read context was canceled before the close frame. The socket now writes the close frame first.
+- `make check` exited 0 on `d0363dd`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail. A heartbeat or revoked-session close could arrive as EOF when the read context was canceled before the close frame. The socket now writes the close frame first.
 - Engine tests with a fake client: connect, disconnect (close then connecting, 428), remote logout clears messages, locked logout keeps them, temporary ban deletes the device, stream replacement keeps it, the 7th QR and a QR timeout clear the code, a stale generation is ignored.
 - Session routes: empty list, signature blank 400, non-admin `enabled:false` 403, non-admin `enabled` on update 403, admin missing session 404, API missing session 401 `Unknown session`, archive / un-archive / remove messages, send history week bucket `1-2025`, 20-session cap under 21 concurrent creates (exactly one 429).
 - Cleanup of an unknown storage name returns 503 and leaves the row. Logout cleanup deletes messages and resets unread.
