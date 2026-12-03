@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
-	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 )
 
 var (
@@ -70,10 +69,17 @@ func ContactIdentifiers(jids ...string) (phone, lid string, err error) {
 	return phone, lid, nil
 }
 
+// MessageKey is the part of a message key that identifies a private contact.
+type MessageKey struct {
+	RemoteJID      string
+	RemoteJIDAlt   string
+	AddressingMode string
+}
+
 // MessageContactIdentifiers returns the primary private JID and its alternate.
 // An addressing mode that disagrees with the primary is a conflict.
 // A missing alternate is an empty string.
-func MessageContactIdentifiers(key normalize.Key) ([]string, error) {
+func MessageContactIdentifiers(key MessageKey) ([]string, error) {
 	primary := PrivateIdentifier(key.RemoteJID)
 	if primary == "" {
 		return []string{}, nil

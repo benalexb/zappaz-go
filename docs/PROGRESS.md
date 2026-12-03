@@ -4,7 +4,7 @@ Updated: 2026-12-02
 
 ## Milestone
 
-M5 started: message envelope, content unwrap and vCard parse/create. Pairing a phone is still the remaining M4 acceptance step and needs a person.
+M5 in progress: envelopes normalize into public messages. Pairing happened in the UI. Chat persistence is next.
 
 ## Done
 
@@ -13,7 +13,7 @@ M5 started: message envelope, content unwrap and vCard parse/create. Pairing a p
 - M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
 - M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
 - M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
-- M5 (in progress): versioned `raw_content` envelope (§12.8), `NormalizeContent` (five unwraps, §13.3) and vCard parse/create (§13.9). Content fields, ingestion and history sync are not in yet.
+- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), and `Normalize` for text, media, location, contacts, polls, interactive messages, replies and stubs (§13.4–§13.8, §13.11). The chat store, history sync and dispatch are not in yet. Thumbnails are not extracted yet.
 
 ## Verified
 
@@ -27,13 +27,14 @@ M5 started: message envelope, content unwrap and vCard parse/create. Pairing a p
 
 - `lib/jid-creator.ts`, `lib/phone-number-formatter.ts`, `lib/chat-identity.ts` and `test/whatsapp/chat-identity-helpers.test.ts`.
 - `lib/vcard.ts` and `test/whatsapp/vcard.test.ts`, except the cases that go through `normalizeWhatsappMessage`.
+- `lib/whatsapp-event-normalizer.ts`, `lib/whatsapp-interactive.ts` and `lib/whatsapp-poll.ts` for the cases in `internal/wa/normalize/message_test.go`. Thumbnail extraction and the golden fixture generator are not in yet.
 - `modules/sessions/*`, `services/whatsapp.ts` create/update/load/connect/archive/un-archive/remove/logout, `lib/session-deletion.ts`, `modules/send-message-history`.
 - Lifecycle cases from §12.7 and §12.17 with a fake client. No personal WhatsApp number is paired.
 
 ## Pending
 
-- M4 manual: scan a QR with a test phone. Do not use a personal number.
-- M5: inbound messages and contact identity. Envelope, content unwrap and vCards are in. Typing still matches the exact sender JID. Content fields, the chat store and history sync are next.
+- M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
+- M5: messages can be classified. Typing still matches the exact sender JID. Next code is the chat store, then history sync and live dispatch.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run after `zappaz serve` is restarted on a build that includes `GET /api/v1/session`. The process that was already running still has the M3 binary.
 - `docker/Dockerfile` is M11.

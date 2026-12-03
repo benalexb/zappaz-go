@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
-	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 )
 
 func TestNormalizedUser(t *testing.T) {
@@ -50,19 +49,19 @@ func TestMessageContactIdentifiers(t *testing.T) {
 	t.Parallel()
 	pn := "15551234567@s.whatsapp.net"
 	lid := "987654321@lid"
-	got, err := MessageContactIdentifiers(normalize.Key{
+	got, err := MessageContactIdentifiers(MessageKey{
 		RemoteJID: "15551234567:4@s.whatsapp.net", RemoteJIDAlt: "987654321:2@lid", AddressingMode: "pn",
 	})
 	if err != nil || len(got) != 2 || got[0] != pn || got[1] != lid {
 		t.Fatalf("%v %v", got, err)
 	}
-	got, err = MessageContactIdentifiers(normalize.Key{
+	got, err = MessageContactIdentifiers(MessageKey{
 		RemoteJID: "987654321:2@lid", RemoteJIDAlt: "15551234567:4@s.whatsapp.net", AddressingMode: "lid",
 	})
 	if err != nil || got[0] != lid || got[1] != pn {
 		t.Fatalf("%v %v", got, err)
 	}
-	ids, err := MessageContactIdentifiers(normalize.Key{RemoteJID: lid, AddressingMode: "lid"})
+	ids, err := MessageContactIdentifiers(MessageKey{RemoteJID: lid, AddressingMode: "lid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +69,7 @@ func TestMessageContactIdentifiers(t *testing.T) {
 	if err != nil || phone != "" || gotLID != lid {
 		t.Fatalf("missing alt %s %s %v", phone, gotLID, err)
 	}
-	ids, err = MessageContactIdentifiers(normalize.Key{RemoteJID: pn, RemoteJIDAlt: "123@g.us"})
+	ids, err = MessageContactIdentifiers(MessageKey{RemoteJID: pn, RemoteJIDAlt: "123@g.us"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +77,16 @@ func TestMessageContactIdentifiers(t *testing.T) {
 	if err != nil || phone != "15551234567" || gotLID != "" {
 		t.Fatalf("bad alt %s %s %v", phone, gotLID, err)
 	}
-	if _, err = MessageContactIdentifiers(normalize.Key{RemoteJID: "123@g.us", RemoteJIDAlt: pn, Participant: lid}); err != nil {
+	if _, err = MessageContactIdentifiers(MessageKey{RemoteJID: "123@g.us", RemoteJIDAlt: pn}); err != nil {
 		t.Fatal(err)
 	}
-	if ids, _ := MessageContactIdentifiers(normalize.Key{RemoteJID: "123@g.us"}); len(ids) != 0 {
+	if ids, _ := MessageContactIdentifiers(MessageKey{RemoteJID: "123@g.us"}); len(ids) != 0 {
 		t.Fatalf("%v", ids)
 	}
-	if _, err = MessageContactIdentifiers(normalize.Key{RemoteJID: pn, AddressingMode: "lid"}); !conflict(err) {
+	if _, err = MessageContactIdentifiers(MessageKey{RemoteJID: pn, AddressingMode: "lid"}); !conflict(err) {
 		t.Fatalf("mode %v", err)
 	}
-	ids, err = MessageContactIdentifiers(normalize.Key{RemoteJID: pn, RemoteJIDAlt: "15550000000@s.whatsapp.net"})
+	ids, err = MessageContactIdentifiers(MessageKey{RemoteJID: pn, RemoteJIDAlt: "15550000000@s.whatsapp.net"})
 	if err != nil {
 		t.Fatal(err)
 	}

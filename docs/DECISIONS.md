@@ -81,3 +81,7 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 ## 2026-12-02 — frontend tests run one at a time
 
 `bun test` defaults to 20 concurrent tests. On Chrome 158, headless virtual time then drops clicks in `events-modal-browser` and `frontend-delete-browser`. Each file passes when run alone, and the same events-modal failure shows up in zappaz-lite under load. `make test-web` passes `--max-concurrency 1`. The assertions are unchanged.
+
+## 2026-12-03 — message key type stays out of the JID helper (§13.6)
+
+`jidutil` identifies contacts. `normalize` turns a message into the public DTO and calls `jidutil`. Giving `MessageContactIdentifiers` a small `MessageKey` (remote JID, alt, addressing mode) avoids an import cycle. The identifier rules are unchanged. A safe interactive URL is the original string when it parses as `http` or `https` with a host, which is what zod returned for the same inputs.
