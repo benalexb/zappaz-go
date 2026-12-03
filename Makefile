@@ -3,6 +3,10 @@
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT ?= $(shell git rev-parse --short HEAD)
 
+# sqlc, golangci-lint and govulncheck install into GOPATH/bin (see README).
+# A shell that only has /usr/bin cannot see them, so Make adds the directory.
+export PATH := $(HOME)/go/bin:$(PATH)
+
 dev-db:
 	docker compose -f docker/docker-compose.dev.yml up -d
 
