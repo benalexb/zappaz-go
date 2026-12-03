@@ -1,0 +1,299 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/jsutil"
+	"github.com/benalexb/zappaz-go/internal/validate"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"github.com/jackc/pgx/v5"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	editTextRequired = "Informe o texto da mensagem"
+	editTextLimit    = 65536
+	editTextTooLong  = "Use até 65.536 caracteres"
+)
+
+// MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
+type MessageEditor interface {
+	Connected(sessionID string) bool
+	EditText(ctx context.Context, sessionID string, key normalize.Key, text string) error
+	Revoke(ctx context.Context, sessionID string, key normalize.Key) error
+}
+
+// APIDeleteResult is the API delete-for-everyone result.
+// Deleted stays nil when the id is missing, ambiguous, or WhatsApp did not confirm. Those cases are not errors.
+type APIDeleteResult struct {
+	Deleted *APIDeletedMessage
+}
+
+// APIDeletedMessage records a revoke WhatsApp accepted.
+// The Baileys send JSON is left to the HTTP layer: building it needs the live send response.
+type APIDeletedMessage struct {
+	MessageID string
+}
+
+type loadedMessage struct {
+	row dbq.WaMessage
+	jid string
+	dto MessageDTO
+}
+
+// ParseEditMessage reads the strict edit body.
+// Surrounding spaces are kept: the schema only rejects a value that is empty after trim.
+func ParseEditMessage(data map[string]any) (string, error) {
+	v := validate.New(data)
+	text, ok := v.String("text").Required().Value()
+	err := v.Err()
+	if ok {
+		err = editTextIssues(err, text)
+	}
+	strict := validate.New(data)
+	strict.Strict("text")
+	var extra *apperr.Error
+	if errors.As(strict.Err(), &extra) {
+		for _, issue := range extra.Issues {
+			err = appendIssue(err, issue)
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+func editTextIssues(err error, text string) error {
+	n := jsutil.LenUTF16(text)
+	if n < 1 {
+		err = appendIssue(err, apperr.Issue{Path: "text", Code: "too_small", Message: editTextRequired})
+	}
+	if n > editTextLimit {
+		err = appendIssue(err, apperr.Issue{Path: "text", Code: "too_big", Message: editTextTooLong})
+	}
+	if jsutil.Trim(text) == "" {
+		err = appendIssue(err, apperr.Issue{Path: "text", Code: "custom", Message: editTextRequired})
+	}
+	return err
+}
+
+// EditMessage replaces the caller's own text. EditText is skipped when the stored text is already the new one.
+func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, recordID, text string, editor MessageEditor) (MessageDTO, error) {
+	if err := requireMessageIDs(conversationID, recordID); err != nil {
+		return MessageDTO{}, err
+	}
+	loaded, err := s.loadChatMessage(ctx, sessionID, conversationID, recordID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	if !loaded.row.FromMe {
+		return MessageDTO{}, apperr.Forbidden("Only your own messages can be edited")
+	}
+	if loaded.row.Type != "text" || loaded.row.DeletedAt != nil || loaded.dto.Interactive != nil {
+		return MessageDTO{}, apperr.New(http.StatusConflict, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited")
+	}
+	own, err := s.liveSession(ctx, sessionID, editor)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	if loaded.row.Text != nil && *loaded.row.Text == text {
+		return loaded.dto, nil
+	}
+	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}
+	if err := editor.EditText(ctx, sessionID, key, text); err != nil {
+		slog.Warn("WhatsApp edit could not be confirmed", "sessionId", sessionID, "err", err)
+		failed := apperr.New(http.StatusBadGateway, apperr.CodeMessageEditFailed, "WhatsApp edit could not be confirmed; do not retry automatically")
+		failed.Cause = err
+		return MessageDTO{}, failed
+	}
+	// Same inner text as wa.BuildEditContent. The whatsmeow edit wrapper needs a live client, which this package does not import.
+	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
+	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Message: content}, own); err != nil {
+		return MessageDTO{}, err
+	}
+	saved, err := s.loadChatMessage(ctx, sessionID, conversationID, recordID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	return saved.dto, nil
+}
+
+// DeleteChatMessage revokes one of the caller's messages in a private chat.
+func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID, recordID string, editor MessageEditor) (MessageDTO, error) {
+	if err := requireMessageIDs(conversationID, recordID); err != nil {
+		return MessageDTO{}, err
+	}
+	jid, err := s.privateJID(ctx, sessionID, conversationID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	own, err := s.liveSession(ctx, sessionID, editor)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	loaded, err := s.loadChatMessage(ctx, sessionID, conversationID, recordID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	if !loaded.row.FromMe {
+		return MessageDTO{}, apperr.Forbidden("Only your own messages can be deleted for everyone")
+	}
+	if loaded.row.DeletedAt != nil {
+		return loaded.dto, nil
+	}
+	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: jid, FromMe: true}
+	if err := editor.Revoke(ctx, sessionID, key); err != nil {
+		slog.Warn("WhatsApp deletion could not be confirmed", "sessionId", sessionID, "err", err)
+		failed := apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
+		failed.Cause = err
+		return MessageDTO{}, failed
+	}
+	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
+		return MessageDTO{}, err
+	}
+	saved, err := s.loadChatMessage(ctx, sessionID, conversationID, recordID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	return saved.dto, nil
+}
+
+// DeleteMessageForEveryone is the API delete by WhatsApp id.
+// Not found, ambiguous, and a failed revoke all come back as Deleted nil. A failed tombstone is logged and still counts as success.
+func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, messageID string, editor MessageEditor) APIDeleteResult {
+	found, err := s.FindRawMessage(ctx, sessionID, messageID, "")
+	if err != nil || found == nil || found.Envelope == nil {
+		warnAPIDelete(sessionID, messageID, err)
+		return APIDeleteResult{}
+	}
+	key := found.Envelope.Key()
+	if key.ID == "" {
+		key.ID = found.MessageID
+	}
+	if editor == nil {
+		warnAPIDelete(sessionID, messageID, nil)
+		return APIDeleteResult{}
+	}
+	if err := editor.Revoke(ctx, sessionID, key); err != nil {
+		warnAPIDelete(sessionID, messageID, err)
+		return APIDeleteResult{}
+	}
+	own, ownErr := s.ownJID(ctx, sessionID)
+	if ownErr != nil {
+		slog.Error("WhatsApp deletion was confirmed but the session jid could not be read", "sessionId", sessionID, "err", ownErr)
+		own = ""
+	}
+	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
+		slog.Error("WhatsApp deletion was confirmed but the chat row was not updated", "sessionId", sessionID, "err", err)
+	}
+	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID}}
+}
+
+func warnAPIDelete(sessionID, messageID string, err error) {
+	args := []any{"sessionId", sessionID}
+	if err != nil {
+		args = append(args, "err", err)
+	}
+	slog.Warn("Could not delete message "+messageID+" because it was not found", args...)
+}
+
+func requireMessageIDs(conversationID, recordID string) error {
+	var issues []apperr.Issue
+	if !zodUUID.MatchString(conversationID) {
+		issues = append(issues, apperr.Issue{Path: "conversationId", Code: "invalid_format", Message: "Invalid UUID"})
+	}
+	if !zodUUID.MatchString(recordID) {
+		issues = append(issues, apperr.Issue{Path: "messageRecordId", Code: "invalid_format", Message: "Invalid UUID"})
+	}
+	if len(issues) == 0 {
+		return nil
+	}
+	return &apperr.Error{Status: http.StatusBadRequest, Code: apperr.CodeValidationError, Message: "Invalid request data", Issues: issues}
+}
+
+func (s *Store) loadChatMessage(ctx context.Context, sessionID, conversationID, recordID string) (loadedMessage, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+messageColumns+` FROM wa_messages m
+		WHERE m.session_id = $1 AND m.conversation_id = $2 AND m.id = $3`, sessionID, conversationID, recordID)
+	if err != nil {
+		return loadedMessage{}, fmt.Errorf("load message: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, scanMessage)
+	if err != nil {
+		return loadedMessage{}, fmt.Errorf("load message: %w", err)
+	}
+	if len(found) == 0 {
+		return loadedMessage{}, apperr.NotFound("Message not found")
+	}
+	var jid string
+	err = s.pool.QueryRow(ctx, `SELECT jid FROM wa_conversations WHERE session_id = $1 AND id = $2`, sessionID, conversationID).Scan(&jid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return loadedMessage{}, apperr.NotFound("Message not found")
+	}
+	if err != nil {
+		return loadedMessage{}, fmt.Errorf("load message: %w", err)
+	}
+	media, err := loadMedia(ctx, s.pool, sessionID, []string{found[0].ID})
+	if err != nil {
+		return loadedMessage{}, err
+	}
+	var attached *dbq.WaMessageMedium
+	if item, ok := media[found[0].ID]; ok {
+		attached = &item
+	}
+	return loadedMessage{row: found[0], jid: jid, dto: MessageDTOOf(found[0], attached)}, nil
+}
+
+func (s *Store) privateJID(ctx context.Context, sessionID, conversationID string) (string, error) {
+	var jid string
+	err := s.pool.QueryRow(ctx, `
+		SELECT jid FROM wa_conversations
+		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound("Conversation not found")
+	}
+	if err != nil {
+		return "", fmt.Errorf("load conversation: %w", err)
+	}
+	return jid, nil
+}
+
+func (s *Store) liveSession(ctx context.Context, sessionID string, editor MessageEditor) (string, error) {
+	own, enabled, err := s.sessionEnabled(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
+		return "", apperr.New(http.StatusConflict, apperr.CodeSessionNotEnabled, "Session is disabled")
+	}
+	if editor == nil || !editor.Connected(sessionID) {
+		return "", apperr.New(http.StatusConflict, apperr.CodeSessionNotConnected, "Session is disconnected")
+	}
+	return own, nil
+}
+
+func (s *Store) ownJID(ctx context.Context, sessionID string) (string, error) {
+	own, _, err := s.sessionEnabled(ctx, sessionID)
+	return own, err
+}
+
+func (s *Store) sessionEnabled(ctx context.Context, sessionID string) (string, bool, error) {
+	var enabled bool
+	var jid *string
+	err := s.pool.QueryRow(ctx, `SELECT enabled, jid FROM wa_sessions WHERE id = $1`, sessionID).Scan(&enabled, &jid)
+	if err != nil {
+		return "", false, fmt.Errorf("session enabled: %w", err)
+	}
+	if jid == nil {
+		return "", enabled, nil
+	}
+	return *jid, enabled, nil
+}
