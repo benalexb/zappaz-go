@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -35,7 +36,7 @@ func (a *Auth) Authenticate(next http.Handler) http.Handler {
 		}
 		ctx := withPrincipal(r.Context(), p)
 		if socketID := r.Header.Get("X-Realtime-Socket-Id"); socketID != "" {
-			ctx = withRealtime(ctx, RealtimeOrigin{SocketID: socketID, UserID: p.User.ID})
+			ctx = events.WithOrigin(ctx, events.RealtimeOrigin{SocketID: socketID, UserID: p.User.ID})
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -80,7 +81,7 @@ func (a *Auth) RequireSessionAuth(next http.Handler) http.Handler {
 		}
 		ctx := withPrincipal(r.Context(), p)
 		if socketID := r.Header.Get("X-Realtime-Socket-Id"); socketID != "" {
-			ctx = withRealtime(ctx, RealtimeOrigin{SocketID: socketID, UserID: p.User.ID})
+			ctx = events.WithOrigin(ctx, events.RealtimeOrigin{SocketID: socketID, UserID: p.User.ID})
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -155,14 +156,29 @@ func canAccess(p *Principal, session WASession) bool {
 	return true
 }
 
+// SessionAllowed reports whether the caller may see the session.
+func (a *Auth) SessionAllowed(p *Principal, session WASession) bool {
+	return canAccess(p, session)
+}
+
+// AuthorizeSession resolves the caller from the request and applies SessionAllowed.
+// A missing user, a 401, or a 429 is (false, nil). Other failures are returned.
+func (a *Auth) AuthorizeSession(r *http.Request, session WASession) (bool, error) {
+	p, err := a.RequestUser(r)
+	if err != nil {
+		var app *apperr.Error
+		if errors.As(err, &app) && (app.Code == apperr.CodeUnauthorized || app.Code == apperr.CodeRateLimited) {
+			return false, nil
+		}
+		return false, err
+	}
+	return canAccess(p, session), nil
+}
+
 func withPrincipal(ctx context.Context, p *Principal) context.Context {
 	return context.WithValue(ctx, principalKey{}, p)
 }
 
 func withSession(ctx context.Context, session *WASession) context.Context {
 	return context.WithValue(ctx, sessionKey{}, session)
-}
-
-func withRealtime(ctx context.Context, origin RealtimeOrigin) context.Context {
-	return context.WithValue(ctx, realtimeKey{}, origin)
 }

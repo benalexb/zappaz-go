@@ -1,0 +1,437 @@
+package realtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
+	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
+	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestRealtimeSessionFlow(t *testing.T) {
+	pool := testdb.New(t)
+	hub, srv, cookie := startSession(t, pool, "ada@example.com")
+	owned := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
+	other := fixtures.User(t, pool, fixtures.UserOpts{Email: "other@example.com"})
+	foreign := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: other.ID})
+	client := dial(t, srv, cookie, true)
+	open := readEvent(t, client, "open")
+	var opened struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(open, &opened); err != nil || len(opened.ID) != 20 {
+		t.Fatalf("open %s", open)
+	}
+	emit(t, client.conn, 1, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, owned.ID))
+	ack := readEvent(t, client, "ack")
+	if !strings.Contains(string(ack), `"subscribed":true`) {
+		t.Fatalf("ack %s", ack)
+	}
+	state := readEvent(t, client, "chat.session.state")
+	if !strings.Contains(string(state), `"syncStatus":"idle"`) || !strings.Contains(string(state), `"enabled":true`) {
+		t.Fatalf("state %s", state)
+	}
+	emit(t, client.conn, 2, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q,"extra":1}`, owned.ID))
+	bad := readEvent(t, client, "ack")
+	if !strings.Contains(string(bad), "VALIDATION_ERROR") {
+		t.Fatalf("validation %s", bad)
+	}
+	emit(t, client.conn, 3, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, foreign.ID))
+	denied := readEvent(t, client, "ack")
+	if !strings.Contains(string(denied), "FORBIDDEN") {
+		t.Fatalf("foreign %s", denied)
+	}
+	emit(t, client.conn, 4, "chat.session.unsubscribe", fmt.Sprintf(`{"sessionId":%q}`, owned.ID))
+	off := readEvent(t, client, "ack")
+	if !strings.Contains(string(off), `"subscribed":false`) {
+		t.Fatalf("unsubscribe %s", off)
+	}
+	_ = hub
+}
+
+func TestRealtimeRejections(t *testing.T) {
+	pool := testdb.New(t)
+	hub, srv, cookie := startSession(t, pool, "ada@example.com")
+	unauth := dial(t, srv, "", false)
+	frame := readEvent(t, unauth, "connect_error")
+	if !strings.Contains(string(frame), `"UNAUTHORIZED"`) || !strings.Contains(string(frame), "Access denied") {
+		t.Fatalf("denied %s", frame)
+	}
+	if status := closeCode(t, unauth); status != closeUnauthorized {
+		t.Fatalf("close %d", status)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/ws?token=1", nil)
+	rec := httptest.NewRecorder()
+	hub.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("query %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/ws", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	hub.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("origin %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/ws?foo=1", nil)
+	rec = httptest.NewRecorder()
+	hub.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Fatal("benign query rejected")
+	}
+	_ = cookie
+}
+
+func TestRealtimeConnectionLimit(t *testing.T) {
+	pool := testdb.New(t)
+	_, srv, cookie := startSession(t, pool, "ada@example.com")
+	var held []*wsClient
+	for i := 0; i < budgetConns; i++ {
+		client := dial(t, srv, cookie, true)
+		readEvent(t, client, "open")
+		held = append(held, client)
+	}
+	extra := dial(t, srv, cookie, false)
+	frame := readEvent(t, extra, "connect_error")
+	if !strings.Contains(string(frame), `"RATE_LIMITED"`) || !strings.Contains(string(frame), "Too many realtime requests") {
+		t.Fatalf("limit %s", frame)
+	}
+	if status := closeCode(t, extra); status != closeLimited {
+		t.Fatalf("close %d", status)
+	}
+	for _, client := range held {
+		_ = client.conn.Close(websocket.StatusNormalClosure, "")
+	}
+}
+
+func TestRealtimeSubscriptionLimit(t *testing.T) {
+	pool := testdb.New(t)
+	_, srv, cookie := startSession(t, pool, "ada@example.com")
+	owner := userID(t, pool, "ada@example.com")
+	client := dial(t, srv, cookie, true)
+	readEvent(t, client, "open")
+	var ms atomic.Int64
+	ms.Store(time.Now().UnixMilli())
+	clock.Set(t, func() time.Time { return time.UnixMilli(ms.Load()).UTC() })
+	for i := 0; i < maxSubscriptions; i++ {
+		if i > 0 && i%29 == 0 {
+			ms.Add(11_000)
+		}
+		session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner})
+		emit(t, client.conn, i+1, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, session.ID))
+		ack := readEvent(t, client, "ack")
+		if !strings.Contains(string(ack), `"subscribed":true`) {
+			t.Fatalf("sub %d %s", i, ack)
+		}
+		readEvent(t, client, "chat.session.state")
+	}
+	extra := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner})
+	emit(t, client.conn, maxSubscriptions+1, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, extra.ID))
+	ack := readEvent(t, client, "ack")
+	if !strings.Contains(string(ack), "Subscription limit reached") {
+		t.Fatalf("cap %s", ack)
+	}
+}
+
+func TestRealtimePingTimeout(t *testing.T) {
+	pool := testdb.New(t)
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithTimings(Timings{Ping: 40 * time.Millisecond, Pong: 30 * time.Millisecond, Refresh: time.Hour}))
+	client := dial(t, srv, cookie, false)
+	readEvent(t, client, "open")
+	if status := closeCode(t, client); status != closeHeartbeat {
+		t.Fatalf("close %d", status)
+	}
+}
+
+func TestRealtimeRevokedCredentials(t *testing.T) {
+	pool := testdb.New(t)
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithTimings(Timings{Ping: time.Hour, Pong: time.Hour, Refresh: 40 * time.Millisecond}))
+	client := dial(t, srv, cookie, true)
+	readEvent(t, client, "open")
+	if _, err := pool.Exec(context.Background(), "DELETE FROM auth_sessions WHERE user_id = $1", userID(t, pool, "ada@example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if status := closeCode(t, client); status != closeRevoked {
+		t.Fatalf("close %d", status)
+	}
+}
+
+func TestRealtimeResync(t *testing.T) {
+	pool := testdb.New(t)
+	gate := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	hub, srv, cookie := startSession(t, pool, "ada@example.com", WithOutbound(1), WithTimings(Timings{Ping: time.Hour, Pong: time.Hour, Refresh: time.Hour, Resync: 20 * time.Millisecond}))
+	hub.beforeWrite = func() { <-gate }
+	t.Cleanup(release)
+	client := dial(t, srv, cookie, true)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		for i := 0; i < 4; i++ {
+			events.PublishApp(context.Background(), events.AppInvalidation{Resource: events.ResourceSessions, SessionID: "s", OwnerID: userID(t, pool, "ada@example.com")})
+		}
+		time.Sleep(40 * time.Millisecond)
+		release()
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		frame, ok := readUntil(t, client, deadline)
+		if !ok {
+			break
+		}
+		if strings.Contains(string(frame), "app.resync") {
+			return
+		}
+	}
+	t.Fatal("missing resync")
+}
+
+func TestRealtimeChatOrder(t *testing.T) {
+	pool := testdb.New(t)
+	var loads atomic.Int32
+	loader := loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+		loads.Add(1)
+		return ChatSnapshot{
+			Contact:      json.RawMessage(`{"id":"c"}`),
+			Message:      json.RawMessage(`{"id":"m"}`),
+			Media:        json.RawMessage(`{"id":"med"}`),
+			Conversation: json.RawMessage(`{"id":"cv"}`),
+		}, nil
+	})
+	bus := &events.Bus{}
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
+	first := dial(t, srv, cookie, true)
+	second := dial(t, srv, cookie, true)
+	readEvent(t, first, "open")
+	readEvent(t, second, "open")
+	for i, client := range []*wsClient{first, second} {
+		emit(t, client.conn, 1, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, session.ID))
+		readEvent(t, client, "ack")
+		readEvent(t, client, "chat.session.state")
+		_ = i
+	}
+	bus.PublishChat(events.ChatChange{
+		SessionID:      session.ID,
+		ConversationID: "cv",
+		ContactID:      "c",
+		MessageID:      "m",
+		MediaID:        "med",
+		State:          &events.SessionState{Connected: true, Enabled: true, SyncStatus: "syncing"},
+	})
+	want := []string{"chat.session.state", "chat.contact.upserted", "chat.message.upserted", "chat.media.updated", "chat.conversation.upserted"}
+	for _, client := range []*wsClient{first, second} {
+		for _, name := range want {
+			frame := readEvent(t, client, name)
+			if name == "chat.message.upserted" && !strings.Contains(string(frame), `"source":"update"`) {
+				t.Fatalf("source %s", frame)
+			}
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if loads.Load() != 1 {
+		t.Fatalf("loads %d", loads.Load())
+	}
+}
+
+type loaderFunc func(context.Context, events.ChatChange) (ChatSnapshot, error)
+
+func (f loaderFunc) Load(ctx context.Context, change events.ChatChange) (ChatSnapshot, error) {
+	return f(ctx, change)
+}
+
+type wsClient struct {
+	conn   *websocket.Conn
+	frames chan []byte
+	errs   chan error
+}
+
+func startSession(t *testing.T, pool *pgxpool.Pool, email string, opts ...Option) (*Hub, *httptest.Server, string) {
+	t.Helper()
+	return startSessionUser(t, pool, email, opts...)
+}
+
+func startSessionUser(t *testing.T, pool *pgxpool.Pool, email string, opts ...Option) (*Hub, *httptest.Server, string) {
+	t.Helper()
+	cfg := &config.Config{
+		ClientSecret:          strings.Repeat("s", 32),
+		AppURL:                "http://127.0.0.1",
+		AllowedOrigins:        []string{"http://127.0.0.1"},
+		MediaRequestBodyBytes: 8 << 20,
+	}
+	user := fixtures.User(t, pool, fixtures.UserOpts{Email: email, Role: "USER"})
+	hash, err := auth.Hash(context.Background(), "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), "UPDATE users SET password_hash = $2 WHERE id = $1", user.ID, hash); err != nil {
+		t.Fatal(err)
+	}
+	sessions := auth.New(pool, cfg, nil, context.Background())
+	hub := New(cfg, sessions, pool, opts...)
+	mux := http.NewServeMux()
+	mux.Handle("/api/auth/", sessions)
+	mux.Handle("/api/ws", hub)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	t.Cleanup(hub.Close)
+	return hub, srv, signIn(t, srv, email, "password1")
+}
+
+func signIn(t *testing.T, srv *httptest.Server, email, password string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"email":%q,"password":%q}`, email, password)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/auth/sign-in/email", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			t.Errorf("close sign-in body: %v", err)
+		}
+	}()
+	payload, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("sign-in %d %s", res.StatusCode, payload)
+	}
+	if len(res.Cookies()) == 0 {
+		t.Fatal("missing cookie")
+	}
+	probe, err := http.NewRequest(http.MethodGet, srv.URL+"/api/auth/get-session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.AddCookie(res.Cookies()[0])
+	return probe.Header.Get("Cookie")
+}
+
+func dial(t *testing.T, srv *httptest.Server, cookie string, pong bool) *wsClient {
+	t.Helper()
+	header := http.Header{}
+	if cookie != "" {
+		header.Set("Cookie", cookie)
+	}
+	// On success Dial sets Body to nil and keeps the hijacked body as the socket.
+	conn, resp, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/ws", &websocket.DialOptions{HTTPHeader: header})
+	if resp != nil && resp.Body != nil {
+		defer func() { _ = resp.Body.Close() }()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	client := &wsClient{conn: conn, frames: make(chan []byte, 32), errs: make(chan error, 1)}
+	go func() {
+		for {
+			_, data, err := conn.Read(context.Background())
+			if err != nil {
+				client.errs <- err
+				return
+			}
+			if pong && strings.Contains(string(data), `"t":"ping"`) {
+				_ = conn.Write(context.Background(), websocket.MessageText, []byte(`{"t":"pong"}`))
+				continue
+			}
+			client.frames <- data
+		}
+	}()
+	return client
+}
+
+func emit(t *testing.T, conn *websocket.Conn, ack int, event, data string) {
+	t.Helper()
+	frame := fmt.Sprintf(`{"t":"emit","event":%q,"data":%s,"ack":%d}`, event, data, ack)
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(frame)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readEvent(t *testing.T, client *wsClient, name string) []byte {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		frame, ok := readUntil(t, client, deadline)
+		if !ok {
+			t.Fatalf("timed out waiting for %s", name)
+		}
+		var head struct {
+			T     string `json:"t"`
+			Event string `json:"event"`
+		}
+		if err := json.Unmarshal(frame, &head); err != nil {
+			t.Fatal(err)
+		}
+		if head.T == name || head.Event == name {
+			return frame
+		}
+	}
+	t.Fatalf("missing %s", name)
+	return nil
+}
+
+func readUntil(t *testing.T, client *wsClient, deadline time.Time) ([]byte, bool) {
+	t.Helper()
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case frame := <-client.frames:
+		return frame, true
+	case err := <-client.errs:
+		t.Fatalf("socket closed: %v", err)
+	case <-timer.C:
+	}
+	return nil, false
+}
+
+func closeCode(t *testing.T, client *wsClient) websocket.StatusCode {
+	t.Helper()
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-client.frames:
+		case err := <-client.errs:
+			status := websocket.CloseStatus(err)
+			if status == -1 {
+				t.Fatalf("not a close: %v", err)
+			}
+			return status
+		case <-timer.C:
+			t.Fatal("close timed out")
+		}
+	}
+}
+
+func userID(t *testing.T, pool *pgxpool.Pool, email string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), "SELECT id FROM users WHERE email = $1", email).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}

@@ -19,7 +19,7 @@ import (
 )
 
 // Run loads configuration, migrates, bootstraps the administrator and serves until SIGINT or SIGTERM.
-// A second signal exits 1. The WhatsApp engine, jobs and sockets are not started in this milestone.
+// A second signal exits 1. Realtime sockets close with 1001 before the process returns.
 func Run() error {
 	cfg, err := config.Load()
 	if err != nil {

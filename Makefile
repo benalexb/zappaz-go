@@ -27,9 +27,11 @@ test:
 
 # web/ arrives in M3. Until then these targets succeed so make check can run.
 # One recipe line: exit 0 in a separate line would not stop Make.
+# One test at a time. Chrome 158's headless virtual time drops clicks when many
+# browser tests run together; the same files pass when they run alone.
 test-web:
 	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping frontend tests until M3"; exit 0; fi; \
-	cd web && bun test ./test
+	cd web && bun test --max-concurrency 1 ./test
 
 lint:
 	golangci-lint run

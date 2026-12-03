@@ -13,6 +13,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -53,14 +54,10 @@ type WASession struct {
 }
 
 // RealtimeOrigin ties a socket to the user that opened it.
-type RealtimeOrigin struct {
-	SocketID string
-	UserID   string
-}
+type RealtimeOrigin = events.RealtimeOrigin
 
 type principalKey struct{}
 type sessionKey struct{}
-type realtimeKey struct{}
 
 // PrincipalFrom returns the caller stored by Authenticate or RequireSessionAuth.
 func PrincipalFrom(ctx context.Context) *Principal {
@@ -76,8 +73,7 @@ func SessionFrom(ctx context.Context) *WASession {
 
 // RealtimeFrom returns the socket origin when the request named one.
 func RealtimeFrom(ctx context.Context) (RealtimeOrigin, bool) {
-	origin, ok := ctx.Value(realtimeKey{}).(RealtimeOrigin)
-	return origin, ok
+	return events.OriginFrom(ctx)
 }
 
 // Auth is the session, API key and admin service.

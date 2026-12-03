@@ -57,3 +57,19 @@ The plan says a full body-read semaphore waits 15 seconds and then returns 429. 
 ## 2026-12-02 — session removal before the engine exists (§9.4, §14.10)
 
 `sessions.Remove` deletes the `wa_sessions` row. Dependent rows cascade. whatsmeow device logout waits for the engine in M4. M2 has no client to disconnect.
+
+## 2026-12-02 — realtime ping and refresh tickers (§11)
+
+The socket runs two tickers. Both default to 15 seconds. One sends pings. The other re-authenticates and re-checks subscriptions. A single ticker cannot make the ping timeout test fast without also revoking the session on every ping. Production intervals stay 15 seconds.
+
+## 2026-12-02 — chat loader and engine are unset until later milestones (§10, §11)
+
+`ChatLoader` and `Engine` are interfaces on the hub. M3 passes nil. A nil loader emits an empty chat snapshot. A nil engine reports the session disconnected and acks presence and sync with `{ok:false}`. The chat store arrives in M6 and the WhatsApp engine in M4. Callers pass them in then.
+
+## 2026-12-02 — frontend test packages put back (§24.2)
+
+`bun test` imports `sharp` from `web/test/frontend/pwa.test.ts` and `pg` from `web/test/chat/schema.test.ts`. Both files are in the §24.8 set. `sharp` 0.35.5 and `pg` ^8.23.0 are devDependencies again. `schema.test.ts` still skips unless `CHAT_TEST_DATABASE_URL` is set. The installed Bun is 1.4.2 and `packageManager` stays `bun@1.4.3`; `bun install` accepted the lock.
+
+## 2026-12-02 — frontend tests run one at a time
+
+`bun test` defaults to 20 concurrent tests. On Chrome 158, headless virtual time then drops clicks in `events-modal-browser` and `frontend-delete-browser`. Each file passes when run alone, and the same events-modal failure shows up in zappaz-lite under load. `make test-web` passes `--max-concurrency 1`. The assertions are unchanged.
