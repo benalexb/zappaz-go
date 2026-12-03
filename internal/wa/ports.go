@@ -80,7 +80,7 @@ type SyncState struct {
 	Progress json.RawMessage
 }
 
-// Forwarder receives connection.update. It must not block. Until webhooks exist it only logs.
+// Forwarder receives webhook events. It must not block. Until webhooks exist it only logs.
 type Forwarder interface {
 	Forward(sessionID, event string, payload any)
 }
@@ -124,6 +124,7 @@ type Client interface {
 	SendPresence(ctx context.Context, available bool) error
 	SubscribePresence(ctx context.Context, jid string) error
 	SetAutoReconnect(on bool)
+	RejectCall(ctx context.Context, from, callID string) error
 }
 
 // Opener builds a client for a session. deviceJID empty means a fresh unpaired device.

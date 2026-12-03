@@ -46,6 +46,7 @@ type Runtime struct {
 	notify       chan struct{}
 	pending      sync.WaitGroup
 	history      *historySync
+	calls        map[string]callOffer
 	parent       context.Context
 	bg           context.Context
 	cancel       context.CancelFunc

@@ -227,13 +227,15 @@ func waitQR(t *testing.T, eng *Engine) {
 }
 
 type fakeClient struct {
-	mu        sync.Mutex
-	handler   func(any) bool
-	paired    bool
-	qr        chan QRItem
-	gone      bool
-	reconnect bool
-	user      string
+	mu           sync.Mutex
+	handler      func(any) bool
+	paired       bool
+	qr           chan QRItem
+	gone         bool
+	reconnect    bool
+	user         string
+	rejectedFrom string
+	rejectedID   string
 }
 
 func newFake(paired bool) *fakeClient {
@@ -284,6 +286,13 @@ func (f *fakeClient) SubscribePresence(context.Context, string) error {
 	return nil
 }
 func (f *fakeClient) SetAutoReconnect(on bool) { f.reconnect = on }
+func (f *fakeClient) RejectCall(_ context.Context, from, callID string) error {
+	f.mu.Lock()
+	f.rejectedFrom = from
+	f.rejectedID = callID
+	f.mu.Unlock()
+	return nil
+}
 
 type fakeOpener struct{ cli Client }
 

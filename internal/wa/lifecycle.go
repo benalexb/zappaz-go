@@ -75,6 +75,20 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 		return rt.onPin(ctx, evt)
 	case *events.MarkChatAsRead:
 		return rt.onMarkRead(ctx, evt)
+	case *events.CallOffer:
+		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: "offer", video: callVideo(evt.Data), offer: true})
+	case *events.CallOfferNotice:
+		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: "offer", video: evt.Media == "video", group: evt.Type == "group", offer: true})
+	case *events.CallAccept:
+		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: "accept"})
+	case *events.CallReject:
+		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: "reject"})
+	case *events.CallTerminate:
+		status := "terminate"
+		if evt.Reason == "timeout" {
+			status = "timeout"
+		}
+		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: status})
 	case *events.KeepAliveTimeout, *events.KeepAliveRestored, *events.StreamError, *events.OfflineSyncPreview, *events.OfflineSyncCompleted, *events.UndecryptableMessage:
 		slog.Debug("whatsapp event", "sessionId", rt.id, "type", eventType(evt))
 	default:

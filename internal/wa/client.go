@@ -203,6 +203,14 @@ func (m *meowClient) SubscribePresence(ctx context.Context, raw string) error {
 
 func (m *meowClient) SetAutoReconnect(on bool) { m.cli.EnableAutoReconnect = on }
 
+func (m *meowClient) RejectCall(ctx context.Context, from, callID string) error {
+	jid, err := types.ParseJID(from)
+	if err != nil {
+		return err
+	}
+	return m.cli.RejectCall(ctx, jid, callID)
+}
+
 type sqlDevices struct{ container *sqlstore.Container }
 
 func (s *sqlDevices) IDs(ctx context.Context) ([]string, error) {
