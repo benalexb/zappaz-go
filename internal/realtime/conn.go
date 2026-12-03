@@ -98,12 +98,14 @@ func (c *conn) start() {
 
 func (c *conn) shutdown(code websocket.StatusCode, reason string) {
 	c.stop.Do(func() {
+		// Close while the read context is still live. Canceling first makes Read
+		// drop the TCP connection, and the peer then sees EOF instead of this code.
+		_ = c.ws.Close(code, reason)
 		c.cancel()
 		if c.releaseConn != nil {
 			c.releaseConn()
 		}
 		c.hub.forget(c)
-		_ = c.ws.Close(code, reason)
 	})
 }
 
