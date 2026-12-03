@@ -69,3 +69,68 @@ func TestListConversationsRoute(t *testing.T) {
 		t.Fatalf("bad kind %d %s", badKind.Code, badKind.Body)
 	}
 }
+
+func TestChatWriteRoutes(t *testing.T) {
+	pool := testdb.New(t)
+	cfg := sessionTestConfig()
+	srv := New(cfg, pool, WithChat(chat.New(pool)))
+	t.Cleanup(srv.Close)
+	insertAccount(t, pool, "write@example.com", "password1", "USER")
+	cookie := sessionSignIn(t, srv, "write@example.com")
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: accountID(t, pool, "write@example.com")})
+	base := "/api/v1/session/" + session.ID
+
+	created := sessionCall(t, srv, http.MethodPost, base+"/conversations", `{"phoneNumber":"+55 (11) 98888-0001"}`, cookie, "")
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), `"jid":"5511988880001@s.whatsapp.net"`) {
+		t.Fatalf("create %d %s", created.Code, created.Body)
+	}
+	again := sessionCall(t, srv, http.MethodPost, base+"/conversations", `{"phoneNumber":"5511988880001"}`, cookie, "")
+	if again.Code != http.StatusOK || !strings.Contains(again.Body.String(), `"jid":"5511988880001@s.whatsapp.net"`) {
+		t.Fatalf("again %d %s", again.Code, again.Body)
+	}
+	id := conversationIDFrom(t, created.Body.String())
+	removed := sessionCall(t, srv, http.MethodDelete, base+"/conversations/"+id, "", cookie, "")
+	if removed.Code != http.StatusOK || !strings.Contains(removed.Body.String(), `"mediaCleanup"`) {
+		t.Fatalf("delete %d %s", removed.Code, removed.Body)
+	}
+
+	label := sessionCall(t, srv, http.MethodPost, base+"/conversation-labels", `{"name":"vip","description":"","color":"#112233"}`, cookie, "")
+	if label.Code != http.StatusCreated || !strings.Contains(label.Body.String(), `"name":"vip"`) {
+		t.Fatalf("label %d %s", label.Code, label.Body)
+	}
+	dup := sessionCall(t, srv, http.MethodPost, base+"/conversation-labels", `{"name":"vip","description":"","color":"#112233"}`, cookie, "")
+	if dup.Code != http.StatusConflict || !strings.Contains(dup.Body.String(), "A resource with the same unique fields already exists") {
+		t.Fatalf("dup %d %s", dup.Code, dup.Body)
+	}
+	quick := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Oi","command":"Oi","message":"olá"}`, cookie, "")
+	if quick.Code != http.StatusCreated || !strings.Contains(quick.Body.String(), `"command":"oi"`) {
+		t.Fatalf("quick %d %s", quick.Code, quick.Body)
+	}
+	quickDup := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Outro","command":"oi","message":"x"}`, cookie, "")
+	if quickDup.Code != http.StatusConflict || !strings.Contains(quickDup.Body.String(), "Já existe uma mensagem rápida com este comando nesta sessão.") { //nolint:misspell // pt-BR product copy
+		t.Fatalf("quick dup %d %s", quickDup.Code, quickDup.Body)
+	}
+	text := sessionCall(t, srv, http.MethodGet, base+"/conversations/"+id+"/messages/text", "", cookie, "")
+	if text.Code != http.StatusBadRequest || !strings.Contains(text.Body.String(), "Invalid UUID") {
+		t.Fatalf("text %d %s", text.Code, text.Body)
+	}
+	post := sessionCall(t, srv, http.MethodPost, base+"/conversations/"+id+"/messages/01900000-0000-7000-8000-000000000001", `{}`, cookie, "")
+	if post.Code != http.StatusNotFound || !strings.Contains(post.Body.String(), "Route not found") {
+		t.Fatalf("post %d %s", post.Code, post.Body)
+	}
+}
+
+func conversationIDFrom(t *testing.T, body string) string {
+	t.Helper()
+	const key = `"id":"`
+	at := strings.Index(body, key)
+	if at < 0 {
+		t.Fatal(body)
+	}
+	rest := body[at+len(key):]
+	end := strings.Index(rest, `"`)
+	if end < 0 {
+		t.Fatal(body)
+	}
+	return rest[:end]
+}

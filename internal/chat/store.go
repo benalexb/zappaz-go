@@ -17,11 +17,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"golang.org/x/sync/singleflight"
 )
 
 // Store writes chat rows. Every write holds the session advisory lock and
 // publishes only after the transaction commits.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool    *pgxpool.Pool
+	avatars singleflight.Group
+}
 
 // New returns a store for the application pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }

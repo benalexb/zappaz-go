@@ -30,6 +30,7 @@ type serverOptions struct {
 	chat      *chat.Store
 	realtime  realtime.Engine
 	connected func(string) bool
+	pictures  chat.AvatarPictures
 }
 
 // WithSessions registers the session routes and the user-removal cleanup.
@@ -45,6 +46,11 @@ func WithChat(store *chat.Store) Option {
 // WithRealtime connects chat.session.state and presence to the engine.
 func WithRealtime(engine realtime.Engine) Option {
 	return func(o *serverOptions) { o.realtime = engine }
+}
+
+// WithPictures refreshes contact avatars through the open WhatsApp session.
+func WithPictures(pictures chat.AvatarPictures) Option {
+	return func(o *serverOptions) { o.pictures = pictures }
 }
 
 // WithConnected reports whether a session socket is open.
@@ -91,7 +97,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		mountSessions(r, accounts, lim, opt.sessions)
 	}
 	if opt.chat != nil {
-		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret)
+		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)
+		mountLabels(r, accounts, lim, opt.chat)
+		mountQuick(r, accounts, lim, opt.chat)
+		mountAvatar(r, accounts, lim, opt.chat, opt.pictures)
 	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {

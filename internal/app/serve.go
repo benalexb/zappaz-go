@@ -66,6 +66,7 @@ func Run() error {
 		httpapi.WithChat(chat.New(pool)),
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
 		httpapi.WithConnected(engine.IsConnected),
+		httpapi.WithPictures(pictureAdapter{engine: engine}),
 	)
 	defer api.Close()
 	srv := &http.Server{
@@ -123,4 +124,12 @@ func (a runtimeAdapter) SubscribePresence(ctx context.Context, sessionID, conver
 func (a runtimeAdapter) AckSyncError(_ context.Context, sessionID, errorID string) error {
 	a.engine.AcknowledgeHistorySyncError(sessionID, errorID)
 	return nil
+}
+
+type pictureAdapter struct{ engine *wa.Engine }
+
+func (a pictureAdapter) Connected(sessionID string) bool { return a.engine.IsConnected(sessionID) }
+
+func (a pictureAdapter) Picture(ctx context.Context, sessionID, jid string) (*string, error) {
+	return a.engine.ContactPicture(ctx, sessionID, jid)
 }

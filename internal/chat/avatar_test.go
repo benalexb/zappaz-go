@@ -1,0 +1,95 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+)
+
+func TestRefreshAvatar(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	contactID := "01900000-0000-7000-8000-000000000050"
+	conversationID := "01900000-0000-7000-8000-000000000051"
+	phone := "5511999990050"
+	checked := time.Now().UTC().Add(-2 * time.Hour)
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_contacts (id, session_id, jid, phone_number, avatar_checked_at)
+		VALUES ($1, $2, $3, $4, $5)`, contactID, sessionID, phone+"@s.whatsapp.net", phone, checked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversations (id, session_id, contact_id, jid, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, now(), now())`, conversationID, sessionID, contactID, phone+"@s.whatsapp.net"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, &avatarFake{}); !isNotFound(err, "Contato com conversa não encontrado") {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_messages (id, session_id, conversation_id, message_id, order_at, raw_content)
+		VALUES ($1, $2, $3, 'wa', now(), '{}'::jsonb)`, "01900000-0000-7000-8000-000000000052", sessionID, conversationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, nil); !isStatus(err, 409, "Session is disconnected") {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = false WHERE id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, &avatarFake{}); !isStatus(err, 409, "Session is disabled") {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true WHERE id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	fake := &avatarFake{url: "https://cdn.example/a.jpg"}
+	dto, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake)
+	if err != nil || dto.AvatarURL == nil || *dto.AvatarURL != fake.url || fake.jid != phone+"@s.whatsapp.net" {
+		t.Fatalf("%+v %v %s", dto, err, fake.jid)
+	}
+	fake.calls = 0
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_contacts SET avatar_checked_at = $2 WHERE id = $1`, contactID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake)
+	if err != nil || fake.calls != 0 || cached.AvatarURL == nil {
+		t.Fatalf("%+v calls %d %v", cached, fake.calls, err)
+	}
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, "nope", fake); !isInvalidID(err) {
+		t.Fatal(err)
+	}
+	fake.fail = errors.New("whatsapp down")
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_contacts SET avatar_checked_at = $2 WHERE id = $1`, contactID, checked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake); !isStatus(err, 503, "Não foi possível atualizar a foto de perfil") {
+		t.Fatal(err)
+	}
+}
+
+type avatarFake struct {
+	url   string
+	jid   string
+	calls int
+	fail  error
+}
+
+func (f *avatarFake) Connected(string) bool { return true }
+
+func (f *avatarFake) Picture(_ context.Context, _, jid string) (*string, error) {
+	f.calls++
+	f.jid = jid
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	url := f.url
+	return &url, nil
+}
+
+func isStatus(err error, status int, message string) bool {
+	var app *apperr.Error
+	return errors.As(err, &app) && app.Status == status && app.Message == message
+}
