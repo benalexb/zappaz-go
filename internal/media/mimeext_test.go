@@ -12,7 +12,7 @@ func TestTypeForExtension(t *testing.T) {
 		{name: "dir/a.PNG", want: "image/png"},
 		{name: `dir\a.pdf`, want: "application/pdf"},
 		{name: "a.b.pdf", want: "application/pdf"},
-		{name: "voice.ogg", want: "audio/ogg"},
+		{name: "voice.ogg", want: "application/ogg"},
 		{name: "song.mp3", want: "audio/mpeg"},
 		{name: "clip.mp4", want: "video/mp4"},
 		{name: "still.webp", want: "image/webp"},

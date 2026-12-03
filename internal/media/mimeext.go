@@ -6,7 +6,8 @@ import (
 )
 
 // extensionMIME is the fallback when sniffing returns application/octet-stream.
-// It is fixed so the answer does not follow the host MIME database.
+// Values are the primary types from mimetype v1.4.16, not the host MIME database.
+// .opus is absent there; audio/opus is the IANA type.
 var extensionMIME = map[string]string{
 	"jpg":  "image/jpeg",
 	"jpeg": "image/jpeg",
@@ -18,12 +19,12 @@ var extensionMIME = map[string]string{
 	"3gp":  "video/3gpp",
 	"mov":  "video/quicktime",
 	"webm": "video/webm",
-	"mkv":  "video/x-matroska",
+	"mkv":  "video/matroska",
 	"mp3":  "audio/mpeg",
-	"ogg":  "audio/ogg",
+	"ogg":  "application/ogg",
 	"oga":  "audio/ogg",
 	"opus": "audio/opus",
-	"m4a":  "audio/mp4",
+	"m4a":  "audio/x-m4a",
 	"aac":  "audio/aac",
 	"wav":  "audio/wav",
 	"amr":  "audio/amr",
@@ -31,7 +32,7 @@ var extensionMIME = map[string]string{
 	"txt":  "text/plain",
 	"csv":  "text/csv",
 	"json": "application/json",
-	"xml":  "application/xml",
+	"xml":  "text/xml",
 	"html": "text/html",
 	"zip":  "application/zip",
 	"rar":  "application/vnd.rar",
@@ -45,7 +46,7 @@ var extensionMIME = map[string]string{
 	"odt":  "application/vnd.oasis.opendocument.text",
 	"ods":  "application/vnd.oasis.opendocument.spreadsheet",
 	"odp":  "application/vnd.oasis.opendocument.presentation",
-	"rtf":  "application/rtf",
+	"rtf":  "text/rtf",
 	"apk":  "application/vnd.android.package-archive",
 	"vcf":  "text/vcard",
 }

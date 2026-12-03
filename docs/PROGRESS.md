@@ -4,7 +4,7 @@ Updated: 2026-12-03
 
 ## Milestone
 
-M6 code is done. `make check` on `8165aea`: generate clean, lint 0 issues, `go test -race ./...` green. Frontend 381 pass, 8 skip, 1 fail (`frontend-delete-browser`, "Batch success kept selection"). That file passed alone. The test stays as written. The manual chat UI pass is still human.
+M7 helpers are in. Edit, delete, signature, quote, vCard, Baileys names, media build, voice encode, and the SSRF client are committed. `Conn.Send` and the send routes are not. `make check` has not been re-run for M7. The M6 manual chat UI pass is still human.
 
 ## Done
 
@@ -55,7 +55,8 @@ M6 code is done. `make check` on `8165aea`: generate clean, lint 0 issues, `go t
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
 - M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
 - M6 code is done: cursors, DTOs, conversation and message reads, media, labels, quick messages, create/read/delete, avatar refresh, library, saved contacts, the API message query, and §26.4 layers 1 and 2. Go compares `internal/chat/testdata/contracts` and `internal/realtime/testdata/contracts`. `web/test/contracts/contracts.test.ts` parses each file. `go test ./internal/chat ./internal/realtime -update` rewrites them. Layer 3 HTTP captures stay with OpenAPI in M11. Writes publish after commit: create, read, read-state, delete, labels, quick messages, avatar, and saved-contact save/update/unsave. Reads do not publish. Sending stays in §15. `messageOnCall` still waits on §15. The dev database picks up the list index from `00002` on the next process start. Manual: list, scroll, search, unread, labels, quick messages, contacts, and two live tabs. Do not restart the running `make dev` for this.
-- Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
+- M7 still open: `Conn.Send`, API and chat send/edit/delete routes, `messageOnCall` through that send, link preview on the message, and `SetMediaHTTPClient`. `Geocode` returns the error; the location sender logs `Error fetching location from address`. The `app.New` loopback test waits until the app owns the client. `New(Options{})` and `MediaHTTPClient()` already refuse `127.0.0.1`.
+- Profile-picture refresh on connect is M10.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 - `docker/Dockerfile` is M11.
 
