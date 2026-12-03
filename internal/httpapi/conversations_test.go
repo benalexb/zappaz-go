@@ -43,4 +43,21 @@ func TestListConversationsRoute(t *testing.T) {
 	if both.Code != http.StatusBadRequest || !strings.Contains(both.Body.String(), "before and after are mutually exclusive") {
 		t.Fatalf("both %d %s", both.Code, both.Body)
 	}
+
+	missingOne := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/01900000-0000-7000-8000-000000000099", "", cookie, "")
+	if missingOne.Code != http.StatusNotFound || !strings.Contains(missingOne.Body.String(), "Conversation not found") {
+		t.Fatalf("missing one %d %s", missingOne.Code, missingOne.Body)
+	}
+	badOne := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/nope", "", cookie, "")
+	if badOne.Code != http.StatusBadRequest || !strings.Contains(badOne.Body.String(), "Invalid UUID") {
+		t.Fatalf("bad one %d %s", badOne.Code, badOne.Body)
+	}
+	missingMessage := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/01900000-0000-7000-8000-000000000099/messages/01900000-0000-7000-8000-000000000098", "", cookie, "")
+	if missingMessage.Code != http.StatusNotFound || !strings.Contains(missingMessage.Body.String(), "Message not found") {
+		t.Fatalf("missing message %d %s", missingMessage.Code, missingMessage.Body)
+	}
+	badMessage := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+session.ID+"/conversations/nope/messages/also", "", cookie, "")
+	if badMessage.Code != http.StatusBadRequest || !strings.Contains(badMessage.Body.String(), `"path":"conversationId"`) || !strings.Contains(badMessage.Body.String(), `"path":"messageRecordId"`) {
+		t.Fatalf("bad message %d %s", badMessage.Code, badMessage.Body)
+	}
 }

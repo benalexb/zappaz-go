@@ -11,7 +11,9 @@ import (
 func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, secret string) {
 	h := conversationAPI{chat: store, secret: secret}
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations", h.list)
+	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}", h.one)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages", h.messages)
+	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}", h.message)
 }
 
 type conversationAPI struct {
@@ -38,6 +40,24 @@ func (h conversationAPI) list(w http.ResponseWriter, r *http.Request) {
 		"data":   body.Data,
 		"page":   map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
 	})
+}
+
+func (h conversationAPI) one(w http.ResponseWriter, r *http.Request) {
+	body, err := h.chat.GetConversation(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "conversationId"))
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": body})
+}
+
+func (h conversationAPI) message(w http.ResponseWriter, r *http.Request) {
+	body, err := h.chat.GetMessage(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "conversationId"), chi.URLParam(r, "messageRecordId"))
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": body})
 }
 
 func (h conversationAPI) messages(w http.ResponseWriter, r *http.Request) {

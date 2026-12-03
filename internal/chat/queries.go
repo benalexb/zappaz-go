@@ -54,6 +54,8 @@ func conversationListSQL(sessionID string, query ConversationQuery, cursorID str
 	return sql, args.values
 }
 
+const conversationColumns = `id, session_id, contact_id, jid, is_group, last_message_id, last_activity_at, unread_count, last_read_message_id, last_read_order_at, revision, created_at, updated_at`
+
 const messageColumns = `id, session_id, conversation_id, message_id, from_me, sender_jid, sender_name, type, text, has_link, sent_at, order_at, revision, edited_at, deleted_at, client_request_id, status, content, raw_content, created_at, updated_at`
 
 func messageListSQL(sessionID, conversationID string, limit int, cursorID string, cursorAt *time.Time, forward bool) (string, []any) {
