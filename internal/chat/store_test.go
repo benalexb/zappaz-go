@@ -1,0 +1,523 @@
+package chat
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
+	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	phoneJID = "5511888000001@s.whatsapp.net"
+	lidJID   = "1001@lid"
+)
+
+func TestStoreMessageMergesPhoneAndLID(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	changes := collect(t, sessionID)
+	first, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", "")
+	if err != nil || first == nil {
+		t.Fatal(err, first)
+	}
+	secondEnv := textEnv(lidJID, "m2", "lá", false, 1700000001, "")
+	secondEnv.RemoteJIDAlt = phoneJID
+	second, err := store.StoreMessage(t.Context(), sessionID, secondEnv, events.SourceLive, "", "")
+	if err != nil || second == nil {
+		t.Fatal(err, second)
+	}
+	if first.ConversationID != second.ConversationID {
+		t.Fatalf("conversations %s %s", first.ConversationID, second.ConversationID)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_contacts WHERE session_id = $1`, sessionID) != 1 {
+		t.Fatal("expected one contact")
+	}
+	var phone, lid, push, jid string
+	if err := pool.QueryRow(t.Context(), `SELECT jid, phone_number, lid, push_name FROM wa_contacts WHERE session_id = $1`, sessionID).Scan(&jid, &phone, &lid, &push); err != nil {
+		t.Fatal(err)
+	}
+	if jid != phoneJID || phone != "5511888000001" || lid != lidJID || push != "Ada" {
+		t.Fatalf("contact %s %s %s %s", jid, phone, lid, push)
+	}
+	if count(t, pool, `SELECT unread_count FROM wa_conversations WHERE id = $1`, first.ConversationID) != 2 {
+		t.Fatal("unread")
+	}
+	if len(changes()) != 2 {
+		t.Fatalf("publishes %d", len(changes()))
+	}
+}
+
+func TestStoreMessageRefusesTwoConversations(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	phoneID := seedContact(t, pool, sessionID, phoneJID, "5511888000001", "", time.Unix(100, 0))
+	lidID := seedContact(t, pool, sessionID, lidJID, "", lidJID, time.Unix(200, 0))
+	seedConversation(t, pool, sessionID, phoneID, phoneJID)
+	seedConversation(t, pool, sessionID, lidID, lidJID)
+	env := textEnv(phoneJID, "m1", "oi", false, 1700000000, "")
+	env.RemoteJIDAlt = lidJID
+	_, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", "")
+	var appErr *apperr.Error
+	if !IsIdentityConflict(err) || !errors.As(err, &appErr) || appErr.Status != 409 {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_contacts WHERE session_id = $1`, sessionID) != 2 {
+		t.Fatal("contacts changed")
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1`, sessionID) != 0 {
+		t.Fatal("message stored")
+	}
+}
+
+func TestContactFieldPrecedence(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	older := time.Unix(100, 0).UTC()
+	newer := time.Unix(200, 0).UTC()
+	_ = insertSavedContact(t, pool, sessionID, phoneJID, "5511888000001", "Local", "a@example.com", older)
+	lidID := insertNamedContact(t, pool, sessionID, lidJID, lidJID, "WhatsApp", "Push", "https://avatar.example/a", newer)
+	moved := seedConversation(t, pool, sessionID, lidID, lidJID)
+	result, err := store.StoreContacts(t.Context(), sessionID, []ContactInput{{ID: phoneJID, LID: lidJID}})
+	if err != nil || result.Processed != 1 || result.Conflicts != 0 {
+		t.Fatal(err, result)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_contacts WHERE session_id = $1`, sessionID) != 1 {
+		t.Fatal("contacts")
+	}
+	var survivor, local, email, name, push, avatar string
+	var saved bool
+	if err := pool.QueryRow(t.Context(), `
+		SELECT id, local_name, email, name, push_name, avatar_url, is_saved FROM wa_contacts WHERE session_id = $1`, sessionID).
+		Scan(&survivor, &local, &email, &name, &push, &avatar, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if survivor != lidID || !saved || local != "Local" || email != "a@example.com" || name != "WhatsApp" || push != "Push" || avatar != "https://avatar.example/a" {
+		t.Fatalf("%s %s %s %s %s %s %v", survivor, local, email, name, push, avatar, saved)
+	}
+	var contactID string
+	if err := pool.QueryRow(t.Context(), `SELECT contact_id FROM wa_conversations WHERE id = $1`, moved).Scan(&contactID); err != nil {
+		t.Fatal(err)
+	}
+	if contactID != lidID {
+		t.Fatalf("conversation moved to %s", contactID)
+	}
+}
+
+func TestStoreMessageDuplicateClientRequestAndUnread(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	env := textEnv(phoneJID, "m1", "veja https://example.com", false, 1700000000, "Ada")
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", "b"); err != nil {
+		t.Fatal(err)
+	}
+	var request string
+	var messageRevision, unread int
+	if err := pool.QueryRow(t.Context(), `
+		SELECT m.client_request_id, m.revision, c.unread_count
+		FROM wa_messages m JOIN wa_conversations c ON c.id = m.conversation_id
+		WHERE m.session_id = $1 AND m.message_id = 'm1'`, sessionID).
+		Scan(&request, &messageRevision, &unread); err != nil {
+		t.Fatal(err)
+	}
+	if request != "b" || messageRevision != 2 || unread != 1 {
+		t.Fatalf("request %s message %d unread %d", request, messageRevision, unread)
+	}
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT revision FROM wa_messages WHERE session_id = $1 AND message_id = 'm1'`, sessionID) != 2 {
+		t.Fatal("revision changed")
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1 AND has_link`, sessionID) != 1 {
+		t.Fatal("link")
+	}
+	if count(t, pool, `SELECT unread_count FROM wa_conversations WHERE session_id = $1`, sessionID) != 1 {
+		t.Fatal("unread changed")
+	}
+}
+
+func TestHistoryDoesNotMarkUnreadAndRespectsDeletion(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "live", "oi", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Unix(1700000100, 0).UTC()
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversation_deletions (conversation_id, session_id, jid, deleted_at, history_before)
+		VALUES ($1,$2,$3,$4,$5)`, uuid.NewString(), sessionID, phoneJID, before, before); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "old", "velha", false, 1700000100, ""), events.SourceHistory, "", "")
+	if err != nil || dropped != nil {
+		t.Fatal(err, dropped)
+	}
+	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "new", "nova", false, 1700000101, ""), events.SourceHistory, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	own, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "mine", "eu", true, 1700000200, ""), events.SourceLive, phoneJID, "")
+	if err != nil || own == nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1 AND message_id = 'old'`, sessionID) != 0 {
+		t.Fatal("old history stored")
+	}
+	var unread int
+	var live bool
+	if err := pool.QueryRow(t.Context(), `
+		SELECT c.unread_count, (m.content->>'liveReceived')::boolean
+		FROM wa_messages m JOIN wa_conversations c ON c.id = m.conversation_id
+		WHERE m.message_id = 'new'`).Scan(&unread, &live); err != nil {
+		t.Fatal(err)
+	}
+	if unread != 1 || live {
+		t.Fatalf("unread %d live %v", unread, live)
+	}
+	if count(t, pool, `SELECT unread_count FROM wa_conversations WHERE session_id = $1`, sessionID) != 1 {
+		t.Fatal("own message counted")
+	}
+}
+
+func TestUpdateEditRevokeReceiptPollAndLiveLocation(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "Hello", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	editType := waE2E.ProtocolMessage_MESSAGE_EDIT
+	edit := textEnv(phoneJID, "edit-1", "", false, 1700000002, "")
+	edit.Info.Message = &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Key:           &waCommon.MessageKey{RemoteJID: proto.String(phoneJID), ID: proto.String("m1"), FromMe: proto.Bool(false)},
+		Type:          &editType,
+		EditedMessage: &waE2E.Message{Conversation: proto.String("Editado")},
+	}}
+	if ref, err := store.StoreMessage(t.Context(), sessionID, edit, events.SourceLive, "", ""); err != nil || ref != nil {
+		t.Fatal(err, ref)
+	}
+	var text string
+	var edited bool
+	if err := pool.QueryRow(t.Context(), `SELECT text, edited_at IS NOT NULL FROM wa_messages WHERE message_id = 'm1'`).Scan(&text, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if text != "Editado" || !edited {
+		t.Fatalf("%s %v", text, edited)
+	}
+	delivered := int32(waWeb.WebMessageInfo_DELIVERY_ACK)
+	pending := int32(waWeb.WebMessageInfo_PENDING)
+	read := int32(waWeb.WebMessageInfo_READ)
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "m1"}, MessageUpdate{Status: &delivered}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "m1"}, MessageUpdate{Status: &pending}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT status FROM wa_messages WHERE message_id = 'm1'`) != int(delivered) {
+		t.Fatal("status went backwards")
+	}
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "m1"}, MessageUpdate{Status: &read}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT status FROM wa_messages WHERE message_id = 'm1'`) != int(read) {
+		t.Fatal("status")
+	}
+	revokeType := waE2E.ProtocolMessage_REVOKE
+	revoke := textEnv(phoneJID, "revoke-1", "", false, 1700000003, "")
+	revoke.Info.Message = &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Key:  &waCommon.MessageKey{RemoteJID: proto.String(phoneJID), ID: proto.String("m1"), FromMe: proto.Bool(false)},
+		Type: &revokeType,
+	}}
+	if _, err := store.StoreMessage(t.Context(), sessionID, revoke, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var deleted bool
+	var raw string
+	err := pool.QueryRow(t.Context(), `SELECT text IS NULL, deleted_at IS NOT NULL, content::text, raw_content::text FROM wa_messages WHERE message_id = 'm1'`).Scan(new(bool), &deleted, new(string), &raw)
+	if err != nil || !deleted || !json.Valid([]byte(raw)) {
+		t.Fatal(err, deleted, raw)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE message_id = 'm1' AND content = '{}'::jsonb`) != 1 {
+		t.Fatal("content")
+	}
+
+	poll := textEnv(phoneJID, "poll", "", false, 1700000004, "")
+	poll.Info.Message = &waE2E.Message{PollCreationMessageV3: &waE2E.PollCreationMessage{
+		Name: proto.String("Pergunta"),
+		Options: []*waE2E.PollCreationMessage_Option{
+			{OptionName: proto.String("Sim")},
+		},
+	}}
+	if _, err := store.StoreMessage(t.Context(), sessionID, poll, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	hash := hashOption("Sim")
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "poll"}, MessageUpdate{PollUpdates: []*waWeb.PollUpdate{{
+		PollUpdateMessageKey: &waCommon.MessageKey{RemoteJID: proto.String(phoneJID), FromMe: proto.Bool(false)},
+		Vote:                 &waE2E.PollVoteMessage{SelectedOptions: [][]byte{hash}},
+		SenderTimestampMS:    proto.Int64(3000),
+	}}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	var votes int
+	if err := pool.QueryRow(t.Context(), `SELECT (content->'poll'->'options'->0->>'votes')::int FROM wa_messages WHERE message_id = 'poll'`).Scan(&votes); err != nil {
+		t.Fatal(err)
+	}
+	if votes != 1 {
+		t.Fatal(votes)
+	}
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "poll"}, MessageUpdate{
+		FinalLiveLocation: &waE2E.LiveLocationMessage{DegreesLatitude: proto.Float64(1), DegreesLongitude: proto.Float64(2)},
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	var kind, liveText string
+	var hasLink bool
+	if err := pool.QueryRow(t.Context(), `SELECT type, text, has_link FROM wa_messages WHERE message_id = 'poll'`).Scan(&kind, &liveText, &hasLink); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "location" || liveText != "Localização em tempo real encerrada" || hasLink {
+		t.Fatalf("%s %s %v", kind, liveText, hasLink)
+	}
+}
+
+func TestReactionsReplaceOnlyNewer(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	react := func(id, emoji string, unix uint64) {
+		t.Helper()
+		env := textEnv(phoneJID, id, "", false, unix, "")
+		env.Info.Message = &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+			Key:  &waCommon.MessageKey{RemoteJID: proto.String(phoneJID), ID: proto.String("m1"), FromMe: proto.Bool(false)},
+			Text: proto.String(emoji),
+		}}
+		if ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", ""); err != nil || ref != nil {
+			t.Fatal(err, ref)
+		}
+	}
+	react("r2", "👍", 1700000002)
+	react("r1", "👎", 1700000001)
+	var emoji, version string
+	if err := pool.QueryRow(t.Context(), `
+		SELECT content->'reactions'->0->>'emoji', content->'reactionVersions'->>$1 FROM wa_messages WHERE message_id = 'm1'`, phoneJID).
+		Scan(&emoji, &version); err != nil {
+		t.Fatal(err)
+	}
+	if emoji != "👍" {
+		t.Fatal(emoji)
+	}
+	react("r3", "❤️", 1700000003)
+	if err := pool.QueryRow(t.Context(), `SELECT content->'reactions'->0->>'emoji' FROM wa_messages WHERE message_id = 'm1'`).Scan(&emoji); err != nil {
+		t.Fatal(err)
+	}
+	if emoji != "❤️" {
+		t.Fatal(emoji)
+	}
+	react("r4", "", 1700000004)
+	if count(t, pool, `SELECT jsonb_array_length(content->'reactions') FROM wa_messages WHERE message_id = 'm1'`) != 0 {
+		t.Fatal("reaction remained")
+	}
+}
+
+func TestDeleteChatMessages(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	linked := textEnv(lidJID, "m2", "tchau", false, 1700000001, "")
+	linked.RemoteJIDAlt = phoneJID
+	if _, err := store.StoreMessage(t.Context(), sessionID, linked, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteChatMessages(t.Context(), sessionID, lidJID); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1 AND deleted_at IS NULL`, sessionID) != 0 {
+		t.Fatal("messages survived a clear addressed by the LID")
+	}
+	if count(t, pool, `SELECT unread_count FROM wa_conversations WHERE session_id = $1`, sessionID) != 0 {
+		t.Fatal("unread")
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1 AND raw_content = '{}'::jsonb AND content = '{}'::jsonb AND text IS NULL`, sessionID) != 2 {
+		t.Fatal("tombstone")
+	}
+}
+
+func TestStoreMessageSkipsIgnoredStatusAndGroupUnread(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	ignored := textEnv(phoneJID, "psa", "", false, 1700000000, "")
+	stub := waWeb.WebMessageInfo_CHAT_PSA
+	ignored.Info.MessageStubType = &stub
+	ignored.Info.Message = nil
+	if ref, err := store.StoreMessage(t.Context(), sessionID, ignored, events.SourceLive, "", ""); err != nil || ref != nil {
+		t.Fatal(err, ref)
+	}
+	if ref, err := store.StoreMessage(t.Context(), sessionID, textEnv("status@broadcast", "st", "x", false, 1700000000, ""), events.SourceLive, "", ""); err != nil || ref != nil {
+		t.Fatal(err, ref)
+	}
+	group, err := store.StoreMessage(t.Context(), sessionID, textEnv("group@g.us", "g1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", "")
+	if err != nil || group == nil {
+		t.Fatal(err, group)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1`, sessionID) != 1 {
+		t.Fatal("unexpected rows")
+	}
+	var unread int
+	var isGroup bool
+	if err := pool.QueryRow(t.Context(), `SELECT unread_count, is_group FROM wa_conversations WHERE id = $1`, group.ConversationID).Scan(&unread, &isGroup); err != nil {
+		t.Fatal(err)
+	}
+	if unread != 0 || !isGroup {
+		t.Fatalf("unread %d group %v", unread, isGroup)
+	}
+}
+
+func TestStoreMessageMedia(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	env := textEnv(phoneJID, "img", "", false, 1700000000, "Ada")
+	env.Info.Message = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		Mimetype: proto.String("image/jpeg"), Caption: proto.String("foto"),
+		FileLength: proto.Uint64(5), Width: proto.Uint32(10), Height: proto.Uint32(20),
+	}}
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var kind, mime string
+	var size float64
+	var width, height int
+	var voice bool
+	if err := pool.QueryRow(t.Context(), `
+		SELECT kind, mime_type, size, width, height, voice FROM wa_message_media WHERE session_id = $1`, sessionID).
+		Scan(&kind, &mime, &size, &width, &height, &voice); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "image" || mime != "image/jpeg" || size != 5 || width != 10 || height != 20 || voice {
+		t.Fatalf("%s %s %v %d %d %v", kind, mime, size, width, height, voice)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1 AND text = 'foto' AND has_link = false`, sessionID) != 1 {
+		t.Fatal("caption")
+	}
+}
+
+func TestStoreSummariesHonorDeletionReceipts(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	before := time.Unix(1700000000, 0).UTC()
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversation_deletions (conversation_id, session_id, jid, deleted_at, history_before)
+		VALUES ($1,$2,$3,$4,$5)`, uuid.NewString(), sessionID, phoneJID, before, before); err != nil {
+		t.Fatal(err)
+	}
+	blocked, err := store.StoreChatSummaries(t.Context(), sessionID, []ChatSummary{{ID: phoneJID, Name: "Ada"}})
+	if err != nil || blocked.Processed != 0 {
+		t.Fatal(err, blocked)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_conversations WHERE session_id = $1`, sessionID) != 0 {
+		t.Fatal("summary recreated a deleted chat")
+	}
+	open, err := store.StoreChatSummaries(t.Context(), sessionID, []ChatSummary{{ID: "5511888000002@s.whatsapp.net", Name: "Bia"}})
+	if err != nil || open.Processed != 1 {
+		t.Fatal(err, open)
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_conversations WHERE session_id = $1 AND jid = '5511888000002@s.whatsapp.net'`, sessionID) != 1 {
+		t.Fatal("summary missing")
+	}
+}
+
+func testStore(t *testing.T) (*Store, *pgxpool.Pool, string) {
+	t.Helper()
+	pool := testdb.New(t)
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{})
+	return New(pool), pool, session.ID
+}
+
+func collect(t *testing.T, sessionID string) func() []events.ChatChange {
+	t.Helper()
+	var got []events.ChatChange
+	stop := events.Default().SubscribeChat(func(change events.ChatChange) {
+		if change.SessionID == sessionID {
+			got = append(got, change)
+		}
+	})
+	t.Cleanup(stop)
+	return func() []events.ChatChange { return got }
+}
+
+func textEnv(remote, id, text string, fromMe bool, unix uint64, push string) *normalize.Envelope {
+	env := &normalize.Envelope{Info: &waWeb.WebMessageInfo{
+		Key:              &waCommon.MessageKey{RemoteJID: proto.String(remote), ID: proto.String(id), FromMe: proto.Bool(fromMe)},
+		Message:          &waE2E.Message{Conversation: proto.String(text)},
+		MessageTimestamp: &unix,
+	}}
+	if push != "" {
+		env.Info.PushName = &push
+	}
+	return env
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(t.Context(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func seedContact(t *testing.T, pool *pgxpool.Pool, sessionID, jid, phone, lid string, created time.Time) string {
+	t.Helper()
+	return seedContactRow(t, pool, sessionID, jid, phone, lid, false, "", "", "", "", "", created)
+}
+
+func insertSavedContact(t *testing.T, pool *pgxpool.Pool, sessionID, jid, phone, local, email string, created time.Time) string {
+	t.Helper()
+	return seedContactRow(t, pool, sessionID, jid, phone, "", true, local, "", "", email, "", created)
+}
+
+func insertNamedContact(t *testing.T, pool *pgxpool.Pool, sessionID, jid, lid, name, push, avatar string, created time.Time) string {
+	t.Helper()
+	return seedContactRow(t, pool, sessionID, jid, "", lid, false, "", name, push, "", avatar, created)
+}
+
+func seedContactRow(t *testing.T, pool *pgxpool.Pool, sessionID, jid, phone, lid string, saved bool, local, name, push, email, avatar string, created time.Time) string {
+	t.Helper()
+	id := uuid.NewString()
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_contacts (
+			id, session_id, jid, phone_number, lid, is_saved, local_name, name, push_name, email, avatar_url,
+			revision, created_at, updated_at
+		) VALUES (
+			$1,$2,$3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
+			NULLIF($10, ''), NULLIF($11, ''), 1, $12, $12
+		)`, id, sessionID, jid, phone, lid, saved, local, name, push, email, avatar, created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func seedConversation(t *testing.T, pool *pgxpool.Pool, sessionID, contactID, jid string) string {
+	t.Helper()
+	id := uuid.NewString()
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversations (id, session_id, contact_id, jid, is_group, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,false,$5,$5)`, id, sessionID, contactID, jid, time.Unix(100, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func hashOption(name string) []byte {
+	sum := sha256.Sum256([]byte(name))
+	return sum[:]
+}

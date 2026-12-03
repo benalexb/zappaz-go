@@ -1,10 +1,10 @@
 # Progress
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 ## Milestone
 
-M5 in progress: envelopes normalize into public messages. Pairing happened in the UI. Chat persistence is next.
+M5 in progress: messages normalize and the chat store persists them. History sync and live dispatch are next. Pairing already happened in the UI.
 
 ## Done
 
@@ -13,7 +13,7 @@ M5 in progress: envelopes normalize into public messages. Pairing happened in th
 - M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
 - M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
 - M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
-- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), and `Normalize` for text, media, location, contacts, polls, interactive messages, replies and stubs (§13.4–§13.8, §13.11). The chat store, history sync and dispatch are not in yet. Thumbnails are not extracted yet.
+- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), `Normalize` (§13.4–§13.8, §13.11), `HasWhatsAppLink` (§13.10), and chat-store writes (§14.1–§14.2, §14.4 clear): identity merge, insert, duplicate `clientRequestId`, edit, revoke, reactions, poll votes, receipt status, final live location, unread, history resurrection, contact batches and chat summaries. History sync, live dispatch, thumbnails, golden fixtures, `EnrichContactPhones`, `FindRawMessage` and read-state updates are not in yet.
 
 ## Verified
 
@@ -28,13 +28,14 @@ M5 in progress: envelopes normalize into public messages. Pairing happened in th
 - `lib/jid-creator.ts`, `lib/phone-number-formatter.ts`, `lib/chat-identity.ts` and `test/whatsapp/chat-identity-helpers.test.ts`.
 - `lib/vcard.ts` and `test/whatsapp/vcard.test.ts`, except the cases that go through `normalizeWhatsappMessage`.
 - `lib/whatsapp-event-normalizer.ts`, `lib/whatsapp-interactive.ts` and `lib/whatsapp-poll.ts` for the cases in `internal/wa/normalize/message_test.go`. Thumbnail extraction and the golden fixture generator are not in yet.
+- `shared/whatsapp-format.ts` `hasWhatsAppLink` cases, `lib/chat-store.ts` and `lib/chat-identity.ts` `ensureChatContact` for identity merge, inserts, edits, revokes, reactions, polls, receipt status, unread, history resurrection, clear, contact batches and chat summaries.
 - `modules/sessions/*`, `services/whatsapp.ts` create/update/load/connect/archive/un-archive/remove/logout, `lib/session-deletion.ts`, `modules/send-message-history`.
 - Lifecycle cases from §12.7 and §12.17 with a fake client. No personal WhatsApp number is paired.
 
 ## Pending
 
 - M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
-- M5: messages can be classified. Typing still matches the exact sender JID. Next code is the chat store, then history sync and live dispatch.
+- M5: classified messages now persist. Typing still matches the exact sender JID. Next code is history sync and live dispatch. Thumbnails and the golden generator are still out.
 - Profile-picture refresh on connect is M10. `SetMediaHTTPClient` is M7. Both are skipped on purpose.
 - Manual dashboard pass can run after `zappaz serve` is restarted on a build that includes `GET /api/v1/session`. The process that was already running still has the M3 binary.
 - `docker/Dockerfile` is M11.
@@ -47,4 +48,4 @@ None. Frontend tests stay serial (`bun test --max-concurrency 1`) because Chrome
 
 - Restart `zappaz serve` when you want the new session routes. Log in, confirm one WebSocket per tab, edit the profile, change the password and watch the other tab lose the session (about 15s), create/list/revoke API keys, manage users.
 - Pairing: start a session, scan the QR with a test phone. The server must not log the QR text or the device JID.
-- Do not pair yet if you want M5 written first. The engine starts on `zappaz serve` and will connect enabled sessions. A session that is not paired stays on the QR.
+- The connected session stays idle. Nothing is sent to it. Live messages are not written until dispatch is wired.
