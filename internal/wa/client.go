@@ -218,6 +218,14 @@ func (m *meowClient) Upload(ctx context.Context, plaintext []byte, appInfo whats
 	return m.cli.Upload(ctx, plaintext, appInfo)
 }
 
+func (m *meowClient) DownloadToFile(ctx context.Context, msg whatsmeow.DownloadableMessage, file whatsmeow.File) error {
+	return m.cli.DownloadToFile(ctx, msg, file)
+}
+
+func (m *meowClient) SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error {
+	return m.cli.SendMediaRetryReceipt(ctx, message, mediaKey)
+}
+
 func (m *meowClient) SendMessage(ctx context.Context, to types.JID, message *waE2E.Message) (whatsmeow.SendResponse, error) {
 	return m.cli.SendMessage(ctx, to, message)
 }

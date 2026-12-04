@@ -37,6 +37,8 @@ type mediaError struct {
 }
 
 func (rt *Runtime) onMediaRetry(ctx context.Context, evt *events.MediaRetry) bool {
+	// The downloader is blocked on this id. Deliver before the lookup so a slow read cannot eat the wait.
+	rt.deliverMediaRetry(evt)
 	var env *normalize.Envelope
 	sink := rt.sink()
 	if sink != nil {
