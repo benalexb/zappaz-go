@@ -3929,7 +3929,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 
 **Sessions and WhatsApp connection**
 - [ ] Session CRUD, quotas, public DTO, config edits applied live (§14.10, §19.2). Partial: `TestSessionRoutes` covers create, the quota, and the public DTO. `Reconfigure` is not tested.
-- [ ] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). Partial: `TestLifecycle` covers timeout, remote logout, stream replacement, and a temporary ban. Restart reconnect and local logout are manual.
+- [ ] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). Partial: `TestLifecycle` covers timeout, remote logout, stream replacement, and a temporary ban. `TestOpenRowWithoutClientConnects` opens the socket when the saved status is already `open`. Local logout is manual.
 - [x] Profile picture refresh (on connect and hourly) (§12.15, §22). `TestRefreshProfileOnConnect`, `TestProfilePictureJob`.
 - [ ] Session state and history-sync progress in the UI (§11.7, §12.10). Partial: `TestRealtimeSessionFlow` and history progress are tested. The toast in the browser is manual.
 

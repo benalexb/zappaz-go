@@ -13,10 +13,19 @@ const qrCodeLimit = 6
 
 func (rt *Runtime) beginConnect(ctx context.Context) error {
 	rt.mu.Lock()
-	if rt.stopping || rt.marked || rt.status == "connecting" || rt.status == "open" {
+	// A saved status of open is not a live socket. After a restart the row is still open and client is nil.
+	if rt.stopping || rt.marked || rt.client != nil || rt.dialing {
 		rt.mu.Unlock()
 		return nil
 	}
+	rt.dialing = true
+	rt.mu.Unlock()
+	defer func() {
+		rt.mu.Lock()
+		rt.dialing = false
+		rt.mu.Unlock()
+	}()
+	rt.mu.Lock()
 	if rt.cancel != nil {
 		rt.cancel()
 	}

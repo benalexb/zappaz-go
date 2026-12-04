@@ -176,6 +176,25 @@ func TestLifecycle(t *testing.T) {
 	})
 }
 
+func TestOpenRowWithoutClientConnects(t *testing.T) {
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	err := eng.Load(t.Context(), Row{
+		ID: "s", UserID: "u", Enabled: true, Status: "open", DisplayName: "n",
+		DeviceJID: "device", Config: Config{ClientConnectionName: "ZappaZ"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cli.didOpen() || !cli.hasHandler() {
+		t.Fatal("saved open status did not open a socket")
+	}
+	status, ok := eng.Status("s")
+	if !ok || status != "connecting" {
+		t.Fatalf("status %s", status)
+	}
+}
+
 func testEngine(t *testing.T, cli *fakeClient) (*Engine, *recForward) {
 	t.Helper()
 	fwd := &recForward{}
@@ -232,6 +251,7 @@ type fakeClient struct {
 	mu           sync.Mutex
 	handler      func(any) bool
 	paired       bool
+	opened       bool
 	qr           chan QRItem
 	gone         bool
 	reconnect    bool
@@ -254,7 +274,22 @@ func (f *fakeClient) emit(evt any) bool {
 	return h(evt)
 }
 
-func (f *fakeClient) Connect() error               { return nil }
+func (f *fakeClient) Connect() error {
+	f.mu.Lock()
+	f.opened = true
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeClient) didOpen() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.opened
+}
+func (f *fakeClient) hasHandler() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.handler != nil
+}
 func (f *fakeClient) Disconnect()                  {}
 func (f *fakeClient) Logout(context.Context) error { return nil }
 func (f *fakeClient) Paired() bool                 { return f.paired }

@@ -39,6 +39,7 @@ type Runtime struct {
 	connected    *time.Time
 	disconnected *time.Time
 	client       Client
+	dialing      bool
 	gen          uint64
 	marked       bool
 	stopping     bool
