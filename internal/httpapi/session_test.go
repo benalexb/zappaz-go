@@ -214,6 +214,7 @@ func sessionCall(t *testing.T, srv *Server, method, path, body string, cookie *h
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
+	checkResponseSchema(t, method, path, rec)
 	return rec
 }
 

@@ -46,7 +46,7 @@ func TestMediaContent(t *testing.T) {
 	MountMediaContent(r, accounts, newLimiter(t.Context()), svc)
 
 	insertAccount(t, pool, "media-content@example.com", "password1", "USER")
-	signIn := libraryCall(r, http.MethodPost, "/api/auth/sign-in/email", `{"email":"media-content@example.com","password":"password1"}`, nil)
+	signIn := libraryCall(t, r, http.MethodPost, "/api/auth/sign-in/email", `{"email":"media-content@example.com","password":"password1"}`, nil)
 	if signIn.Code != http.StatusOK {
 		t.Fatalf("sign-in %d %s", signIn.Code, signIn.Body)
 	}
@@ -71,12 +71,12 @@ func TestMediaContent(t *testing.T) {
 	mediaID := insertChatMedia(t, pool, session.ID, conversation.ID, message.ID, &storage, &key)
 	path := mediaContentPath(session.ID, conversation.ID, mediaID)
 
-	anon := mediaContentCall(r, http.MethodGet, path, nil, "")
+	anon := mediaContentCall(t, r, http.MethodGet, path, nil, "")
 	if anon.Code != http.StatusUnauthorized {
 		t.Fatalf("anon %d %s", anon.Code, anon.Body)
 	}
 
-	got := mediaContentCall(r, http.MethodGet, path, cookie, "")
+	got := mediaContentCall(t, r, http.MethodGet, path, cookie, "")
 	length := strconv.Itoa(len(payload))
 	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), payload) || got.Header().Get("Content-Type") != "application/octet-stream" || got.Header().Get("Accept-Ranges") != "bytes" || got.Header().Get("Content-Length") != length {
 		t.Fatalf("get %d len %s type %q ranges %q body %q", got.Code, got.Header().Get("Content-Length"), got.Header().Get("Content-Type"), got.Header().Get("Accept-Ranges"), got.Body.Bytes())
@@ -93,12 +93,12 @@ func TestMediaContent(t *testing.T) {
 	}
 	groupMessage := fixtures.Message(t, pool, session.ID, groupID)
 	groupMedia := insertChatMedia(t, pool, session.ID, groupID, groupMessage.ID, nil, nil)
-	group := mediaContentCall(r, http.MethodGet, mediaContentPath(session.ID, groupID, groupMedia), cookie, "")
+	group := mediaContentCall(t, r, http.MethodGet, mediaContentPath(session.ID, groupID, groupMedia), cookie, "")
 	if group.Code != http.StatusNotFound || !strings.Contains(group.Body.String(), "Media not found") {
 		t.Fatalf("group %d %s", group.Code, group.Body)
 	}
 
-	head := mediaContentCall(r, http.MethodHead, path, cookie, "")
+	head := mediaContentCall(t, r, http.MethodHead, path, cookie, "")
 	if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Length") != length {
 		t.Fatalf("head %d len %q body %q", head.Code, head.Header().Get("Content-Length"), head.Body.Bytes())
 	}
@@ -106,7 +106,7 @@ func TestMediaContent(t *testing.T) {
 		t.Fatalf("head type %q ranges %q", head.Header().Get("Content-Type"), head.Header().Get("Accept-Ranges"))
 	}
 
-	ranged := mediaContentCall(r, http.MethodGet, path, cookie, "bytes=0-0")
+	ranged := mediaContentCall(t, r, http.MethodGet, path, cookie, "bytes=0-0")
 	if ranged.Code != http.StatusPartialContent || !bytes.Equal(ranged.Body.Bytes(), payload[:1]) {
 		t.Fatalf("range %d body %q", ranged.Code, ranged.Body.Bytes())
 	}
@@ -210,7 +210,8 @@ func mediaContentPath(sessionID, conversationID, mediaID string) string {
 	return "/api/v1/session/" + sessionID + "/conversations/" + conversationID + "/media/" + mediaID + "/content"
 }
 
-func mediaContentCall(h http.Handler, method, path string, cookie *http.Cookie, spec string) *httptest.ResponseRecorder {
+func mediaContentCall(t *testing.T, h http.Handler, method, path string, cookie *http.Cookie, spec string) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	if cookie != nil {
 		req.AddCookie(cookie)
@@ -220,5 +221,6 @@ func mediaContentCall(h http.Handler, method, path string, cookie *http.Cookie, 
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	checkResponseSchema(t, method, path, rec)
 	return rec
 }

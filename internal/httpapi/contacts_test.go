@@ -156,6 +156,7 @@ func contactCall(t *testing.T, h http.Handler, method, path, body string, cookie
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	checkResponseSchema(t, method, path, rec)
 	return rec
 }
 

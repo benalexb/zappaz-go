@@ -10,6 +10,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/media"
+	"github.com/benalexb/zappaz-go/internal/openapi"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	sess "github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/waapi"
@@ -21,6 +22,7 @@ import (
 // Server is the HTTP application. Close stops sweeps and realtime sockets.
 type Server struct {
 	handler http.Handler
+	routes  *chi.Mux
 	stop    context.CancelFunc
 	hub     *realtime.Hub
 }
@@ -174,6 +176,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 			waapi.MountMedia(r, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
 		}
 	}
+	mountDocs(r, accounts, cfg)
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {
 			return
@@ -183,7 +186,16 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	r.MethodNotAllowed(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, apperr.New(http.StatusNotFound, apperr.CodeRouteNotFound, "Route not found"))
 	}))
-	return &Server{handler: stripSlash(r), stop: cancel, hub: hub}
+	return &Server{handler: stripSlash(r), routes: r, stop: cancel, hub: hub}
+}
+
+func mountDocs(r chi.Router, accounts *auth.Auth, cfg *config.Config) {
+	h := openapi.NewHandler(cfg)
+	authed := r.With(accounts.Authenticate, accounts.RequireRole("USER", "ADMIN"))
+	authed.Get("/openapi.json", h.OpenAPI)
+	authed.Get("/docs", func(w http.ResponseWriter, r *http.Request) {
+		h.Docs(w, DocsNonce(r.Context()))
+	})
 }
 
 func mountMCP(r chi.Router, cfg *config.Config, accounts *auth.Auth, lim *limiter, backend mcpserver.Backend) {
