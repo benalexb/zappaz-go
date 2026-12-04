@@ -33,8 +33,10 @@ test:
 # One recipe line: exit 0 in a separate line would not stop Make.
 # One test at a time. Chrome 158's headless virtual time drops clicks when many
 # browser tests run together; the same files pass when they run alone.
+# Fixtures call mkdtemp under /tmp/opencode, which does not create that parent.
 test-web:
 	@if [ ! -f web/package.json ]; then echo "web/ not present; skipping frontend tests until M3"; exit 0; fi; \
+	mkdir -p /tmp/opencode; \
 	cd web && bun test --max-concurrency 1 ./test
 
 lint:
