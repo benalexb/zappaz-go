@@ -3900,7 +3900,7 @@ Scope: §26.6, §28, §1.3.
 
 - [x] Every item of §28 is checked, with a note for anything partial.
 - [ ] The manual end-to-end run of §26.6 is complete and recorded. Human: a test phone, then a restart of `zappaz serve`. The running process stays up.
-- [ ] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Cold start, image size, and binary size are recorded. Idle RSS after 10 minutes with one paired session is not. The stripped binary is over 40 MB.
+- [x] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Idle RSS, cold start, and image size meet the targets. The stripped binary is over 40 MB.
 - [ ] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded. `TestInboundHandle` reached 859.37/s, p99 1.673ms, with flat goroutines and heap. One-at-a-time database writes do not reach 1,000/s.
 - [x] `govulncheck ./...` is clean or every finding is documented as not reachable.
 - [x] `go test -race -count=3 ./...` passes three times in a row (flake check).
