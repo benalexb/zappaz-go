@@ -1,8 +1,10 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,6 +13,35 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/logging"
 )
+
+// lockedLog is a log buffer the test can read while a job writes.
+// bytes.Buffer is not safe for that, and the race detector fails the panic test.
+type lockedLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func captureLocked(t *testing.T) *lockedLog {
+	t.Helper()
+	buf := &lockedLog{}
+	prev := slog.Default()
+	handler := logging.Redacting(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return buf
+}
 
 type manualWait struct {
 	d  time.Duration
@@ -112,7 +143,7 @@ func TestSchedulerHourlyAlignment(t *testing.T) {
 }
 
 func TestSchedulerSkipsOverlap(t *testing.T) {
-	buf := logging.Capture(t)
+	buf := captureLocked(t)
 	clock := newManualClock(time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local))
 	s := newTestScheduler(t, clock)
 	release := make(chan struct{})
@@ -158,7 +189,7 @@ func TestSchedulerSkipsOverlap(t *testing.T) {
 }
 
 func TestSchedulerPanicRecovered(t *testing.T) {
-	buf := logging.Capture(t)
+	buf := captureLocked(t)
 	clock := newManualClock(time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local))
 	s := newTestScheduler(t, clock)
 	var runs atomic.Int32
