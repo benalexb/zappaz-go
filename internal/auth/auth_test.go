@@ -704,3 +704,20 @@ func TestCreateAdminRejectsDuplicate(t *testing.T) {
 		t.Fatal(auth.AdminFailure())
 	}
 }
+
+func TestLoadSession(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	a := auth.New(pool, testConfig(false), httpapi.WriteError, ctx)
+	got, found, err := a.LoadSession(context.Background(), session.ID)
+	if err != nil || !found || got.ID != session.ID || got.UserID == nil || *got.UserID != user.ID || !got.Enabled {
+		t.Fatalf("got %+v found %v err %v", got, found, err)
+	}
+	_, found, err = a.LoadSession(context.Background(), "missing")
+	if err != nil || found {
+		t.Fatalf("missing found %v err %v", found, err)
+	}
+}

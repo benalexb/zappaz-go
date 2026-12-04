@@ -8,6 +8,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	sess "github.com/benalexb/zappaz-go/internal/sessions"
@@ -39,7 +40,11 @@ type serverOptions struct {
 	webhooks  webhookService
 	retry     WebhookRetrier
 	actions   WhatsAppActions
+	mcp       mcpserver.Backend
 }
+
+// auth.Auth is the MCP gate. The check stays here because auth cannot import mcpserver.
+var _ mcpserver.Gate = (*auth.Auth)(nil)
 
 // WithSessions registers the session routes and the user-removal cleanup.
 func WithSessions(svc *sess.Service) Option {
@@ -82,6 +87,11 @@ func WithWebhooks(svc webhookService, retry WebhookRetrier) Option {
 // WithActions registers profile, group and privacy routes.
 func WithActions(svc WhatsAppActions) Option {
 	return func(o *serverOptions) { o.actions = svc }
+}
+
+// WithMCP registers POST /mcp. Host and origin run before the rate limit and the preset guard.
+func WithMCP(backend mcpserver.Backend) Option {
+	return func(o *serverOptions) { o.mcp = backend }
 }
 
 // WithMedia registers chat content, API binary and base64, and the size-limit route.
@@ -135,6 +145,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	if opt.actions != nil {
 		MountWhatsAppActions(r, accounts, lim, opt.actions, cfg.MediaMaxBase64Chars, cfg.MediaMaxFileSizeBytes)
 	}
+	if opt.mcp != nil {
+		mountMCP(r, cfg, accounts, lim, opt.mcp)
+	}
 	if opt.chat != nil {
 		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)
 		mountLabels(r, accounts, lim, opt.chat)
@@ -171,6 +184,15 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		WriteError(w, r, apperr.New(http.StatusNotFound, apperr.CodeRouteNotFound, "Route not found"))
 	}))
 	return &Server{handler: stripSlash(r), stop: cancel, hub: hub}
+}
+
+func mountMCP(r chi.Router, cfg *config.Config, accounts *auth.Auth, lim *limiter, backend mcpserver.Backend) {
+	handler := mcpserver.Handler(cfg.MediaRequestBodyBytes, backend)
+	handler = mcpserver.RequireMcpAccess(cfg, accounts)(handler)
+	handler = lim.middleware(handler)
+	handler = mcpserver.CheckOrigin(cfg)(handler)
+	handler = mcpserver.CheckHost(cfg)(handler)
+	r.Handle("/mcp", handler)
 }
 
 func waGuards(accounts *auth.Auth, lim *limiter) func(http.Handler) http.Handler {

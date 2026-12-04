@@ -98,23 +98,26 @@ func Run() error {
 		MaxBytes: cfg.MediaMaxFileSizeBytes,
 		Download: downloadMedia(engine),
 	}
+	messages := waapi.Handler{
+		Sender:        engine,
+		Signatures:    store.SessionSignature,
+		Limits:        waapi.MediaLimits{MaxBase64Chars: cfg.MediaMaxBase64Chars, MaxFileBytes: cfg.MediaMaxFileSizeBytes, MaxMB: cfg.MediaMaxFileSizeMB},
+		PrepareUpload: engine.Uploader,
+		Store:         store,
+	}
+	actions := NewActionAdapter(engine)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
 		httpapi.WithChat(store),
 		httpapi.WithMedia(mediaSvc),
 		httpapi.WithSender(engineSender{engine: engine}),
-		httpapi.WithMessages(waapi.Handler{
-			Sender:        engine,
-			Signatures:    store.SessionSignature,
-			Limits:        waapi.MediaLimits{MaxBase64Chars: cfg.MediaMaxBase64Chars, MaxFileBytes: cfg.MediaMaxFileSizeBytes, MaxMB: cfg.MediaMaxFileSizeMB},
-			PrepareUpload: engine.Uploader,
-			Store:         store,
-		}),
+		httpapi.WithMessages(messages),
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
 		httpapi.WithConnected(engine.IsConnected),
 		httpapi.WithPictures(pictureAdapter{engine: engine}),
 		httpapi.WithWebhooks(hooks, disp),
-		httpapi.WithActions(NewActionAdapter(engine)),
+		httpapi.WithActions(actions),
+		httpapi.WithMCP(NewMCPBackend(svc, hooks, disp, engine, actions, messages)),
 	)
 	defer api.Close()
 	srv := &http.Server{

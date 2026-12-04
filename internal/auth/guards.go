@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -40,6 +41,19 @@ func (a *Auth) Authenticate(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// LoadSession reads one WhatsApp session for the MCP session preset.
+// found is false when the id does not exist. A database failure is returned.
+func (a *Auth) LoadSession(ctx context.Context, id string) (WASession, bool, error) {
+	row, err := a.q().GetWASession(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return WASession{}, false, nil
+	}
+	if err != nil {
+		return WASession{}, false, fmt.Errorf("load session: %w", err)
+	}
+	return WASession{ID: row.ID, UserID: row.UserID, Enabled: row.Enabled}, true, nil
 }
 
 // RequireSession loads the WhatsApp session named by the route. It runs before authentication.
