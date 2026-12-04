@@ -1,8 +1,7 @@
 .git
 **/node_modules
 bin
-internal/web/dist/*
-!internal/web/dist/.gitkeep
+internal/web/dist
 storage
 .env*
 **/*.test

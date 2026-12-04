@@ -46,9 +46,7 @@ jobs:
       - name: govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...
 
-  # Enabled in M3, when web/ exists.
   web:
-    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -64,9 +62,7 @@ jobs:
           bun test ./test
           bun run build
 
-  # Enabled in M11, when the image builds.
   docker:
-    if: false
     needs: [go, web]
     runs-on: ubuntu-latest
     steps:
@@ -81,6 +77,7 @@ jobs:
           docker run -d --name zappaz-app --link zappaz-pg:postgres -p 3001:3001 \
             -e APP_ENV=production -e APP_URL=https://zappaz.test \
             -e CLIENT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e ADMIN_EMAIL=admin@zappaz.test -e ADMIN_PASSWORD=smoke-test-password \
             -e DATABASE_URL=postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable \
             zappaz:ci
           for i in $(seq 1 60); do
