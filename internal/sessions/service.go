@@ -39,6 +39,22 @@ func New(pool *pgxpool.Pool, store config.MediaStorage, engine Engine, clean *Cl
 
 func (s *Service) q() *dbq.Queries { return dbq.New(s.pool) }
 
+// Owner is the session's user id.
+// found is false when the row is missing, so an access check can answer 401 without hiding a database failure.
+func (s *Service) Owner(ctx context.Context, id string) (userID string, found bool, err error) {
+	row, err := s.q().GetWASession(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("load session owner: %w", err)
+	}
+	if row.UserID != nil {
+		userID = *row.UserID
+	}
+	return userID, true, nil
+}
+
 // List returns one page. page and pageSize are echoed as the caller sent them.
 func (s *Service) List(ctx context.Context, caller Caller, query listQuery) (any, error) {
 	if caller.UserID == "" {

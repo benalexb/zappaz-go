@@ -298,6 +298,26 @@ func defaultLogDates() (string, string) {
 	return start.Format(layout), end.Format(layout)
 }
 
+// ParseSessionWebhookCreate maps a session webhook body with the POST rules.
+// MCP and the route must reject the same input.
+func ParseSessionWebhookCreate(body map[string]any) (webhooks.CreateInput, error) {
+	return parseWebhookCreate(body, false)
+}
+
+// ParseSessionWebhookUpdate maps a session webhook patch with the PUT rules.
+func ParseSessionWebhookUpdate(body map[string]any) (webhooks.UpdateInput, error) {
+	return parseWebhookUpdate(body, false)
+}
+
+// ParseWebhookLogQuery maps log filters, including the default date window.
+func ParseWebhookLogQuery(q url.Values) (webhooks.LogQuery, error) {
+	query, issues := logQuery(q)
+	if err := invalidRequest(issues); err != nil {
+		return webhooks.LogQuery{}, err
+	}
+	return query, nil
+}
+
 func parseWebhookCreate(body map[string]any, global bool) (webhooks.CreateInput, error) {
 	var issues []apperr.Issue
 	var in webhooks.CreateInput
