@@ -28,6 +28,16 @@ func (s *dbStore) Persist(ctx context.Context, id string, state Persisted) error
 	})
 }
 
+func (s *dbStore) UpdatePicture(ctx context.Context, id string, url *string) (bool, error) {
+	n, err := s.q().UpdateWASessionPicture(ctx, dbq.UpdateWASessionPictureParams{
+		ProfilePictureUrl: url, Now: clock.Now(), ID: id,
+	})
+	if err != nil {
+		return false, fmt.Errorf("update profile picture: %w", err)
+	}
+	return n > 0, nil
+}
+
 func (s *dbStore) DeviceJIDs(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := s.q().ListDeviceJIDs(ctx)
 	if err != nil {

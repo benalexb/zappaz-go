@@ -75,6 +75,17 @@ UPDATE wa_sessions SET
   updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
+-- name: UpdateWASessionPicture :execrows
+-- Same value, including NULL, matches nothing. A different URL, NULL to a URL, or a URL to NULL does.
+UPDATE wa_sessions SET
+  profile_picture_url = sqlc.narg(profile_picture_url),
+  updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id)
+  AND status = 'open'
+  AND enabled = true
+  AND archived = false
+  AND profile_picture_url IS DISTINCT FROM sqlc.narg(profile_picture_url);
+
 -- name: ListDeviceJIDs :many
 SELECT device_jid
 FROM wa_sessions

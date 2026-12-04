@@ -88,6 +88,9 @@ type Forwarder interface {
 // Store is the session rows the engine reads and updates.
 type Store interface {
 	Persist(ctx context.Context, id string, state Persisted) error
+	// UpdatePicture writes profile_picture_url when the row is still open, enabled and not archived, and the URL differs.
+	// A nil url stores NULL. changed is false when that WHERE clause matches nothing.
+	UpdatePicture(ctx context.Context, id string, url *string) (changed bool, err error)
 	DeviceJIDs(ctx context.Context) (map[string]struct{}, error)
 	Active(ctx context.Context) ([]Row, error)
 	Get(ctx context.Context, id string) (Row, error)

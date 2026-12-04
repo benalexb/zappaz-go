@@ -151,6 +151,15 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 	if err := cli.SendPresence(ctx, online); err != nil && !isNoPushName(err) {
 		slog.Debug("send presence", "sessionId", rt.id, "err", err)
 	}
+	// Best-effort, after presence. A failure must not drop the socket. pending ends in Engine.Stop.
+	bg := rt.bg
+	rt.pending.Add(1)
+	go func() {
+		defer rt.pending.Done()
+		if err := rt.engine.RefreshProfilePicture(bg, rt.id); err != nil {
+			slog.Error("Failed to refresh session profile picture", "sessionId", rt.id, "err", err)
+		}
+	}()
 }
 
 func (rt *Runtime) onDisconnected(ctx context.Context, gen uint64) {

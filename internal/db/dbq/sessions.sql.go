@@ -897,3 +897,29 @@ func (q *Queries) UpdateWASessionFields(ctx context.Context, arg UpdateWASession
 	)
 	return err
 }
+
+const updateWASessionPicture = `-- name: UpdateWASessionPicture :execrows
+UPDATE wa_sessions SET
+  profile_picture_url = $1,
+  updated_at = $2
+WHERE id = $3
+  AND status = 'open'
+  AND enabled = true
+  AND archived = false
+  AND profile_picture_url IS DISTINCT FROM $1
+`
+
+type UpdateWASessionPictureParams struct {
+	ProfilePictureUrl *string
+	Now               time.Time
+	ID                string
+}
+
+// Same value, including NULL, matches nothing. A different URL, NULL to a URL, or a URL to NULL does.
+func (q *Queries) UpdateWASessionPicture(ctx context.Context, arg UpdateWASessionPictureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateWASessionPicture, arg.ProfilePictureUrl, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

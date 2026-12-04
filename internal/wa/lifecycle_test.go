@@ -12,6 +12,8 @@ import (
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/skip2/go-qrcode"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -293,6 +295,9 @@ func (f *fakeClient) RejectCall(_ context.Context, from, callID string) error {
 	f.mu.Unlock()
 	return nil
 }
+func (f *fakeClient) GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	return nil, nil
+}
 
 type fakeOpener struct{ cli Client }
 
@@ -306,6 +311,9 @@ type memStore struct {
 }
 
 func (s *memStore) Persist(context.Context, string, Persisted) error { return nil }
+func (s *memStore) UpdatePicture(context.Context, string, *string) (bool, error) {
+	return false, nil
+}
 func (s *memStore) DeviceJIDs(context.Context) (map[string]struct{}, error) {
 	return map[string]struct{}{}, nil
 }
