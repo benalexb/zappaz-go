@@ -15,4 +15,5 @@ type LogDTO struct {
 	WaSessionEventID   *string         `json:"waSessionEventId"`
 	Payload            json.RawMessage `json:"payload"`
 	MessageID          *string         `json:"messageId"`
+	ParentLogID        *string         `json:"parentLogId,omitempty"`
 }
