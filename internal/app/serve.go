@@ -17,9 +17,11 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	"github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/wa"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
 )
 
@@ -63,9 +65,16 @@ func Run() error {
 		return fmt.Errorf("start whatsapp: %w", err)
 	}
 	svc := sessions.New(pool, cfg.MediaStorage, engine, clean)
+	mediaSvc := &media.Service{
+		Pool:     pool,
+		Store:    media.Active(cfg.MediaStorage),
+		MaxBytes: cfg.MediaMaxFileSizeBytes,
+		Download: downloadMedia(engine),
+	}
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
 		httpapi.WithChat(store),
+		httpapi.WithMedia(mediaSvc),
 		httpapi.WithSender(engineSender{engine: engine}),
 		httpapi.WithMessages(waapi.Handler{
 			Sender:        engine,
@@ -134,6 +143,19 @@ func (a runtimeAdapter) SubscribePresence(ctx context.Context, sessionID, conver
 func (a runtimeAdapter) AckSyncError(_ context.Context, sessionID, errorID string) error {
 	a.engine.AcknowledgeHistorySyncError(sessionID, errorID)
 	return nil
+}
+
+func downloadMedia(engine *wa.Engine) media.DownloadFunc {
+	return func(ctx context.Context, sessionID string, env *normalize.Envelope, maxBytes int64) (media.Payload, error) {
+		got, err := engine.Download(ctx, sessionID, env, maxBytes)
+		if err != nil {
+			return media.Payload{}, err
+		}
+		if got == nil {
+			return media.Payload{}, errors.New("download returned no file")
+		}
+		return media.Payload{Path: got.Path, Size: got.Size, MIME: got.MIME, Remove: got.Remove}, nil
+	}
 }
 
 type pictureAdapter struct{ engine *wa.Engine }

@@ -8,6 +8,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/realtime"
 	sess "github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/waapi"
@@ -34,6 +35,7 @@ type serverOptions struct {
 	pictures  chat.AvatarPictures
 	sender    chat.Composer
 	messages  *waapi.Handler
+	media     *media.Service
 }
 
 // WithSessions registers the session routes and the user-removal cleanup.
@@ -64,6 +66,11 @@ func WithSender(sender chat.Composer) Option {
 // WithMessages registers the integration send, edit and delete routes.
 func WithMessages(h waapi.Handler) Option {
 	return func(o *serverOptions) { o.messages = &h }
+}
+
+// WithMedia registers chat content, API binary and base64, and the size-limit route.
+func WithMedia(svc *media.Service) Option {
+	return func(o *serverOptions) { o.media = svc }
 }
 
 // WithConnected reports whether a session socket is open.
@@ -124,6 +131,13 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	if opt.messages != nil {
 		waapi.Mount(r, waGuards(accounts, lim), *opt.messages)
 	}
+	MountMediaLimits(r, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
+	if opt.media != nil {
+		MountMediaContent(r, accounts, lim, opt.media)
+		if opt.chat != nil {
+			waapi.MountMedia(r, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
+		}
+	}
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if web.Serve(w, r) {
 			return
@@ -139,6 +153,14 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 func waGuards(accounts *auth.Auth, lim *limiter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return lim.middleware(accounts.RequireSession(accounts.RequireSessionAuth(accounts.RequireEnabledSession(accounts.RequireConnectedSession(next)))))
+	}
+}
+
+// chatGuards is rate, session, then session auth.
+// Media reads stay available when the socket is down and the bytes are already stored.
+func chatGuards(accounts *auth.Auth, lim *limiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return lim.middleware(accounts.RequireSession(accounts.RequireSessionAuth(next)))
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
@@ -111,6 +112,81 @@ func TestMediaContent(t *testing.T) {
 	}
 	if downloads.Load() != 0 {
 		t.Fatalf("downloads %d", downloads.Load())
+	}
+}
+
+func TestMountedMediaRoutes(t *testing.T) {
+	pool := testdb.New(t)
+	cfg := sessionTestConfig()
+	cfg.MediaMaxFileSizeBytes = 8 << 20
+	cfg.MediaMaxFileSizeMB = 8
+	store, err := media.New(config.MediaStorage{Path: t.TempDir()}, "fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &media.Service{
+		Pool: pool, Store: store, MaxBytes: cfg.MediaMaxFileSizeBytes,
+		Download: func(context.Context, string, *normalize.Envelope, int64) (media.Payload, error) {
+			return media.Payload{}, errors.New("download")
+		},
+	}
+	srv := New(cfg, pool, WithChat(chat.New(pool)), WithMedia(svc))
+	t.Cleanup(srv.Close)
+
+	insertAccount(t, pool, "media-mount@example.com", "password1", "USER")
+	cookie := sessionSignIn(t, srv, "media-mount@example.com")
+
+	anon := sessionCall(t, srv, http.MethodGet, "/api/v1/media/limits", "", nil, "")
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("limits anon %d %s", anon.Code, anon.Body)
+	}
+	limits := sessionCall(t, srv, http.MethodGet, "/api/v1/media/limits", "", cookie, "")
+	if limits.Code != http.StatusOK || !strings.Contains(limits.Body.String(), `"maxFileSizeBytes":8388608`) || !strings.Contains(limits.Body.String(), `"maxFileSizeMb":8`) {
+		t.Fatalf("limits %d %s", limits.Code, limits.Body)
+	}
+
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: accountID(t, pool, "media-mount@example.com")})
+	var status *string
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM wa_sessions WHERE id = $1`, session.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != nil && *status == "open" {
+		t.Fatal("fixture session is open; the route would not prove the connected guard is absent")
+	}
+	conversation := fixtures.Conversation(t, pool, session.ID)
+	message := fixtures.Message(t, pool, session.ID, conversation.ID)
+	key, err := media.StorageKey(session.ID, conversation.ID, message.MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("mounted-bytes")
+	if err := store.Put(t.Context(), key, bytes.NewReader(payload), int64(len(payload)), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	storage := store.Name()
+	mime := "image/png"
+	name := "pic.png"
+	mediaID := uuid.NewString()
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_message_media (
+			id, session_id, conversation_id, message_id, kind, mime_type, file_name, storage, key
+		) VALUES ($1,$2,$3,$4,'image',$5,$6,$7,$8)`,
+		mediaID, session.ID, conversation.ID, message.ID, mime, name, storage, key); err != nil {
+		t.Fatal(err)
+	}
+
+	content := sessionCall(t, srv, http.MethodGet, mediaContentPath(session.ID, conversation.ID, mediaID), "", cookie, "")
+	if content.Code != http.StatusOK || !bytes.Equal(content.Body.Bytes(), payload) {
+		t.Fatalf("content %d %s", content.Code, content.Body)
+	}
+	binaryPath := "/api/v1/session/" + session.ID + "/message/" + message.MessageID + "/media/binary"
+	binary := sessionCall(t, srv, http.MethodGet, binaryPath, "", cookie, "")
+	if binary.Code != http.StatusOK || !bytes.Equal(binary.Body.Bytes(), payload) || strings.Contains(binary.Body.String(), "Session not connected") {
+		t.Fatalf("binary %d %s", binary.Code, binary.Body)
+	}
+	missing := sessionCall(t, srv, http.MethodGet, mediaContentPath(session.ID, conversation.ID, mediaID), "", nil, "")
+	if missing.Code != http.StatusUnauthorized {
+		t.Fatalf("content anon %d %s", missing.Code, missing.Body)
 	}
 }
 
