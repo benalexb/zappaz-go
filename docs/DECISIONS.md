@@ -90,6 +90,10 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 
 The list order is `last_activity_at DESC NULLS LAST, id DESC`. A default btree is `ASC NULLS LAST`, and a backward scan of that is `DESC NULLS FIRST`, so Postgres will not use it for this order. `wa_conversations_list_idx` is `(session_id, is_group, last_activity_at DESC NULLS LAST, id DESC)`. The columns are the ones in §7.2.
 
+## 2026-12-04 — manual phone for §26.6
+
+The connected test phone reports WhatsApp for Android 2.26.47.82. Full history was imported on a new session with `sync_full_history` set before pairing. Two own messages are stored with `deleted_at` set. No row has `edited_at` set. The session webhook answered 200 for some events and 429 for most of the later ones.
+
 ## 2026-12-03 — send failure log omits the recipient (§15.1)
 
 §15.1 logs `sessionId`, the recipient JID and the message type when `SendMessage` returns 500. A JID is personal data, so the error log keeps `sessionId`, `type` and `err` only. The message body stays out of the log as well. The history row still stores the recipient.
