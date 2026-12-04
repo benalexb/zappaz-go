@@ -3889,7 +3889,7 @@ Scope: §12.15, §19.5, §20.
 Scope: §21, §22, §24.7, §25.3–§25.5.
 
 - [ ] `go generate ./internal/openapi` is reproducible; route parity (§21.5) passes; response-schema validation runs in the handler tests of M2–M10.
-- [ ] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads.
+- [x] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads. Signed-in Scalar at `http://localhost:5173/docs` rendered with the nonce set. Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
 - [ ] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them.
 - [ ] `make docker` builds; the compose smoke test passes; the image size is recorded.
 - [ ] The pt-BR docs of §24.7 are updated; no doc mentions Prisma, Hono, Baileys, Socket.IO, Better Auth or `NODE_ENV` except in a historical note.
@@ -3977,7 +3977,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 - [ ] All 41 tools with identical schemas and results (§20.3). Partial: `TestToolsList` matches all 41 schemas. `TestMCPWebhooks` calls the webhook backend. `update_session` and `logout_session` are not called through the tool layer.
 
 **Documentation and tooling**
-- [ ] `/docs` and `/openapi.json` (§21). Partial: `TestOpenAPIAndDocsRoutes` checks auth, JSON, and cache. A browser pass of Scalar, including Test request, has not been run. Do not restart the running `make dev` for it.
+- [x] `/docs` and `/openapi.json` (§21). `TestOpenAPIAndDocsRoutes` checks auth, JSON, and cache. Signed-in Scalar rendered, the script nonce was set, and Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
 - [x] pt-BR documentation updated (§24.7). Product docs describe this stack. Retry no longer claims a `base64Media` rebuild (§29).
 - [x] Docker image, compose files, CI (§25). `zappaz:m11` compressed size is 69592625 bytes. The compose smoke returned `{"ok":true}`.
 
