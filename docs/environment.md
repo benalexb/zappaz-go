@@ -28,7 +28,7 @@ Exemplos por cenário:
 | `docker/.env.compose.example` | Produção com Compose/Dokploy | `POSTGRES_PASSWORD`; o Compose monta `DATABASE_URL` |
 | `docker/.env.dockerfile.example` | Produção com Dockerfile e banco externo | `DATABASE_URL` completa |
 
-Os exemplos não são carregados automaticamente. Os scripts locais de Docker continuam lendo `.env` na raiz: copie somente o exemplo do cenário escolhido para esse arquivo, sem sobrescrever configurações que precise preservar. No Dokploy, informe os valores em **Environment**. Arquivos reais de ambiente não devem ser versionados nem incluídos na imagem.
+Os exemplos não são carregados automaticamente. Para execução local, copie somente o exemplo do cenário escolhido para `.env` na raiz, sem sobrescrever configurações que precise preservar, e entregue esse arquivo ao `docker run` ou ao Compose. No Dokploy, informe os valores em **Environment**. Arquivos reais de ambiente não devem ser versionados nem incluídos na imagem.
 
 Para desenvolvimento, somente o segredo e a conexão do banco são necessários à API:
 
@@ -39,7 +39,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
 
 ### `CLIENT_SECRET`
 
-Segredo usado para geração e validação de tokens.
+Segredo que assina o cookie de sessão e os cursores.
 
 ### `DATABASE_URL`
 
@@ -80,7 +80,7 @@ Credenciais ausentes/vazias são tratadas como não configuradas; se informadas,
 
 `ADMIN_RESET_PASSWORD` tem padrão `false`. Para recuperação, defina `true`, informe o email atual de um administrador existente e uma nova senha, e faça redeploy. Isso revoga apenas os logins dessa conta, preservando os dados e integrações WhatsApp. Depois remova/desative a flag e remova a senha do ambiente; enquanto estiver ativa, todo reinício repete o reset. Veja [deploy](deployment.md).
 
-**Atenção:** o seed remove usuários e sessões WhatsApp existentes. As credenciais são validadas antes de qualquer exclusão. O Compose aplica migrations, mas não executa seed automaticamente.
+**Atenção:** não há seed destrutivo. O primeiro startup cria o administrador somente quando o banco não tem usuários. `ADMIN_RESET_PASSWORD` redefine a senha desse administrador e não apaga usuários nem sessões WhatsApp. `zappaz serve` aplica as migrations antes de aceitar tráfego.
 
 ### Retenção automática
 
@@ -98,13 +98,13 @@ A retenção de mensagens remove também miniaturas e as mídias correspondentes
 
 ### Origens HTTP, MCP e WebSocket
 
-Em produção, CORS e o WebSocket permitem somente a origem de `APP_URL`. Host/Origin do adapter oficial MCP usam o hostname dessa URL, preservando sua proteção contra DNS rebinding. Clientes MCP sem `Origin` continuam sujeitos à autenticação e à validação de Host. Clientes MCP de navegador em outra origem não são permitidos por essa configuração integrada.
+Em produção, CORS e o WebSocket permitem somente a origem de `APP_URL`. Host e Origin do MCP usam o hostname dessa URL, preservando sua proteção contra DNS rebinding. Clientes MCP sem `Origin` continuam sujeitos à autenticação e à validação de Host. Clientes MCP de navegador em outra origem não são permitidos por essa configuração integrada.
 
 Em desenvolvimento, são aceitas também as origens localhost/127.0.0.1 nas portas 3001 e 5173; o MCP aceita os hosts locais, incluindo `[::1]`. Não são necessárias allowlists adicionais. Consulte [MCP integrado](mcp.md).
 
 ### WebSocket
 
-o WebSocket valida a origem antes do upgrade; autenticação usa cookie HttpOnly ou `auth.token`, nunca query. Path `/api/ws`, namespace `/`, uma instância. Assinaturas não sobrevivem à reconexão: cliente reassina e ressincroniza via REST.
+O WebSocket valida a origem antes do upgrade. A autenticação usa o cookie HttpOnly ou o header `X-Api-Key`, nunca a query. O caminho é `/api/ws`, no mesmo processo. Assinaturas não sobrevivem à reconexão: o cliente reassina e ressincroniza via REST.
 
 ### Tamanho máximo dos arquivos
 
@@ -112,9 +112,9 @@ o WebSocket valida a origem antes do upgrade; autenticação usa cookie HttpOnly
 MEDIA_MAX_FILE_SIZE_MB=25
 ```
 
-Limite por arquivo para upload e download, em MiB (1 MiB = 1.048.576 bytes). Quando a variável não é passada, o padrão é **25**. Aceita inteiro positivo; vazio, zero, negativo, fracionário ou valor cujo corpo base64 ultrapasse o tamanho de buffer suportado pelo runtime impedem o startup. Reinicie/reimplante após alterar. O Compose repassa a configuração em runtime, sem reconstruir o frontend.
+Limite por arquivo para upload e download, em MiB (1 MiB = 1.048.576 bytes). Quando a variável não é passada, o padrão é **25**. Aceita inteiro positivo até 1024; vazio, zero, negativo, fracionário ou acima de 1024 impedem o startup. Reinicie/reimplante após alterar. O Compose repassa a configuração em runtime, sem reconstruir o frontend.
 
-O limite vale para anexos, gravações e imagens editadas, saída da conversão de áudio, fontes base64/URL e recuperação de arquivos do WhatsApp ou do armazenamento. O corpo multipart permite mais 1 MiB de metadados; o teto global HTTP/MCP/Bun é `4 × ceil(limiteEmBytes / 3) + 1 MiB`, para comportar base64 e JSON. Ajuste também o limite de corpo do proxy HTTPS, se houver. Limites próprios menores de autenticação, texto, HTML de prévias e respostas de webhook permanecem inalterados.
+O limite vale para anexos, gravações e imagens editadas, saída da conversão de áudio, fontes base64/URL e recuperação de arquivos do WhatsApp ou do armazenamento. O corpo multipart permite mais 1 MiB de metadados; o teto global HTTP/MCP é `4 × ceil(limiteEmBytes / 3) + 1 MiB`, para comportar base64 e JSON. Ajuste também o limite de corpo do proxy HTTPS, se houver. Limites próprios menores de autenticação, texto, HTML de prévias e respostas de webhook permanecem inalterados.
 
 A interface consulta `GET /api/v1/media/limits` autenticado, sem receber segredos ou depender de `VITE_*`. Até a consulta concluir, anexos/gravação ficam indisponíveis; falhas não assumem silenciosamente 25 MiB. No downloader oficial do whatsmeow, a validação ainda ocorre após acumular o arquivo: a variável não implementa cancelamento nem limite durante a transferência. Reduzir o valor não apaga arquivos existentes, mas passa a rejeitar downloads acima do novo limite.
 
@@ -136,13 +136,13 @@ Mesmo com persistência habilitada, os arquivos só são baixados e salvos na pr
 | --- | --- | --- |
 | AWS | Endpoint padrão, região do bucket | Bucket privado; ACL off para buckets com object ownership enforced |
 | Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com`, região `auto` | ACL off; path-style conforme configuração do bucket |
-| Supabase Storage | Endpoint S3 informado no painel, região do projeto | Credenciais S3 (não anon/service-role), path-style true, ACL off; gravação via `put(bytes)` |
+| Supabase Storage | Endpoint S3 informado no painel, região do projeto | Credenciais S3 (não anon/service-role), path-style true, ACL off; gravação com `PutObject` |
 
 Use raiz/bucket dedicado à aplicação: a reconciliação apaga arquivos órfãos com chaves de três segmentos após 24 horas, repetindo falhas na próxima execução. Arquivos usam `sessionId/conversationId/messageId`, com segmentos codificados e sem nome original. Mudar caminho/bucket mantendo o mesmo identificador (`local`/`s3`) exige migração operacional. Desativar armazenamento não apaga arquivos nem cria backfill; reads voltam o whatsmeow. Downloads obedecem a `MEDIA_MAX_FILE_SIZE_MB` (padrão 25 MiB); o downloader oficial não garante timeout total. Range whatsmeow baixa primeiro o arquivo completo; leitura armazenamento ainda carrega bytes completos antes de recortar o range.
 
 ## Frontend
 
-O cliente usa URLs relativas. No desenvolvimento, o Vite encaminha `/api` (incluindo WebSocket e SSE), `/admin`, `/mcp`, `/health`, `/docs` e `/openapi.json` para a API local na porta 3001. No Dokploy, todo o domínio aponta para o serviço `app`, porta 3001. Não configure variáveis `VITE_*` nem argumentos de build por domínio.
+O cliente usa URLs relativas. No desenvolvimento, o Vite encaminha `/api` (incluindo o upgrade WebSocket), `/admin`, `/mcp`, `/health`, `/docs` e `/openapi.json` para a API local na porta 3001. No Dokploy, todo o domínio aponta para o serviço `app`, porta 3001. Não configure variáveis `VITE_*` nem argumentos de build por domínio.
 
 ## Segurança
 

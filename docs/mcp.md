@@ -406,4 +406,4 @@ Enviar, apagar, gerenciar sessões e membros e alterar webhooks tem efeito real;
 - Requests sem Origin (clientes não-browser) são aceitos; isso não dispensa token ou validação de Host.
 - `/mcp` e seus subpaths são reservados e não recebem o HTML da SPA.
 - O mesmo build/imagem Docker inclui o módulo. No Dokploy, faça redeploy do Compose de produção; nenhuma migration ou seed específica do MCP é necessária.
-- Execute `bun run test` para os testes isolados, sem WhatsApp, banco ou rede reais.
+- Execute `go test -count=1 ./internal/mcpserver/` para os testes isolados, sem WhatsApp, banco ou rede reais.

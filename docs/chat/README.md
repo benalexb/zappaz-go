@@ -21,6 +21,6 @@ A rota privada `/chat`, acessível pela sidebar, usa somente sessões reais. Sem
 
 A coluna lateral ocupa 320 px em `md` e 360 px em `lg` (`w-90`), mantendo largura total no celular. O painel de detalhes também ocupa 360 px ao lado da conversa (`xl` em diante), sem aumentar em `2xl`.
 
-Schemas Zod 4 e merge por revisão ficam em `src/lib/chat/`; componentes por domínio em `src/components/chat/`, com balões compostos em `messages/`. A página conecta componentes e átomos. O fluxo é `atom → services → backend`, sem HTTP direto nos componentes. Fixtures fictícias existem apenas em `test/chat/`; os testes usam transporte simulado, sem afirmar aceite do WhatsApp ou downloads reais.
+Schemas Zod 4 e merge por revisão ficam em `web/src/lib/chat/`; componentes por domínio em `web/src/components/chat/`, com balões compostos em `messages/`. A página conecta componentes e átomos. O fluxo é `atom → services → backend`, sem HTTP direto nos componentes. Fixtures fictícias da interface ficam em `web/test/chat/`; os testes usam transporte simulado, sem afirmar aceite do WhatsApp ou downloads reais.
 
 Setup e estrutura geral estão nos guias de [frontend](../frontend.md), [backend](../backend.md) e [arquitetura](../architecture.md). Configuração de armazenamento fica em [variáveis de ambiente](../environment.md#persistência-privada-de-mídias-backend).

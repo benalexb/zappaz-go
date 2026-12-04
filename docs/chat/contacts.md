@@ -18,9 +18,7 @@ O card usa IntersectionObserver: somente ao entrar na área visível da lista a 
 
 Erros temporários retornam 503 `PROFILE_PICTURE_UNAVAILABLE` sem apagar URL nem alterar `avatarCheckedAt`. A interface preserva foto/iniciais, não faz retry automático em loop e permite nova tentativa quando o card voltar a entrar em tela. Sessão desconectada/desabilitada retorna 409 para cache vencido; cache fresco pode ser servido sem WhatsApp conectado. Contatos de outra sessão ou sem conversa privada com mensagens retornam 404. Não há polling nem varredura geral de contatos ao conectar, receber sync/eventos de contatos ou no agendamento horário. O sinal `imgUrl: "changed"` não dispara consulta; `"removed"` continua removendo a URL fornecida pelo sync. As identidades internas sem mensagens permanecem salvas, mas não geram consultas de fotos nem viram entradas da agenda.
 
-Regressão: `bun --no-env-file test ./test/chat/avatar-browser.test.ts ./test/chat/avatar-service.test.ts ./test/chat/avatar-route.test.ts ./test/sessions/profile-pictures.test.ts`. Os testes isolam autenticação, persistência e respostas do WhatsApp; o teste de navegador usa React em Chrome headless e um IntersectionObserver simulado. Cobrem visibilidade, validade do cache, ausência de foto, erro, deduplicação, escopo e publicação após transação.
-
-Validação da implementação: 64 testes relevantes passaram, incluindo os novos cenários de avatar, contratos, sessões, autorização, realtime, migrations e documentação; build, lint, check do backend e Biome dos arquivos novos passaram. A suíte completa terminou com 716 aprovados, 25 ignorados e 8 falhas nos grupos já conhecidos (lista de conversas, rolagem, frontend realtime, layout do compositor, áudio, conflito de histórico e fixture de webhooks globais). Não houve validação com WhatsApp real nesta etapa.
+Regressão da interface, em `web/`: `bun test --max-concurrency 1 ./test/chat/avatar-browser.test.ts`. O teste de navegador usa React em Chrome headless e um IntersectionObserver simulado; sem `google-chrome`, ele é ignorado. A regressão do servidor é `go test -count=1 ./internal/chat/ -run TestRefreshAvatar`.
 
 ## Endpoints
 

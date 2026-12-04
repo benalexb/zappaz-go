@@ -80,4 +80,4 @@ O modal de conexão usa consulta inicial e invalidações globais, sem polling. 
 
 A autorização verifica a chave, o escopo, as permissões e o bloqueio do proprietário. Revogação, expiração e alteração/reset de senha bloqueiam a conexão na próxima revalidação (15 segundos); HTTP/MCP rejeitam a próxima requisição.
 
-Regressão com autenticação e PostgreSQL reais: `bun --no-env-file test ./test/security/authorization-postgres.test.ts`. A integração usa Docker descartável e WebSocket em loopback, verifica inscrições/entregas após perda de acesso e não conecta ao WhatsApp. Ela não exercita a espera do timer de 15 segundos nem substitui a validação do proxy de produção.
+Regressão com autenticação e PostgreSQL reais: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. O teste cria um PostgreSQL descartável, abre o WebSocket em loopback, apaga a sessão de login e espera o encerramento. Não espera os 15 segundos de produção nem substitui a validação do proxy.

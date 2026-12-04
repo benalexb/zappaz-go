@@ -1,6 +1,6 @@
 # API de integração
 
-A API do Zappaz fica em `server/`, com base local padrão `http://localhost:3001`. Este guia cobre autenticação, sessões WhatsApp, envio por número, grupos, privacidade, webhooks e administração.
+A API do Zappaz responde em `http://localhost:3001`. Este guia cobre autenticação, sessões WhatsApp, envio por número, grupos, privacidade, webhooks e administração.
 
 Os contratos REST usados pelo chat estão separados por domínio: [contatos](chat/contacts.md), [conversas](chat/conversations.md), [etiquetas](chat/labels.md), [mensagens](chat/messages.md) e [mídias](chat/media.md). A separação é documental: as rotas continuam sob `/api/v1/session/:sessionId` e preservam suas permissões.
 
@@ -147,7 +147,7 @@ Webhooks de sessão e globais aceitam `secret` opcional: uma string de 1–2.048
 
 `headers` aceita até 20 headers adicionais. O nome `X-Zappaz-Webhook-Secret` é reservado, independentemente de maiúsculas e minúsculas, e não pode ser informado em `headers`. Os valores de headers adicionais continuam retornados nas respostas de configuração para permitir sua edição: não coloque valores dessas respostas em logs e restrinja o acesso. O retry usa os headers e o segredo atualmente configurados. O receptor deve validar o segredo antes de processar eventos, usando HTTPS. Esse header não é uma assinatura do corpo e não impede replay por si só.
 
-Para verificar o isolamento com autenticação real, execute `bun --no-env-file test ./test/security/authorization-postgres.test.ts`. A integração usa PostgreSQL descartável em Docker, credenciais sintéticas e arquivos temporários; não usa o banco de desenvolvimento nem conecta ao WhatsApp. Ela cobre cenários específicos de autorização e não substitui uma auditoria de segurança.
+Para verificar o isolamento com autenticação real, execute `go test -count=1 ./internal/auth/ ./internal/httpapi/`. Cada teste cria um PostgreSQL descartável no servidor local, com credenciais sintéticas, e não conecta ao WhatsApp. Cobre cenários específicos de autorização e não substitui uma auditoria de segurança.
 
 ```sh
 curl 'http://localhost:3001/api/v1/session' \
@@ -244,7 +244,7 @@ Configuração de sessão `syncFullHistory` default `false`, alterável em Detal
 Detalhes técnicos dos locks e limpeza estão em [backend](backend.md#limpeza-no-logout-e-na-exclusão-de-sessão).
 # Segurança das URLs externas
 
-Webhooks, retry, URLs de mídia para envio e fotos usam o transporte protegido: somente HTTP/HTTPS sem credenciais e destinos públicos. Redes privadas/reservadas e DNS com qualquer resposta não pública são rejeitados na conexão. Não são seguidos redirecionamentos e proxies de ambiente são ignorados. Destinos internos não são suportados. URLs de mídia para envio são baixadas uma única vez pelo transporte protegido; prévias de links usam esse transporte e não baixam imagens externas. Limites: 15 segundos totais por requisição e resposta de mídia limitada por `MEDIA_MAX_FILE_SIZE_MB` (padrão 25 MiB; HTML de prévias mantém 1 MiB). Fontes base64 respeitam o mesmo limite pelos bytes decodificados. A recuperação de [mídias recebidas](chat/media.md#persistência-miniaturas-e-downloads) usa o download oficial do whatsmeow, não esse transporte Axios; consulte no guia as limitações de segurança desse fluxo.
+Webhooks, retry, URLs de mídia para envio e fotos usam o transporte protegido: somente HTTP/HTTPS sem credenciais e destinos públicos. Redes privadas/reservadas e DNS com qualquer resposta não pública são rejeitados na conexão. Não são seguidos redirecionamentos e proxies de ambiente são ignorados. Destinos internos não são suportados. URLs de mídia para envio são baixadas uma única vez pelo transporte protegido; prévias de links usam esse transporte e não baixam imagens externas. Limites: 15 segundos totais por requisição e resposta de mídia limitada por `MEDIA_MAX_FILE_SIZE_MB` (padrão 25 MiB; HTML de prévias mantém 1 MiB). Fontes base64 respeitam o mesmo limite pelos bytes decodificados. A recuperação de [mídias recebidas](chat/media.md#persistência-miniaturas-e-downloads) usa o download oficial do whatsmeow, não o transporte HTTP de saída; consulte no guia as limitações de segurança desse fluxo.
 
 Corpos HTTP/MCP têm teto global derivado de `MEDIA_MAX_FILE_SIZE_MB`: `4 × ceil(limiteEmBytes / 3) + 1 MiB`, para expansão base64 e metadados (auth/chat podem ter limites menores). Paginação: 1–100 itens e até 10.000 páginas. Quotas: 20 sessões/usuário, 100 webhooks/usuário, 20/sessão e 50 globais. Capacidade externa: 16 requisições simultâneas por processo, sem fila; excesso retorna erro de limite. Webhooks têm teto de resposta de 64 KiB e logs não armazenam o corpo da resposta. Menções: 100; delay: 0–10.000 ms; texto: 65.536 caracteres; legenda: 4.096; headers: 20 valores de até 2.048 caracteres, sem sobrescrever headers de transporte. O proxy só pode fornecer `x-real-ip` quando `TRUST_PROXY` está habilitado e o backend deve estar inacessível diretamente por clientes não confiáveis.
 

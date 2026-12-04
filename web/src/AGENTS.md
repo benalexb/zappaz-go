@@ -1,6 +1,6 @@
 # AGENTS.md — `src/`
 
-Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). É servido por `server/src/modules/frontend/route.ts` em produção; em dev roda no Vite (5173) contra a API em 3001.
+Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). Em produção o binário Go embute o build; em dev roda no Vite (5173) contra a API em 3001.
 
 ## Como trabalhar
 
@@ -11,8 +11,8 @@ Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). É servido por `se
 - UI é composta com primitivas de `components/ui/`; estilos usam tokens do `global.css` e `cn()`.
 - Use `bg-background` nos cards para manter o mesmo fundo da aplicação, sem contraste de superfície com `bg-card`.
 - Textos de interface em português (pt-BR). Mantenha rótulos `aria-*` e estados de loading/erro/vazio.
-- Não crie `package.json` nem lockfile: dependências ficam na raiz.
-- Verificação: `bun run lint:frontend` e `bun run build:frontend` (ou `bun run build`) na raiz.
+- Não crie outro `package.json` nem lockfile: as dependências do frontend ficam em `web/package.json`.
+- Verificação: `bun run lint` e `bun run build` em `web/`.
 - `'use client'` é herança de shadcn e não tem efeito no Vite; não introduza esse padrão em arquivos novos.
 
 ## Diretórios

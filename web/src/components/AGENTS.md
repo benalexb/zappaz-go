@@ -11,7 +11,7 @@ Componentes React da SPA, agrupados por domínio. Primitivas genéricas ficam em
 - Preserve acessibilidade: `aria-label`, foco visível, `role="alert"`/`role="status"` e `sr-only` para textos de loading.
 - Não mova código compartilhado para cá sem reutilização real; `pages/` pode ter componentes locais em `pages/*/components/`.
 - Textos em pt-BR. Ícones de `lucide-react`.
-- Verificação: `bun run lint:frontend` e `bun run build:frontend` na raiz.
+- Verificação: `bun run lint` e `bun run build` em `web/`.
 
 ## Áreas
 

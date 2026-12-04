@@ -68,16 +68,15 @@ Há também métodos para imagem, vídeo, áudio, contato e localização, ediç
 
 ## Receber mensagens por webhook
 
-O receptor roda no servidor do consumidor. Este exemplo completo usa Hono opcionalmente:
+O receptor roda no servidor do consumidor. Este exemplo completo usa o `fetch` do runtime:
 
 ```sh
-bun add hono @zappaz/zappaz-lite-sdk
+bun add @zappaz/zappaz-lite-sdk
 ```
 
 Crie `index.ts`:
 
 ```ts
-import { Hono } from 'hono'
 import { Zappaz } from '@zappaz/zappaz-lite-sdk'
 
 function env(name: string): string {
@@ -86,7 +85,6 @@ function env(name: string): string {
   return value
 }
 
-const app = new Hono()
 const zappaz = new Zappaz({
   baseUrl: env('ZAPPAZ_BASE_URL'),
   apiKey: env('ZAPPAZ_API_KEY'),
@@ -105,9 +103,16 @@ zappaz.onMessage('text', async (ctx) => {
   }
 })
 
-app.post('/webhooks/zappaz', (c) => zappaz.handleWebhook(c.req.raw))
-
-export default { port: 3000, fetch: app.fetch }
+export default {
+  port: 3000,
+  fetch(request: Request) {
+    const url = new URL(request.url)
+    if (request.method === 'POST' && url.pathname === '/webhooks/zappaz') {
+      return zappaz.handleWebhook(request)
+    }
+    return new Response('Not found', { status: 404 })
+  },
+}
 ```
 
 Execute `bun run index.ts`. Cadastre na Zappaz uma URL pública HTTPS que aponte para `/webhooks/zappaz`, com o mesmo segredo, webhook habilitado e evento `inbound-message.upsert` selecionado. Não consuma o corpo antes de `handleWebhook`.

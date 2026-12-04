@@ -14,7 +14,7 @@ Utilitários e infraestrutura do frontend que não são componentes.
 
 - `api-client.ts` e `api-error.ts` implementam o transporte das APIs Zappaz; `auth-client.ts` é o cliente de autenticação próprio (`@/lib/auth-client`), com `fetch` para `/api/auth`.
 - Mantenha os clientes HTTP e o cliente de autenticação próprio (`@/lib/auth-client`) em `lib/` e as chamadas de domínio em `src/services/`, no fluxo `atom → services → backend`. Os services de autenticação, perfil, senha e usuários usam `authClient`; os demais usam o cliente HTTP compartilhado.
-- `API_URL` é vazio: use paths relativos na mesma origem, sem variáveis `VITE_*`. Em dev, o proxy do Vite encaminha HTTP/SSE/WebSocket à API. Não use `fetch` direto nem hardcode host nos consumidores.
+- `API_URL` é vazio: use paths relativos na mesma origem, sem variáveis `VITE_*`. Em dev, o proxy do Vite encaminha HTTP e o upgrade WebSocket à API. Não use `fetch` direto nem hardcode host nos consumidores.
 - Services exportam funções finas por domínio; `src/services/types.ts` espelha os contratos Zappaz. Ao mudar uma rota, atualize consumidores e o guia correspondente: `docs/api.md` para integrações ou `docs/chat/` para contatos, conversas, etiquetas, mensagens, mídias e realtime do chat.
 - Não dispare `toast` aqui — isso é responsabilidade dos átomos. Trate erro por `ApiError.status`.
 

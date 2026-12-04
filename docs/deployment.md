@@ -20,7 +20,7 @@ O primeiro startup com banco vazio cria o administrador a partir de `ADMIN_EMAIL
 
 ## Imagem
 
-`make docker` constrói a imagem de produção. O Dockerfile e o Compose de produção entram no repositório junto com o empacotamento; o Compose de desenvolvimento já está em `docker/docker-compose.dev.yml`. A imagem final é Alpine, com `ffmpeg`, `ffprobe`, certificados e o usuário não-root `zappaz`. O healthcheck é `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` com timeout de 3 segundos, sem `curl`.
+`make docker` constrói a imagem de produção com `docker/Dockerfile`. O Compose de produção está em `docker/docker-compose.prod.yml`. O de desenvolvimento já está em `docker/docker-compose.dev.yml`. A imagem final é Alpine, com `ffmpeg`, `ffprobe`, certificados e o usuário não-root `zappaz`. O healthcheck é `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` com timeout de 3 segundos, sem `curl`, e `start_period` de 30 segundos.
 
 ```text
 APP_ENV=production
@@ -36,7 +36,9 @@ A imagem de runtime inclui `ffmpeg` porque o envio de áudio e vídeo converte m
 
 Use HTTPS na frente da porta 3001. `APP_URL` é a origem pública, sem caminho. `CLIENT_SECRET` assina o cookie de sessão e os cursores; gere com `openssl rand -hex 32` e não o troque sem invalidar sessões.
 
-O Compose de produção usa PostgreSQL 17, a rede interna `backend`, a rede externa `dokploy-network`, volume para mídia e o healthcheck `zappaz healthcheck`. `APP_ENV` é `production`. `DATABASE_URL` é montada com `POSTGRES_PASSWORD`. Não defina `MASTERPASS`.
+O Compose de produção usa PostgreSQL 17, a rede interna `backend`, a rede externa `dokploy-network`, volume para mídia e o healthcheck `zappaz healthcheck` com `start_period` de 30 segundos. `APP_ENV` é `production`. `DATABASE_URL` é montada com `POSTGRES_PASSWORD`. Não defina `MASTERPASS`.
+
+### Docker sem Compose (banco externo)
 
 Fora do Compose, informe `DATABASE_URL` completa de um PostgreSQL acessível pelo container. `localhost` dentro do container é o próprio container.
 
