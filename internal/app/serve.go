@@ -17,6 +17,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
+	"github.com/benalexb/zappaz-go/internal/jobs"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/realtime"
@@ -86,6 +87,11 @@ func Run() error {
 		startCancel()
 		return fmt.Errorf("reload global webhooks: %w", err)
 	}
+	// The receipt worker starts before stored sessions load, matching the TypeScript order.
+	minute := jobs.New()
+	minute.Add(jobs.ConversationMediaCleanup(pool, cfg.MediaStorage))
+	minute.Start(context.Background())
+	defer stopScheduler(minute)
 	err = engine.Start(startCtx)
 	startCancel()
 	if err != nil {
@@ -134,6 +140,16 @@ func Run() error {
 			errCh <- err
 		}
 	}()
+	hourly := jobs.New()
+	hourly.Add(jobs.RemoveMessages(pool, cfg.MessageRetentionDays, mediaSvc.Store))
+	if cfg.WebhookLogRetentionDays != nil {
+		hourly.Add(jobs.RemoveWebhookLogs(pool, *cfg.WebhookLogRetentionDays))
+	}
+	hourly.Add(jobs.UpdateProfilePicture(pool, engine))
+	hourly.Add(jobs.DeleteExpiredAuthSessions(pool))
+	hourly.Start(context.Background())
+	defer stopScheduler(hourly)
+	slog.Info("Running scheduled tasks")
 
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -152,11 +168,20 @@ func Run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
+	// Jobs stop after the listener and before the webhook drain (§8.12).
+	stopScheduler(hourly)
+	stopScheduler(minute)
 	stopWebhooks(disp)
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stopCancel()
 	engine.Stop(stopCtx)
 	return nil
+}
+
+func stopScheduler(s *jobs.Scheduler) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	s.Stop(ctx)
 }
 
 // runtimeAdapter maps the WhatsApp engine onto the socket hub.
