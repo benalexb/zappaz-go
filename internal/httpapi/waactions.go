@@ -44,7 +44,7 @@ var (
 // Guards are waGuards (rate, session, session auth, enabled, connected).
 // The connected guard already answers 400. Handlers pass service errors to WriteError.
 // maxBase64Chars and maxFileBytes are the configured media caps used by the picture source check.
-func MountWhatsAppActions(r chi.Router, accounts *auth.Auth, lim *limiter, svc whatsAppActions, maxBase64Chars, maxFileBytes int64) {
+func MountWhatsAppActions(r chi.Router, accounts *auth.Auth, lim *limiter, svc WhatsAppActions, maxBase64Chars, maxFileBytes int64) {
 	h := waActionsAPI{svc: svc, maxBase64Chars: maxBase64Chars, maxFileBytes: maxFileBytes}
 	guard := r.With(waGuards(accounts, lim))
 	base := "/api/v1/session/{sessionId}"
@@ -77,12 +77,12 @@ func MountWhatsAppActions(r chi.Router, accounts *auth.Auth, lim *limiter, svc w
 	guard.Put(base+"/privacy/default-disappearing-mode", h.updateDisappearing)
 }
 
-// whatsAppActions is the engine behind these routes.
+// WhatsAppActions is the engine behind these routes.
 // jid and identifier are the raw request values. CreateJID runs in the engine.
 // action is ParticipantAdd, ParticipantRemove, ParticipantPromote or ParticipantDemote.
 // SendGroupInvite returns the send-result JSON placed in "message".
 // Nil slices are written as [] and a nil privacy map as {}.
-type whatsAppActions interface {
+type WhatsAppActions interface {
 	GetDisplayPicture(ctx context.Context, sessionID, identifier string) (DisplayPicture, error)
 	UpdateDisplayPicture(ctx context.Context, sessionID, identifier, source string) error
 	UpdateProfileStatus(ctx context.Context, sessionID, status string) error
@@ -196,7 +196,7 @@ type ParticipantResult struct {
 type PrivacySettings map[string]string
 
 type waActionsAPI struct {
-	svc            whatsAppActions
+	svc            WhatsAppActions
 	maxBase64Chars int64
 	maxFileBytes   int64
 }
