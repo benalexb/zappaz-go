@@ -32,6 +32,7 @@ type webhookService interface {
 }
 
 var _ webhookService = (*webhooks.Service)(nil)
+var _ WebhookRetrier = (*webhooks.Dispatcher)(nil)
 
 // WebhookRetrier replays one stored delivery outside the queue.
 type WebhookRetrier interface {

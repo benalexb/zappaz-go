@@ -36,6 +36,8 @@ type serverOptions struct {
 	sender    chat.Composer
 	messages  *waapi.Handler
 	media     *media.Service
+	webhooks  webhookService
+	retry     WebhookRetrier
 }
 
 // WithSessions registers the session routes and the user-removal cleanup.
@@ -66,6 +68,14 @@ func WithSender(sender chat.Composer) Option {
 // WithMessages registers the integration send, edit and delete routes.
 func WithMessages(h waapi.Handler) Option {
 	return func(o *serverOptions) { o.messages = &h }
+}
+
+// WithWebhooks registers session and global webhook routes.
+func WithWebhooks(svc webhookService, retry WebhookRetrier) Option {
+	return func(o *serverOptions) {
+		o.webhooks = svc
+		o.retry = retry
+	}
 }
 
 // WithMedia registers chat content, API binary and base64, and the size-limit route.
@@ -130,6 +140,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	}
 	if opt.messages != nil {
 		waapi.Mount(r, waGuards(accounts, lim), *opt.messages)
+	}
+	if opt.webhooks != nil {
+		MountSessionWebhooks(r, accounts, lim, opt.webhooks, opt.retry)
+		MountGlobalWebhooks(r, accounts, opt.webhooks)
 	}
 	MountMediaLimits(r, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
 	if opt.media != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/db"
+	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/media"
@@ -23,6 +24,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
+	"github.com/benalexb/zappaz-go/internal/webhooks"
 )
 
 // Run loads configuration, migrates, bootstraps the administrator and serves until SIGINT or SIGTERM.
@@ -58,7 +60,32 @@ func Run() error {
 	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
 	store := chat.New(pool)
 	engine := wa.Open(sqlDB, wa.NewStore(pool), engineSink{chat: store, clear: clean})
+	disp := newWebhookDispatcher(pool, engine, cfg.MediaRequestBodyBytes)
+	defer stopWebhooks(disp)
+	engine.SetForwarder(disp)
+	engine.WatchSessions(func(ctx context.Context, id string) {
+		if err := disp.Reload(ctx, id); err != nil {
+			slog.Error("reload session webhooks", "sessionId", id, "error", err.Error())
+		}
+	}, disp.Unload)
+	hooks := &webhooks.Service{
+		Pool: pool,
+		OnChange: func(ctx context.Context, sessionID string) error {
+			return disp.Reload(ctx, sessionID)
+		},
+		OnGlobal: disp.ReloadGlobal,
+		OnInvalidate: func(ctx context.Context, sessionID, ownerID string) {
+			events.PublishApp(ctx, events.AppInvalidation{
+				Resource: events.ResourceWebhooks, SessionID: sessionID, OwnerID: ownerID,
+			})
+		},
+	}
 	startCtx, startCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	err = disp.ReloadGlobal(startCtx)
+	if err != nil {
+		startCancel()
+		return fmt.Errorf("reload global webhooks: %w", err)
+	}
 	err = engine.Start(startCtx)
 	startCancel()
 	if err != nil {
@@ -86,6 +113,7 @@ func Run() error {
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),
 		httpapi.WithConnected(engine.IsConnected),
 		httpapi.WithPictures(pictureAdapter{engine: engine}),
+		httpapi.WithWebhooks(hooks, disp),
 	)
 	defer api.Close()
 	srv := &http.Server{
@@ -120,6 +148,7 @@ func Run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
+	stopWebhooks(disp)
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stopCancel()
 	engine.Stop(stopCtx)

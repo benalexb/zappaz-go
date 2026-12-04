@@ -19,6 +19,8 @@ type Engine struct {
 	opener   Opener
 	sink     MessageSink
 	forward  Forwarder
+	onLoad   func(context.Context, string)
+	onUnload func(string)
 	ctx      context.Context
 	cancel   context.CancelFunc
 	stopping bool
@@ -63,6 +65,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			defer wg.Done()
 			defer func() { <-sem }()
 			rt := e.add(row)
+			e.sessionLoaded(e.ctx, row.ID)
 			if err := rt.beginConnect(e.ctx); err != nil {
 				slog.Error("connect session", "sessionId", row.ID, "err", err)
 			}
@@ -115,7 +118,91 @@ func (e *Engine) Load(ctx context.Context, row Row) error {
 		return nil
 	}
 	rt := e.add(row)
+	e.sessionLoaded(ctx, row.ID)
 	return rt.beginConnect(ctx)
+}
+
+// SetForwarder installs the webhook forwarder. Call it before Start.
+func (e *Engine) SetForwarder(f Forwarder) {
+	if f == nil {
+		return
+	}
+	e.mu.Lock()
+	e.forward = f
+	e.mu.Unlock()
+}
+
+// WatchSessions runs onLoad after a session runtime is added and onUnload after it is removed.
+// Webhook workers follow that lifetime. onLoad must not call back into the engine.
+func (e *Engine) WatchSessions(onLoad func(context.Context, string), onUnload func(string)) {
+	e.mu.Lock()
+	e.onLoad = onLoad
+	e.onUnload = onUnload
+	e.mu.Unlock()
+}
+
+// Loaded reports a runtime, including one whose session row is disabled.
+func (e *Engine) Loaded(id string) bool { return e.runtime(id) != nil }
+
+// Enabled is false when the runtime is missing or the session is disabled.
+func (e *Engine) Enabled(id string) bool {
+	rt := e.runtime(id)
+	if rt == nil {
+		return false
+	}
+	return rt.enabledNow()
+}
+
+// Snapshot is the status and user JID at this moment. An unknown session has an empty status.
+func (e *Engine) Snapshot(id string) (string, *string) {
+	rt := e.runtime(id)
+	if rt == nil {
+		return "", nil
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.jid == "" {
+		return rt.status, nil
+	}
+	jid := rt.jid
+	return rt.status, &jid
+}
+
+// WaitJID polls every 500ms until the user JID is set or ctx ends.
+func (e *Engine) WaitJID(ctx context.Context, id string) (string, bool) {
+	if jid, ok := e.currentJID(id); ok {
+		return jid, true
+	}
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return "", false
+		case <-ticker.C:
+			if jid, ok := e.currentJID(id); ok {
+				return jid, true
+			}
+		}
+	}
+}
+
+func (e *Engine) currentJID(id string) (string, bool) {
+	_, jid := e.Snapshot(id)
+	if jid == nil || *jid == "" {
+		return "", false
+	}
+	return *jid, true
+}
+
+func (e *Engine) sessionLoaded(ctx context.Context, id string) {
+	e.mu.RLock()
+	fn := e.onLoad
+	e.mu.RUnlock()
+	if fn == nil {
+		return
+	}
+	fn(ctx, id)
 }
 
 // WaitForQR returns when a QR exists or the session is open. The maximum wait is max.
@@ -364,6 +451,10 @@ func (e *Engine) add(row Row) *Runtime {
 
 func (e *Engine) remove(id string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	delete(e.runtimes, id)
+	fn := e.onUnload
+	e.mu.Unlock()
+	if fn != nil {
+		fn(id)
+	}
 }

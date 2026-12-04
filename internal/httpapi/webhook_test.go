@@ -14,6 +14,20 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func TestWebhookRoutesMounted(t *testing.T) {
+	pool := testdb.New(t)
+	fake := &webhookFake{}
+	srv := New(sessionTestConfig(), pool, WithWebhooks(fake, fake))
+	t.Cleanup(srv.Close)
+	anon := sessionCall(t, srv, http.MethodGet, "/admin/webhook", "", nil, "")
+	if anon.Code == http.StatusNotFound {
+		t.Fatalf("admin webhook route is not mounted: %d %s", anon.Code, anon.Body)
+	}
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("anon %d %s", anon.Code, anon.Body)
+	}
+}
+
 func TestWebhookRoutes(t *testing.T) {
 	pool := testdb.New(t)
 	cfg := sessionTestConfig()
