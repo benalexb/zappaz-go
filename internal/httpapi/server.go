@@ -38,6 +38,7 @@ type serverOptions struct {
 	media     *media.Service
 	webhooks  webhookService
 	retry     WebhookRetrier
+	actions   WhatsAppActions
 }
 
 // WithSessions registers the session routes and the user-removal cleanup.
@@ -76,6 +77,11 @@ func WithWebhooks(svc webhookService, retry WebhookRetrier) Option {
 		o.webhooks = svc
 		o.retry = retry
 	}
+}
+
+// WithActions registers profile, group and privacy routes.
+func WithActions(svc WhatsAppActions) Option {
+	return func(o *serverOptions) { o.actions = svc }
 }
 
 // WithMedia registers chat content, API binary and base64, and the size-limit route.
@@ -125,6 +131,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	r.Handle("/api/auth/*", accounts)
 	if opt.sessions != nil {
 		mountSessions(r, accounts, lim, opt.sessions)
+	}
+	if opt.actions != nil {
+		MountWhatsAppActions(r, accounts, lim, opt.actions, cfg.MediaMaxBase64Chars, cfg.MediaMaxFileSizeBytes)
 	}
 	if opt.chat != nil {
 		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)

@@ -114,6 +114,7 @@ func Run() error {
 		httpapi.WithConnected(engine.IsConnected),
 		httpapi.WithPictures(pictureAdapter{engine: engine}),
 		httpapi.WithWebhooks(hooks, disp),
+		httpapi.WithActions(NewActionAdapter(engine)),
 	)
 	defer api.Close()
 	srv := &http.Server{

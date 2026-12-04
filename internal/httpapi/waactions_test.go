@@ -15,6 +15,19 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func TestActionRoutesMounted(t *testing.T) {
+	pool := testdb.New(t)
+	srv := New(sessionTestConfig(), pool, WithActions(&actionFake{}))
+	t.Cleanup(srv.Close)
+	anon := sessionCall(t, srv, http.MethodGet, "/api/v1/session/sess-1/privacy", "", nil, "")
+	if anon.Code == http.StatusNotFound {
+		t.Fatalf("privacy route is not mounted: %d %s", anon.Code, anon.Body)
+	}
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("anon %d %s", anon.Code, anon.Body)
+	}
+}
+
 func TestWhatsAppActions(t *testing.T) {
 	pool := testdb.New(t)
 	cfg := sessionTestConfig()
