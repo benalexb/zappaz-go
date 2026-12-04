@@ -17,80 +17,21 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// These mirror the store DTOs so this package compiles before internal/webhooks exports them.
-// Field names match webhooks.Page, WebhookDTO, GlobalDTO, CreateInput, UpdateInput, and LogQuery.
-
-type webhookPage[T any] struct {
-	Data     []T    `json:"data"`
-	Page     string `json:"page"`
-	PageSize string `json:"pageSize"`
-	Total    int    `json:"total"`
-}
-
-type webhookDTO struct {
-	ID          string            `json:"id"`
-	URL         string            `json:"url"`
-	Enabled     bool              `json:"enabled"`
-	CreatedAt   string            `json:"createdAt"`
-	Events      map[string]bool   `json:"events"`
-	SessionID   string            `json:"waSessionId"`
-	Headers     map[string]string `json:"headers"`
-	DisplayName *string           `json:"displayName"`
-	Secret      *string           `json:"secret"`
-}
-
-type globalWebhookDTO struct {
-	ID        string            `json:"id"`
-	URL       string            `json:"url"`
-	Enabled   bool              `json:"enabled"`
-	Events    map[string]bool   `json:"events"`
-	CreatedAt string            `json:"createdAt"`
-	Headers   map[string]string `json:"headers"`
-	Secret    *string           `json:"secret"`
-}
-
-type webhookCreate struct {
-	URL         string
-	DisplayName *string
-	Events      map[string]bool
-	Enabled     bool
-	Secret      *string
-	Headers     map[string]string
-}
-
-type webhookUpdate struct {
-	URL         *string
-	DisplayName *string
-	Events      map[string]bool
-	Enabled     *bool
-	Secret      *string
-	SecretSet   bool
-	Headers     map[string]string
-	HeadersSet  bool
-}
-
-type webhookLogQuery struct {
-	Event    *string
-	Status   *string
-	Page     string
-	PageSize string
-	Start    string
-	End      string
-}
-
 type webhookService interface {
-	List(ctx context.Context, sessionID, page, pageSize string) (webhookPage[webhookDTO], error)
-	Get(ctx context.Context, sessionID, webhookID string) (webhookDTO, error)
-	Create(ctx context.Context, sessionID string, in webhookCreate) (webhookDTO, error)
-	Update(ctx context.Context, sessionID, webhookID string, in webhookUpdate) (webhookDTO, error)
+	List(ctx context.Context, sessionID, page, pageSize string) (webhooks.Page[webhooks.WebhookDTO], error)
+	Get(ctx context.Context, sessionID, webhookID string) (webhooks.WebhookDTO, error)
+	Create(ctx context.Context, sessionID string, in webhooks.CreateInput) (webhooks.WebhookDTO, error)
+	Update(ctx context.Context, sessionID, webhookID string, in webhooks.UpdateInput) (webhooks.WebhookDTO, error)
 	Delete(ctx context.Context, sessionID, webhookID string) error
-	Logs(ctx context.Context, sessionID, webhookID string, q webhookLogQuery) (webhookPage[webhooks.LogDTO], error)
+	Logs(ctx context.Context, sessionID, webhookID string, q webhooks.LogQuery) (webhooks.Page[webhooks.LogDTO], error)
 	Log(ctx context.Context, sessionID, webhookID, logID string) (webhooks.LogDTO, error)
-	ListGlobal(ctx context.Context) ([]globalWebhookDTO, error)
-	CreateGlobal(ctx context.Context, in webhookCreate) (globalWebhookDTO, error)
-	UpdateGlobal(ctx context.Context, webhookID string, in webhookUpdate) (globalWebhookDTO, error)
+	ListGlobal(ctx context.Context) ([]webhooks.GlobalDTO, error)
+	CreateGlobal(ctx context.Context, in webhooks.CreateInput) (webhooks.GlobalDTO, error)
+	UpdateGlobal(ctx context.Context, webhookID string, in webhooks.UpdateInput) (webhooks.GlobalDTO, error)
 	DeleteGlobal(ctx context.Context, webhookID string) error
 }
+
+var _ webhookService = (*webhooks.Service)(nil)
 
 // WebhookRetrier replays one stored delivery outside the queue.
 type WebhookRetrier interface {
@@ -234,7 +175,7 @@ func (h webhookAPI) listGlobal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if data == nil {
-		data = []globalWebhookDTO{}
+		data = []webhooks.GlobalDTO{}
 	}
 	writeJSON(w, http.StatusOK, data)
 }
@@ -322,10 +263,10 @@ func queryValue(q url.Values, key string) (string, bool) {
 	return q.Get(key), true
 }
 
-func logQuery(q url.Values) (webhookLogQuery, []apperr.Issue) {
+func logQuery(q url.Values) (webhooks.LogQuery, []apperr.Issue) {
 	page, pageSize, issues := queryPage(q)
 	if len(issues) > 0 {
-		return webhookLogQuery{}, issues
+		return webhooks.LogQuery{}, issues
 	}
 	start, end := defaultLogDates()
 	if q.Has("startDate") {
@@ -334,7 +275,7 @@ func logQuery(q url.Values) (webhookLogQuery, []apperr.Issue) {
 	if q.Has("endDate") {
 		end = q.Get("endDate")
 	}
-	query := webhookLogQuery{Page: page, PageSize: pageSize, Start: start, End: end}
+	query := webhooks.LogQuery{Page: page, PageSize: pageSize, Start: start, End: end}
 	if q.Has("event") {
 		value := q.Get("event")
 		query.Event = &value
@@ -356,9 +297,9 @@ func defaultLogDates() (string, string) {
 	return start.Format(layout), end.Format(layout)
 }
 
-func parseWebhookCreate(body map[string]any, global bool) (webhookCreate, error) {
+func parseWebhookCreate(body map[string]any, global bool) (webhooks.CreateInput, error) {
 	var issues []apperr.Issue
-	var in webhookCreate
+	var in webhooks.CreateInput
 	rawURL, urlIssues := takeURL(body, true)
 	issues = append(issues, urlIssues...)
 	if rawURL != nil {
@@ -389,14 +330,14 @@ func parseWebhookCreate(body map[string]any, global bool) (webhookCreate, error)
 		in.Headers = headers
 	}
 	if err := invalidRequest(issues); err != nil {
-		return webhookCreate{}, err
+		return webhooks.CreateInput{}, err
 	}
 	return in, nil
 }
 
-func parseWebhookUpdate(body map[string]any, global bool) (webhookUpdate, error) {
+func parseWebhookUpdate(body map[string]any, global bool) (webhooks.UpdateInput, error) {
 	var issues []apperr.Issue
-	var in webhookUpdate
+	var in webhooks.UpdateInput
 	rawURL, urlIssues := takeURL(body, false)
 	issues = append(issues, urlIssues...)
 	in.URL = rawURL
@@ -424,7 +365,7 @@ func parseWebhookUpdate(body map[string]any, global bool) (webhookUpdate, error)
 	in.Headers = headers
 	in.HeadersSet = headersSet && len(headerIssues) == 0
 	if err := invalidRequest(issues); err != nil {
-		return webhookUpdate{}, err
+		return webhooks.UpdateInput{}, err
 	}
 	return in, nil
 }

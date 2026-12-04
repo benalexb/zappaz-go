@@ -145,7 +145,7 @@ func TestWebhookRoutes(t *testing.T) {
 	if globals.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(globals.Body.String()), "[") {
 		t.Fatalf("global %d %s", globals.Code, globals.Body)
 	}
-	var rows []globalWebhookDTO
+	var rows []webhooks.GlobalDTO
 	if err := json.Unmarshal(globals.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].ID != "g1" || rows[0].URL != "https://example.com/global" {
 		t.Fatalf("global rows %s %v", globals.Body, err)
 	}
@@ -157,48 +157,48 @@ type webhookFake struct {
 	listSize      string
 	created       bool
 	createSession string
-	create        webhookCreate
+	create        webhooks.CreateInput
 	updated       bool
-	update        webhookUpdate
-	logQuery      webhookLogQuery
+	update        webhooks.UpdateInput
+	logQuery      webhooks.LogQuery
 	retried       bool
 	retrySession  string
 	retryWebhook  string
 	retryLog      string
 }
 
-func (f *webhookFake) List(_ context.Context, sessionID, page, pageSize string) (webhookPage[webhookDTO], error) {
+func (f *webhookFake) List(_ context.Context, sessionID, page, pageSize string) (webhooks.Page[webhooks.WebhookDTO], error) {
 	f.listSession = sessionID
 	f.listPage = page
 	f.listSize = pageSize
-	return webhookPage[webhookDTO]{Data: []webhookDTO{}, Page: page, PageSize: pageSize}, nil
+	return webhooks.Page[webhooks.WebhookDTO]{Data: []webhooks.WebhookDTO{}, Page: page, PageSize: pageSize}, nil
 }
 
-func (f *webhookFake) Get(_ context.Context, sessionID, webhookID string) (webhookDTO, error) {
-	return webhookDTO{ID: webhookID, SessionID: sessionID, Headers: map[string]string{}, Events: map[string]bool{}}, nil
+func (f *webhookFake) Get(_ context.Context, sessionID, webhookID string) (webhooks.WebhookDTO, error) {
+	return webhooks.WebhookDTO{ID: webhookID, SessionID: sessionID, Headers: map[string]string{}, Events: map[string]bool{}}, nil
 }
 
-func (f *webhookFake) Create(_ context.Context, sessionID string, in webhookCreate) (webhookDTO, error) {
+func (f *webhookFake) Create(_ context.Context, sessionID string, in webhooks.CreateInput) (webhooks.WebhookDTO, error) {
 	f.created = true
 	f.createSession = sessionID
 	f.create = in
-	return webhookDTO{
+	return webhooks.WebhookDTO{
 		ID: "wh-1", URL: in.URL, Enabled: in.Enabled, CreatedAt: "2026-01-02T03:04:05.000Z",
 		Events: in.Events, SessionID: sessionID, Headers: in.Headers, DisplayName: in.DisplayName, Secret: in.Secret,
 	}, nil
 }
 
-func (f *webhookFake) Update(_ context.Context, _, _ string, in webhookUpdate) (webhookDTO, error) {
+func (f *webhookFake) Update(_ context.Context, _, _ string, in webhooks.UpdateInput) (webhooks.WebhookDTO, error) {
 	f.updated = true
 	f.update = in
-	return webhookDTO{ID: "wh-1", URL: "https://example.com/hook", Headers: map[string]string{}, Events: map[string]bool{}}, nil
+	return webhooks.WebhookDTO{ID: "wh-1", URL: "https://example.com/hook", Headers: map[string]string{}, Events: map[string]bool{}}, nil
 }
 
 func (f *webhookFake) Delete(context.Context, string, string) error { return nil }
 
-func (f *webhookFake) Logs(_ context.Context, _, _ string, q webhookLogQuery) (webhookPage[webhooks.LogDTO], error) {
+func (f *webhookFake) Logs(_ context.Context, _, _ string, q webhooks.LogQuery) (webhooks.Page[webhooks.LogDTO], error) {
 	f.logQuery = q
-	return webhookPage[webhooks.LogDTO]{Data: []webhooks.LogDTO{}, Page: q.Page, PageSize: q.PageSize}, nil
+	return webhooks.Page[webhooks.LogDTO]{Data: []webhooks.LogDTO{}, Page: q.Page, PageSize: q.PageSize}, nil
 }
 
 func (f *webhookFake) Log(_ context.Context, _, webhookID, logID string) (webhooks.LogDTO, error) {
@@ -209,19 +209,19 @@ func (f *webhookFake) Log(_ context.Context, _, webhookID, logID string) (webhoo
 	}, nil
 }
 
-func (f *webhookFake) ListGlobal(context.Context) ([]globalWebhookDTO, error) {
-	return []globalWebhookDTO{{
+func (f *webhookFake) ListGlobal(context.Context) ([]webhooks.GlobalDTO, error) {
+	return []webhooks.GlobalDTO{{
 		ID: "g1", URL: "https://example.com/global", Enabled: true, CreatedAt: "2026-01-02T03:04:05.000Z",
 		Events: map[string]bool{}, Headers: map[string]string{},
 	}}, nil
 }
 
-func (f *webhookFake) CreateGlobal(context.Context, webhookCreate) (globalWebhookDTO, error) {
-	return globalWebhookDTO{}, nil
+func (f *webhookFake) CreateGlobal(context.Context, webhooks.CreateInput) (webhooks.GlobalDTO, error) {
+	return webhooks.GlobalDTO{}, nil
 }
 
-func (f *webhookFake) UpdateGlobal(context.Context, string, webhookUpdate) (globalWebhookDTO, error) {
-	return globalWebhookDTO{}, nil
+func (f *webhookFake) UpdateGlobal(context.Context, string, webhooks.UpdateInput) (webhooks.GlobalDTO, error) {
+	return webhooks.GlobalDTO{}, nil
 }
 
 func (f *webhookFake) DeleteGlobal(context.Context, string) error { return nil }
