@@ -3890,7 +3890,7 @@ Scope: §21, §22, §24.7, §25.3–§25.5.
 
 - [ ] `go generate ./internal/openapi` is reproducible; route parity (§21.5) passes; response-schema validation runs in the handler tests of M2–M10.
 - [x] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads. Signed-in Scalar at `http://localhost:5173/docs` rendered with the nonce set. Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
-- [ ] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them.
+- [x] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them. `TestJobRemoveMessages` and `TestPruneMessages` cover the job. A clone of the live database had its 2 messages backdated by 3 days. `RemoveMessages` with 1 day and no media store logged `removed 2 messages` and left 0 rows. The live database stayed at 2. The clone was dropped.
 - [ ] `make docker` builds; the compose smoke test passes; the image size is recorded.
 - [ ] The pt-BR docs of §24.7 are updated; no doc mentions Prisma, Hono, Baileys, Socket.IO, Better Auth or `NODE_ENV` except in a historical note.
 
@@ -3899,7 +3899,7 @@ Scope: §21, §22, §24.7, §25.3–§25.5.
 Scope: §26.6, §28, §1.3.
 
 - [x] Every item of §28 is checked, with a note for anything partial.
-- [ ] The manual end-to-end run of §26.6 is complete and recorded. Human: a test phone, then a restart of `zappaz serve`. The running process stays up.
+- [ ] The manual end-to-end run of §26.6 is complete and recorded. Reconnect without a QR is recorded, and the signed-in chat lists 1 conversation; opening it returned 200 from the messages route. Still human: the other message types, group actions, a webhook receiver, MCP send, logout from both sides, and deleting the session. Do not send from the agent.
 - [x] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Idle RSS, cold start, and image size meet the targets. The stripped binary is over 40 MB.
 - [ ] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded. `TestInboundHandle` reached 859.37/s, p99 1.673ms, with flat goroutines and heap. One-at-a-time database writes do not reach 1,000/s.
 - [x] `govulncheck ./...` is clean or every finding is documented as not reachable.
