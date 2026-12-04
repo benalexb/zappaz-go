@@ -1,0 +1,2146 @@
+[
+  {
+    "name": "list_sessions",
+    "description": "Lista as sessões acessíveis ao usuário, com paginação.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "archived": {
+          "default": "false",
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ]
+        },
+        "page": {
+          "default": "1",
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,4}$"
+        },
+        "pageSize": {
+          "default": "100",
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,2}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "create_session",
+    "description": "Cria uma sessão WhatsApp para o usuário.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "displayName": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "config": {
+              "type": "object",
+              "properties": {
+                "signatureEnabled": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "signatureName": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[^\\r\\n]*$"
+                },
+                "messageOnCall": {
+                  "type": "string",
+                  "maxLength": 4096
+                },
+                "rejectCalls": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "ignoreGroups": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "syncFullHistory": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "markOnlineOnConnect": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "clientConnectionName": {
+                  "default": "ZappaZ",
+                  "type": "string",
+                  "maxLength": 100
+                }
+              }
+            }
+          },
+          "required": [
+            "config"
+          ]
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_session",
+    "description": "Consulta uma sessão WhatsApp.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_session",
+    "description": "Atualiza uma sessão WhatsApp.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "displayName": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "config": {
+              "type": "object",
+              "properties": {
+                "signatureEnabled": {
+                  "type": "boolean"
+                },
+                "signatureName": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[^\\r\\n]*$"
+                },
+                "messageOnCall": {
+                  "type": "string",
+                  "maxLength": 4096
+                },
+                "rejectCalls": {
+                  "type": "boolean"
+                },
+                "ignoreGroups": {
+                  "type": "boolean"
+                },
+                "syncFullHistory": {
+                  "type": "boolean"
+                },
+                "markOnlineOnConnect": {
+                  "type": "boolean"
+                },
+                "clientConnectionName": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "delete_session",
+    "description": "Exclui permanentemente uma sessão WhatsApp.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "connect_session",
+    "description": "Conecta uma sessão WhatsApp e retorna o QR code.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "logout_session",
+    "description": "Desconecta uma sessão WhatsApp.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_text_message",
+    "description": "Envia uma mensagem de texto para um destinatário ou grupo, com prévia de links opcional. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "signMessage": {
+              "description": "Assina este envio de texto; omitido usa o padrão da sessão.",
+              "type": "boolean"
+            },
+            "signatureName": {
+              "description": "Nome da assinatura somente neste envio; omitido usa o nome da sessão.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[^\\r\\n]*$"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536,
+              "description": "Texto da mensagem."
+            },
+            "linkPreview": {
+              "default": true,
+              "description": "Habilita a prévia de links.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "number",
+            "message"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_image_message",
+    "description": "Envia uma imagem para um destinatário ou grupo. Em data.source informe uma URL ou o conteúdo em base64; aceita legenda e nome de arquivo opcionais. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 34953560,
+              "description": "URL da mídia ou conteúdo do arquivo codificado em base64."
+            },
+            "fileName": {
+              "description": "Nome do arquivo, incluindo a extensão quando disponível.",
+              "type": "string",
+              "maxLength": 255
+            },
+            "caption": {
+              "description": "Legenda da mídia.",
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "number",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_video_message",
+    "description": "Envia um vídeo para um destinatário ou grupo. Em data.source informe uma URL ou o conteúdo em base64; aceita legenda, nome de arquivo e reprodução como GIF. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 34953560,
+              "description": "URL da mídia ou conteúdo do arquivo codificado em base64."
+            },
+            "fileName": {
+              "description": "Nome do arquivo, incluindo a extensão quando disponível.",
+              "type": "string",
+              "maxLength": 255
+            },
+            "caption": {
+              "description": "Legenda da mídia.",
+              "type": "string",
+              "maxLength": 4096
+            },
+            "gifPlayback": {
+              "default": false,
+              "description": "Reproduz o vídeo como GIF.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "number",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_audio_message",
+    "description": "Envia um áudio para um destinatário ou grupo. Em data.source informe uma URL ou o conteúdo em base64; asVoiceNote permite enviá-lo como nota de voz. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 34953560,
+              "description": "URL do áudio ou conteúdo do arquivo codificado em base64."
+            },
+            "caption": {
+              "description": "Legenda do áudio.",
+              "type": "string",
+              "maxLength": 4096
+            },
+            "asVoiceNote": {
+              "default": false,
+              "description": "Envia o áudio como nota de voz.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "number",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_document_message",
+    "description": "Envia um documento para um destinatário ou grupo. Em data.source informe uma URL ou o conteúdo em base64; aceita legenda e nome de arquivo opcionais. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 34953560,
+              "description": "URL da mídia ou conteúdo do arquivo codificado em base64."
+            },
+            "fileName": {
+              "description": "Nome do arquivo, incluindo a extensão quando disponível.",
+              "type": "string",
+              "maxLength": 255
+            },
+            "caption": {
+              "description": "Legenda da mídia.",
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "number",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_contact_message",
+    "description": "Envia um cartão de contato para um destinatário ou grupo. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "contact": {
+              "type": "object",
+              "properties": {
+                "firstName": {
+                  "type": "string"
+                },
+                "lastName": {
+                  "type": "string"
+                },
+                "phoneNumber": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "organization": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "firstName",
+                "lastName",
+                "phoneNumber"
+              ]
+            }
+          },
+          "required": [
+            "number",
+            "contact"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_location_message",
+    "description": "Envia uma localização para um destinatário ou grupo. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Número ou identificador do destinatário no WhatsApp."
+            },
+            "mentions": {
+              "description": "Identificadores mencionados na mensagem.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "quoted": {
+              "description": "Identificador da mensagem citada.",
+              "type": "string",
+              "maxLength": 128
+            },
+            "delay": {
+              "description": "Atraso antes do envio, em milissegundos.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "location": {
+              "type": "object",
+              "properties": {
+                "degreesLatitude": {
+                  "type": "number"
+                },
+                "degreesLongitude": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "comment": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": [
+            "number",
+            "location"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "delete_message",
+    "description": "Apaga para todos a mensagem identificada por messageId. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador da mensagem no WhatsApp."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "messageId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "edit_message",
+    "description": "Edita uma mensagem própria de texto ou resposta de texto pelo ID WhatsApp original, preservando a citação. Não edita mídias, legendas, templates interativos ou mensagens removidas. Exige sessão habilitada/conectada e respeita as restrições do WhatsApp. Não repita automaticamente em falhas.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador da mensagem no WhatsApp."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536,
+              "description": "Novo texto completo da mensagem, preservando espaços e quebras de linha."
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "messageId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_groups",
+    "description": "Lista os grupos da sessão sem participantes. Para consultá-los, use get_group_participants com o groupId. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_group_participants",
+    "description": "Lista os participantes do grupo identificado por groupId. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "create_group",
+    "description": "Cria um grupo com nome, descrição opcional e participantes. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string",
+              "description": "Nome do grupo."
+            },
+            "description": {
+              "description": "Descrição do grupo.",
+              "type": "string"
+            },
+            "participants": {
+              "default": [],
+              "description": "Números ou identificadores dos participantes.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "subject"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_group",
+    "description": "Atualiza nome, descrição e permissões de postagem ou edição das informações de um grupo. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "description": "Novo nome do grupo.",
+              "type": "string"
+            },
+            "description": {
+              "description": "Nova descrição do grupo.",
+              "type": "string"
+            },
+            "onlyAdminsCanPost": {
+              "description": "Restringe o envio de mensagens aos administradores.",
+              "type": "boolean"
+            },
+            "onlyAdminsCanEditInfo": {
+              "description": "Restringe a edição das informações aos administradores.",
+              "type": "boolean"
+            }
+          }
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "add_participants",
+    "description": "Adiciona participantes ao grupo informado. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de números ou identificadores dos participantes."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "remove_participants",
+    "description": "Remove participantes do grupo informado. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de números ou identificadores dos participantes."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "promote_participants",
+    "description": "Promove participantes do grupo informado a administradores. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de números ou identificadores dos participantes."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "demote_participants",
+    "description": "Remove o papel de administrador dos participantes informados. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de números ou identificadores dos participantes."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "send_group_invite_link",
+    "description": "Envia o link de convite do grupo para um número, com mensagem opcional. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string",
+              "description": "Número ou identificador do destinatário do convite."
+            },
+            "message": {
+              "description": "Mensagem opcional que acompanha o convite.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "number"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "groupId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_group_picture",
+    "description": "Atualiza a imagem do grupo em data.identifier. Em data.source informe uma URL ou a imagem em base64. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "identifier": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Identificador do grupo no WhatsApp."
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "description": "URL da imagem ou conteúdo da imagem codificado em base64."
+            }
+          },
+          "required": [
+            "identifier",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_display_picture",
+    "description": "Consulta a foto do perfil ou grupo em identifier. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "identifier": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "identifier",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_display_picture",
+    "description": "Atualiza a foto do perfil ou grupo em data.identifier. Em data.source informe uma URL ou imagem em base64. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "identifier": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 34953560
+            }
+          },
+          "required": [
+            "identifier",
+            "source"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_profile_status",
+    "description": "Atualiza o recado do perfil WhatsApp da sessão com data.status. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_profile_name",
+    "description": "Atualiza o nome do perfil WhatsApp da sessão com data.name. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "is_on_whatsapp",
+    "description": "Verifica se o contato em jid possui WhatsApp. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "jid": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "jid",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_about",
+    "description": "Consulta o recado do perfil do contato em jid. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "jid": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "jid",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "block_contact",
+    "description": "Bloqueia o contato em jid no WhatsApp da sessão. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "jid": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "jid",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "unblock_contact",
+    "description": "Desbloqueia o contato em jid no WhatsApp da sessão. Exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "jid": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "jid",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_webhooks",
+    "description": "Lista os webhooks da sessão com paginação (page e pageSize). Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "page": {
+          "default": 1,
+          "description": "Número da página, começando em 1.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pageSize": {
+          "default": 100,
+          "description": "Itens por página, até 100.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "create_webhook",
+    "description": "Cria um webhook da sessão com URL, eventos e opções de configuração. Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "format": "uri",
+              "description": "URL de destino das notificações."
+            },
+            "displayName": {
+              "description": "Nome de identificação do webhook.",
+              "type": "string"
+            },
+            "events": {
+              "type": "object",
+              "properties": {
+                "call": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "blocklist.set": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "blocklist.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.delete": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.phoneNumberShare": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "connection.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "contacts.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "contacts.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "group-participants.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "group.join-request": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "groups.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "groups.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "labels.association": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "labels.edit": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "message-receipt.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.delete": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.media-update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.reaction": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.send": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messaging-history.set": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "presence.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "inbound-message.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "outbound-message.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "description": "Eventos habilitados para entrega ao webhook."
+            },
+            "enabled": {
+              "default": false,
+              "description": "Indica se o webhook está habilitado.",
+              "type": "boolean"
+            },
+            "secret": {
+              "description": "Segredo enviado no header X-Zappaz-Webhook-Secret.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "headers": {
+              "default": {},
+              "description": "Cabeçalhos enviados nas notificações.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          },
+          "required": [
+            "url",
+            "events"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_webhook_logs",
+    "description": "Lista os logs de entrega do webhook da sessão, com paginação e filtros event, status, startDate e endDate. Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "webhookId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do webhook da sessão."
+        },
+        "event": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "startDate": {
+          "default": "2026-11-01T00:00:00.000+00:00",
+          "type": "string"
+        },
+        "endDate": {
+          "default": "2026-12-01T23:59:59.999+00:00",
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "pageSize": {
+          "default": 100,
+          "description": "Itens por página, até 100.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "webhookId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_webhook_log",
+    "description": "Consulta um log de entrega do webhook da sessão, incluindo payload e resposta registrados. Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "webhookId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do webhook da sessão."
+        },
+        "logId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do log de entrega do webhook."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "webhookId",
+        "logId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "retry_webhook_log",
+    "description": "Reenvia o payload de um log de webhook ao destino registrado e retorna o novo log. Tem efeito externo real e pode duplicar o processamento no destinatário. Não exige WhatsApp conectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "webhookId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do webhook da sessão."
+        },
+        "logId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do log de entrega do webhook."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "webhookId",
+        "logId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update_webhook",
+    "description": "Atualiza a configuração do webhook da sessão identificado por webhookId. Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "webhookId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do webhook da sessão."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "description": "Nova URL de destino das notificações.",
+              "type": "string",
+              "maxLength": 2048,
+              "format": "uri"
+            },
+            "displayName": {
+              "description": "Novo nome de identificação do webhook.",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "Indica se o webhook está habilitado.",
+              "type": "boolean"
+            },
+            "events": {
+              "description": "Eventos habilitados para entrega ao webhook.",
+              "type": "object",
+              "properties": {
+                "call": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "blocklist.set": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "blocklist.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.delete": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.phoneNumberShare": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "chats.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "connection.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "contacts.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "contacts.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "group-participants.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "group.join-request": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "groups.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "groups.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "labels.association": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "labels.edit": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "message-receipt.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.delete": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.media-update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.reaction": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.send": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messages.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "messaging-history.set": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "presence.update": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "inbound-message.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "outbound-message.upsert": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              }
+            },
+            "secret": {
+              "description": "Omitir preserva; null remove; string substitui o segredo.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "headers": {
+              "description": "Cabeçalhos enviados nas notificações.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          }
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "webhookId",
+        "data",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "delete_webhook",
+    "description": "Remove o webhook da sessão identificado por webhookId. Funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "webhookId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do webhook da sessão."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ID da sessão WhatsApp."
+        }
+      },
+      "required": [
+        "webhookId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  }
+]

@@ -1,0 +1,985 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/google/go-cmp/cmp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestEmbeddedCatalogsMatchReference(t *testing.T) {
+	assertFileEqual(t, userToolsJSON, "mcp-tools-user.json")
+	assertFileEqual(t, sessionToolsJSON, "mcp-tools-session.json")
+}
+
+func TestLogDateFormat(t *testing.T) {
+	start, end := logDates(time.Date(2026, 12, 4, 11, 37, 0, 0, time.UTC))
+	if start != "2026-11-04T00:00:00.000+00:00" || end != "2026-12-04T23:59:59.999+00:00" {
+		t.Fatalf("dates %s %s", start, end)
+	}
+}
+
+func TestToolsList(t *testing.T) {
+	clock.Set(t, func() time.Time {
+		return time.Date(2026, 12, 4, 11, 37, 0, 0, time.UTC)
+	})
+	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
+	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
+	assertPresetList(t, presetUser, user, "mcp-tools-user.json", 41)
+	assertPresetList(t, presetSession, session, "mcp-tools-session.json", 34)
+}
+
+func TestToolCalls(t *testing.T) {
+	clock.Set(t, func() time.Time {
+		return time.Date(2026, 12, 4, 11, 37, 0, 0, time.UTC)
+	})
+	b := newFake()
+	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
+	cs := openMCP(t, b, presetUser, user, nil)
+
+	t.Run("list defaults", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "list_sessions", nil)
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		call := b.last("ListSessions")
+		if call.userID != "user-1" || call.role != "USER" {
+			t.Fatalf("caller %#v", call)
+		}
+		if diff := cmp.Diff(map[string]any{"archived": "false", "page": "1", "pageSize": "100"}, call.args); diff != "" {
+			t.Fatal(diff)
+		}
+		if b.has("Gate") || b.has("Allow") {
+			t.Fatal("list_sessions is not gated")
+		}
+	})
+
+	t.Run("create defaults", func(t *testing.T) {
+		b.reset()
+		b.result = map[string]any{"id": "sess-1"}
+		text, isErr := callNamed(t, cs, "create_session", map[string]any{
+			"data": map[string]any{"config": map[string]any{"legacy": true}},
+		})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		want := map[string]any{
+			"enabled": true,
+			"config": map[string]any{
+				"signatureEnabled":     false,
+				"signatureName":        "",
+				"rejectCalls":          false,
+				"ignoreGroups":         false,
+				"syncFullHistory":      false,
+				"markOnlineOnConnect":  false,
+				"clientConnectionName": "ZappaZ",
+			},
+		}
+		if diff := cmp.Diff(want, b.last("CreateSession").data); diff != "" {
+			t.Fatal(diff)
+		}
+	})
+
+	t.Run("missing sessionId", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "get_session", map[string]any{})
+		if !isErr || text != "Invalid input: expected string, received undefined" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("Allow") || b.has("GetSession") {
+			t.Fatal("backend called")
+		}
+	})
+
+	t.Run("trims sessionId", func(t *testing.T) {
+		b.reset()
+		b.result = map[string]any{"id": "sess-1"}
+		text, isErr := callNamed(t, cs, "get_session", map[string]any{"sessionId": "  sess-1  "})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		call := b.last("GetSession")
+		if call.sessionID != "sess-1" || call.userID != "user-1" || call.role != "USER" {
+			t.Fatalf("call %#v", call)
+		}
+		if b.has("Gate") {
+			t.Fatal("get_session does not require a connection")
+		}
+	})
+
+	t.Run("stranger", func(t *testing.T) {
+		b.reset()
+		b.allowErr = errors.New("Access denied")
+		text, isErr := callNamed(t, cs, "get_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Access denied" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("GetSession") {
+			t.Fatal("session loaded")
+		}
+	})
+
+	t.Run("disconnected tool", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = true
+		b.gateConnected = false
+		text, isErr := callNamed(t, cs, "send_text_message", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Session not connected" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("SendMessage") {
+			t.Fatal("send called")
+		}
+	})
+
+	t.Run("webhook while disconnected", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = false
+		b.gateConnected = false
+		b.result = map[string]any{"url": "a&b<c"}
+		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1"})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		if text != `{"url":"a&b<c"}` {
+			t.Fatalf("text %s", text)
+		}
+		if !b.has("ListWebhooks") || b.has("Gate") {
+			t.Fatalf("calls %#v", b.snapshot())
+		}
+		if b.last("ListWebhooks").sessionID != "sess-1" {
+			t.Fatal(b.last("ListWebhooks"))
+		}
+	})
+
+	t.Run("connect disabled", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = false
+		b.gateConnected = false
+		text, isErr := callNamed(t, cs, "connect_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Session not enabled" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("ConnectSession") {
+			t.Fatal("connect called")
+		}
+	})
+
+	t.Run("connect offline", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = true
+		b.gateConnected = false
+		b.result = map[string]any{"qr": "x"}
+		text, isErr := callNamed(t, cs, "connect_session", map[string]any{"sessionId": "sess-1"})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		if !b.has("ConnectSession") {
+			t.Fatal("connect not called")
+		}
+	})
+
+	t.Run("webhook logs", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = false
+		text, isErr := callNamed(t, cs, "get_webhook_logs", map[string]any{
+			"sessionId": "sess-1",
+			"webhookId": "hook-1",
+		})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		call := b.last("ListWebhookLogs")
+		if call.sessionID != "sess-1" || len(call.ids) != 1 || call.ids[0] != "hook-1" {
+			t.Fatalf("call %#v", call)
+		}
+		want := map[string]any{
+			"startDate": "2026-11-04T00:00:00.000+00:00",
+			"endDate":   "2026-12-04T23:59:59.999+00:00",
+			"page":      "1",
+			"pageSize":  "100",
+		}
+		if diff := cmp.Diff(want, call.args); diff != "" {
+			t.Fatal(diff)
+		}
+		if b.has("Gate") {
+			t.Fatal("logs do not require a connection")
+		}
+	})
+
+	t.Run("unknown key", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "list_sessions", map[string]any{"extra": true})
+		if !isErr || text != `Unrecognized key: "extra"` {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("ListSessions") {
+			t.Fatal("called")
+		}
+	})
+
+	t.Run("page zero", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1", "page": 0})
+		if !isErr || text != "Too small: expected number to be >0" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("ListWebhooks") {
+			t.Fatal("called")
+		}
+	})
+
+	t.Run("page fraction", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1", "page": 1.5})
+		if !isErr || text != "Invalid input: expected int, received number" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+	})
+
+	t.Run("nil delete", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "delete_session", map[string]any{"sessionId": "sess-1"})
+		if isErr || text != `{"status":"success"}` {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if !b.has("DeleteSession") {
+			t.Fatal("not called")
+		}
+	})
+
+	t.Run("non app error", func(t *testing.T) {
+		b.reset()
+		b.err = errors.New("jid 5511999999999@s.whatsapp.net text hello")
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+		text, isErr := callNamed(t, cs, "get_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Unable to complete operation" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		log := buf.String()
+		if !bytes.Contains([]byte(log), []byte("MCP tool failed")) || !bytes.Contains([]byte(log), []byte("get_session")) {
+			t.Fatalf("log %s", log)
+		}
+		if bytes.Contains([]byte(log), []byte("5511999999999")) || bytes.Contains([]byte(log), []byte("hello")) {
+			t.Fatalf("log leaked %s", log)
+		}
+	})
+
+	t.Run("gate error", func(t *testing.T) {
+		b.reset()
+		b.gateErr = errors.New("db down")
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(prev)
+		text, isErr := callNamed(t, cs, "connect_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Unable to complete operation" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		log := buf.String()
+		if !bytes.Contains([]byte(log), []byte("MCP tool failed")) || !bytes.Contains([]byte(log), []byte("connect_session")) {
+			t.Fatalf("log %s", log)
+		}
+		if bytes.Contains([]byte(log), []byte("db down")) {
+			t.Fatalf("log leaked %s", log)
+		}
+		if b.has("ConnectSession") {
+			t.Fatal("connect called")
+		}
+	})
+
+	t.Run("send reaches action tool", func(t *testing.T) {
+		b.reset()
+		b.result = map[string]any{"id": "m1"}
+		text, isErr := callNamed(t, cs, "send_text_message", map[string]any{
+			"sessionId": "sess-1",
+			"data":      map[string]any{"number": "5511", "message": "oi"},
+		})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		call := b.last("SendMessage")
+		if call.kind != "text" || call.sessionID != "sess-1" {
+			t.Fatalf("call %#v", call)
+		}
+		msg, _ := call.data["message"].(string)
+		preview, _ := call.data["linkPreview"].(bool)
+		if msg != "oi" || !preview {
+			t.Fatalf("data %#v", call.data)
+		}
+	})
+
+	t.Run("nil arguments", func(t *testing.T) {
+		b.reset()
+		ctx := withAccess(t.Context(), user)
+		res := callTool(ctx, b, presetUser, "list_sessions", nil, sessionTools["list_sessions"], &mcp.CallToolRequest{})
+		if res.IsError {
+			t.Fatalf("error %#v", res)
+		}
+		if diff := cmp.Diff(map[string]any{"archived": "false", "page": "1", "pageSize": "100"}, b.last("ListSessions").args); diff != "" {
+			t.Fatal(diff)
+		}
+	})
+
+	t.Run("nil user", func(t *testing.T) {
+		b.reset()
+		ctx := withAccess(t.Context(), &accessState{user: &auth.Principal{}})
+		res := callTool(ctx, b, presetUser, "get_session", nil, sessionTools["get_session"], &mcp.CallToolRequest{
+			Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`{"sessionId":"sess-1"}`)},
+		})
+		text, isErr := resultText(t, res), res.IsError
+		if !isErr || text != "Access denied" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("Allow") {
+			t.Fatal("allow called")
+		}
+	})
+
+	t.Run("missing handler", func(t *testing.T) {
+		b.reset()
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(prev)
+		ctx := withAccess(t.Context(), user)
+		res := callTool(ctx, b, presetUser, "not_a_tool", json.RawMessage(`{"type":"object","additionalProperties":false}`), nil, &mcp.CallToolRequest{
+			Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`{"sessionId":"sess-1"}`)},
+		})
+		text, isErr := resultText(t, res), res.IsError
+		if !isErr || text != "Unable to complete operation" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("log %s", buf.String())
+		}
+	})
+
+	stored := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
+	sessionClient := openMCP(t, b, presetSession, stored, nil)
+	t.Run("session preset id", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = false
+		b.result = map[string]any{"n": 1}
+		text, isErr := callNamed(t, sessionClient, "get_webhooks", nil)
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		call := b.last("ListWebhooks")
+		if call.sessionID != "stored-1" {
+			t.Fatalf("session %q", call.sessionID)
+		}
+		if b.has("Allow") || b.has("Gate") {
+			t.Fatal("session preset webhook still gated")
+		}
+	})
+}
+
+func assertFileEqual(t *testing.T, got []byte, name string) {
+	t.Helper()
+	want, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s differs from the reference (%d vs %d bytes)", name, len(got), len(want))
+	}
+}
+
+func assertPresetList(t *testing.T, preset string, state *accessState, file string, count int) {
+	t.Helper()
+	log := &bodyLog{}
+	cs := openMCP(t, newFake(), preset, state, log)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listed, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list %s: %v", preset, err)
+	}
+	if len(listed.Tools) != count {
+		t.Fatalf("%s client tools %d", preset, len(listed.Tools))
+	}
+	for _, tool := range listed.Tools {
+		schema := schemaMap(t, tool.InputSchema)
+		if schema["$schema"] == nil || schema["type"] != "object" || schema["properties"] == nil {
+			t.Fatalf("%s dropped schema keys %#v", tool.Name, schema)
+		}
+	}
+	got := toolsFromLog(t, log)
+	if len(got) != count {
+		t.Fatalf("%s wire tools %d", preset, len(got))
+	}
+	ref := referenceTools(t, file)
+	if len(ref) != count {
+		t.Fatalf("%s reference tools %d", preset, len(ref))
+	}
+	byName := make(map[string]wireTool, len(ref))
+	for _, tool := range ref {
+		if _, ok := byName[tool.Name]; ok {
+			t.Fatalf("duplicate %s", tool.Name)
+		}
+		byName[tool.Name] = tool
+	}
+	seen := make(map[string]bool, len(got))
+	for _, tool := range got {
+		want, ok := byName[tool.Name]
+		if !ok {
+			t.Fatalf("unexpected %s", tool.Name)
+		}
+		seen[tool.Name] = true
+		if tool.Description != want.Description {
+			t.Fatalf("%s description", tool.Name)
+		}
+		wantSchema := want.InputSchema
+		if tool.Name == "get_webhook_logs" {
+			wantSchema = withLogDates(wantSchema)
+		}
+		compact, err := compactJSON(wantSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(tool.InputSchema, compact) {
+			t.Fatalf("%s schema\n got %s\nwant %s", tool.Name, tool.InputSchema, compact)
+		}
+		sameAnnotations(t, tool.Name, tool.Annotations, want.Annotations)
+	}
+	if len(seen) != len(ref) {
+		t.Fatalf("%s missing tools", preset)
+	}
+}
+
+type wireTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations json.RawMessage `json:"annotations"`
+}
+
+func referenceTools(t *testing.T, name string) []wireTool {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []wireTool
+	if err := json.Unmarshal(raw, &tools); err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
+func toolsFromLog(t *testing.T, log *bodyLog) []wireTool {
+	t.Helper()
+	var found []wireTool
+	var sawStream bool
+	for _, rec := range log.snapshot() {
+		for _, msg := range payloads(rec.body) {
+			var env struct {
+				Result struct {
+					Tools []wireTool `json:"tools"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(msg, &env); err != nil || len(env.Result.Tools) == 0 {
+				continue
+			}
+			if len(env.Result.Tools) > len(found) {
+				found = env.Result.Tools
+				sawStream = bytes.Contains([]byte(rec.contentType), []byte("text/event-stream"))
+			}
+		}
+	}
+	if len(found) == 0 {
+		t.Fatal("tools/list missing")
+	}
+	if !sawStream {
+		t.Fatal("tools/list was not text/event-stream")
+	}
+	return found
+}
+
+func payloads(body []byte) [][]byte {
+	if bytes.Contains(body, []byte("data:")) {
+		return sseData(body)
+	}
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 {
+		return nil
+	}
+	return [][]byte{body}
+}
+
+func sseData(body []byte) [][]byte {
+	var out [][]byte
+	var data [][]byte
+	flush := func() {
+		if len(data) == 0 {
+			return
+		}
+		out = append(out, bytes.Join(data, []byte("\n")))
+		data = nil
+	}
+	for _, line := range bytes.Split(body, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		if len(line) == 0 {
+			flush()
+			continue
+		}
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		value := bytes.TrimPrefix(line, []byte("data:"))
+		value = bytes.TrimPrefix(value, []byte(" "))
+		data = append(data, append([]byte(nil), value...))
+	}
+	flush()
+	return out
+}
+
+func sameAnnotations(t *testing.T, name string, gotRaw, wantRaw json.RawMessage) {
+	t.Helper()
+	got := jsonObject(t, gotRaw)
+	want := jsonObject(t, wantRaw)
+	for key, wantVal := range want {
+		if diff := cmp.Diff(wantVal, got[key]); diff != "" {
+			t.Fatalf("%s annotation %s: %s", name, key, diff)
+		}
+	}
+	for key, gotVal := range got {
+		if _, ok := want[key]; ok {
+			continue
+		}
+		if key == "idempotentHint" && gotVal == false {
+			continue
+		}
+		t.Fatalf("%s extra annotation %s=%v", name, key, gotVal)
+	}
+}
+
+func jsonObject(t *testing.T, raw json.RawMessage) map[string]any {
+	t.Helper()
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return map[string]any{}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var out map[string]any
+	if err := dec.Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		return map[string]any{}
+	}
+	return out
+}
+
+func schemaMap(t *testing.T, raw any) map[string]any {
+	t.Helper()
+	switch v := raw.(type) {
+	case map[string]any:
+		return v
+	case json.RawMessage:
+		return jsonObject(t, v)
+	default:
+		encoded, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jsonObject(t, encoded)
+	}
+}
+
+type recordedCall struct {
+	method    string
+	userID    string
+	role      string
+	sessionID string
+	kind      string
+	args      map[string]any
+	data      map[string]any
+	ids       []string
+}
+
+type fakeBackend struct {
+	mu            sync.Mutex
+	calls         []recordedCall
+	allowErr      error
+	gateErr       error
+	err           error
+	result        any
+	gateEnabled   bool
+	gateConnected bool
+}
+
+func newFake() *fakeBackend {
+	return &fakeBackend{gateEnabled: true, gateConnected: true}
+}
+
+func (f *fakeBackend) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+	f.allowErr = nil
+	f.gateErr = nil
+	f.err = nil
+	f.result = nil
+	f.gateEnabled = true
+	f.gateConnected = true
+}
+
+func (f *fakeBackend) note(call recordedCall) {
+	call.args = cloneArgs(call.args)
+	call.data = cloneArgs(call.data)
+	if call.ids != nil {
+		call.ids = append([]string(nil), call.ids...)
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	f.mu.Unlock()
+}
+
+func (f *fakeBackend) outcome() (any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.result, f.err
+}
+
+func (f *fakeBackend) has(method string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, call := range f.calls {
+		if call.method == method {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeBackend) last(method string) recordedCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var found recordedCall
+	for _, call := range f.calls {
+		if call.method == method {
+			found = call
+		}
+	}
+	return found
+}
+
+func (f *fakeBackend) snapshot() []recordedCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]recordedCall(nil), f.calls...)
+}
+
+func (f *fakeBackend) Allow(_ context.Context, userID, role, sessionID string) error {
+	f.note(recordedCall{method: "Allow", userID: userID, role: role, sessionID: sessionID})
+	return f.allowErr
+}
+
+func (f *fakeBackend) Gate(_ context.Context, sessionID string) (bool, bool, error) {
+	f.note(recordedCall{method: "Gate", sessionID: sessionID})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gateEnabled, f.gateConnected, f.gateErr
+}
+
+func (f *fakeBackend) ListSessions(_ context.Context, userID, role string, args map[string]any) (any, error) {
+	f.note(recordedCall{method: "ListSessions", userID: userID, role: role, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateSession(_ context.Context, userID, role string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "CreateSession", userID: userID, role: role, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetSession(_ context.Context, userID, role, sessionID string) (any, error) {
+	f.note(recordedCall{method: "GetSession", userID: userID, role: role, sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateSession(_ context.Context, userID, role, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "UpdateSession", userID: userID, role: role, sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) DeleteSession(_ context.Context, userID, role, sessionID string) (any, error) {
+	f.note(recordedCall{method: "DeleteSession", userID: userID, role: role, sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ConnectSession(_ context.Context, userID, role, sessionID string) (any, error) {
+	f.note(recordedCall{method: "ConnectSession", userID: userID, role: role, sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) LogoutSession(_ context.Context, userID, role, sessionID string) (any, error) {
+	f.note(recordedCall{method: "LogoutSession", userID: userID, role: role, sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListWebhooks(_ context.Context, sessionID string) (any, error) {
+	f.note(recordedCall{method: "ListWebhooks", sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateWebhook(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "CreateWebhook", sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListWebhookLogs(_ context.Context, sessionID, webhookID string, args map[string]any) (any, error) {
+	f.note(recordedCall{method: "ListWebhookLogs", sessionID: sessionID, ids: []string{webhookID}, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetWebhookLog(_ context.Context, sessionID, webhookID, logID string) (any, error) {
+	f.note(recordedCall{method: "GetWebhookLog", sessionID: sessionID, ids: []string{webhookID, logID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) RetryWebhookLog(_ context.Context, sessionID, webhookID, logID string) (any, error) {
+	f.note(recordedCall{method: "RetryWebhookLog", sessionID: sessionID, ids: []string{webhookID, logID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateWebhook(_ context.Context, sessionID, webhookID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "UpdateWebhook", sessionID: sessionID, ids: []string{webhookID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) DeleteWebhook(_ context.Context, sessionID, webhookID string) (any, error) {
+	f.note(recordedCall{method: "DeleteWebhook", sessionID: sessionID, ids: []string{webhookID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SendMessage(_ context.Context, sessionID, kind string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "SendMessage", sessionID: sessionID, kind: kind, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) DeleteMessage(_ context.Context, sessionID, messageID string) (any, error) {
+	f.note(recordedCall{method: "DeleteMessage", sessionID: sessionID, ids: []string{messageID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "EditMessage", sessionID: sessionID, ids: []string{messageID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListGroups(_ context.Context, sessionID string) (any, error) {
+	f.note(recordedCall{method: "ListGroups", sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GroupParticipants(_ context.Context, sessionID, groupID string) (any, error) {
+	f.note(recordedCall{method: "GroupParticipants", sessionID: sessionID, ids: []string{groupID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateGroup(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "CreateGroup", sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateGroup(_ context.Context, sessionID, groupID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "UpdateGroup", sessionID: sessionID, ids: []string{groupID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ChangeParticipants(_ context.Context, sessionID, groupID, action string, participants []string) (any, error) {
+	f.note(recordedCall{method: "ChangeParticipants", sessionID: sessionID, kind: action, ids: append([]string{groupID}, participants...)})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SendGroupInvite(_ context.Context, sessionID, groupID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "SendGroupInvite", sessionID: sessionID, ids: []string{groupID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateGroupPicture(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "UpdateGroupPicture", sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetDisplayPicture(_ context.Context, sessionID, identifier string) (any, error) {
+	f.note(recordedCall{method: "GetDisplayPicture", sessionID: sessionID, ids: []string{identifier}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateDisplayPicture(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "UpdateDisplayPicture", sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateProfileStatus(_ context.Context, sessionID, status string) (any, error) {
+	f.note(recordedCall{method: "UpdateProfileStatus", sessionID: sessionID, kind: status})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UpdateProfileName(_ context.Context, sessionID, name string) (any, error) {
+	f.note(recordedCall{method: "UpdateProfileName", sessionID: sessionID, kind: name})
+	return f.outcome()
+}
+
+func (f *fakeBackend) IsOnWhatsApp(_ context.Context, sessionID, jid string) (any, error) {
+	f.note(recordedCall{method: "IsOnWhatsApp", sessionID: sessionID, ids: []string{jid}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetAbout(_ context.Context, sessionID, jid string) (any, error) {
+	f.note(recordedCall{method: "GetAbout", sessionID: sessionID, ids: []string{jid}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) BlockContact(_ context.Context, sessionID, jid string) (any, error) {
+	f.note(recordedCall{method: "BlockContact", sessionID: sessionID, ids: []string{jid}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) UnblockContact(_ context.Context, sessionID, jid string) (any, error) {
+	f.note(recordedCall{method: "UnblockContact", sessionID: sessionID, ids: []string{jid}})
+	return f.outcome()
+}
+
+func cloneArgs(in map[string]any) map[string]any {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for key, val := range in {
+		out[key] = val
+	}
+	return out
+}
+
+var _ Backend = (*fakeBackend)(nil)
+
+type bodyLog struct {
+	mu   sync.Mutex
+	recs []loggedBody
+}
+
+type loggedBody struct {
+	contentType string
+	body        []byte
+}
+
+func (l *bodyLog) wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tw := &teeWriter{ResponseWriter: w}
+		next.ServeHTTP(tw, r)
+		l.mu.Lock()
+		l.recs = append(l.recs, loggedBody{
+			contentType: w.Header().Get("Content-Type"),
+			body:        append([]byte(nil), tw.buf.Bytes()...),
+		})
+		l.mu.Unlock()
+	})
+}
+
+func (l *bodyLog) snapshot() []loggedBody {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]loggedBody(nil), l.recs...)
+}
+
+type teeWriter struct {
+	http.ResponseWriter
+	buf bytes.Buffer
+}
+
+func (w *teeWriter) Write(p []byte) (int, error) {
+	_, _ = w.buf.Write(p)
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *teeWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *teeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func openMCP(t *testing.T, backend Backend, preset string, state *accessState, log *bodyLog) *mcp.ClientSession {
+	t.Helper()
+	handler := Handler(1<<20, backend)
+	var httpHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Zappaz-Preset", preset)
+		r = r.WithContext(withAccess(r.Context(), state))
+		handler.ServeHTTP(w, r)
+	})
+	if log != nil {
+		httpHandler = log.wrap(httpHandler)
+	}
+	srv := httptest.NewServer(httpHandler)
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	client := mcp.NewClient(&mcp.Implementation{Name: "zappaz-test", Version: "test"}, nil)
+	httpClient := srv.Client()
+	httpClient.Timeout = 20 * time.Second
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             srv.URL,
+		HTTPClient:           httpClient,
+		MaxRetries:           -1,
+		DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := session.Close(); err != nil {
+			t.Errorf("close session: %v", err)
+		}
+	})
+	return session
+}
+
+func callNamed(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// A nil map stored in any is JSON null. Leave the field unset so the client sends {}.
+	params := &mcp.CallToolParams{Name: name}
+	if args != nil {
+		params.Arguments = args
+	}
+	res, err := session.CallTool(ctx, params)
+	if err != nil {
+		t.Fatalf("call %s: %v", name, err)
+	}
+	return resultText(t, res), res.IsError
+}
+
+func resultText(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	if res == nil || len(res.Content) != 1 {
+		t.Fatalf("content %#v", res)
+	}
+	text, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("content %T", res.Content[0])
+	}
+	return text.Text
+}

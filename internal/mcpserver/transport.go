@@ -17,9 +17,11 @@ import (
 // bodyLimit is cfg.MediaRequestBodyBytes. A POST batch is rejected before the SDK sees the body.
 // JSON responses stay off so answers remain text/event-stream, matching the TS server.
 // GET and DELETE are the SDK default: 405 with Allow: POST.
-func Handler(bodyLimit int64) http.Handler {
+func Handler(bodyLimit int64, backend Backend) http.Handler {
 	// DisableLocalhostProtection: CheckHost is the DNS-rebinding guard.
-	stream := mcp.NewStreamableHTTPHandler(newMCPServer, &mcp.StreamableHTTPOptions{
+	stream := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return newMCPServer(r, backend)
+	}, &mcp.StreamableHTTPOptions{
 		Stateless:                  true,
 		DisableLocalhostProtection: true,
 	})
@@ -32,12 +34,13 @@ func Handler(bodyLimit int64) http.Handler {
 }
 
 // newMCPServer builds the per-request server. The name and version differ from TS on purpose (§29).
-// Tools are a later slice; this server advertises none.
-func newMCPServer(r *http.Request) *mcp.Server {
+func newMCPServer(r *http.Request, backend Backend) *mcp.Server {
 	if accessFrom(r.Context()) == nil {
 		return nil
 	}
-	return mcp.NewServer(&mcp.Implementation{Name: "zappaz", Version: buildinfo.Version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "zappaz", Version: buildinfo.Version}, nil)
+	registerTools(server, backend, r.Header.Get("X-Zappaz-Preset"))
+	return server
 }
 
 // allowPreset repeats the TS handler parse. A missing stored user or session is 401, not an SDK error.

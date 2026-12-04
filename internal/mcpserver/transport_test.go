@@ -129,13 +129,13 @@ func TestHandlerRejectsBatchBeforeSDK(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("[]"))
 	req.Header.Set("X-Zappaz-Preset", "user")
 	req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
-	rec := serve(Handler(1024), req)
+	rec := serve(Handler(1024, nil), req)
 	requireApp(t, rec, http.StatusBadRequest, "BAD_REQUEST", "MCP batches are not supported")
 }
 
 func TestHandlerPresetBeforeSDK(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("  {\"jsonrpc\":\"2.0\"}"))
-	rec := serve(Handler(1024), req)
+	rec := serve(Handler(1024, nil), req)
 	requireApp(t, rec, http.StatusBadRequest, "BAD_REQUEST", "Invalid MCP preset")
 }
 
@@ -154,7 +154,7 @@ func TestHandlerMissingStoredCaller(t *testing.T) {
 			if tc.preset == "session" {
 				req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
 			}
-			rec := serve(Handler(1024), req)
+			rec := serve(Handler(1024, nil), req)
 			requireApp(t, rec, http.StatusUnauthorized, "UNAUTHORIZED", "Access denied")
 		})
 	}
@@ -166,7 +166,7 @@ func TestHandlerMethodNotAllowed(t *testing.T) {
 			req := httptest.NewRequest(method, "/mcp", nil)
 			req.Header.Set("X-Zappaz-Preset", "user")
 			req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
-			rec := serve(Handler(1024), req)
+			rec := serve(Handler(1024, nil), req)
 			if rec.Code != http.StatusMethodNotAllowed {
 				t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 			}
@@ -180,7 +180,7 @@ func TestHandlerMethodNotAllowed(t *testing.T) {
 func TestGuardsThenHandler(t *testing.T) {
 	cfg := mcpConfig(false)
 	gate := &fakeGate{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
-	h := CheckHost(cfg)(CheckOrigin(cfg)(RequireMcpAccess(cfg, gate)(Handler(cfg.MediaRequestBodyBytes))))
+	h := CheckHost(cfg)(CheckOrigin(cfg)(RequireMcpAccess(cfg, gate)(Handler(cfg.MediaRequestBodyBytes, nil))))
 
 	ok := httptest.NewRequest(http.MethodGet, "http://localhost:3001/mcp", nil)
 	ok.Header.Set("X-Zappaz-Preset", "user")
