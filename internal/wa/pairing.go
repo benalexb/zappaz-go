@@ -14,12 +14,23 @@ const qrCodeLimit = 6
 func (rt *Runtime) beginConnect(ctx context.Context) error {
 	rt.mu.Lock()
 	// A saved status of open is not a live socket. After a restart the row is still open and client is nil.
-	if rt.stopping || rt.marked || rt.client != nil || rt.dialing {
+	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
+	// later logout or delete can still remove the device. Connecting again replaces that client.
+	if rt.stopping || rt.marked || rt.dialing || (rt.client != nil && rt.status != "close") {
 		rt.mu.Unlock()
 		return nil
 	}
+	stale := rt.client
+	if stale != nil {
+		rt.client = nil
+		rt.gen++ // events still arriving from the old client are now stale
+	}
 	rt.dialing = true
 	rt.mu.Unlock()
+	if stale != nil {
+		stale.SetAutoReconnect(false)
+		stale.Disconnect()
+	}
 	defer func() {
 		rt.mu.Lock()
 		rt.dialing = false

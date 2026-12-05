@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image/png"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/skip2/go-qrcode"
@@ -195,6 +197,114 @@ func TestOpenRowWithoutClientConnects(t *testing.T) {
 	}
 }
 
+// After a close that keeps its client (stream replaced, client outdated, connect failure), Connect must dial
+// a new client instead of treating the old one as live.
+func TestConnectAfterTerminalClose(t *testing.T) {
+	t.Parallel()
+	for name, evt := range map[string]any{
+		"stream replaced": &events.StreamReplaced{},
+		"client outdated": &events.ClientOutdated{},
+		"connect failure": &events.ConnectFailure{Reason: events.ConnectFailureServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			old := newFake(true)
+			eng, _ := testEngine(t, old)
+			opener := eng.opener.(*fakeOpener)
+			if err := eng.Connect(ctx, "s"); err != nil {
+				t.Fatal(err)
+			}
+			old.emit(&events.Connected{})
+			old.emit(evt)
+			if status, _ := eng.Status("s"); status != "close" {
+				t.Fatalf("status after %s: %s", name, status)
+			}
+			fresh := newFake(true)
+			opener.queue(fresh)
+			if err := eng.Connect(ctx, "s"); err != nil {
+				t.Fatalf("second connect: %v", err)
+			}
+			if status, _ := eng.Status("s"); status != "connecting" {
+				t.Fatalf("Connect after %s left status %q", name, status)
+			}
+			if opener.count() != 2 || !fresh.didOpen() || !fresh.hasHandler() {
+				t.Fatalf("opens %d fresh opened %v handler %v", opener.count(), fresh.didOpen(), fresh.hasHandler())
+			}
+			if old.reconnect || old.disconnects() == 0 || old.deleted() {
+				t.Fatalf("old client reconnect %v disconnects %d deleted %v", old.reconnect, old.disconnects(), old.deleted())
+			}
+			old.emit(&events.Connected{})
+			if status, _ := eng.Status("s"); status != "connecting" {
+				t.Fatalf("event from the replaced client changed status to %s", status)
+			}
+			fresh.emit(&events.Connected{})
+			if status, _ := eng.Status("s"); status != "open" {
+				t.Fatalf("new client connected, status %s", status)
+			}
+		})
+	}
+}
+
+// The terminal-close fix must not let a live or reconnecting client be replaced.
+func TestConnectKeepsLiveClient(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	err := eng.Connect(ctx, "s")
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Status != 400 || appErr.Message != "Session is already connected" {
+		t.Fatalf("connect while open: %v", err)
+	}
+	rt := eng.runtime("s")
+	// Start and Load reach beginConnect without the Engine.Connect status check.
+	if err := rt.beginConnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := eng.Status("s"); status != "open" {
+		t.Fatalf("status %s", status)
+	}
+	cli.emit(&events.Disconnected{})
+	if status, _ := eng.Status("s"); status != "connecting" {
+		t.Fatalf("after disconnect %s", status)
+	}
+	if err := rt.beginConnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if opener.count() != 1 || cli.disconnects() != 0 {
+		t.Fatalf("opens %d disconnects %d", opener.count(), cli.disconnects())
+	}
+	cli.emit(&events.Connected{})
+	if status, _ := eng.Status("s"); status != "open" {
+		t.Fatalf("auto reconnect status %s", status)
+	}
+}
+
+// Keeping the client after a stream replacement is what lets a logout still remove the device.
+func TestLogoutAfterStreamReplacedDeletesDevice(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	cli.emit(&events.StreamReplaced{})
+	if err := eng.Logout(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if !cli.deleted() {
+		t.Fatal("device kept after logout")
+	}
+}
+
 func testEngine(t *testing.T, cli *fakeClient) (*Engine, *recForward) {
 	t.Helper()
 	fwd := &recForward{}
@@ -252,6 +362,7 @@ type fakeClient struct {
 	handler      func(any) bool
 	paired       bool
 	opened       bool
+	drops        int
 	qr           chan QRItem
 	gone         bool
 	reconnect    bool
@@ -290,7 +401,16 @@ func (f *fakeClient) hasHandler() bool {
 	defer f.mu.Unlock()
 	return f.handler != nil
 }
-func (f *fakeClient) Disconnect()                  {}
+func (f *fakeClient) Disconnect() {
+	f.mu.Lock()
+	f.drops++
+	f.mu.Unlock()
+}
+func (f *fakeClient) disconnects() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.drops
+}
 func (f *fakeClient) Logout(context.Context) error { return nil }
 func (f *fakeClient) Paired() bool                 { return f.paired }
 func (f *fakeClient) DeviceJID() string            { return "" }
@@ -334,10 +454,35 @@ func (f *fakeClient) GetProfilePictureInfo(context.Context, types.JID, *whatsmeo
 	return nil, nil
 }
 
-type fakeOpener struct{ cli Client }
+type fakeOpener struct {
+	mu    sync.Mutex
+	cli   Client
+	next  []Client // returned in order before falling back to cli
+	opens int
+}
 
 func (o *fakeOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (Client, string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.opens++
+	if len(o.next) > 0 {
+		cli := o.next[0]
+		o.next = o.next[1:]
+		return cli, "", nil
+	}
 	return o.cli, "", nil
+}
+
+func (o *fakeOpener) queue(cli Client) {
+	o.mu.Lock()
+	o.next = append(o.next, cli)
+	o.mu.Unlock()
+}
+
+func (o *fakeOpener) count() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.opens
 }
 
 type memStore struct {
