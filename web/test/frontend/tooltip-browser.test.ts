@@ -36,7 +36,7 @@ test.skipIf(!chrome)(
       const html = join(dir, 'dist/fixture.html')
       await writeFile(
         html,
-        `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="assets/${css}"><style>#root { position: fixed; left: 50%; top: 50% }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
+        `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="assets/${css}"><style>#root { position: fixed; left: 50%; top: 50% }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
       )
       for (const theme of ['light', 'dark'])
         for (const side of ['top', 'right', 'bottom', 'left']) {

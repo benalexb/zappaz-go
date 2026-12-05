@@ -99,6 +99,12 @@ func indexFile(fsys fs.FS, p string) (file, error) {
 	sum := sha256.Sum256(body)
 	f.etag = `"` + hex.EncodeToString(sum[:]) + `"`
 	name := strings.TrimSuffix(p, gzSuffix)
+	// Go's MIME table has no .webmanifest, so it would sniff as text/plain.
+	// Hono's serveStatic sent application/manifest+json.
+	if path.Ext(name) == ".webmanifest" {
+		f.ctype = "application/manifest+json"
+		return f, nil
+	}
 	// Same rule as http.ServeContent: extension first, then sniff the decoded bytes.
 	f.ctype = mime.TypeByExtension(path.Ext(name))
 	if f.ctype != "" {

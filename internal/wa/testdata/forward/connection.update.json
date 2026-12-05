@@ -1,0 +1,13 @@
+{
+  "event": "connection.update",
+  "payload": {
+    "connection": "close",
+    "qr": null,
+    "isNewLogin": false,
+    "lastDisconnect": {
+      "statusCode": 428,
+      "reason": "connection_closed",
+      "date": "2026-01-01T00:00:00.000Z"
+    }
+  }
+}

@@ -1,8 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -45,31 +50,142 @@ func TestChatSend(t *testing.T) {
 	if !fake.called || !fake.got.AutoLinkPreview || fake.got.ClientRequestID != "01900000-0000-7000-8000-0000000000d1" {
 		t.Fatalf("composer %+v called %v", fake.got, fake.called)
 	}
+	sent := chatData(t, res)
+	base := "/api/v1/session/" + session.ID + "/conversations/" + conv.ID + "/messages/"
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true WHERE id = $1`, session.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// §15.10: chat edit and delete answer 200 {status, data: MessageDTO}.
+	res = sessionCall(t, srv, http.MethodPatch, base+sent.ID, `{"text":"novo"}`, cookie, "")
+	if res.Code != http.StatusOK {
+		t.Fatalf("edit %d %s", res.Code, res.Body)
+	}
+	edited := chatData(t, res)
+	if edited.ID != sent.ID || edited.Text == nil || *edited.Text != "novo" || edited.EditedAt == nil || edited.DeletedAt != nil || fake.edited != "novo" {
+		t.Fatalf("edit %s", res.Body)
+	}
+	res = sessionCall(t, srv, http.MethodDelete, base+sent.ID, "", cookie, "")
+	if res.Code != http.StatusOK {
+		t.Fatalf("delete %d %s", res.Code, res.Body)
+	}
+	deleted := chatData(t, res)
+	if deleted.ID != sent.ID || deleted.DeletedAt == nil || fake.revoked.ID != sent.MessageID || !fake.revoked.FromMe {
+		t.Fatalf("delete %s revoked %+v", res.Body, fake.revoked)
+	}
+
+	// The composer upload is a multipart body: file plus form fields.
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 32))
+	res = multipartCall(t, srv, base+"media", cookie, map[string]string{
+		"kind": "image", "caption": "foto", "clientRequestId": "01900000-0000-7000-8000-0000000000d2",
+	}, "foto.png", png)
+	if res.Code != http.StatusCreated {
+		t.Fatalf("media %d %s", res.Code, res.Body)
+	}
+	uploaded := chatData(t, res)
+	if uploaded.Type != "image" || uploaded.ClientRequestID == nil || *uploaded.ClientRequestID != "01900000-0000-7000-8000-0000000000d2" {
+		t.Fatalf("media %s", res.Body)
+	}
+	if fake.media.Kind != "image" || fake.media.Mimetype != "image/png" || fake.media.Caption != "foto" || !bytes.Equal(fake.media.Data, png) {
+		t.Fatalf("media input %+v", fake.media)
+	}
+	res = multipartCall(t, srv, base+"media", cookie, map[string]string{
+		"kind": "image", "clientRequestId": "01900000-0000-7000-8000-0000000000d3",
+	}, "", nil)
+	if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "Invalid input: expected file, received undefined") {
+		t.Fatalf("missing file %d %s", res.Code, res.Body)
+	}
+}
+
+func chatData(t *testing.T, res *httptest.ResponseRecorder) chat.MessageDTO {
+	t.Helper()
+	var body struct {
+		Status string          `json:"status"`
+		Data   chat.MessageDTO `json:"data"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "success" || body.Data.ID == "" {
+		t.Fatalf("body %s", res.Body)
+	}
+	return body.Data
+}
+
+// multipartCall sends fields and an optional file part. An empty fileName
+// leaves the file part out.
+func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	for key, value := range fields {
+		if err := form.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fileName != "" {
+		part, err := form.CreateFormFile("file", fileName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, path, &buf)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("Origin", "http://localhost:3001")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	checkResponseSchema(t, http.MethodPost, path, rec)
+	return rec
 }
 
 type chatSendFake struct {
-	store  *chat.Store
-	called bool
-	got    wa.SendRequest
+	store   *chat.Store
+	called  bool
+	got     wa.SendRequest
+	media   wa.MediaInput
+	edited  string
+	revoked normalize.Key
+	ids     int
 }
 
 func (f *chatSendFake) Connected(string) bool { return true }
 
-func (f *chatSendFake) BuildMedia(context.Context, string, wa.MediaInput) (*waE2E.Message, error) {
-	return &waE2E.Message{}, nil
+func (f *chatSendFake) BuildMedia(_ context.Context, _ string, in wa.MediaInput) (*waE2E.Message, error) {
+	f.media = in
+	return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		Mimetype: proto.String(in.Mimetype), Caption: proto.String(in.Caption), FileLength: proto.Uint64(uint64(len(in.Data))),
+	}}, nil
+}
+
+func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, text string) (*waE2E.Message, error) {
+	f.edited = text
+	return nil, nil
+}
+
+func (f *chatSendFake) Revoke(_ context.Context, _ string, key normalize.Key) (*normalize.Envelope, error) {
+	f.revoked = key
+	return &normalize.Envelope{}, nil
 }
 
 func (f *chatSendFake) Send(ctx context.Context, sessionID string, req wa.SendRequest) (*wa.SendResult, error) {
 	f.called = true
 	f.got = req
 	unix := uint64(1700000000)
-	text := ""
-	if req.Content != nil {
-		text = req.Content.GetExtendedTextMessage().GetText()
+	content := req.Content
+	if text := req.Content.GetExtendedTextMessage().GetText(); text != "" {
+		content = &waE2E.Message{Conversation: proto.String(text)}
 	}
+	f.ids++
 	env := &normalize.Envelope{Info: &waWeb.WebMessageInfo{
-		Key:              &waCommon.MessageKey{RemoteJID: proto.String(req.To.String()), ID: proto.String("http-send"), FromMe: proto.Bool(true)},
-		Message:          &waE2E.Message{Conversation: proto.String(text)},
+		Key:              &waCommon.MessageKey{RemoteJID: proto.String(req.To.String()), ID: proto.String(fmt.Sprintf("http-send-%d", f.ids)), FromMe: proto.Bool(true)},
+		Message:          content,
 		MessageTimestamp: &unix,
 	}}
 	ref, err := f.store.StoreMessage(ctx, sessionID, env, events.SourceLive, "", req.ClientRequestID)

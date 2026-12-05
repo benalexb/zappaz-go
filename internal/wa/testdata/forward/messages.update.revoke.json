@@ -1,0 +1,14 @@
+{
+  "event": "messages.update",
+  "payload": {
+    "messages": [
+      {
+        "id": "ABC123",
+        "chatId": "5511999999999@s.whatsapp.net",
+        "remoteJid": "5511999999999@s.whatsapp.net",
+        "lid": null,
+        "fromMe": false
+      }
+    ]
+  }
+}

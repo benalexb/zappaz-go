@@ -1,0 +1,18 @@
+{
+  "event": "message-receipt.update",
+  "payload": {
+    "receipts": [
+      {
+        "id": "ABC123",
+        "chatId": "120363000000000000@g.us",
+        "remoteJid": null,
+        "lid": null,
+        "fromMe": true,
+        "recipientId": "5511999999999@s.whatsapp.net",
+        "deliveredAt": "2026-01-01T00:00:00.000Z",
+        "readAt": null,
+        "playedAt": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "event": "messages.send",
+  "payload": {
+    "message": {
+      "chatId": "5511999999999@s.whatsapp.net",
+      "conversationId": "conv-1",
+      "fromMe": true,
+      "id": "row-ABC123",
+      "isGroup": false,
+      "lid": null,
+      "messageId": "ABC123",
+      "remoteJid": "5511999999999@s.whatsapp.net",
+      "sender": {
+        "id": "5511888888888@s.whatsapp.net"
+      },
+      "status": "pending",
+      "text": "oi",
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "type": "text"
+    }
+  }
+}

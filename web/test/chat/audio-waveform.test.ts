@@ -13,7 +13,7 @@ test.skipIf(!chrome)('waveform decodes a local WAV, resets on replacement and ha
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')
-    await writeFile(html, `<html><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--virtual-time-budget=250000', '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
     const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])
     expect({ code, errors: code ? errors : '' }).toEqual({ code: 0, errors: '' })

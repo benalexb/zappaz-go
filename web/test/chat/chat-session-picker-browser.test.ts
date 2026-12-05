@@ -21,7 +21,7 @@ test.skipIf(!chrome)(
       const html = join(dir, 'fixture.html')
       await writeFile(
         html,
-        `<html><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
+        `<html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
       )
       const browser = Bun.spawn(
         [

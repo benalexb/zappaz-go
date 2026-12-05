@@ -1,0 +1,37 @@
+{
+  "event": "groups.upsert",
+  "payload": [
+    {
+      "id": "120363000000000000@g.us",
+      "addressingMode": "pn",
+      "owner": "5511888888888@s.whatsapp.net",
+      "ownerPn": null,
+      "subject": "Time",
+      "subjectOwner": null,
+      "subjectOwnerPn": null,
+      "subjectTime": 1767225600,
+      "size": 1,
+      "creation": 1767225600,
+      "desc": null,
+      "descId": null,
+      "descOwner": null,
+      "descOwnerPn": null,
+      "descTime": null,
+      "linkedParent": null,
+      "restrict": false,
+      "announce": false,
+      "memberAddMode": false,
+      "joinApprovalMode": false,
+      "isCommunity": false,
+      "isCommunityAnnounce": false,
+      "participants": [
+        {
+          "id": "5511999999999@s.whatsapp.net",
+          "phoneNumber": "5511999999999@s.whatsapp.net",
+          "lid": null,
+          "admin": null
+        }
+      ]
+    }
+  ]
+}

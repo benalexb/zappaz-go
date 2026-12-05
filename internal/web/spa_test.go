@@ -102,7 +102,7 @@ func TestServeGzipVariants(t *testing.T) {
 		{"/", "text/html; charset=utf-8", "no-cache", indexHTML, "index.html.gz"},
 		{"/index.html", "text/html; charset=utf-8", "no-cache", indexHTML, "index.html.gz"},
 		{"/sw.js", "text/javascript; charset=utf-8", "no-cache", swJS, "sw.js.gz"},
-		{"/manifest.webmanifest", "text/plain; charset=utf-8", "no-cache", manifest, "manifest.webmanifest.gz"},
+		{"/manifest.webmanifest", "application/manifest+json", "no-cache", manifest, "manifest.webmanifest.gz"},
 		{"/pdfjs/cmaps/LICENSE", "text/plain; charset=utf-8", "", license, "pdfjs/cmaps/LICENSE.gz"},
 	}
 	for _, tt := range tests {

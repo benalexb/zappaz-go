@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -174,5 +175,37 @@ func assertRangeNotSatisfiable(t *testing.T, rec *httptest.ResponseRecorder, siz
 	const want = `{"ok":false,"error":{"code":"RANGE_NOT_SATISFIABLE","message":"Invalid byte range"}}`
 	if rec.Body.String() != want {
 		t.Fatalf("body %s", rec.Body.String())
+	}
+}
+
+// TestServeMediaFileNameCut: the file name is cut to 200 UTF-16 units on a 200 response,
+// before percent-encoding, and never through a surrogate pair (§16.9).
+func TestServeMediaFileNameCut(t *testing.T) {
+	payload := []byte("abcdef")
+	for _, tc := range []struct {
+		name, fileName, want string
+	}{
+		{"ascii at 200", strings.Repeat("a", 200), strings.Repeat("a", 200)},
+		{"ascii over 200", strings.Repeat("a", 201) + ".png", strings.Repeat("a", 200)},
+		// 199 units, then an emoji (2 units) that would end at 201: it is dropped whole.
+		{"surrogate pair at the edge", strings.Repeat("a", 199) + "😀b", strings.Repeat("a", 199)},
+		// 198 units plus the emoji is exactly 200.
+		{"surrogate pair that fits", strings.Repeat("a", 198) + "😀b", strings.Repeat("a", 198) + "%F0%9F%98%80"},
+		// é is one UTF-16 unit but two UTF-8 bytes: the cut counts units, not bytes.
+		{"two-byte runes", strings.Repeat("é", 201), strings.Repeat("%C3%A9", 200)},
+		// Replacement of control and path characters happens before the cut.
+		{"sanitized then cut", strings.Repeat("/", 201), strings.Repeat("_", 200)},
+		{"empty name", "", "media"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := callMedia(http.MethodGet, "image/png", tc.fileName, "", payload)
+			if rec.Code != http.StatusOK || rec.Body.String() != "abcdef" {
+				t.Fatalf("status %d body %q", rec.Code, rec.Body)
+			}
+			want := "inline; filename*=UTF-8''" + tc.want
+			if got := rec.Header().Get("Content-Disposition"); got != want {
+				t.Fatalf("disposition\n got %s\nwant %s", got, want)
+			}
+		})
 	}
 }

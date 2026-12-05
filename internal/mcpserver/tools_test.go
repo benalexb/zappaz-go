@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -373,6 +374,87 @@ func TestToolCalls(t *testing.T) {
 	})
 
 	stored := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
+	t.Run("update session", func(t *testing.T) {
+		b.reset()
+		b.result = map[string]any{"id": "sess-1", "displayName": "Loja"}
+		text, isErr := callNamed(t, cs, "update_session", map[string]any{
+			"sessionId": "sess-1",
+			"data":      map[string]any{"displayName": "Loja", "config": map[string]any{"rejectCalls": true}},
+		})
+		if isErr || text != `{"displayName":"Loja","id":"sess-1"}` {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		call := b.last("UpdateSession")
+		if call.sessionID != "sess-1" || call.userID != "user-1" || call.role != "USER" {
+			t.Fatalf("call %#v", call)
+		}
+		// The tool hands over only the nested data object, and update keeps
+		// absent config keys absent (no create defaults).
+		want := map[string]any{"displayName": "Loja", "config": map[string]any{"rejectCalls": true}}
+		if diff := cmp.Diff(want, call.data); diff != "" {
+			t.Fatal(diff)
+		}
+		if !b.has("Allow") || b.has("Gate") {
+			t.Fatalf("calls %#v", b.snapshot())
+		}
+	})
+
+	t.Run("update session validates data", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "update_session", map[string]any{
+			"sessionId": "sess-1", "data": map[string]any{"displayName": strings.Repeat("a", 101)},
+		})
+		if !isErr || text != "Too big: expected string to have <=100 characters" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("UpdateSession") {
+			t.Fatal("update called")
+		}
+	})
+
+	t.Run("logout session", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = true
+		b.gateConnected = true
+		b.result = map[string]any{"status": "success"}
+		text, isErr := callNamed(t, cs, "logout_session", map[string]any{"sessionId": "sess-1"})
+		if isErr || text != `{"status":"success"}` {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		call := b.last("LogoutSession")
+		if call.sessionID != "sess-1" || call.userID != "user-1" || call.role != "USER" {
+			t.Fatalf("call %#v", call)
+		}
+		if !b.has("Allow") || !b.has("Gate") {
+			t.Fatalf("calls %#v", b.snapshot())
+		}
+	})
+
+	t.Run("logout disabled", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = false
+		text, isErr := callNamed(t, cs, "logout_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Session not enabled" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("LogoutSession") {
+			t.Fatal("logout called")
+		}
+	})
+
+	t.Run("logout stranger", func(t *testing.T) {
+		b.reset()
+		b.gateEnabled = true
+		b.allowErr = errors.New("Access denied")
+		text, isErr := callNamed(t, cs, "logout_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Access denied" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if b.has("LogoutSession") || b.has("Gate") {
+			t.Fatalf("calls %#v", b.snapshot())
+		}
+	})
+
 	sessionClient := openMCP(t, b, presetSession, stored, nil)
 	t.Run("session preset id", func(t *testing.T) {
 		b.reset()

@@ -1,0 +1,10 @@
+{
+  "event": "labels.edit",
+  "payload": {
+    "id": "1",
+    "name": "Vendas",
+    "color": 1,
+    "deleted": false,
+    "predefinedId": null
+  }
+}

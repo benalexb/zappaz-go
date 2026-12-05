@@ -18,7 +18,7 @@ for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] 
       const css = (await readdir(join(dir, 'dist/assets'))).find(file => /^index-.*\.css$/.test(file))
       if (!css) throw new Error('Vite did not emit the application stylesheet')
       const html = join(dir, 'dist/fixture.html')
-      await writeFile(html, `<html><head><link rel="stylesheet" href="assets/${css}"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+      await writeFile(html, `<html><head><meta charset="utf-8"><link rel="stylesheet" href="assets/${css}"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
 
       const args = [chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--run-all-compositor-stages-before-draw', '--force-prefers-reduced-motion', `--window-size=${size}`, '--virtual-time-budget=3000']
       const screenshot = Bun.spawn([...args, `--screenshot=${tempPath(`chat-toaster-${viewport}.png`)}`, `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })

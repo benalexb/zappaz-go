@@ -1,0 +1,11 @@
+{
+  "event": "presence.update",
+  "payload": {
+    "id": "5511999999999@s.whatsapp.net",
+    "presences": {
+      "5511999999999@s.whatsapp.net": {
+        "lastKnownPresence": "composing"
+      }
+    }
+  }
+}

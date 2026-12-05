@@ -1,0 +1,6 @@
+{
+  "event": "chats.delete",
+  "payload": [
+    "5511999999999@s.whatsapp.net"
+  ]
+}

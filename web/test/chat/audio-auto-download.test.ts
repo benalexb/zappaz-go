@@ -13,7 +13,7 @@ test.skipIf(!chrome)('conversation audio downloads on visibility, never autoplay
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')
-    await writeFile(html, `<html><head>${isolatedMediaSrcScript}</head><body><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8">${isolatedMediaSrcScript}</head><body><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', `--user-data-dir=${join(dir, 'profile')}`, '--virtual-time-budget=20000', '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
     const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])
     expect({ code, errors: code ? errors : '' }).toEqual({ code: 0, errors: '' })

@@ -60,4 +60,36 @@ func TestS3IntegrationRoundTrip(t *testing.T) {
 	if _, err := store.Stat(t.Context(), key); !errors.Is(err, ErrNotExist) {
 		t.Fatal(err)
 	}
+	// Conversation cleanup goes through the package DeletePrefix with its own
+	// client, not through the store. Leave a neighbour prefix to prove the cut.
+	cfg := config.MediaStorage{
+		Bucket:          bucket,
+		Region:          os.Getenv("ZAPPAZ_S3_REGION"),
+		Endpoint:        endpoint,
+		AccessKeyID:     os.Getenv("ZAPPAZ_S3_ACCESS_KEY_ID"),
+		SecretAccessKey: os.Getenv("ZAPPAZ_S3_SECRET_ACCESS_KEY"),
+		ForcePathStyle:  os.Getenv("ZAPPAZ_S3_FORCE_PATH_STYLE") != "false",
+	}
+	neighbour := strings.TrimSuffix(prefix, "/") + "x/"
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = store.DeletePrefix(ctx, neighbour)
+	})
+	for _, k := range []string{prefix + "a/1", prefix + "b/2", neighbour + "3"} {
+		if err := store.Put(t.Context(), k, strings.NewReader("x"), 1, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := DeletePrefix(t.Context(), cfg, "s3", prefix); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{prefix + "a/1", prefix + "b/2"} {
+		if _, err := store.Stat(t.Context(), k); !errors.Is(err, ErrNotExist) {
+			t.Fatal(k, err)
+		}
+	}
+	if _, err := store.Stat(t.Context(), neighbour+"3"); err != nil {
+		t.Fatal(err)
+	}
 }

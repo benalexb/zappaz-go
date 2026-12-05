@@ -1,0 +1,11 @@
+{
+  "event": "contacts.upsert",
+  "payload": [
+    {
+      "id": "5511999999999@s.whatsapp.net",
+      "lid": "123456789012345@lid",
+      "phoneNumber": "5511999999999@s.whatsapp.net",
+      "name": "Ada"
+    }
+  ]
+}
