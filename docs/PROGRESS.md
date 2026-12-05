@@ -56,14 +56,14 @@ The generated OpenAPI document, `/docs` behind sign-in, the hourly and minute jo
 
 ### M12: Parity and hardening
 
-Closing commit: the "M12: close out the records" commit (issue #7). Before it: `595d780` reconnects a session whose saved status is `open`, PR #9 decrypts live poll votes (#2), PR #8 connects again after a terminal close (#3), and PR #10 makes CI green (#4).
+Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a session whose saved status is `open`, PR #9 decrypts live poll votes (#2), PR #8 connects again after a terminal close (#3), and PR #10 makes CI green (#4).
 
 - §26.6: the owner's run on 2026-12-04 is recorded in `docs/DECISIONS.md`, "manual run of §26.6".
 - §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 44,597,408 bytes, over the 40 MB target (#5). The image is under 160 MB.
 - `govulncheck ./...` found nothing on `0d7934a`. `go test -race -count=3 ./...` exited 0 in 52 s.
 - Load (`-tags load`): one session reached 859.37/s on the owner's machine, which is the per-session ceiling. Four sessions on one engine reached 1,047.99/s in total, p99 3.62 ms, with flat goroutines and heap. See `docs/DECISIONS.md`, "load target is per process".
 - `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
-- Check: `make check` exited 0 on this commit. Generate was clean, lint reported 0 issues, `go test -race ./...` passed, and the frontend was 382 pass, 8 skip, 0 fail.
+- Check: `make check` exited 0 on PR #12. Generate was clean, lint reported 0 issues, `go test -race ./...` passed, and the frontend was 382 pass, 8 skip, 0 fail.
 
 ## Known gaps
 

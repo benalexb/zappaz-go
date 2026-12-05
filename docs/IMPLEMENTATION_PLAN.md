@@ -3821,7 +3821,7 @@ Scope: §8 (all), §9 (all), the `/api/auth/*` and admin-user parts of §19.1, `
 Scope: §10, §11, §24 (all), the app-invalidation publishers for users and API keys.
 
 - [x] `web/` builds (`make web-build`), `bun test ./test` in `web/` passes with the 86 moved tests (§24.8), and `bunx tsc -b` is clean. `make check` builds the frontend (`tsc -b && vite build`) and runs every file under `web/test` (382 pass, 8 skip, 0 fail on M11).
-- [x] `realtime-socket.ts` and `auth-client.ts` tests (§24.3, §24.4) pass. `web/test/realtime/realtime-socket.test.ts` and `auth-client.test.ts` run in `make test-web`.
+- [x] `realtime-socket.ts` and `auth-client.ts` tests (§24.3, §24.4) pass. `web/test/realtime/realtime-socket.test.ts` and `web/test/account/auth-client.test.ts` run in `make test-web`.
 - [x] The Go realtime server passes §11.9: handshake rejections reach the client as `connect_error` frames, budgets, heartbeat timeout (`4408`), periodic re-authentication (`4000` after revoking the cookie), saturation resync, subscription limits and acks. `TestRealtimeRejections`, `TestBudgetLimits`, `TestRealtimePingTimeout`, `TestRealtimeRevokedCredentials`, `TestRealtimeResync` and `TestRealtimeSubscriptionLimit` in `internal/realtime`.
 - [ ] Manual, in a browser against `make dev`: log in, the WebSocket opens (one connection per tab), edit the profile, change the password (other tabs get logged out), create/list/revoke API keys, manage users as admin, and see another tab update through `app.invalidate` without a reload. The browser console has no CSP violations. Partial: sign-in, the WebSocket and live chat updates were used throughout the §26.6 run, and an API key was created and deleted for the `/docs` pass. Profile edit, a password change logging other tabs out, user management and a CSP console check are not recorded.
 
@@ -3846,7 +3846,7 @@ Scope: §12.8–§12.10, §12.12, §13 (all), §14.1–§14.4, §26.5.
 
 Scope: §14.5–§14.9, §19.6, the chat publisher of §11.8, §26.4 layers 1 and 2 for chat DTOs and events.
 
-- [x] Contract goldens for every DTO and chat event exist and validate in `web/test/contracts`. `TestContract` in `internal/chat` and `internal/realtime` writes the goldens, and `web/test/contracts/contracts.test.ts` parses all 57 files.
+- [x] Contract goldens for every DTO and chat event exist and validate in `web/test/contracts`. `TestContract` in `internal/chat` and `internal/realtime` writes the goldens, and `web/test/contracts/contracts.test.ts` parses every file.
 - [x] Every chat route of §19.6 matches the OpenAPI document; cursor tests (forward, backward, boundaries, tampered, foreign scope) pass. `TestRouteParity`, `TestOpenAPIResponseSchema`, `TestListConversationsRoute`, `TestChatWriteRoutes`, `TestCursorRoundTrip` and `TestCursorRejects`.
 - [ ] Manual: the chat UI lists conversations, opens history with infinite scroll, searches, filters unread, marks read, manages labels and quick messages, edits contacts, and shows new messages, typing and deletions live in two tabs. Partial: the chat UI listed and opened conversations from the full import during the §26.6 run. Search, the unread filter, labels, quick messages, contact edits and two live tabs are not recorded.
 
@@ -3882,7 +3882,7 @@ Scope: §12.15, §19.5, §20.
 
 - [x] Action handlers return the TS bodies (§12.15) and the documented errors; JID input handling matches `CreateJID` call sites. `TestActionAdapter`, `TestWhatsAppActions`, and the action and group command tests in `internal/wa`.
 - [x] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization. `TestToolsList`, `TestEmbeddedCatalogsMatchReference` and `TestToolCalls` in `internal/mcpserver`.
-- [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool. Partial: group actions, privacy settings and MCP with the `session` preset were exercised live in the §26.6 run. Profile name, status and picture, block, is-on-whatsapp and the global preset are not recorded live. `TestActionProfileName`, `TestBlockContact`, `TestActionIsOnWhatsApp` and `TestMCPGate` cover them with fakes.
+- [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool. Partial: group actions, privacy settings and MCP with the `session` preset were exercised live in the §26.6 run. Profile name, status and picture, block, is-on-whatsapp and the `user` preset are not recorded live. `TestActionProfileName`, `TestBlockContact`, `TestActionIsOnWhatsApp` and `TestToolsList` cover them with fakes.
 
 ### M11: OpenAPI, jobs, Docker and documentation
 

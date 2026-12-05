@@ -61,6 +61,19 @@ func TestWhatsApp(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	deviceJID := pair(t, pool, eng, session.ID)
+	loggedOut := false
+	// The database is dropped at the end, so a run that fails after pairing would leave a linked device
+	// on the test phone that nothing can log out. Cleanups run last-in first-out, so this runs before Stop.
+	t.Cleanup(func() {
+		if loggedOut {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := eng.Logout(ctx, session.ID); err != nil {
+			t.Logf("logout after a failed run: %v. Remove the linked device from the test phone.", err)
+		}
+	})
 
 	var since time.Time
 	if err := pool.QueryRow(ctx, `SELECT now()`).Scan(&since); err != nil {
@@ -113,6 +126,7 @@ func TestWhatsApp(t *testing.T) {
 	if err := eng.Logout(ctx, session.ID); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
+	loggedOut = true
 	var devices int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM whatsmeow_device WHERE jid = $1`, deviceJID).Scan(&devices); err != nil {
 		t.Fatal(err)

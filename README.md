@@ -67,12 +67,12 @@ Dois testes ficam atrás de build tags e não rodam no `make check` nem no CI.
 go test -tags load -run TestInboundHandle -v -timeout 10m ./internal/testutil/load
 
 # WhatsApp real: pareia uma sessão nova, troca mensagem e voto em enquete com outra conta, e faz logout
-ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable \
+ZAPPAZ_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
 ZAPPAZ_WA_PEER=5511999999999 \
 go test -tags whatsapp -run TestWhatsApp -v -timeout 10m ./internal/wa
 ```
 
-O teste de WhatsApp pula quando uma das duas variáveis falta. Use somente contas de teste, nunca um número pessoal. Ele imprime o QR como texto e grava um PNG em um diretório temporário; escaneie em "Aparelhos conectados" no telefone de teste. Depois, responda à mensagem e vote na enquete pelo telefone de `ZAPPAZ_WA_PEER`. Cada etapa espera até 2 minutos.
+O teste de WhatsApp pula quando uma das duas variáveis falta. Use somente contas de teste, nunca um número pessoal. Ele imprime o QR como texto e grava um PNG em um diretório temporário; escaneie em "Aparelhos conectados" no telefone de teste. Depois, responda à mensagem e vote na enquete pelo telefone de `ZAPPAZ_WA_PEER`. Cada etapa espera até 2 minutos. Se o teste falhar depois do pareamento, ele tenta fazer logout para não deixar um aparelho conectado no telefone.
 
 ## Ferramentas
 
