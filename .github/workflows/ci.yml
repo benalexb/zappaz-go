@@ -111,4 +111,5 @@ jobs:
       - name: image size
         run: |
           bytes=$(docker save zappaz:ci | gzip | wc -c)
-          echo "compressed image bytes: $bytes" >> "$GITHUB_STEP_SUMMARY"
+          # tee: the step summary is not readable through the API, the log is.
+          echo "compressed image bytes: $bytes" | tee -a "$GITHUB_STEP_SUMMARY"
