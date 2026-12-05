@@ -1,4 +1,4 @@
-.PHONY: dev-db dev-db-down dev generate web-build build test test-web lint vuln check docker golden-ts clean
+.PHONY: dev-db dev-db-down dev generate web-build build size test test-web lint vuln check docker golden-ts clean
 
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT ?= $(shell git rev-parse --short HEAD)
@@ -20,11 +20,20 @@ generate:
 	sqlc generate
 	go generate ./internal/openapi
 
+# precompress gzips the build in place; internal/web serves it by Accept-Encoding.
 web-build:
-	cd web && bun install --frozen-lockfile && bun run build && touch ../internal/web/dist/.gitkeep
+	cd web && bun install --frozen-lockfile && bun run build
+	go run ./internal/web/precompress internal/web/dist
+	touch internal/web/dist/.gitkeep
 
 build: web-build
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/benalexb/zappaz-go/internal/buildinfo.Version=$(VERSION) -X github.com/benalexb/zappaz-go/internal/buildinfo.Commit=$(COMMIT)" -o bin/zappaz ./cmd/zappaz
+
+# §1.3 target. CI checks the binary in the Docker image against the same limit.
+MAX_BINARY_BYTES := 40000000
+
+size: build
+	@bytes=$$(wc -c < bin/zappaz | tr -d ' '); echo "bin/zappaz: $$bytes bytes, limit $(MAX_BINARY_BYTES)"; test $$bytes -lt $(MAX_BINARY_BYTES)
 
 test:
 	go test -race -count=1 ./...

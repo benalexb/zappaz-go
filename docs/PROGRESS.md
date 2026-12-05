@@ -56,10 +56,10 @@ The generated OpenAPI document, `/docs` behind sign-in, the hourly and minute jo
 
 ### M12: Parity and hardening
 
-Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a session whose saved status is `open`, PR #9 decrypts live poll votes (#2), PR #8 connects again after a terminal close (#3), and PR #10 makes CI green (#4).
+Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a session whose saved status is `open`, PR #9 decrypts live poll votes (#2), PR #8 connects again after a terminal close (#3), PR #10 makes CI green (#4), and PR #11 embeds the web build gzipped (#5).
 
 - §26.6: the owner's run on 2026-12-04 is recorded in `docs/DECISIONS.md`, "manual run of §26.6".
-- §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 44,597,408 bytes, over the 40 MB target (#5). The image is under 160 MB.
+- §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 38,424,736 bytes with the web build embedded gzipped (PR #11), under the 40 MB target. It was 44,597,408 bytes before. `make size` and the CI `docker` job fail at 40,000,000 bytes or more. The image is under 160 MB. A browser pass against that binary signed in, opened a deep link, ran the service worker, rendered a PDF and showed the PWA update prompt.
 - `govulncheck ./...` found nothing on `0d7934a`. `go test -race -count=3 ./...` exited 0 in 52 s.
 - Load (`-tags load`): one session reached 859.37/s on the owner's machine, which is the per-session ceiling. Four sessions on one engine reached 1,047.99/s in total, p99 3.62 ms, with flat goroutines and heap. See `docs/DECISIONS.md`, "load target is per process".
 - `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
@@ -67,7 +67,6 @@ Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a
 
 ## Known gaps
 
-- [#5](https://github.com/benalexb/zappaz-go/issues/5): the stripped binary is 44.6 MB, over the 40 MB target.
 - [#6](https://github.com/benalexb/zappaz-go/issues/6): 26 of the 48 §28 parity items are still partial.
 - [#2](https://github.com/benalexb/zappaz-go/issues/2): live poll votes are fixed in code (PR #9) but not checked on a phone. `TestWhatsApp` is that check.
 - [#3](https://github.com/benalexb/zappaz-go/issues/3): reconnect after a 440 is fixed in code (PR #8) but not checked live.

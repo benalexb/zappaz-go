@@ -14,6 +14,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY --from=web /src/internal/web/dist/ ./internal/web/dist/
+RUN --mount=type=cache,target=/root/.cache/go-build go run ./internal/web/precompress internal/web/dist
 ARG VERSION=dev
 ARG COMMIT=
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \

@@ -902,6 +902,7 @@ Port Hono's `cors()` behaviour with these options; implement it in ~80 lines, no
 2. Fall through (to the JSON 404) if the decoded path matches `^/(api|admin|health|mcp)(/|$)` or any segment starts with `.`.
 3. If the path is `/`, ends with `/index.html`, or is `/sw.js` or `/manifest.webmanifest`: `Cache-Control: no-cache`.
 4. If the file exists in the embedded FS, serve it with `http.ServeContent` (correct `Content-Type`, `ETag` from a build-time hash, `Last-Modified` = build time, `Range` support). Files under `/assets/` (content-hashed by Vite) get `Cache-Control: public, max-age=31536000, immutable` (improvement, §29).
+   The build is embedded precompressed (§1.3 binary size): `internal/web/precompress` replaces each file that gzip shrinks by at least 5% with `name.gz` (level 9, no name or mtime in the header). On the first request the handler indexes the FS once: stored path, gzip flag, `Content-Type` (extension, else sniffed from the decoded bytes) and an ETag hashed from the stored bytes. A gzipped file is sent as stored, with `Content-Encoding: gzip` and ETag `"<hash>-gz"`, when `Accept-Encoding` allows gzip (q > 0, or `*`); otherwise it is decoded in memory and sent with ETag `"<hash>"`, so `Range` and conditional requests still go through `ServeContent`. Both carry `Vary: Accept-Encoding`. A `Range` on the gzip variant applies to the encoded bytes.
 5. If not found: fall through to the JSON 404 when the path is `/assets` or under `/assets/`, has a file extension, or the `Accept` header does not contain `text/html`. Otherwise serve `index.html` with `Cache-Control: no-cache`.
 
 `privateResponse` still applies: a request carrying a cookie gets `private, no-store` even for static files, exactly as in TS.
@@ -3561,8 +3562,9 @@ Targets (each a few lines; `.PHONY` all of them):
 | `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d` / `down` |
 | `dev` | Run the Go server (`go run ./cmd/zappaz serve`) and `cd web && bun run dev` together; stop both on Ctrl-C (`trap 'kill 0' INT TERM` in a subshell). |
 | `generate` | `sqlc generate` (§7.6) and `go generate ./internal/openapi` (§21.1). |
-| `web-build` | `cd web && bun install --frozen-lockfile && bun run build && touch ../internal/web/dist/.gitkeep` |
+| `web-build` | `cd web && bun install --frozen-lockfile && bun run build`, then `go run ./internal/web/precompress internal/web/dist` (§8.10), then `touch internal/web/dist/.gitkeep` |
 | `build` | `web-build`, then the `go build` line above with `VERSION ?= $(shell git describe --tags --always --dirty)` and `COMMIT ?= $(shell git rev-parse --short HEAD)`. |
+| `size` | `build`, then fail when `bin/zappaz` is 40,000,000 bytes or more (§1.3). CI checks the binary in the Docker image against the same limit. |
 | `test` | `go test -race -count=1 ./...` (needs `ZAPPAZ_TEST_DATABASE_URL` or the dev database, §26.2). |
 | `test-web` | `cd web && bun test ./test` |
 | `lint` | `golangci-lint run` and `cd web && bunx biome ci src shared vite.config.ts` |
@@ -3900,7 +3902,7 @@ Scope: §26.6, §28, §1.3.
 
 - [x] Every item of §28 is checked, with a note for anything partial.
 - [x] The manual end-to-end run of §26.6 is complete and recorded. The owner accepted the run on 2026-12-04 (`docs/DECISIONS.md`, "manual run of §26.6"): Android WhatsApp 2.26.47.82, pairing, reconnect after restart without a QR (`595d780`), a full history import of 112,690 messages in 703 conversations, each message type sent and received, group actions, privacy, MCP, signed-in `/docs`, and the retention clone. Still open: live poll votes through `TestWhatsApp` ([#2](https://github.com/benalexb/zappaz-go/issues/2)), reconnect after a 440 ([#3](https://github.com/benalexb/zappaz-go/issues/3)), logout and delete on a throwaway session (step 7), a live edit setting `edited_at`, and a run of `TestWhatsApp` (step 8). Do not send from the agent.
-- [x] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Idle RSS, cold start, and image size meet the targets. The stripped binary is over 40 MB.
+- [x] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Idle RSS, cold start, image and binary size meet the targets. The stripped binary was 44,597,408 bytes; with the web build embedded gzipped (§8.10) it is 38,424,736 bytes.
 - [x] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded. Ingest is serial per session, so the target is for the process: `TestInboundHandleSessions` drives four sessions on one engine at 262/s each and reached 1,047.99/s, p99 3.62 ms, goroutines 3 to 3, heap flat. `TestInboundHandle` keeps the one-session number as the per-session ceiling (859.37/s on the owner's machine). See `docs/DECISIONS.md`, "load target is per process".
 - [x] `govulncheck ./...` is clean or every finding is documented as not reachable.
 - [x] `go test -race -count=3 ./...` passes three times in a row (flake check).
@@ -3917,7 +3919,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 - [x] Health endpoint and Docker healthcheck (§8.11, §25.1). `TestPlatformHeadersAndRoutes`, `TestVersionUsageAndHealthcheck`.
 - [ ] Security headers, CSP (including `/docs` nonce), CORS, private responses, body limits, rate limiter (§8.5–§8.9). Partial: CSP, CORS, the docs nonce, 413, and the limiter are tested. The full header set and the 100k JSON cap are not.
 - [x] Error envelope, zod-like validation issues, 404/405 JSON (§8.2–§8.4). `TestPlatformHeadersAndRoutes`, `TestValidationOrderHTTP`, `TestMapError`.
-- [ ] SPA serving and cache headers, PWA files (§8.10, §24.5). Partial: the files are embedded. No test asserts no-cache HTML, immutable assets, or the PWA files.
+- [x] SPA serving and cache headers, PWA files (§8.10, §24.5). `TestServeGzipVariants` (no-cache `/`, `index.html`, `sw.js`, `manifest.webmanifest`; immutable `/assets/*`; both encodings and their ETags), `TestServeSPAFallback`, `TestServeFallsThrough`, `TestServeRange`, `TestServeHead`.
 - [x] Log redaction (§23). `TestSanitizeText`, `TestRedactsKeysPayloadsAndURLs`.
 
 **Accounts**
