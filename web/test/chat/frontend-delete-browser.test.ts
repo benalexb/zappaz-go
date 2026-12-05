@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)(
   'conversation deletion dialog and list controls',
   async () => {
     if (!chrome) throw new Error('google-chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/delete-dialog-')
+    const dir = await tempDir('delete-dialog')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/chat/frontend-delete-browser-fixture.tsx'],

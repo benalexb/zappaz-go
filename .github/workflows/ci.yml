@@ -52,15 +52,27 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version-file: web/package.json
+      # Pinned so a runner image update cannot change the browser under the
+      # browser tests. test/support/chrome.ts reads CHROME_PATH and fails in CI
+      # when Chrome is missing instead of skipping.
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: 158.0.8127.88
       - name: frontend
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bunx biome ci src shared vite.config.ts
           bunx tsc -b
-          bun test ./test
-          bun run build
+      - name: frontend tests
+        run: make test-web
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: frontend build
+        working-directory: web
+        run: bun run build
 
   docker:
     needs: [go, web]

@@ -97,3 +97,18 @@ The connected test phone reports WhatsApp for Android 2.26.47.82. Full history w
 ## 2026-12-03 — send failure log omits the recipient (§15.1)
 
 §15.1 logs `sessionId`, the recipient JID and the message type when `SendMessage` returns 500. A JID is personal data, so the error log keeps `sessionId`, `type` and `err` only. The message body stays out of the log as well. The history row still stores the recipient.
+
+## 2026-12-05 — frontend tests in CI (§25.5)
+
+The `web` job had failed on every push since M11, so the `docker` job never ran. Three causes, fixed together:
+
+- Fixtures wrote under `/tmp/opencode`, which only the Makefile created. `web/test/support/tmp.ts` now puts them under `os.tmpdir()` with a `zappaz-` prefix; set `TMPDIR` to move them. Runtimes that a test spawns use `tmpdir()` as `cwd` and `HOME`, so they still load no `web/.env`, bunfig or tsconfig. `conversation-actions` used `web/` as `HOME`, which is how Bun's transpiler cache ended up committed under `web/.bun`. That directory is now ignored and untracked.
+- CI ran `bun test` at its default concurrency. CI now calls `make test-web`, so it runs one test at a time like every other run (see 2026-12-02).
+- Chrome came from the runner image. CI installs Chrome for Testing 158.0.8127.88 with `browser-actions/setup-chrome` and passes `CHROME_PATH`. `web/test/support/chrome.ts` reads that, then `google-chrome`, then the macOS app. With `CI=true` it throws when none exists, as `testdb` does for PostgreSQL. Bun comes from `packageManager`, now 1.4.5 like the Dockerfile.
+
+Running the suite one test at a time still failed now and then. Each fix removes a race and leaves the assertions as they were:
+
+- `contact-library-browser`: Chrome 158 killed the renderer (SIGTRAP) in about half the runs, right after the gallery tore down its audio player, which had loaded a WAV blob. The page now also loads `isolatedMediaSrcScript`, as the voice tests do, so audio sources stay in script. Videos still report a failed load. The test passed 15 of 15 runs afterwards.
+- Twelve browser tests read `DevToolsActivePort` in a loop that slept only when the file was missing. Chrome creates the file before it writes the port, so an empty read spun through all 100 tries in a few milliseconds and failed with "Chrome debugging port unavailable". `devToolsPort()` in `support/chrome.ts` waits on an empty file as well.
+- `history-scroll` and `video-player-browser` could evaluate before the file document committed, because `/json/list` shows its URL early, and failed with "Execution context was destroyed". They resend the evaluate, up to five times, when that happens.
+- `attachment-browser`: `focus()` scrolled the editor rail when the item was clipped, and the editor hides tooltips on any scroll, so the focus-tooltip check raced. The check focuses with `preventScroll`. The editor decodes its image off the main thread while virtual time runs ahead. Under CPU load that took more than the 100 polls `waitFor` allowed, so it now allows 400, and the virtual-time budget is 60 s. Normal runs need 1 to 20 polls.

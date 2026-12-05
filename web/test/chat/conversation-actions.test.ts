@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 test('conversation batch actions preserve scope, partial failures and local read state', async () => {
@@ -14,7 +15,7 @@ test('conversation batch actions preserve scope, partial failures and local read
     ],
     {
       cwd: root,
-      env: { PATH: Bun.env.PATH, HOME: root, NODE_ENV: 'test' },
+      env: { PATH: Bun.env.PATH, HOME: tmpdir(), NODE_ENV: 'test' },
       stdout: 'pipe',
       stderr: 'pipe',
     },

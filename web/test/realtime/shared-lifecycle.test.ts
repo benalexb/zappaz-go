@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 
 test('chat and log modal share a socket and unsubscribe without disconnecting it', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -7,8 +8,8 @@ test('chat and log modal share a socket and unsubscribe without disconnecting it
   const child = Bun.spawn(
     [process.execPath, '--no-env-file', '--tsconfig-override', `${root}tsconfig.app.json`, fixture],
     {
-      cwd: '/tmp/opencode',
-      env: { PATH: Bun.env.PATH, HOME: '/tmp/opencode', NODE_ENV: 'test' },
+      cwd: tmpdir(),
+      env: { PATH: Bun.env.PATH, HOME: tmpdir(), NODE_ENV: 'test' },
       stdout: 'pipe',
       stderr: 'pipe',
     },

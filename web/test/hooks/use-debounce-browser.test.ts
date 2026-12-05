@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)('useDebounce delays updates, replaces timers and cleans up', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/use-debounce-')
+  const dir = await tempDir('use-debounce')
   try {
     const build = await Bun.build({ entrypoints: ['./test/hooks/use-debounce-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)

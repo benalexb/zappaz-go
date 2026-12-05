@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
 
-const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const chrome = Bun.which('google-chrome') ?? (existsSync(macChrome) ? macChrome : null)
 test.skipIf(!chrome)('quick message composer and manager browser interactions', async () => {
   if (!chrome) throw new Error('Chrome required')
   const dir = await mkdtemp(join(tmpdir(), 'quick-messages-'))

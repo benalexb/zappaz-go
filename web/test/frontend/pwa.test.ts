@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { chrome, devToolsPort } from '../support/chrome'
 
-const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const chrome = Bun.which('google-chrome') ?? (existsSync(macChrome) ? macChrome : null)
 let directory = ''
 let output = ''
 
@@ -67,11 +65,7 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
   const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdout: 'ignore', stderr: 'ignore' })
   let socket: WebSocket | undefined
   try {
-    let port = ''
-    for (let attempt = 0; attempt < 100 && !port; attempt++) {
-      try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0] } catch { await Bun.sleep(50) }
-    }
-    if (!port) throw new Error('Chrome debugging port unavailable')
+    const port = await devToolsPort(profile)
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[]
     const page = pages.find(item => item.type === 'page')
     if (!page) throw new Error('Chrome page unavailable')

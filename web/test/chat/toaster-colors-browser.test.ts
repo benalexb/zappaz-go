@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir, tempPath } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] as const) {
   test.skipIf(!chrome)(`Sonner uses rich colors (${viewport})`, async () => {
     if (!chrome) throw new Error('google-chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/toaster-colors-')
+    const dir = await tempDir('toaster-colors')
     try {
       const build = await Bun.build({ entrypoints: ['./test/chat/toaster-colors-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
       expect(build.success).toBe(true)
@@ -20,7 +21,7 @@ for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] 
       await writeFile(html, `<html><head><link rel="stylesheet" href="assets/${css}"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
 
       const args = [chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--run-all-compositor-stages-before-draw', '--force-prefers-reduced-motion', `--window-size=${size}`, '--virtual-time-budget=3000']
-      const screenshot = Bun.spawn([...args, `--screenshot=/tmp/opencode/chat-toaster-${viewport}.png`, `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
+      const screenshot = Bun.spawn([...args, `--screenshot=${tempPath(`chat-toaster-${viewport}.png`)}`, `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
       expect(await screenshot.exited).toBe(0)
       const browser = Bun.spawn([...args, '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
       const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])

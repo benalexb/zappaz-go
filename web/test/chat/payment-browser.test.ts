@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)('PIX copy succeeds, fails visibly and is blocked when disabled in the browser', async () => {
-  const dir = await mkdtemp('/tmp/opencode/payment-browser-')
+  const dir = await tempDir('payment-browser')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/payment-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)

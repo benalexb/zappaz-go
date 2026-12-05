@@ -1,15 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome =
-  Bun.which('google-chrome') ??
-  Bun.which('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 test.skipIf(!chrome)(
   'text edit menu, preview, validation, failure, submission and cache in a browser',
   async () => {
     if (!chrome) throw new Error('Chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/edit-dialog-')
+    const dir = await tempDir('edit-dialog')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/chat/edit-browser-fixture.tsx'],

@@ -128,8 +128,10 @@ await check('invalid-only attachment selection reports the validation error', as
   await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
   assert(document.querySelector('[role="alert"]')?.textContent?.includes('vazios'), 'invalid files must produce a visible error')
 })
+// Virtual time runs ahead while the editor decodes the image off the main
+// thread. That usually takes 1 to 20 polls but passed 100 on a loaded machine.
 async function waitFor(predicate: () => boolean, description: string) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 400; i++) {
     if (predicate()) return
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
   }
@@ -178,7 +180,9 @@ await check('real image editor applies, cancels, restores original and preserves
     await waitFor(() => document.querySelector('.iu-tooltip[aria-hidden="true"]')?.textContent === 'Ocultar', 'translated hover tooltip')
     await act(async () => target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body, pointerType: 'mouse' })))
     await waitFor(() => !document.querySelector('.iu-tooltip'), 'tooltip dismissal')
-    await act(async () => tools[9].focus())
+    // The editor hides tooltips on any scroll, and focus() scrolls the rail
+    // when this item is clipped, which raced the tooltip against the check.
+    await act(async () => tools[9].focus({ preventScroll: true }))
     await waitFor(() => document.querySelector('.iu-tooltip[aria-hidden="true"]')?.textContent === 'Marca d’água', 'translated focus tooltip')
     await act(async () => tools[9].blur())
     wrapper.style.width = '767px'
@@ -187,7 +191,7 @@ await check('real image editor applies, cancels, restores original and preserves
     await act(async () => target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
     assert(!target.hasAttribute('data-tooltip') && !document.querySelector('.iu-tooltip'), 'mobile hover must not show rail tooltip')
-    await act(async () => tools[9].focus())
+    await act(async () => tools[9].focus({ preventScroll: true }))
     assert(!tools[9].hasAttribute('data-tooltip') && !document.querySelector('.iu-tooltip'), 'mobile focus must not show rail tooltip')
     await act(async () => tools[9].blur())
     wrapper.style.removeProperty('width'); wrapper.style.removeProperty('flex')

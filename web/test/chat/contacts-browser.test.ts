@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] as const) test.skipIf(!chrome)(`contact agenda navigation and CRUD controls (${viewport})`, async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/delete-dialog-')
+  const dir = await tempDir('delete-dialog')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/contacts-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)

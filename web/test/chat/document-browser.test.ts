@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)('document actions load lazily, download once and retry errors', async () => {
-  const dir = await mkdtemp('/tmp/opencode/document-')
+  const dir = await tempDir('document')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/document-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)

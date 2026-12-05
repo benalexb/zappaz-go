@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)('gallery navigation, selection, focus and safe previews in the browser', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/media-gallery-')
+  const dir = await tempDir('media-gallery')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/media-gallery-fixture.tsx'], target: 'browser', outdir: dir, naming: '[name]-[hash].[ext]' })
     expect(build.success).toBe(true)
