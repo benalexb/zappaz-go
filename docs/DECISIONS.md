@@ -90,9 +90,27 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 
 The list order is `last_activity_at DESC NULLS LAST, id DESC`. A default btree is `ASC NULLS LAST`, and a backward scan of that is `DESC NULLS FIRST`, so Postgres will not use it for this order. `wa_conversations_list_idx` is `(session_id, is_group, last_activity_at DESC NULLS LAST, id DESC)`. The columns are the ones in §7.2.
 
-## 2026-12-04 — manual phone for §26.6
+## 2026-12-04 — manual run of §26.6
 
-The connected test phone reports WhatsApp for Android 2.26.47.82. Full history was imported on a new session with `sync_full_history` set before pairing. Two own messages are stored with `deleted_at` set. No row has `edited_at` set. The session webhook answered 200 for some events and 429 for most of the later ones.
+The owner ran §26.6 with a test phone on WhatsApp for Android 2.26.47.82 and accepted it as covering the milestone. What was exercised:
+
+- Steps 1 and 2: sign-in as the bootstrap admin, pairing by QR, and reconnect after a server restart without a QR. The reconnect needed `595d780`: a saved `open` status used to leave the runtime with no socket. The `dialing` flag now stops a second dial while the first one runs.
+- Full history import on a new session with `sync_full_history` set before pairing: 112,690 messages in 703 conversations.
+- Step 3: each message type sent and received. Two own messages are stored with `deleted_at` set. The session webhook logged a row per delivery. The 429 responses came from webhook.site, which rate-limits free URLs, so the rows with that status are correct (§17.4). The owner considers webhook delivery proven, so the local-receiver re-run is dropped.
+- Steps 5 and 6: group actions, privacy settings and MCP. Signed-in `/docs` rendered and its Test request returned 200. The retention job pruned a clone of the database (§22).
+
+Still open:
+
+- Step 7, logout and delete. They were skipped so the main session's history would survive. Run them on a separate session paired to the same test phone as an extra linked device: log out from the phone (`LoggedOut`, status `close`, messages cleared, the `whatsmeow_device` row gone), pair again and log out from the app, then delete the session from the UI (row and media prefix gone). `TestWhatsApp` covers the app logout and the device row.
+- A live edit. No row has `edited_at` set. Edit a message on the phone and one from the chat UI: each should set `edited_at`, change the stored text and forward one `messages.update`. `TestUpdateEditRevokeReceiptPollAndLiveLocation` covers the store.
+- Step 8, `TestWhatsApp` (`go test -tags whatsapp`), has not been run against a phone yet. It sends a poll and waits for a decrypted vote, which is the live check for [#2](https://github.com/benalexb/zappaz-go/issues/2).
+- Reconnect after a 440 ([#3](https://github.com/benalexb/zappaz-go/issues/3)). `837c0b8` fixed it and `TestConnectAfterTerminalClose` covers it with fakes. The live check is in `docs/PROGRESS.md`.
+
+## 2026-12-05 — load target is per process, not per session (§27 M12)
+
+`TestInboundHandle` drives one session. Ingest for one session is serial by design: whatsmeow delivers one event at a time per client, and `chat.Store` takes the session advisory lock for each message. Each message is ten round trips (begin, lock, seven statements, commit). `pg_stat_statements` put the server time at about 0.8 ms of that, so one session tops out at roughly 1 / (round trips + commit): 859.37/s on the owner's machine and 459 to 733/s in a 4-core cloud container. That is enough for one WhatsApp account.
+
+The 1,000/s target is for the process. `TestInboundHandleSessions` opens four sessions on one engine, each with its own row and fake client, and drives each at 262/s from its own goroutine for 60 s. Each is offered 5% more than its share because a paced loop that keeps up ends a hair past the window and would report 999.9/s. It asserts at least 1,000/s in total, flat goroutines and heap, and matching row and forward counts. In the cloud container it reached 1,047.99/s (62,881 calls), p99 3.62 ms, goroutines 3 to 3, heap 2,862,520 to 2,870,720 bytes. Four of five runs passed. The first run on a newly initialised cluster reached 860.62/s. A CPU profile of a passing run showed the Go process at about 73% of one core and the four Postgres backends under 20% each, so the time is round-trip latency, not CPU. Batching the per-message statements with `pgx.Batch` is the lever if a single session ever needs more. It is not needed for the target.
 
 ## 2026-12-03 — send failure log omits the recipient (§15.1)
 

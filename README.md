@@ -58,6 +58,22 @@ make docker       # imagem
 
 `./bin/zappaz` também aceita `migrate`, `create-admin`, `healthcheck` e `version`.
 
+### Testes fora do CI
+
+Dois testes ficam atrás de build tags e não rodam no `make check` nem no CI.
+
+```bash
+# Carga: 60 s em uma sessão e 60 s em quatro sessões ao mesmo tempo (meta de 1.000/s no total)
+go test -tags load -run TestInboundHandle -v -timeout 10m ./internal/testutil/load
+
+# WhatsApp real: pareia uma sessão nova, troca mensagem e voto em enquete com outra conta, e faz logout
+ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable \
+ZAPPAZ_WA_PEER=5511999999999 \
+go test -tags whatsapp -run TestWhatsApp -v -timeout 10m ./internal/wa
+```
+
+O teste de WhatsApp pula quando uma das duas variáveis falta. Use somente contas de teste, nunca um número pessoal. Ele imprime o QR como texto e grava um PNG em um diretório temporário; escaneie em "Aparelhos conectados" no telefone de teste. Depois, responda à mensagem e vote na enquete pelo telefone de `ZAPPAZ_WA_PEER`. Cada etapa espera até 2 minutos.
+
 ## Ferramentas
 
 - Go `1.27.4` (`go 1.26.0` no `go.mod`, toolchain `go1.27.4`)

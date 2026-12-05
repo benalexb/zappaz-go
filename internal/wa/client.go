@@ -89,7 +89,6 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 		}
 		return body
 	}
-	// Media downloads use the SSRF client once internal/outbound exists (M7).
 	return &meowClient{cli: cli}, used, nil
 }
 
