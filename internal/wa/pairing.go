@@ -15,8 +15,9 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 	rt.mu.Lock()
 	// A saved status of open is not a live socket. After a restart the row is still open and client is nil.
 	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
-	// later logout or delete can still remove the device. Connecting again replaces that client.
-	if rt.stopping || rt.marked || rt.dialing || (rt.client != nil && rt.status != "close") {
+	// later logout or delete can still remove the device. Connecting again replaces that client, but not
+	// while a logout holds it: the logout would drop the new client and delete the device under it.
+	if rt.stopping || rt.marked || rt.logout != nil || rt.dialing || (rt.client != nil && rt.status != "close") {
 		rt.mu.Unlock()
 		return nil
 	}

@@ -305,6 +305,40 @@ func TestLogoutAfterStreamReplacedDeletesDevice(t *testing.T) {
 	}
 }
 
+// Conectar pressed while a logout of a replaced session is running must not dial. The logout would
+// otherwise drop the new client without disconnecting it and delete the device under it.
+func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	cli.emit(&events.StreamReplaced{})
+	started, release := cli.holdLogout()
+	done := make(chan error, 1)
+	go func() { done <- eng.Logout(ctx, "s") }()
+	<-started
+	fresh := newFake(true)
+	opener.queue(fresh)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if opener.count() != 1 || fresh.didOpen() {
+		t.Fatalf("dialed during logout: opens %d fresh opened %v", opener.count(), fresh.didOpen())
+	}
+	if status, _ := eng.Status("s"); status != "close" || !cli.deleted() {
+		t.Fatalf("status %s deleted %v", status, cli.deleted())
+	}
+}
+
 func testEngine(t *testing.T, cli *fakeClient) (*Engine, *recForward) {
 	t.Helper()
 	fwd := &recForward{}
@@ -358,17 +392,20 @@ func waitQR(t *testing.T, eng *Engine) {
 }
 
 type fakeClient struct {
-	mu           sync.Mutex
-	handler      func(any) bool
-	paired       bool
-	opened       bool
-	drops        int
-	qr           chan QRItem
-	gone         bool
-	reconnect    bool
-	user         string
-	rejectedFrom string
-	rejectedID   string
+	mu      sync.Mutex
+	handler func(any) bool
+	paired  bool
+	opened  bool
+	drops   int
+	// logoutStarted and logoutGate are set by holdLogout.
+	logoutStarted chan struct{}
+	logoutGate    chan struct{}
+	qr            chan QRItem
+	gone          bool
+	reconnect     bool
+	user          string
+	rejectedFrom  string
+	rejectedID    string
 }
 
 func newFake(paired bool) *fakeClient {
@@ -411,11 +448,29 @@ func (f *fakeClient) disconnects() int {
 	defer f.mu.Unlock()
 	return f.drops
 }
-func (f *fakeClient) Logout(context.Context) error { return nil }
-func (f *fakeClient) Paired() bool                 { return f.paired }
-func (f *fakeClient) DeviceJID() string            { return "" }
-func (f *fakeClient) UserJID() string              { return f.user }
-func (f *fakeClient) LID() string                  { return "" }
+func (f *fakeClient) Logout(context.Context) error {
+	f.mu.Lock()
+	started, gate := f.logoutStarted, f.logoutGate
+	f.mu.Unlock()
+	if gate != nil {
+		close(started)
+		<-gate
+	}
+	return nil
+}
+
+// holdLogout makes the next Logout block until release is called. started closes once Logout is waiting.
+func (f *fakeClient) holdLogout() (started <-chan struct{}, release func()) {
+	s, g := make(chan struct{}), make(chan struct{})
+	f.mu.Lock()
+	f.logoutStarted, f.logoutGate = s, g
+	f.mu.Unlock()
+	return s, func() { close(g) }
+}
+func (f *fakeClient) Paired() bool      { return f.paired }
+func (f *fakeClient) DeviceJID() string { return "" }
+func (f *fakeClient) UserJID() string   { return f.user }
+func (f *fakeClient) LID() string       { return "" }
 func (f *fakeClient) QR(context.Context) (<-chan QRItem, error) {
 	if f.paired {
 		return nil, ErrAlreadyPaired
