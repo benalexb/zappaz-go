@@ -2,46 +2,88 @@
 
 Updated: 2026-12-05
 
-## Milestone
+M0 to M12 are done. Each milestone below names its closing commit and its last recorded check. The repository history starts at `09670aa`, the first M8 commit, which already holds M0 to M7, so their closing commits are not in this history. Commit hashes in older records that are not in `git log` come from before that point. What is still open is under "Known gaps".
 
-M11 code is done, through `c4c0510`. OpenAPI is generated from the pinned document. `GET /docs` and `GET /openapi.json` require a user or admin. Handler tests check 200 and 201 JSON bodies against that document, and none are skipped. Hourly jobs prune messages and reconcile orphans, prune webhook logs when retention is set, refresh profile pictures, and delete expired auth sessions. The minute job cleans conversation media and starts before the engine. Both stop after HTTP shutdown and before the webhook drain. The image `zappaz:m11` is 69592625 bytes compressed. pt-BR product docs describe this stack. `make check` exited 0 on `c4c0510`: generate was clean, lint reported 0 issues, `go test -race ./...` passed, and the frontend was 382 pass, 8 skip, 0 fail. The panic test reads its log under a lock so the race detector does not see a mid-write buffer. The M9 check on `c2e6f0d` did not exit 0 (frontend `audio-waveform` Chrome exit 139; that file passed alone and stays as written). The signed-in `/docs` pass and the retention clone are recorded later in this paragraph. Do not restart the running `make dev`. §28 is M12. `govulncheck ./...` on `0d7934a` found nothing. The stripped binary is 44716295 bytes, over the 40 MB target. The compressed image is 69592625 bytes, under 160 MB. `go test -race -count=3 ./...` exited 0 in 52s. The load test `TestInboundHandle` (`-tags load`) stored one inbound message per call through `Runtime.handle`. One run reached 859.37/s over 60.001s (51563 calls), p99 1.673ms, goroutines 3 to 3, heap 3088872 to 3107336 bytes after GC. The 1000/s target was not met: each call waits on the session lock and the insert, about 1.2ms, so one client cannot issue the next event sooner. §28 is reviewed in the plan: matching items are ticked and the rest carry a partial note. A `CGO_ENABLED=0 -trimpath -ldflags "-s -w"` binary is 44597408 bytes, still over 40 MB. Its file sections are about 14.9 MB text, 11.5 MB rodata, 12.8 MB pclntab, and 4.1 MB type info. The 32 MB FIPS DRBG buffer is BSS and is not in the file. The embedded `internal/web/dist` is 10212405 bytes. Cutting pclntab or the PDF viewer would drop stack traces or document preview. The web build is now embedded gzipped (§8.10, issue #5): `internal/web/dist` went from 10212369 to 4025677 bytes, with 249 files stored as `.gz`, and the same `CGO_ENABLED=0 -trimpath -ldflags "-s -w"` binary is 38424736 bytes, under 40 MB. The Docker build stage produced a binary of the same size. `make size` and the CI `docker` job fail at 40000000 bytes or more. A browser pass against that binary signed in, loaded `/sessions` as a deep link, ran the service worker from its precache, rendered a PDF with the served PDF.js worker, cmaps and standard fonts, compiled `openjpeg.wasm`, and showed the PWA update prompt after a second binary with a changed `sw.js` replaced it. On a throwaway database with migrations already applied, unpaired, `zappaz serve` on `127.0.0.1:13012` answered `/health` in 0.062s and the process RSS was 72540 KiB. The throwaway database was dropped. The running `make dev` process, pid 370090, had one open session and no stored messages. At 10:55 of uptime its RSS was 37280 KiB, under 80 MiB. Nothing was sent. Anonymous `GET /docs` in a browser is the JSON 401 `Access denied`. The sign-in page loads. A later signed-in pass rendered Scalar at `http://localhost:5173/docs` with the script nonce set, and Test request `GET /api/v1/session` returned 200. The temporary key was deleted. A restart used to leave a saved `open` status with no socket, so messages never arrived and a successful save is not logged. `TestOpenRowWithoutClientConnects` now opens that socket. After the fix the live session connected and the database held 2 messages, 1 conversation, and 6 contacts. `sync_full_history` stays false, so this is the offline sync WhatsApp pushed, not a full history import. A clone of the live database had those 2 messages backdated by 3 days. `RemoveMessages` with 1 day and no media store logged `Periodical message clean up removed 2 messages` and left 0 rows. The live database stayed at 2 messages, and the clone was dropped. The signed-in chat lists 1 conversation for the open session, and opening it returned 200 from the messages route. No webhook log rows exist. `sync_full_history` stays false.
+## Milestones
 
-## Done
+### M0: Bootstrap
 
-- M0: module, config, logging, jsutil, clock, apperr, validate, `zappaz version` / `healthcheck`, architecture test, CI, Makefile.
-- M1: `00001_init.sql` (goose up and down), pool, `InTx`, error mapping, advisory-lock keys, `zappaz migrate` (goose then whatsmeow), `testdb.New`, fixture builders.
-- M2: HTTP platform (§8) and authentication (§9). `zappaz serve` listens, migrates, bootstraps the admin and shuts down on SIGTERM. `zappaz create-admin` inserts an administrator.
-- M3: event bus, native WebSocket, React app. `make check` was 325 frontend pass, 8 skip, 0 fail.
-- M4: WhatsApp engine lifecycle, QR render, JID helpers, session routes (§12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Dispatch, send, history sync, calls and media download are not in this milestone. `connection.update` is log-only until M9.
-- M11: OpenAPI and `/docs`, scheduled jobs, production image and CI, pt-BR product docs. `make check` exited 0 on `c4c0510`. Signed-in `/docs` and the retention copy are recorded.
-- M5 (in progress): versioned `raw_content` (§12.8), content unwrap (§13.3), vCards (§13.9), `Normalize` (§13.4–§13.8, §13.11), `HasWhatsAppLink` (§13.10), and chat-store writes (§14.1–§14.2, §14.4 clear). Live dispatch (§12.9) persists messages, receipts, contacts, push names, picture removal, clear, delete-for-me and chat summaries, and forwards the matching webhook names. History sync (§12.10) queues batches of 4, tracks progress and runs `EnrichContactPhones`. `ExtractChatThumbnail`, link previews and `NormalizeWithThumbnails` (§13.10, §13.12) fill stored and webhook previews. The media semaphore skips a preview when it is full. `make golden-ts` writes the §13.13 fixtures and the Go tests match them. `FindRawMessage` returns the envelope, `nil` when the id is missing, and 409 `AMBIGUOUS_MESSAGE_ID` when two rows match. `ReadConversation` and `SetReadState` (§14.3) move the marker, recount only later live inbound messages, and publish even when the marker does not move. `DeleteConversation` (§14.4) writes the receipt before the row goes away, so history and chat summaries cannot recreate it, then deletes the conversation prefix. An unknown storage name leaves `files_deleted_at` empty. Call offers, notices, accepts, rejects and terminates forward a Baileys `call` event. `RejectCalls` rejects the offer. `messageOnCall` sends through `Engine.Send` when the socket can send. Typing finds the private conversation by phone or LID (§12.11). Joined groups, group changes, blocklist changes and label edits are forwarded. `messages.media-update` decrypts with the stored media key. A missing row is 404 `Message not found`. The download waiter that persists a new direct path is still §12.13.
+Module, config, logging, jsutil, clock, apperr, validate, `zappaz version` and `healthcheck`, the architecture test, CI and the Makefile. Closing commit: before `09670aa`. Check: not recorded on its own. Every later `make check` runs these tests.
 
-## Verified
+### M1: Database
 
-- `make check` exited 0 on `d0363dd`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail. A heartbeat or revoked-session close could arrive as EOF when the read context was canceled before the close frame. The socket now writes the close frame first.
-- Engine tests with a fake client: connect, disconnect (close then connecting, 428), remote logout clears messages, locked logout keeps them, temporary ban deletes the device, stream replacement keeps it, the 7th QR and a QR timeout clear the code, a stale generation is ignored.
-- Session routes: empty list, signature blank 400, non-admin `enabled:false` 403, non-admin `enabled` on update 403, admin missing session 404, API missing session 401 `Unknown session`, archive / un-archive / remove messages, send history week bucket `1-2025`, 20-session cap under 21 concurrent creates (exactly one 429).
-- Cleanup of an unknown storage name returns 503 and leaves the row. Logout cleanup deletes messages and resets unread.
-- `make check` exited 0 on the live-dispatch slice: generate clean, lint 0 issues, `go test -race ./...` green, frontend 325 pass, 8 skip, 0 fail.
-- Host Go is the dnf package (`go1.27.4`). sqlc v1.31.1, golangci-lint v2.15.0 and govulncheck v1.10.0 are in `~/go/bin`.
-- `go test -race ./internal/chat` and golangci-lint on that package passed for `FindRawMessage`, `ReadConversation` and `SetReadState`. A full `make check` was not re-run for that slice.
-- `go test -race ./internal/chat/ ./internal/media/` and golangci-lint on those packages passed for conversation deletion receipts and local file cleanup. The retry worker is still M8.
-- `go test -race ./internal/wa/` and golangci-lint on that package passed for call events. `messageOnCall` sends through `Engine.Send` when the client can send.
-- `go test -race ./internal/wa/ -run TestPrivateConversationMatchesPhoneOrLID` passed. A chat with no messages does not count as typing.
-- `go test -race ./internal/wa/ -run TestGroupBlocklistAndLabelForwards` and golangci-lint on `internal/wa` passed.
-- `go test -race ./internal/wa/ -run TestMediaRetryForward` passed. The decrypted direct path is forwarded. A missing message is 404 `Message not found`. The download waiter is still §12.13.
-- `make check` after the media-retry commit: generate clean, lint 0 issues, `go test -race ./...` green. Frontend: 324 pass, 8 skip, 1 fail (`audio-auto-download`, Chrome exit 139). That file passed alone. The test stays as written.
-- The §14.11 store cases are covered: identity merge and conflict, field precedence, insert plus a new `clientRequestId`, edit, revoke, receipt order, reaction order, poll votes, final live location, clear, history resurrection, unread recount, read marker, deletion idempotency and storages.
-- `go test -race ./internal/chat/ -run 'TestCursor|TestContactDTO|TestMediaDTO|TestMessageDTO|TestConversationDTO'` and golangci-lint on that package passed. A cursor from another filter is rejected. A deleted message clears its body. A contact display name skips blank fields.
-- `go test -race ./internal/chat/ -run 'TestParseConversationQuery|TestListConversationsPages|TestConversationListUsesTheIndex'` and `./internal/httpapi/ -run TestListConversationsRoute` passed. The list keeps the activity order, skips groups and empty chats, and the 100k plan uses `wa_conversations_list_idx`.
-- `go test -race ./internal/chat/ -run 'TestParseMessageQuery|TestListMessagesPages|TestMessagePageUsesTheIndex'` passed. History comes back oldest first. `before` and `after` cannot both be set. The 100k plan uses `wa_messages_conversation_order_idx`.
-- `go test -race ./internal/chat/ -run TestGetConversationAndMessage` and `./internal/httpapi/ -run TestListConversationsRoute` passed. A private chat with no messages is returned. A group is not. A deleted message stays, with an empty body.
-- `go test -race ./internal/chat/ -run 'TestParseMediaQuery|TestListMediaPages'` passed. Gallery is newest first and includes audio and documents. Other kinds are oldest first. A sticker stays out of the gallery. Count ignores the cursor.
-- `go test -race ./internal/chat/ -run 'TestParseLabelQuickAndCreate|TestLabelsQuickMessagesAndCreate|TestRefreshAvatar'` and `./internal/httpapi/ -run TestChatWriteRoutes` passed. A duplicate label is the generic 409. A duplicate quick command names the command. Creating the same phone twice returns the existing chat. An avatar check younger than an hour skips WhatsApp.
-- `go test -count=1 -run TestContract ./internal/chat/ ./internal/realtime/` passed, and `bun test --max-concurrency 1 ./test/contracts/contracts.test.ts` passed 57 files. Each golden is built by the DTO mappers or the realtime event shape, then parsed by the frontend zod schema.
-- `make check` on `8165aea`: generate clean, lint 0 issues, `go test -race ./...` green. Frontend 381 pass, 8 skip, 1 fail (`test/chat/frontend-delete-browser.test.ts`, "Batch success kept selection"). `bun test --max-concurrency 1 ./test/chat/frontend-delete-browser.test.ts` then passed. The test stays as written.
-- `make check` on `4621ec7`: generate clean, lint 0 issues, `go test -race ./...` green. Frontend 381 pass, 8 skip, 1 fail (`test/chat/contact-library-browser.test.ts`, 390px, `Inspector.targetCrashed`). `bun test --max-concurrency 1 ./test/chat/contact-library-browser.test.ts` then passed both viewports. The test stays as written.
-- `make check` exited 0 on `9fb9255`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 382 pass, 8 skip, 0 fail.
+`00001_init.sql` with goose up and down, the pool, `InTx`, error mapping, advisory-lock keys, `zappaz migrate` (goose, then whatsmeow), `testdb.New` and the fixture builders. Closing commit: before `09670aa`. Check: not recorded on its own.
+
+### M2: HTTP platform and authentication
+
+The §8 platform and §9 authentication. `zappaz serve` listens, migrates, bootstraps the admin and stops on SIGTERM. `zappaz create-admin` inserts an administrator. Closing commit: before `09670aa`. Check: not recorded on its own.
+
+### M3: Events, realtime and the frontend
+
+Event bus, native WebSocket and the React app. Closing commit: before `09670aa`. Check: `make check` exited 0 on `d0363dd`, frontend 325 pass, 8 skip, 0 fail.
+
+### M4: WhatsApp engine and sessions
+
+Engine lifecycle, QR, JID helpers and session routes (§12.1 to §12.7, §12.11, §12.14, §12.16, §14.10, §19.2). Closing commit: before `09670aa`. Check: not recorded on its own. The engine tests run with a fake client.
+
+### M5: Normalization and ingestion
+
+Versioned `raw_content`, content unwrap, vCards, `Normalize`, chat-store writes, live dispatch, history sync with `EnrichContactPhones`, thumbnails and link previews, calls, group, blocklist and label forwards, and `messages.media-update`. Closing commit: before `09670aa`. Check: `make check` exited 0 on the live-dispatch slice, frontend 325 pass, 8 skip, 0 fail.
+
+### M6: Chat UI backend
+
+Cursors, DTOs, conversation and message reads, media lists, labels, quick messages, create, read and delete, avatar refresh, the library, saved contacts, the API message query, and §26.4 contract layers 1 and 2. Closing commit: before `09670aa`. Check: `make check` on `8165aea` passed generate, lint and `go test -race`. The frontend had one Chrome failure in `frontend-delete-browser`, and that file passed alone.
+
+### M7: Sending
+
+`Engine.Send`, the chat composer, the API send, edit and delete routes, link previews and the SSRF client. Closing commit: before `09670aa`. Check: `make check` on `4621ec7` passed generate, lint and `go test -race`. The frontend had one Chrome crash in `contact-library-browser`, and that file passed alone.
+
+### M8: Media
+
+Range serving, retrieval with one download per object, fs and S3 storage, orphan reconciliation, pending cleanups and the media routes. Closing commit: `84b9db3`. Check: `make check` exited 0 on `9fb9255`, frontend 382 pass, 8 skip, 0 fail.
+
+### M9: Webhooks
+
+The 26 events, header and secret rules, payload goldens, quotas, session and global routes, and the per-destination dispatcher. Closing commit: `7199e94`. Check: `make check` on `c2e6f0d` passed generate, lint and `go test -race`. The frontend had one Chrome crash in `audio-waveform`, and that file passed alone.
+
+### M10: WhatsApp actions and MCP
+
+Group, profile, privacy and block actions, the action routes, the MCP backend and route, and the on-connect picture refresh. Closing commit: `84ee278`. Check: `make check` exited 0 on `ce3e8d2`, frontend 382 pass, 8 skip, 0 fail.
+
+### M11: OpenAPI, jobs, Docker and documentation
+
+The generated OpenAPI document, `/docs` behind sign-in, the hourly and minute jobs, the production image and its CI job, and the pt-BR product docs. Closing commit: `0d7934a`. Check: `make check` exited 0 on `c4c0510`, frontend 382 pass, 8 skip, 0 fail. The local image was 69,592,625 bytes compressed and the CI-built one 71,664,879 bytes. The compose smoke test returned `{"ok":true}`.
+
+### M12: Parity and hardening
+
+Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a session whose saved status is `open`, PR #9 decrypts live poll votes (#2), PR #8 connects again after a terminal close (#3), PR #10 makes CI green (#4), and PR #11 embeds the web build gzipped (#5).
+
+- §26.6: the owner's run on 2026-12-04 is recorded in `docs/DECISIONS.md`, "manual run of §26.6".
+- §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 38,424,736 bytes with the web build embedded gzipped (PR #11), under the 40 MB target. It was 44,597,408 bytes before. `make size` and the CI `docker` job fail at 40,000,000 bytes or more. The image is under 160 MB. A browser pass against that binary signed in, opened a deep link, ran the service worker, rendered a PDF and showed the PWA update prompt.
+- `govulncheck ./...` found nothing on `0d7934a`. `go test -race -count=3 ./...` exited 0 in 52 s.
+- Load (`-tags load`): one session reached 859.37/s on the owner's machine, which is the per-session ceiling. Four sessions on one engine reached 1,047.99/s in total, p99 3.62 ms, with flat goroutines and heap. See `docs/DECISIONS.md`, "load target is per process".
+- `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
+- Check: `make check` exited 0 on PR #12. Generate was clean, lint reported 0 issues, `go test -race ./...` passed, and the frontend was 382 pass, 8 skip, 0 fail.
+
+## Known gaps
+
+- [#6](https://github.com/benalexb/zappaz-go/issues/6): 26 of the 48 §28 parity items are still partial.
+- [#2](https://github.com/benalexb/zappaz-go/issues/2): live poll votes are fixed in code (PR #9) but not checked on a phone. `TestWhatsApp` is that check.
+- [#3](https://github.com/benalexb/zappaz-go/issues/3): reconnect after a 440 is fixed in code (PR #8) but not checked live.
+- §26.6 step 7: logout from both sides and delete, on a throwaway session.
+- A live edit setting `edited_at`.
+- The manual parts of the §27 boxes for M3, M4, M5, M6, M8 and M10 are partial. Each box says what is recorded and what is not.
+
+## Manual steps for a human
+
+Use test accounts only. The agent does not send from the connected session.
+
+- `TestWhatsApp`: `ZAPPAZ_TEST_DATABASE_URL=… ZAPPAZ_WA_PEER=… go test -tags whatsapp -run TestWhatsApp -v -timeout 10m ./internal/wa`. Scan the QR it prints, then reply to its message and vote on its poll from the peer phone.
+- Step 7, on a separate session paired to the same test phone as an extra linked device, so the main session keeps its history. Log out from the phone: expect `LoggedOut`, status `close`, messages cleared (§12.7), and the `whatsmeow_device` row for that JID gone. Pair again and log out from the app, then check the same things. Delete the session from the UI: the row and the media prefix in the configured storage are gone.
+- Edit a message on the phone and one from the chat UI. Each should set `edited_at`, change the stored text and forward one `messages.update`. If not, open a bug with the raw envelope (`FindRawMessage`).
+- Issue #3: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Conectar" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. `TestConnectAfterTerminalClose` covers the same path with fakes.
+
+Record each result in `docs/DECISIONS.md`.
 
 ## TypeScript cases ported
 
@@ -52,28 +94,3 @@ M11 code is done, through `c4c0510`. OpenAPI is generated from the pinned docume
 - `lib/chat-history-sync.ts`, `lib/chat-contact-enrichment.ts`, and the live `messages.upsert` / receipt / contact / chat-summary path in `lib/whatsapp-session.ts`. `onCall` maps the whatsmeow call events and rejects when configured. The text reply goes through `Engine.Send`. `publishReceivedTyping` matches the conversation by phone or LID. `messages.media-update` is the decrypted direct path, or 404 `Message not found` when the row is missing.
 - `modules/sessions/*`, `services/whatsapp.ts` create/update/load/connect/archive/un-archive/remove/logout, `lib/session-deletion.ts`, `modules/send-message-history`.
 - Lifecycle cases from §12.7 and §12.17 with a fake client. No personal WhatsApp number is paired.
-
-## Pending
-
-- M4 manual: a session card in the UI shows connected, with Desconectar. Restart, logout from the phone, QR expiry and session delete are still unchecked. Do not use a personal number.
-- M5 manual, after a restart of `zappaz serve`: with `syncFullHistory` on a test account, history imports conversations and messages without marking them unread, reports progress and completes once. Messages, edits, deletes, reactions and receipts from the phone show up in the database within a second. Newsletters, peer messages and ignored groups stay out of the database. The connected session stays idle until that restart.
-- M6 code is done: cursors, DTOs, conversation and message reads, media, labels, quick messages, create/read/delete, avatar refresh, library, saved contacts, the API message query, and §26.4 layers 1 and 2. Go compares `internal/chat/testdata/contracts` and `internal/realtime/testdata/contracts`. `web/test/contracts/contracts.test.ts` parses each file. `go test ./internal/chat ./internal/realtime -update` rewrites them. Layer 3 HTTP captures stay with OpenAPI in M11. Writes publish after commit: create, read, read-state, delete, labels, quick messages, avatar, and saved-contact save/update/unsave. Reads do not publish. Sending is M7. `messageOnCall` sends through `Engine.Send`. The dev database picks up the list index from `00002` on the next process start. Manual: list, scroll, search, unread, labels, quick messages, contacts, and two live tabs. Do not restart the running `make dev` for this.
-- M7 code is in: `Engine.Send` (§15), chat composer and API send/edit/delete routes (§19.4), `messageOnCall` through that send, link preview on text, and `SetMediaHTTPClient(outbound.MediaHTTPClient())` in the client opener. A send failure log keeps session, type and error. The recipient JID is not logged. `Geocode` returns the error; the location sender logs `Error fetching location from address` without the address. There is no `app.New`; the opener calls `MediaHTTPClient()`, and `New(Options{})` plus `MediaHTTPClient()` already refuse `127.0.0.1`. `make check` on `4621ec7` passed generate, lint and the race suite. The only failure was a Chrome crash in `contact-library-browser`, and that file passed alone. Manual send of each type stays human. Do not send from the connected session.
-- M8 code is done. `GET …/conversations/{conversationId}/media/{mediaId}/content` and `GET …/message/{messageId}/media/binary` and `…/base64` use rate, session and session auth. A stored file is served when the session status is not `open`. Groups are 404 on the chat route and allowed on the API routes. The limits route returns `maxFileSizeBytes` and `maxFileSizeMb`. `CleanupPendingReceipts` and `ReconcileOrphans` exist. M11 starts both from `serve`. `make check` exited 0 on `9fb9255`: generate clean, lint 0 issues, `go test -race ./...` green, frontend 382 pass, 8 skip, 0 fail. Manual: persistence off and on, image, video seek, voice note, document, and deleting a conversation removes its files. Do not restart the running `make dev`. Do not send from the connected session.
-- M9 code is done, through `c2e6f0d`: the 26 events, header and secret rules, payload goldens, store caps (100 per user, 20 per session, 50 global), session and global routes, and the dispatcher. Routes are mounted. Deliveries use the blocking webhook semaphore, not the interactive outbound one. A slow destination does not block another. Overflow drops with one warning per minute. Globals accept only HTTP 200. Policy refusals write no log row. `make check` on `c2e6f0d` did not exit 0. Generate was clean, lint reported 0 issues, and `go test -race ./...` passed. Frontend was 381 pass, 8 skip, 1 fail (`test/chat/audio-waveform.test.ts`, Chrome exit 139). `bun test --max-concurrency 1 ./test/chat/audio-waveform.test.ts` then passed. The test stays as written. Manual: point a webhook at a local receiver, watch the log drawer, retry one, and confirm the global envelope. Do not restart `make dev`.
-- M10 code is done, through `ce3e8d2`. Action routes and `POST /mcp` are mounted. On-connect picture refresh is in. The hourly refresh is M11. `make check` exited 0: generate clean, lint 0 issues, `go test -race ./...` green, frontend 382 pass, 8 skip, 0 fail. Manual: group create, rename, participants, invite and picture; privacy; profile name, status and picture; block, unblock and is-on-whatsapp; one MCP client on each preset. Do not restart `make dev`. Do not send from the connected session.
-- M11 code is done, through `c4c0510`. `go generate ./internal/openapi` is reproducible. Route parity and response-schema checks run in the handler tests. Jobs of §22 run from `serve`. `make docker` built `zappaz:m11` (69592625 bytes compressed) and the compose smoke returned `{"ok":true}` on `127.0.0.1:13011`. CI builds the image and runs the web job. The web job failed on every push until issue #4 was fixed, so the docker job first ran on PR #10. There the CI-built image is 71664879 bytes compressed, and the smoke test returned `{"ok":true}`. pt-BR product docs match this stack. `make check` exited 0: generate clean, lint 0 issues, `go test -race ./...` green, frontend 382 pass, 8 skip, 0 fail. Signed-in `/docs` rendered Scalar and Test request returned 200. A retention clone with messages backdated by 3 days lost both rows when `RemoveMessages` ran with 1 day; the live database stayed at 2. Do not send from the connected session.
-- `docker/Dockerfile` and `docker/docker-compose.prod.yml` are in. The local smoke containers were removed. `docker-postgres-1` on port 5432 was left running.
-- Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
-
-- Issue #3 manual: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Conectar" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. Record the result in `docs/DECISIONS.md`. `TestConnectAfterTerminalClose` covers the same path with fakes.
-
-## Open questions
-
-None. Frontend tests stay serial (`bun test --max-concurrency 1`) because Chrome 158 dropped a selection click in `frontend-delete-browser` once while the race detector was also running. The same file passed alone.
-
-## Manual steps for a human
-
-- Restart `zappaz serve` when you want the new session routes. Log in, confirm one WebSocket per tab, edit the profile, change the password and watch the other tab lose the session (about 15s), create/list/revoke API keys, manage users.
-- Pairing: start a session, scan the QR with a test phone. The server must not log the QR text or the device JID.
-- The connected session stays idle. Nothing is sent to it. Restart `zappaz serve` before a live message or a history batch can hit this build. The process that is already running does not have it.
