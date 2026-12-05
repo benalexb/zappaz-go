@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 
 test.skipIf(!chrome)(
   'tooltip arrow matches its surface in both themes and all placements',
   async () => {
     if (!chrome) throw new Error('Chrome is unavailable')
-    const dir = await mkdtemp('/tmp/opencode/tooltip-browser-')
+    const dir = await tempDir('tooltip-browser')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/frontend/tooltip-browser-fixture.tsx'],

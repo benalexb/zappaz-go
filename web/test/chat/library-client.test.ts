@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 
 test('library and media clients validate pages and forward same-origin requests', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -9,8 +10,8 @@ test('library and media clients validate pages and forward same-origin requests'
   const child = Bun.spawn(
     [bun, '--no-env-file', '--tsconfig-override', `${root}tsconfig.app.json`, fixture],
     {
-      cwd: '/tmp/opencode',
-      env: { PATH: Bun.env.PATH, HOME: '/tmp/opencode', NODE_ENV: 'test' },
+      cwd: tmpdir(),
+      env: { PATH: Bun.env.PATH, HOME: tmpdir(), NODE_ENV: 'test' },
       stdout: 'pipe',
       stderr: 'pipe',
     },

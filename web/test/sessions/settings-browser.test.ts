@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 for (const [viewport, size] of [
   ['desktop', '1280,900'],
   ['mobile', '390,844'],
@@ -11,7 +12,7 @@ for (const [viewport, size] of [
     `session settings validation and saving (${viewport})`,
     async () => {
       if (!chrome) throw new Error('google-chrome is required')
-      const dir = await mkdtemp('/tmp/opencode/session-settings-')
+      const dir = await tempDir('session-settings')
       try {
         const build = await Bun.build({
           entrypoints: ['./test/sessions/settings-browser-fixture.tsx'],

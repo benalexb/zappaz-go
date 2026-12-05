@@ -67,9 +67,12 @@ func TestCursorRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, sig, _ := strings.Cut(encoded, ".")
-	flipped := sig[:len(sig)-1] + "A"
+	// Change the first character: all 6 of its bits are data. The last one of
+	// a 43-character MAC carries 2 padding bits, so swapping A for B there
+	// (1 run in 16) decoded to the same MAC and the cursor was accepted.
+	flipped := "A" + sig[1:]
 	if flipped == sig {
-		flipped = sig[:len(sig)-1] + "B"
+		flipped = "B" + sig[1:]
 	}
 	cases := []string{
 		strings.Repeat("a", 4097),

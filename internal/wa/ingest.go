@@ -141,7 +141,9 @@ func (rt *Runtime) applyPollVote(ctx context.Context, evt *events.Message, env *
 	rt.mu.Unlock()
 	dec, ok := cli.(pollDecryptor)
 	if !ok || dec == nil {
-		slog.Debug("poll vote decrypt unavailable", "sessionId", rt.id)
+		rt.pollDecryptMiss.Do(func() {
+			slog.Error("poll vote decrypt unavailable", "sessionId", rt.id)
+		})
 		return false, true
 	}
 	vote, err := dec.DecryptPollVote(ctx, evt)

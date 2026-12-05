@@ -2,9 +2,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { chrome, devToolsPort } from '../support/chrome'
 
-const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const chrome = Bun.which('google-chrome') ?? (await Bun.file(macChrome).exists() ? macChrome : null)
 let directory = ''
 let html = ''
 beforeAll(async () => {
@@ -31,14 +30,7 @@ test.skipIf(!chrome).each([1200, 390])('media preserves image proportions, video
   const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdout: 'ignore', stderr: 'ignore' })
   let socket: WebSocket | undefined
   try {
-    let port = ''
-    for (let i = 0; i < 100 && !port; i++) {
-      try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0] } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-        await Bun.sleep(50)
-      }
-    }
-    if (!port) throw new Error('Chrome debugging port unavailable')
+    const port = await devToolsPort(profile)
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[]
     const page = pages.find(item => item.type === 'page')
     if (!page) throw new Error('Chrome page unavailable')

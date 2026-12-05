@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome, devToolsPort } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 let directory = ''
 let html = ''
 
 beforeAll(async () => {
   if (!chrome) return
-  directory = await mkdtemp('/tmp/opencode/zappaz-link-preview-')
+  directory = await tempDir('link-preview')
   const outDir = join(directory, 'dist')
   const build = Bun.spawn(
     [
@@ -72,16 +73,7 @@ test.skipIf(!chrome).each([1200, 390, 320])(
     )
     let socket: WebSocket | undefined
     try {
-      let port = ''
-      for (let i = 0; i < 100 && !port; i++) {
-        try {
-          port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]
-        } catch (error) {
-          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-          await Bun.sleep(50)
-        }
-      }
-      if (!port) throw new Error('Chrome debugging port unavailable')
+      const port = await devToolsPort(profile)
       const pages = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as {
         type: string
         webSocketDebuggerUrl: string

@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-const chrome = Bun.which('google-chrome')
+import { chrome, devToolsPort } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 test.skipIf(!chrome)('account and admin guard browser behavior', async () => {
   const width = 1200
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/sidebar-')
+  const dir = await tempDir('sidebar')
   try {
     const build = await Bun.build({ entrypoints: ['./test/account/browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
@@ -15,11 +16,7 @@ test.skipIf(!chrome)('account and admin guard browser behavior', async () => {
     await writeFile(html, htmlContent)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${dir}/chrome`, 'about:blank'], { stdout: 'ignore', stderr: 'ignore' })
     try {
-      let port = ''
-      for (let i = 0; i < 100 && !port; i++) {
-        try { port = (await readFile(join(dir, 'chrome/DevToolsActivePort'), 'utf8')).split('\n')[0] } catch { await Bun.sleep(50) }
-      }
-      if (!port) throw new Error('Chrome debugging port unavailable')
+      const port = await devToolsPort(join(dir, 'chrome'))
       const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[]
       const page = pages.find(item => item.type === 'page')
       if (!page) throw new Error('Chrome page unavailable')

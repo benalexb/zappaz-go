@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 
 test.skipIf(!chrome)('waveform decodes a local WAV, resets on replacement and handles invalid audio without requests', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/audio-waveform-')
+  const dir = await tempDir('audio-waveform')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/audio-waveform-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)

@@ -1,8 +1,12 @@
 package wa
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -161,6 +165,181 @@ func TestIngest(t *testing.T) {
 	})
 }
 
+func TestPollVote(t *testing.T) {
+	phone := types.NewJID("5511888000001", types.DefaultUserServer)
+	option := []byte("yes")
+	vote := &waE2E.PollVoteMessage{SelectedOptions: [][]byte{option}}
+	ms := int64(1_700_000_000_123)
+	creation := &waCommon.MessageKey{
+		RemoteJID: proto.String(phone.String()), ID: proto.String("poll1"), FromMe: proto.Bool(true),
+	}
+
+	t.Run("success", func(t *testing.T) {
+		sink := &memSink{}
+		fwd := &payloadForward{}
+		cli := testPoll(t, &pollFake{vote: vote}, sink, fwd)
+		if !cli.emit(pollVoteEvent(phone, "vote1", false, false, phone, creation, ms)) {
+			t.Fatal("vote was not acked")
+		}
+		if len(sink.sources()) != 0 {
+			t.Fatalf("stored %v", sink.sources())
+		}
+		calls := sink.pollCalls()
+		if len(calls) != 1 {
+			t.Fatalf("updates %d", len(calls))
+		}
+		wantKey := normalize.Key{RemoteJID: phone.String(), ID: "poll1", FromMe: true}
+		if calls[0].key != wantKey {
+			t.Fatalf("target %+v", calls[0].key)
+		}
+		if len(calls[0].update.PollUpdates) != 1 {
+			t.Fatalf("poll updates %d", len(calls[0].update.PollUpdates))
+		}
+		wantUpdate := &waWeb.PollUpdate{
+			PollUpdateMessageKey: &waCommon.MessageKey{
+				RemoteJID: proto.String(phone.String()), ID: proto.String("vote1"), FromMe: proto.Bool(false),
+			},
+			Vote: vote, SenderTimestampMS: proto.Int64(ms),
+		}
+		if !proto.Equal(calls[0].update.PollUpdates[0], wantUpdate) {
+			t.Fatalf("update %v", calls[0].update.PollUpdates[0])
+		}
+		if fwd.count("messages.update") != 1 || fwd.count("inbound-message.upsert") != 0 {
+			t.Fatalf("events %v", fwd.names())
+		}
+		got := fwd.oneUpdate(t)
+		if got.ID == nil || *got.ID != "poll1" {
+			t.Fatalf("reference %+v", got.MessageReference)
+		}
+		if len(got.PollVotes) != 1 {
+			t.Fatalf("votes %+v", got.PollVotes)
+		}
+		stamp := time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
+		gotVote := got.PollVotes[0]
+		if gotVote.VoterID != phone.String() || gotVote.FromMe || gotVote.Timestamp == nil || *gotVote.Timestamp != stamp {
+			t.Fatalf("vote %+v", gotVote)
+		}
+		if len(gotVote.SelectedOptions) != 1 || gotVote.SelectedOptions[0] != base64.StdEncoding.EncodeToString(option) {
+			t.Fatalf("options %v", gotVote.SelectedOptions)
+		}
+	})
+
+	t.Run("decrypt error", func(t *testing.T) {
+		buf := captureLogAt(t, slog.LevelDebug)
+		sink := &memSink{}
+		fwd := &payloadForward{}
+		dec := &pollFake{err: errors.New("missing poll secret")}
+		evt := pollVoteEvent(phone, "vote1", false, false, phone, creation, ms)
+		cli := testPoll(t, dec, sink, fwd)
+		if !cli.emit(evt) {
+			t.Fatal("decrypt error was not acked")
+		}
+		if dec.calls != 1 {
+			t.Fatalf("decrypt calls %d", dec.calls)
+		}
+		assertUnknownVote(t, sink, fwd, evt)
+		log := buf.String()
+		if !strings.Contains(log, "level=DEBUG") || !strings.Contains(log, "poll vote decrypt failed") {
+			t.Fatalf("log %s", log)
+		}
+		if strings.Contains(log, "poll vote decrypt unavailable") || strings.Contains(log, "level=ERROR") {
+			t.Fatalf("log %s", log)
+		}
+	})
+
+	t.Run("empty creation key", func(t *testing.T) {
+		sink := &memSink{}
+		fwd := &payloadForward{}
+		empty := &waCommon.MessageKey{RemoteJID: proto.String(phone.String()), ID: proto.String("")}
+		dec := &pollFake{vote: vote}
+		evt := pollVoteEvent(phone, "vote1", false, false, phone, empty, ms)
+		cli := testPoll(t, dec, sink, fwd)
+		if !cli.emit(evt) {
+			t.Fatal("empty key was not acked")
+		}
+		if dec.calls != 0 {
+			t.Fatalf("decrypt calls %d", dec.calls)
+		}
+		assertUnknownVote(t, sink, fwd, evt)
+	})
+
+	t.Run("transient update", func(t *testing.T) {
+		sink := &memSink{updateErr: context.DeadlineExceeded}
+		fwd := &payloadForward{}
+		cli := testPoll(t, &pollFake{vote: vote}, sink, fwd)
+		if cli.emit(pollVoteEvent(phone, "vote1", false, false, phone, creation, ms)) {
+			t.Fatal("transient error was acked")
+		}
+		if len(sink.sources()) != 0 || len(sink.pollCalls()) != 1 {
+			t.Fatalf("stored %v updates %d", sink.sources(), len(sink.pollCalls()))
+		}
+		if fwd.count("messages.update") != 0 {
+			t.Fatalf("events %v", fwd.names())
+		}
+	})
+
+	t.Run("group vote", func(t *testing.T) {
+		group := types.NewJID("120363000000000001", types.GroupServer)
+		creator := types.NewJID("5511888000002", types.DefaultUserServer)
+		voter := types.NewJID("5511999990001", types.DefaultUserServer)
+		key := &waCommon.MessageKey{
+			RemoteJID: proto.String(group.String()), ID: proto.String("poll1"), FromMe: proto.Bool(false),
+			Participant: proto.String(creator.String()),
+		}
+		sink := &memSink{}
+		fwd := &payloadForward{}
+		cli := testPoll(t, &pollFake{vote: vote}, sink, fwd)
+		if !cli.emit(pollVoteEvent(group, "vote1", false, true, voter, key, ms)) {
+			t.Fatal("group vote was not acked")
+		}
+		calls := sink.pollCalls()
+		if len(calls) != 1 || len(calls[0].update.PollUpdates) != 1 || len(sink.sources()) != 0 {
+			t.Fatalf("updates %d stored %v", len(calls), sink.sources())
+		}
+		wantKey := normalize.Key{RemoteJID: group.String(), ID: "poll1", Participant: creator.String()}
+		if calls[0].key != wantKey {
+			t.Fatalf("target %+v", calls[0].key)
+		}
+		gotKey := calls[0].update.PollUpdates[0].GetPollUpdateMessageKey()
+		if gotKey.GetParticipant() != voter.String() {
+			t.Fatalf("vote participant %s", gotKey.GetParticipant())
+		}
+		if fwd.count("inbound-message.upsert") != 0 {
+			t.Fatalf("events %v", fwd.names())
+		}
+		got := fwd.oneUpdate(t)
+		if len(got.PollVotes) != 1 || got.PollVotes[0].VoterID != voter.String() {
+			t.Fatalf("votes %+v", got.PollVotes)
+		}
+		if got.ChatID == nil || *got.ChatID != group.String() || got.ID == nil || *got.ID != "poll1" {
+			t.Fatalf("reference %+v", got.MessageReference)
+		}
+	})
+
+	t.Run("missing decryptor", func(t *testing.T) {
+		buf := captureLog(t)
+		sink := &memSink{}
+		fwd := &payloadForward{}
+		_, cli := testIngest(t, Config{}, sink, fwd)
+		evt := pollVoteEvent(phone, "vote1", false, false, phone, creation, ms)
+		first := cli.emit(evt)
+		second := cli.emit(evt)
+		if !first || !second {
+			t.Fatal("missing decryptor was not acked")
+		}
+		if len(sink.sources()) != 2 || len(sink.pollCalls()) != 0 {
+			t.Fatalf("stored %v updates %d", sink.sources(), len(sink.pollCalls()))
+		}
+		for _, env := range sink.stored() {
+			assertStoredRaw(t, env, evt)
+		}
+		log := buf.String()
+		if strings.Count(log, "poll vote decrypt unavailable") != 1 || !strings.Contains(log, "level=ERROR") {
+			t.Fatalf("log %s", log)
+		}
+	})
+}
+
 func testIngest(t *testing.T, cfg Config, sink MessageSink, fwd Forwarder) (*Engine, *fakeClient) {
 	t.Helper()
 	cli := newFake(true)
@@ -248,11 +427,19 @@ func waitCleared(t *testing.T, eng *Engine) {
 }
 
 type memSink struct {
-	mu       sync.Mutex
-	messages []appev.Source
-	keys     []normalize.Key
-	statuses []int32
-	storeErr error
+	mu        sync.Mutex
+	messages  []appev.Source
+	envelopes []*normalize.Envelope
+	keys      []normalize.Key
+	statuses  []int32
+	polls     []pollApply
+	storeErr  error
+	updateErr error
+}
+
+type pollApply struct {
+	key    normalize.Key
+	update MessageUpdate
 }
 
 func (s *memSink) ClearSessionMessages(context.Context, string) error { return nil }
@@ -261,6 +448,7 @@ func (s *memSink) StoreMessage(_ context.Context, _ string, env *normalize.Envel
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.messages = append(s.messages, source)
+	s.envelopes = append(s.envelopes, env)
 	if s.storeErr != nil {
 		return nil, s.storeErr
 	}
@@ -275,10 +463,11 @@ func (s *memSink) UpdateMessage(_ context.Context, _ string, key normalize.Key, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.keys = append(s.keys, key)
+	s.polls = append(s.polls, pollApply{key: key, update: update})
 	if update.Status != nil {
 		s.statuses = append(s.statuses, *update.Status)
 	}
-	return nil
+	return s.updateErr
 }
 
 func (s *memSink) DeleteChatMessages(context.Context, string, string) error { return nil }
@@ -304,6 +493,22 @@ func (s *memSink) sources() []appev.Source {
 	defer s.mu.Unlock()
 	out := make([]appev.Source, len(s.messages))
 	copy(out, s.messages)
+	return out
+}
+
+func (s *memSink) pollCalls() []pollApply {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]pollApply, len(s.polls))
+	copy(out, s.polls)
+	return out
+}
+
+func (s *memSink) stored() []*normalize.Envelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*normalize.Envelope, len(s.envelopes))
+	copy(out, s.envelopes)
 	return out
 }
 
@@ -345,4 +550,147 @@ func (f *nameForward) names() []string {
 	out := make([]string, len(f.items))
 	copy(out, f.items)
 	return out
+}
+
+func testPoll(t *testing.T, dec *pollFake, sink *memSink, fwd *payloadForward) *fakeClient {
+	t.Helper()
+	if dec.fakeClient == nil {
+		dec.fakeClient = newFake(true)
+	}
+	eng := NewWith(Deps{
+		Store: &memStore{rows: map[string]Row{
+			"s": {ID: "s", UserID: "u", Enabled: true, Status: "close", DisplayName: "n"},
+		}},
+		Opener:  &fakeOpener{cli: dec},
+		Sink:    sink,
+		Forward: fwd,
+	})
+	t.Cleanup(func() { eng.Stop(context.Background()) })
+	if err := eng.Connect(context.Background(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	return dec.fakeClient
+}
+
+// rawVoteStamp is only on RawMessage. FromLive stores that field, so a handler that stored Message fails the test.
+const rawVoteStamp int64 = 7
+
+func pollVoteEvent(chat types.JID, id string, fromMe, group bool, sender types.JID, creation *waCommon.MessageKey, ms int64) *events.Message {
+	msg := &waE2E.Message{PollUpdateMessage: &waE2E.PollUpdateMessage{
+		PollCreationMessageKey: creation,
+		SenderTimestampMS:      proto.Int64(ms),
+	}}
+	raw := proto.Clone(msg).(*waE2E.Message)
+	raw.PollUpdateMessage.SenderTimestampMS = proto.Int64(rawVoteStamp)
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsFromMe: fromMe, IsGroup: group},
+			ID:            id,
+			Timestamp:     time.Unix(1_700_000_000, 0),
+		},
+		Message:    msg,
+		RawMessage: raw,
+	}
+}
+
+func assertUnknownVote(t *testing.T, sink *memSink, fwd *payloadForward, evt *events.Message) {
+	t.Helper()
+	envs := sink.stored()
+	if len(envs) != 1 || len(sink.pollCalls()) != 0 {
+		t.Fatalf("stored %d updates %d", len(envs), len(sink.pollCalls()))
+	}
+	assertStoredRaw(t, envs[0], evt)
+	if fwd.count("inbound-message.upsert") != 1 || fwd.count("messages.update") != 0 {
+		t.Fatalf("events %v", fwd.names())
+	}
+}
+
+func assertStoredRaw(t *testing.T, env *normalize.Envelope, evt *events.Message) {
+	t.Helper()
+	msg := env.Info.GetMessage()
+	if proto.Equal(evt.RawMessage, evt.Message) || !proto.Equal(msg, evt.RawMessage) {
+		t.Fatal("stored envelope is not the raw message")
+	}
+	if got := normalize.ContentFields("s", "vote1", msg); got.Type != "unknown" {
+		t.Fatalf("type %s", got.Type)
+	}
+}
+
+type pollFake struct {
+	*fakeClient
+	vote  *waE2E.PollVoteMessage
+	err   error
+	calls int
+}
+
+func (p *pollFake) DecryptPollVote(context.Context, *events.Message) (*waE2E.PollVoteMessage, error) {
+	p.calls++
+	return p.vote, p.err
+}
+
+type payloadForward struct {
+	mu       sync.Mutex
+	events   []string
+	payloads []any
+}
+
+func (f *payloadForward) Forward(_, event string, payload any) {
+	f.mu.Lock()
+	f.events = append(f.events, event)
+	f.payloads = append(f.payloads, payload)
+	f.mu.Unlock()
+}
+
+func (f *payloadForward) count(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, item := range f.events {
+		if item == name {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *payloadForward) names() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, len(f.events))
+	copy(out, f.events)
+	return out
+}
+
+func (f *payloadForward) oneUpdate(t *testing.T) statusUpdate {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var found []statusUpdate
+	for i, name := range f.events {
+		if name != "messages.update" {
+			continue
+		}
+		body, ok := f.payloads[i].(map[string]any)
+		if !ok {
+			t.Fatalf("payload %T", f.payloads[i])
+		}
+		msgs, ok := body["messages"].([]statusUpdate)
+		if !ok {
+			t.Fatalf("messages %T", body["messages"])
+		}
+		found = append(found, msgs...)
+	}
+	if len(found) != 1 {
+		t.Fatalf("updates %d", len(found))
+	}
+	return found[0]
+}
+
+func captureLogAt(t *testing.T, level slog.Level) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: level})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
 }

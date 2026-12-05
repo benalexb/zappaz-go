@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)(
   'chat session picker switches sessions and preserves chat state appropriately',
   async () => {
     if (!chrome) throw new Error('google-chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/chat-session-picker-')
+    const dir = await tempDir('chat-session-picker')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/chat/chat-session-picker-browser-fixture.tsx'],

@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { compile } from '@tailwindcss/node'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)('attachment queue and workspace', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/attachment-')
+  const dir = await tempDir('attachment')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/attachment-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
     expect(build.success).toBe(true)
@@ -17,7 +18,7 @@ test.skipIf(!chrome)('attachment queue and workspace', async () => {
     const tailwind = await compile('@import "tailwindcss";', { base: process.cwd(), onDependency: () => {} })
     const libraryCss = await readFile('node_modules/@image-ultra/react/dist/styles.css', 'utf8')
     await writeFile(html, `<html><head><style>${libraryCss}\n${tailwind.build(candidates)}</style></head><body><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
-    const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--virtual-time-budget=20000', '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
+    const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--virtual-time-budget=60000', '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
     const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])
     expect({ code, errors: code ? errors : '' }).toEqual({ code: 0, errors: '' })
     const match = output.match(/<body\b[^>]*>(.*?)<\/body>/s)

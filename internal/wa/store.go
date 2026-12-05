@@ -15,6 +15,9 @@ import (
 
 type dbStore struct{ pool *pgxpool.Pool }
 
+// sendRecorder is optional. The production store implements it so a send is counted.
+var _ sendRecorder = (*dbStore)(nil)
+
 // NewStore reads and updates wa_sessions through the pool.
 func NewStore(pool *pgxpool.Pool) Store { return &dbStore{pool: pool} }
 

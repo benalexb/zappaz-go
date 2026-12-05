@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isolatedVideoSrcScript } from '../chrome-media'
+import { isolatedMediaSrcScript, isolatedVideoSrcScript } from '../chrome-media'
+import { chrome, devToolsPort } from '../support/chrome'
+import { tempDir, tempPath } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 let directory = ''
 let html = ''
 beforeAll(async () => {
   if (!chrome) return
-  directory = await mkdtemp('/tmp/opencode/contact-library-')
+  directory = await tempDir('contact-library')
   const outDir = join(directory, 'dist')
   const build = Bun.spawn(
     [
@@ -41,9 +42,12 @@ beforeAll(async () => {
   if (!fixture.success) throw Error(`Fixture build failed: ${fixture.logs.join('\n')}`)
   const script = await readFile(join(directory, 'contact-library-browser-fixture.js'), 'utf8')
   html = join(directory, 'fixture.html')
+  // The gallery's audio player loads a WAV blob, and Chrome 158 kills the
+  // renderer about half the time when that element is torn down. Keep audio
+  // sources in script, as the voice tests do; videos still report a failed load.
   await writeFile(
     html,
-    `<html><head>${isolatedVideoSrcScript}<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
+    `<html><head>${isolatedMediaSrcScript}${isolatedVideoSrcScript}<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
   )
 }, 60000)
 afterAll(async () => {
@@ -73,15 +77,7 @@ test.skipIf(!chrome).each([1440, 390])(
       { stdout: 'ignore', stderr: 'ignore' },
     )
     try {
-      let port = ''
-      for (let i = 0; i < 100 && !port; i++) {
-        try {
-          port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]
-        } catch {
-          await Bun.sleep(50)
-        }
-      }
-      if (!port) throw Error('Chrome debugging port unavailable')
+      const port = await devToolsPort(profile)
       await Bun.sleep(300)
       let target: { webSocketDebuggerUrl: string } | undefined
       for (let i = 0; i < 50 && !target; i++) {
@@ -275,12 +271,12 @@ test.skipIf(!chrome).each([1440, 390])(
             data: string
           }
           await writeFile(
-            `/tmp/opencode/contact-library-${width === 1440 ? 'desktop' : 'mobile'}-${view}.png`,
+            tempPath(`contact-library-${width === 1440 ? 'desktop' : 'mobile'}-${view}.png`),
             Buffer.from(screenshot.data, 'base64'),
           )
           if (view === 'modal-media')
             await writeFile(
-              `/tmp/opencode/library-infinite-${width === 1440 ? 'desktop' : 'mobile'}.png`,
+              tempPath(`library-infinite-${width === 1440 ? 'desktop' : 'mobile'}.png`),
               Buffer.from(screenshot.data, 'base64'),
             )
           if (view === 'modal-media') {
@@ -302,12 +298,12 @@ test.skipIf(!chrome).each([1440, 390])(
           }
           if (view === 'links')
             await writeFile(
-              `/tmp/opencode/library-links-preview-${width === 1440 ? 'desktop' : 'mobile'}.png`,
+              tempPath(`library-links-preview-${width === 1440 ? 'desktop' : 'mobile'}.png`),
               Buffer.from(screenshot.data, 'base64'),
             )
           if (view === 'links')
             await writeFile(
-              `/tmp/opencode/library-links-title-${width === 1440 ? 'desktop' : 'mobile'}.png`,
+              tempPath(`library-links-title-${width === 1440 ? 'desktop' : 'mobile'}.png`),
               Buffer.from(screenshot.data, 'base64'),
             )
           if (
@@ -321,7 +317,7 @@ test.skipIf(!chrome).each([1440, 390])(
               data: string
             }
             await writeFile(
-              `/tmp/opencode/contact-library-${width === 1440 ? 'desktop' : 'mobile'}-${view}-dark.png`,
+              tempPath(`contact-library-${width === 1440 ? 'desktop' : 'mobile'}-${view}-dark.png`),
               Buffer.from(dark.data, 'base64'),
             )
           }
