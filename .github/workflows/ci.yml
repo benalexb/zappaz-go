@@ -52,15 +52,27 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version-file: web/package.json
+      # Pinned so a runner image update cannot change the browser under the
+      # browser tests. test/support/chrome.ts reads CHROME_PATH and fails in CI
+      # when Chrome is missing instead of skipping.
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: 158.0.8127.88
       - name: frontend
         working-directory: web
         run: |
           bun install --frozen-lockfile
           bunx biome ci src shared vite.config.ts
           bunx tsc -b
-          bun test ./test
-          bun run build
+      - name: frontend tests
+        run: make test-web
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: frontend build
+        working-directory: web
+        run: bun run build
 
   docker:
     needs: [go, web]
@@ -74,6 +86,14 @@ jobs:
       - name: smoke
         run: |
           docker run -d --name zappaz-pg -e POSTGRES_PASSWORD=postgres postgres:17-alpine
+          # serve pings the database once and exits if it cannot connect, as
+          # it should. Wait for TCP: during initdb Postgres serves only the
+          # socket, so a plain pg_isready passes too early.
+          for i in $(seq 1 60); do
+            if docker exec zappaz-pg pg_isready -h 127.0.0.1 -U postgres -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec zappaz-pg pg_isready -h 127.0.0.1 -U postgres -d postgres
           docker run -d --name zappaz-app --link zappaz-pg:postgres -p 3001:3001 \
             -e APP_ENV=production -e APP_URL=https://zappaz.test \
             -e CLIENT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
@@ -85,7 +105,11 @@ jobs:
             sleep 1
           done
           curl -fsS localhost:3001/health
+      - name: smoke logs
+        if: failure()
+        run: docker logs zappaz-app || true
       - name: image size
         run: |
           bytes=$(docker save zappaz:ci | gzip | wc -c)
-          echo "compressed image bytes: $bytes" >> "$GITHUB_STEP_SUMMARY"
+          # tee: the step summary is not readable through the API, the log is.
+          echo "compressed image bytes: $bytes" | tee -a "$GITHUB_STEP_SUMMARY"

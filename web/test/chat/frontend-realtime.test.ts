@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const fixture = fileURLToPath(new URL('./frontend-realtime-fixture.ts', import.meta.url))
@@ -54,8 +55,8 @@ describe('frontend realtime chat in an isolated runtime', () => {
           scenario,
         ],
         {
-          cwd: '/tmp/opencode',
-          env: { PATH: Bun.env.PATH, HOME: '/tmp/opencode', NODE_ENV: 'test' },
+          cwd: tmpdir(),
+          env: { PATH: Bun.env.PATH, HOME: tmpdir(), NODE_ENV: 'test' },
           stdout: 'pipe',
           stderr: 'pipe',
         },

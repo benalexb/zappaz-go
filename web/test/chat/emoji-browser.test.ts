@@ -2,10 +2,8 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
 
-const chrome =
-  Bun.which('google-chrome') ??
-  Bun.which('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 
 test.skipIf(!chrome)(
   'emoji picker composer interactions in the browser',

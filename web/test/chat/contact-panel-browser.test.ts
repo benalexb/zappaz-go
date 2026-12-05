@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 let directory = ''
 let html = ''
 beforeAll(async () => {
   if (!chrome) return
-  directory = await mkdtemp('/tmp/opencode/contact-panel-')
+  directory = await tempDir('contact-panel')
   const outDir = join(directory, 'dist')
   const build = Bun.spawn([process.execPath, './node_modules/vite/bin/vite.js', 'build', '--outDir', outDir, '--emptyOutDir'], { stdout: 'pipe', stderr: 'pipe' })
   const [stdout, stderr, code] = await Promise.all([new Response(build.stdout).text(), new Response(build.stderr).text(), build.exited])

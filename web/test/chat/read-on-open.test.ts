@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
 // This browser lifecycle test requires google-chrome on PATH; it is skipped when unavailable.
-const chrome = Bun.which('google-chrome')
 
 test.skipIf(!chrome)('ConversationPanel marks read on opening and on new messages, not on unrelated updates', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/read-on-open-')
+  const dir = await tempDir('read-on-open')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/read-on-open-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
     expect(build.success).toBe(true)

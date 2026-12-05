@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)(
   'only refreshes visible stale conversation avatars for an active session',
   async () => {
     if (!chrome) throw new Error('google-chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/avatar-browser-')
+    const dir = await tempDir('avatar-browser')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/chat/avatar-browser-fixture.tsx'],

@@ -1,15 +1,16 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import { build as viteBuild } from 'vite'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const chrome = Bun.which('google-chrome')
 test.skipIf(!chrome)(
   'webhook modal searches, selects, removes and submits events',
   async () => {
     if (!chrome) throw new Error('google-chrome is required')
-    const dir = await mkdtemp('/tmp/opencode/webhook-events-')
+    const dir = await tempDir('webhook-events')
     try {
       const build = await Bun.build({
         entrypoints: ['./test/webhooks/events-modal-browser-fixture.tsx'],

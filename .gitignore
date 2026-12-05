@@ -6,6 +6,7 @@ coverage*
 *.out
 node_modules/
 web/node_modules/
+web/.bun/
 web/dist/
 /internal/web/dist/*
 !/internal/web/dist/.gitkeep

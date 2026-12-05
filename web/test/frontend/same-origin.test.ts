@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
 import viteConfig from '../../vite.config.ts'
+import { tmpdir } from 'node:os'
 
 test('HTTP and WebSocket clients use the browser origin', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const fixture = fileURLToPath(new URL('./same-origin-fixture.ts', import.meta.url))
   const child = Bun.spawn([process.execPath, '--no-env-file', '--tsconfig-override', `${root}tsconfig.app.json`, fixture], {
-    cwd: '/tmp/opencode', env: { PATH: Bun.env.PATH, HOME: '/tmp/opencode', VITE_API_URL: 'https://wrong.example' }, stdout: 'pipe', stderr: 'pipe',
+    cwd: tmpdir(), env: { PATH: Bun.env.PATH, HOME: tmpdir(), VITE_API_URL: 'https://wrong.example' }, stdout: 'pipe', stderr: 'pipe',
   })
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
   expect({ exitCode, stdout: exitCode ? stdout : '', stderr: exitCode ? stderr : '' }).toEqual({ exitCode: 0, stdout: '', stderr: '' })

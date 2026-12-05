@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chrome } from '../support/chrome'
+import { tempDir } from '../support/tmp'
 
-const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const chrome = Bun.which('google-chrome') ?? (await Bun.file(macChrome).exists() ? macChrome : null)
 test.skipIf(!chrome)('chat status toasts follow session transitions and actions', async () => {
   if (!chrome) throw new Error('google-chrome is required')
-  const dir = await mkdtemp('/tmp/opencode/status-toasts-')
+  const dir = await tempDir('status-toasts')
   try {
     const build = await Bun.build({ entrypoints: ['./test/chat/status-toasts-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
