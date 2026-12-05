@@ -71,8 +71,6 @@ type GroupInviteSent struct {
 	Message map[string]any `json:"message"`
 }
 
-var _ groupAPI = (*meowClient)(nil)
-
 func (m *meowClient) groupReady() (*whatsmeow.Client, error) {
 	if m == nil || m.cli == nil {
 		return nil, whatsmeow.ErrClientIsNil

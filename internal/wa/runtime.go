@@ -47,10 +47,12 @@ type Runtime struct {
 	notify       chan struct{}
 	pending      sync.WaitGroup
 	history      *historySync
-	calls        map[string]callOffer
-	parent       context.Context
-	bg           context.Context
-	cancel       context.CancelFunc
+	// pollDecryptMiss logs a missing DecryptPollVote once. That gap is a wiring bug, not a missing secret.
+	pollDecryptMiss sync.Once
+	calls           map[string]callOffer
+	parent          context.Context
+	bg              context.Context
+	cancel          context.CancelFunc
 }
 
 func newRuntime(engine *Engine, row Row, parent context.Context) *Runtime {
