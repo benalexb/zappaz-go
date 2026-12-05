@@ -116,3 +116,14 @@ Running the suite one test at a time still failed now and then. Each fix removes
 With `web` green, the `docker` job ran for the first time and its smoke test failed: it started the app 0.2 s after the Postgres container, and `serve` exits when its one startup ping fails. The step now waits for Postgres to accept TCP connections first. A plain `pg_isready` over the socket passes during initdb, before the server restarts and listens on TCP. The app logs are printed when the job fails.
 
 The third CI run then failed in Go: `TestCursorRejects` changed the last character of the cursor MAC. That character of a 43-character unpadded base64url string carries 2 padding bits, so swapping `A` for `B` decoded to the same MAC in 1 run of 16. The test now changes the first character. `-count=300` failed before the change and `-count=2000` passes after. `DecodeCursor` still accepts non-zero padding bits, as before.
+
+## 2026-12-05 — precompressed web build (§1.3, §8.10)
+
+The binary embeds the Vite build gzipped, which takes it from 44.6 MB to 38.4 MB without dropping pclntab or the PDF viewer. Choices the plan did not fix:
+
+- A file stays plain unless gzip saves at least 5%. Images, `woff2` and other packed formats stay plain and carry no `Vary`.
+- A `.gz` suffix in `internal/web/dist` always means "stored gzipped". The index refuses a name stored both plain and gzipped, and `precompress` refuses to overwrite an existing `.gz`.
+- ETags hash the stored bytes, so they are computed without decoding. The gzip variant adds `-gz` inside the quotes, and the two never match each other.
+- A client without gzip gets the file decoded in memory, which keeps `Range`, `If-None-Match` and `HEAD` on `http.ServeContent`. Browsers always send gzip, so this path is for tools such as `curl`.
+- The index is built on the first request, not at init: `zappaz healthcheck` runs every 15 s and links the same package.
+- `Content-Type` is computed once, as `ServeContent` would: by extension, else sniffed from the first 512 decoded bytes. Sniffing the stored bytes would return `application/x-gzip`.
