@@ -86,6 +86,14 @@ jobs:
       - name: smoke
         run: |
           docker run -d --name zappaz-pg -e POSTGRES_PASSWORD=postgres postgres:17-alpine
+          # serve pings the database once and exits if it cannot connect, as
+          # it should. Wait for TCP: during initdb Postgres serves only the
+          # socket, so a plain pg_isready passes too early.
+          for i in $(seq 1 60); do
+            if docker exec zappaz-pg pg_isready -h 127.0.0.1 -U postgres -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec zappaz-pg pg_isready -h 127.0.0.1 -U postgres -d postgres
           docker run -d --name zappaz-app --link zappaz-pg:postgres -p 3001:3001 \
             -e APP_ENV=production -e APP_URL=https://zappaz.test \
             -e CLIENT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
@@ -97,6 +105,9 @@ jobs:
             sleep 1
           done
           curl -fsS localhost:3001/health
+      - name: smoke logs
+        if: failure()
+        run: docker logs zappaz-app || true
       - name: image size
         run: |
           bytes=$(docker save zappaz:ci | gzip | wc -c)
