@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,17 +29,33 @@ import (
 	"github.com/benalexb/zappaz-go/internal/webhooks"
 )
 
-// Run loads configuration, migrates, bootstraps the administrator and serves until SIGINT or SIGTERM.
-// A second signal exits 1. Realtime sockets close with 1001 before the process returns.
+// Run loads configuration, then serves until SIGINT or SIGTERM. A second signal exits 1.
 func Run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 	slog.SetDefault(logging.New(cfg))
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	pool, sqlDB, err := db.Open(ctx, cfg.DatabaseURL)
-	cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		cancel()
+		<-sig
+		os.Exit(1)
+	}()
+	return Serve(ctx, cfg)
+}
+
+// Serve migrates, bootstraps the administrator and serves until ctx ends, then shuts down
+// in the §8.12 order: HTTP, realtime sockets (1001), jobs, the webhook drain, WhatsApp.
+func Serve(ctx context.Context, cfg *config.Config) error {
+	openCtx, openCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	pool, sqlDB, err := db.Open(openCtx, cfg.DatabaseURL)
+	openCancel()
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -127,16 +144,20 @@ func Run() error {
 	)
 	defer api.Close()
 	srv := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           api,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       90 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	// The socket accepts connections from here on, so log before the goroutine.
+	slog.Info("HTTP server listening", "addr", ln.Addr().String())
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("HTTP server listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
@@ -151,30 +172,30 @@ func Run() error {
 	defer stopScheduler(hourly)
 	slog.Info("Running scheduled tasks")
 
-	sig := make(chan os.Signal, 2)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sig)
 	select {
 	case err := <-errCh:
 		return err
-	case <-sig:
+	case <-ctx.Done():
 	}
-	go func() {
-		<-sig
-		os.Exit(1)
-	}()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer shutdownCancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
+	slog.Info("HTTP server stopped")
+	// Shutdown does not track hijacked connections, so the sockets are closed here.
+	api.Close()
+	slog.Info("Realtime sockets closed")
 	// Jobs stop after the listener and before the webhook drain (§8.12).
 	stopScheduler(hourly)
 	stopScheduler(minute)
+	slog.Info("Scheduled tasks stopped")
 	stopWebhooks(disp)
+	slog.Info("Webhook deliveries drained")
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stopCancel()
 	engine.Stop(stopCtx)
+	slog.Info("WhatsApp sessions disconnected")
 	return nil
 }
 
