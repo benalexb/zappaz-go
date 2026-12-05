@@ -209,16 +209,8 @@ func (s *site) write(w http.ResponseWriter, r *http.Request, f file, cache strin
 	}
 	h.Add("Vary", "Accept-Encoding")
 	if acceptsGzip(r.Header.Values("Accept-Encoding")) {
-		info, err := stored.Stat()
-		if err != nil {
-			panic(fmt.Errorf("web: stat %s: %w", f.stored, err))
-		}
 		h.Set("ETag", strings.TrimSuffix(f.etag, `"`)+`-gz"`)
-		h.Set("Content-Encoding", "gzip")
-		// ServeContent leaves Content-Length out when Content-Encoding is set.
-		// The stored bytes are the exact body, so HEAD and GET can carry it.
-		h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-		http.ServeContent(w, r, "", builtAt, content)
+		http.ServeContent(gzipWriter{w}, r, "", builtAt, content)
 		return
 	}
 	// Every browser sends gzip, so this path is rare: decoding into memory
@@ -234,6 +226,21 @@ func (s *site) write(w http.ResponseWriter, r *http.Request, f file, cache strin
 	h.Set("ETag", f.etag)
 	http.ServeContent(w, r, "", builtAt, bytes.NewReader(body))
 }
+
+// gzipWriter adds Content-Encoding only to the 200 or 206 that carries the
+// stored bytes. Set before ServeContent, it would stop ServeContent from
+// setting Content-Length on a 200, and it would label a bodiless 412.
+type gzipWriter struct{ http.ResponseWriter }
+
+func (w gzipWriter) WriteHeader(code int) {
+	if code == http.StatusOK || code == http.StatusPartialContent {
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap lets http.ResponseController reach the server's writer.
+func (w gzipWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // acceptsGzip reads Accept-Encoding (RFC 9110 §12.5.3): gzip, x-gzip or *
 // with a q above 0. An explicit gzip entry wins over *.

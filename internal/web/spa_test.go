@@ -365,3 +365,29 @@ func TestEmbeddedDist(t *testing.T) {
 		}
 	}
 }
+
+// A failed precondition is answered by ServeContent without a body, so the
+// response must not carry the stored file's Content-Length or encoding.
+func TestServePreconditionFailed(t *testing.T) {
+	s, _ := fixture(t)
+	for _, enc := range []string{"gzip", ""} {
+		for _, h := range []http.Header{
+			hdr("If-Match", `"nope"`),
+			hdr("If-Unmodified-Since", "Mon, 01 Jan 2024 00:00:00 GMT"),
+		} {
+			if enc != "" {
+				h.Set("Accept-Encoding", enc)
+			}
+			w, _ := do(t, s, http.MethodGet, "/assets/app-abc123.js", h)
+			if w.Code != http.StatusPreconditionFailed {
+				t.Fatalf("%v: status %d", h, w.Code)
+			}
+			if got := w.Header().Get("Content-Length"); got != "" && got != strconv.Itoa(w.Body.Len()) {
+				t.Fatalf("%v: Content-Length %q with a %d-byte body", h, got, w.Body.Len())
+			}
+			if got := w.Header().Get("Content-Encoding"); got != "" && w.Body.Len() == 0 {
+				t.Fatalf("%v: Content-Encoding %q on an empty 412", h, got)
+			}
+		}
+	}
+}
