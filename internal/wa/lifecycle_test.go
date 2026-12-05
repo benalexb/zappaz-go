@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image/png"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/skip2/go-qrcode"
@@ -195,6 +197,230 @@ func TestOpenRowWithoutClientConnects(t *testing.T) {
 	}
 }
 
+// After a close that keeps its client (stream replaced, client outdated, connect failure), Connect must dial
+// a new client instead of treating the old one as live.
+func TestConnectAfterTerminalClose(t *testing.T) {
+	t.Parallel()
+	for name, evt := range map[string]any{
+		"stream replaced": &events.StreamReplaced{},
+		"client outdated": &events.ClientOutdated{},
+		"connect failure": &events.ConnectFailure{Reason: events.ConnectFailureServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			old := newFake(true)
+			eng, _ := testEngine(t, old)
+			opener := eng.opener.(*fakeOpener)
+			if err := eng.Connect(ctx, "s"); err != nil {
+				t.Fatal(err)
+			}
+			old.emit(&events.Connected{})
+			old.emit(evt)
+			if status, _ := eng.Status("s"); status != "close" {
+				t.Fatalf("status after %s: %s", name, status)
+			}
+			fresh := newFake(true)
+			opener.queue(fresh)
+			if err := eng.Connect(ctx, "s"); err != nil {
+				t.Fatalf("second connect: %v", err)
+			}
+			if status, _ := eng.Status("s"); status != "connecting" {
+				t.Fatalf("Connect after %s left status %q", name, status)
+			}
+			if opener.count() != 2 || !fresh.didOpen() || !fresh.hasHandler() {
+				t.Fatalf("opens %d fresh opened %v handler %v", opener.count(), fresh.didOpen(), fresh.hasHandler())
+			}
+			if old.reconnect || old.disconnects() == 0 || old.deleted() {
+				t.Fatalf("old client reconnect %v disconnects %d deleted %v", old.reconnect, old.disconnects(), old.deleted())
+			}
+			old.emit(&events.Connected{})
+			if status, _ := eng.Status("s"); status != "connecting" {
+				t.Fatalf("event from the replaced client changed status to %s", status)
+			}
+			fresh.emit(&events.Connected{})
+			if status, _ := eng.Status("s"); status != "open" {
+				t.Fatalf("new client connected, status %s", status)
+			}
+		})
+	}
+}
+
+// The terminal-close fix must not let a live or reconnecting client be replaced.
+func TestConnectKeepsLiveClient(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	err := eng.Connect(ctx, "s")
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Status != 400 || appErr.Message != "Session is already connected" {
+		t.Fatalf("connect while open: %v", err)
+	}
+	rt := eng.runtime("s")
+	// Start and Load reach beginConnect without the Engine.Connect status check.
+	if err := rt.beginConnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := eng.Status("s"); status != "open" {
+		t.Fatalf("status %s", status)
+	}
+	cli.emit(&events.Disconnected{})
+	if status, _ := eng.Status("s"); status != "connecting" {
+		t.Fatalf("after disconnect %s", status)
+	}
+	if err := rt.beginConnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if opener.count() != 1 || cli.disconnects() != 0 {
+		t.Fatalf("opens %d disconnects %d", opener.count(), cli.disconnects())
+	}
+	cli.emit(&events.Connected{})
+	if status, _ := eng.Status("s"); status != "open" {
+		t.Fatalf("auto reconnect status %s", status)
+	}
+}
+
+// Keeping the client after a stream replacement is what lets a logout still remove the device.
+func TestLogoutAfterStreamReplacedDeletesDevice(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	cli.emit(&events.StreamReplaced{})
+	if err := eng.Logout(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if !cli.deleted() {
+		t.Fatal("device kept after logout")
+	}
+}
+
+// Conectar pressed while a logout of a replaced session is running must not dial. The logout would
+// otherwise drop the new client without disconnecting it and delete the device under it.
+func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cli := newFake(true)
+	eng, _ := testEngine(t, cli)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	cli.emit(&events.Connected{})
+	cli.emit(&events.StreamReplaced{})
+	started, release := cli.holdLogout()
+	done := make(chan error, 1)
+	go func() { done <- eng.Logout(ctx, "s") }()
+	<-started
+	fresh := newFake(true)
+	opener.queue(fresh)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if opener.count() != 1 || fresh.didOpen() {
+		t.Fatalf("dialed during logout: opens %d fresh opened %v", opener.count(), fresh.didOpen())
+	}
+	if status, _ := eng.Status("s"); status != "close" || !cli.deleted() {
+		t.Fatalf("status %s deleted %v", status, cli.deleted())
+	}
+}
+
+// A logout that starts while Conectar is still dialing must wait for the dial and then log out the client it
+// opened. Otherwise the logout sees no client, and the dial then brings the session back to open.
+func TestLogoutDuringDialLogsOutNewClient(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old := newFake(true)
+	eng, _ := testEngine(t, old)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	old.emit(&events.Connected{})
+	old.emit(&events.StreamReplaced{})
+	fresh := newFake(true)
+	opener.queue(fresh)
+	entered, release := opener.holdOpen()
+	connected := make(chan error, 1)
+	go func() { connected <- eng.Connect(ctx, "s") }()
+	<-entered
+	loggedOut := make(chan error, 1)
+	go func() { loggedOut <- eng.Logout(ctx, "s") }()
+	select {
+	case err := <-loggedOut:
+		release()
+		t.Fatalf("logout returned while a dial was running: %v (connect: %v)", err, <-connected)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	if err := <-connected; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-loggedOut; err != nil {
+		t.Fatal(err)
+	}
+	if !fresh.deleted() || fresh.disconnects() == 0 {
+		t.Fatalf("new client deleted %v disconnects %d", fresh.deleted(), fresh.disconnects())
+	}
+	fresh.emit(&events.Connected{})
+	if status, _ := eng.Status("s"); status != "close" {
+		t.Fatalf("status after logout %s", status)
+	}
+}
+
+// Deleting a session while Conectar is still dialing must not leave the new client connected after the
+// runtime is gone.
+func TestDeleteDuringDialDropsNewClient(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old := newFake(true)
+	eng, _ := testEngine(t, old)
+	opener := eng.opener.(*fakeOpener)
+	if err := eng.Connect(ctx, "s"); err != nil {
+		t.Fatal(err)
+	}
+	old.emit(&events.Connected{})
+	old.emit(&events.StreamReplaced{})
+	fresh := newFake(true)
+	opener.queue(fresh)
+	entered, release := opener.holdOpen()
+	connected := make(chan error, 1)
+	go func() { connected <- eng.Connect(ctx, "s") }()
+	<-entered
+	unloaded := make(chan error, 1)
+	go func() { unloaded <- eng.Unload(ctx, "s", UnloadDelete) }()
+	select {
+	case err := <-unloaded:
+		release()
+		t.Fatalf("delete returned while a dial was running: %v (connect: %v)", err, <-connected)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	if err := <-connected; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-unloaded; err != nil {
+		t.Fatal(err)
+	}
+	if !fresh.deleted() || fresh.disconnects() == 0 || eng.Loaded("s") {
+		t.Fatalf("new client deleted %v disconnects %d loaded %v", fresh.deleted(), fresh.disconnects(), eng.Loaded("s"))
+	}
+}
+
 func testEngine(t *testing.T, cli *fakeClient) (*Engine, *recForward) {
 	t.Helper()
 	fwd := &recForward{}
@@ -248,16 +474,20 @@ func waitQR(t *testing.T, eng *Engine) {
 }
 
 type fakeClient struct {
-	mu           sync.Mutex
-	handler      func(any) bool
-	paired       bool
-	opened       bool
-	qr           chan QRItem
-	gone         bool
-	reconnect    bool
-	user         string
-	rejectedFrom string
-	rejectedID   string
+	mu      sync.Mutex
+	handler func(any) bool
+	paired  bool
+	opened  bool
+	drops   int
+	// logoutStarted and logoutGate are set by holdLogout.
+	logoutStarted chan struct{}
+	logoutGate    chan struct{}
+	qr            chan QRItem
+	gone          bool
+	reconnect     bool
+	user          string
+	rejectedFrom  string
+	rejectedID    string
 }
 
 func newFake(paired bool) *fakeClient {
@@ -290,12 +520,39 @@ func (f *fakeClient) hasHandler() bool {
 	defer f.mu.Unlock()
 	return f.handler != nil
 }
-func (f *fakeClient) Disconnect()                  {}
-func (f *fakeClient) Logout(context.Context) error { return nil }
-func (f *fakeClient) Paired() bool                 { return f.paired }
-func (f *fakeClient) DeviceJID() string            { return "" }
-func (f *fakeClient) UserJID() string              { return f.user }
-func (f *fakeClient) LID() string                  { return "" }
+func (f *fakeClient) Disconnect() {
+	f.mu.Lock()
+	f.drops++
+	f.mu.Unlock()
+}
+func (f *fakeClient) disconnects() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.drops
+}
+func (f *fakeClient) Logout(context.Context) error {
+	f.mu.Lock()
+	started, gate := f.logoutStarted, f.logoutGate
+	f.mu.Unlock()
+	if gate != nil {
+		close(started)
+		<-gate
+	}
+	return nil
+}
+
+// holdLogout makes the next Logout block until release is called. started closes once Logout is waiting.
+func (f *fakeClient) holdLogout() (started <-chan struct{}, release func()) {
+	s, g := make(chan struct{}), make(chan struct{})
+	f.mu.Lock()
+	f.logoutStarted, f.logoutGate = s, g
+	f.mu.Unlock()
+	return s, func() { close(g) }
+}
+func (f *fakeClient) Paired() bool      { return f.paired }
+func (f *fakeClient) DeviceJID() string { return "" }
+func (f *fakeClient) UserJID() string   { return f.user }
+func (f *fakeClient) LID() string       { return "" }
 func (f *fakeClient) QR(context.Context) (<-chan QRItem, error) {
 	if f.paired {
 		return nil, ErrAlreadyPaired
@@ -334,10 +591,53 @@ func (f *fakeClient) GetProfilePictureInfo(context.Context, types.JID, *whatsmeo
 	return nil, nil
 }
 
-type fakeOpener struct{ cli Client }
+type fakeOpener struct {
+	mu    sync.Mutex
+	cli   Client
+	next  []Client // returned in order before falling back to cli
+	opens int
+	// entered and gate are set by holdOpen.
+	entered chan struct{}
+	gate    chan struct{}
+}
 
 func (o *fakeOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (Client, string, error) {
-	return o.cli, "", nil
+	o.mu.Lock()
+	o.opens++
+	cli := o.cli
+	if len(o.next) > 0 {
+		cli = o.next[0]
+		o.next = o.next[1:]
+	}
+	entered, gate := o.entered, o.gate
+	o.entered, o.gate = nil, nil
+	o.mu.Unlock()
+	if gate != nil {
+		close(entered)
+		<-gate
+	}
+	return cli, "", nil
+}
+
+// holdOpen makes the next Open block until release is called. entered closes once Open is waiting.
+func (o *fakeOpener) holdOpen() (entered <-chan struct{}, release func()) {
+	e, g := make(chan struct{}), make(chan struct{})
+	o.mu.Lock()
+	o.entered, o.gate = e, g
+	o.mu.Unlock()
+	return e, func() { close(g) }
+}
+
+func (o *fakeOpener) queue(cli Client) {
+	o.mu.Lock()
+	o.next = append(o.next, cli)
+	o.mu.Unlock()
+}
+
+func (o *fakeOpener) count() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.opens
 }
 
 type memStore struct {

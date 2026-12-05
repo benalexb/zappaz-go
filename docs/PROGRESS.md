@@ -66,6 +66,8 @@ M11 code is done, through `c4c0510`. OpenAPI is generated from the pinned docume
 - `docker/Dockerfile` and `docker/docker-compose.prod.yml` are in. The local smoke containers were removed. `docker-postgres-1` on port 5432 was left running.
 - Manual dashboard pass can run against the `make dev` process that was restarted after the live-dispatch build. It is listening on `:3001`.
 
+- Issue #3 manual: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Conectar" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. Record the result in `docs/DECISIONS.md`. `TestConnectAfterTerminalClose` covers the same path with fakes.
+
 ## Open questions
 
 None. Frontend tests stay serial (`bun test --max-concurrency 1`) because Chrome 158 dropped a selection click in `frontend-delete-browser` once while the race detector was also running. The same file passed alone.

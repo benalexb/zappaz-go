@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -40,6 +41,7 @@ type Runtime struct {
 	disconnected *time.Time
 	client       Client
 	dialing      bool
+	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
 	marked       bool
 	stopping     bool
@@ -220,12 +222,32 @@ func (rt *Runtime) beginLogout(ctx context.Context, remote bool) error {
 	op := &logoutOp{done: make(chan struct{})}
 	rt.logout = op
 	rt.mu.Unlock()
-	op.err = rt.completeLogout(ctx, remote)
+	// rt.logout now stops new dials. A dial already running would adopt its client after completeLogout read
+	// rt.client, so wait for it and log out the client it opened.
+	// When ctx ends first, still clean up locally: completeLogout does not need the request context.
+	waitErr := rt.waitDial(ctx)
+	op.err = errors.Join(waitErr, rt.completeLogout(ctx, remote))
 	close(op.done)
 	rt.mu.Lock()
 	rt.logout = nil
 	rt.mu.Unlock()
 	return op.err
+}
+
+// waitDial returns once no beginConnect is running. Call it after setting logout or marked, which stop new dials.
+func (rt *Runtime) waitDial(ctx context.Context) error {
+	rt.mu.Lock()
+	done := rt.dialDone
+	rt.mu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for connect to finish: %w", ctx.Err())
+	}
 }
 
 func (rt *Runtime) completeLogout(ctx context.Context, remote bool) error {
