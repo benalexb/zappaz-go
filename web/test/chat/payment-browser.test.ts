@@ -16,7 +16,7 @@ test.skipIf(!chrome)('PIX copy succeeds, fails visibly and is blocked when disab
     const css = (await readdir(join(dir, 'dist/assets'))).find(file => /^index-.*\.css$/.test(file))
     if (!css) throw new Error('Vite did not emit the application stylesheet')
     const html = join(dir, 'dist/fixture.html')
-    await writeFile(html, `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="assets/${css}"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="assets/${css}"></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     for (const theme of ['light', 'dark']) for (const scenario of ['success', 'failure', 'disabled']) {
       const browser = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--window-size=390,844', '--virtual-time-budget=5000', '--dump-dom', `file://${html}?scenario=${scenario}&theme=${theme}`], { stdout: 'pipe', stderr: 'pipe' })
       const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])

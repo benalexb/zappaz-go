@@ -49,7 +49,7 @@ test.skipIf(!chrome).each([
       const html = join(directory, 'fixture.html')
       await writeFile(
         html,
-        `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
+        `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
       )
       const profile = join(directory, 'profile')
       const browser = Bun.spawn(

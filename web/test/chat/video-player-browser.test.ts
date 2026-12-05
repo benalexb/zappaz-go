@@ -12,7 +12,7 @@ test.skipIf(!chrome)('video player handles responsive speed, playback, keyboard,
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')
-    await writeFile(html, `<html><head><style>[data-slot="video-player-pro"] { width: 320px; height: 200px }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8"><style>[data-slot="video-player-pro"] { width: 320px; height: 200px }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${dir}/chrome`, `file://${html}`], { stdout: 'ignore', stderr: 'ignore' })
     try {
       const port = await devToolsPort(join(dir, 'chrome'))

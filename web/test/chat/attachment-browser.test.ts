@@ -17,7 +17,7 @@ test.skipIf(!chrome)('attachment queue and workspace', async () => {
     const candidates = source.match(/[^\s"']*sr-only![^\s"']*/g) ?? []
     const tailwind = await compile('@import "tailwindcss";', { base: process.cwd(), onDependency: () => {} })
     const libraryCss = await readFile('node_modules/@image-ultra/react/dist/styles.css', 'utf8')
-    await writeFile(html, `<html><head><style>${libraryCss}\n${tailwind.build(candidates)}</style></head><body><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8"><style>${libraryCss}\n${tailwind.build(candidates)}</style></head><body><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--virtual-time-budget=60000', '--dump-dom', `file://${html}`], { stdout: 'pipe', stderr: 'pipe' })
     const [output, errors, code] = await Promise.all([new Response(browser.stdout).text(), new Response(browser.stderr).text(), browser.exited])
     expect({ code, errors: code ? errors : '' }).toEqual({ code: 0, errors: '' })
