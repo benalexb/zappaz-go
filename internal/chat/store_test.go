@@ -1,9 +1,14 @@
 package chat
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/jpeg"
+	"reflect"
 	"testing"
 	"time"
 
@@ -685,4 +690,51 @@ func ptrInt32(v int32) *int32     { return &v }
 
 func sameFloat(got, want *float64) bool {
 	return (got == nil) == (want == nil) && (got == nil || *got == *want)
+}
+
+// TestStoreLinkPreviewThumbnail stores the JPEG WhatsApp attached to an
+// inbound link preview, and drops a broken one without losing the preview.
+func TestStoreLinkPreviewThumbnail(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 2)), &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	cases := []struct {
+		id    string
+		thumb []byte
+		want  map[string]any
+	}{
+		{"preview-jpeg", raw, map[string]any{
+			"mimeType": "image/jpeg", "base64": base64.StdEncoding.EncodeToString(raw), "width": float64(3), "height": float64(2),
+		}},
+		{"preview-broken", raw[:len(raw)/2], nil},
+	}
+	for i, tc := range cases {
+		env := textEnv(phoneJID, tc.id, "", false, uint64(1700000000+i), "Ada")
+		env.Info.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text: proto.String("see https://example.com/a"), MatchedText: proto.String("https://example.com/a"),
+			Title: proto.String("Example"), JPEGThumbnail: tc.thumb,
+		}}
+		if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		var content []byte
+		if err := pool.QueryRow(t.Context(), `SELECT content FROM wa_messages WHERE message_id = $1`, tc.id).Scan(&content); err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			LinkPreview struct {
+				URL       string         `json:"url"`
+				Thumbnail map[string]any `json:"thumbnail"`
+			} `json:"linkPreview"`
+		}
+		if err := json.Unmarshal(content, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.LinkPreview.URL != "https://example.com/a" || !reflect.DeepEqual(doc.LinkPreview.Thumbnail, tc.want) {
+			t.Fatalf("%s: %s", tc.id, content)
+		}
+	}
 }

@@ -622,3 +622,93 @@ func (s *memStore) putCount() int {
 type memObject struct{ *bytes.Reader }
 
 func (memObject) Close() error { return nil }
+
+// TestRetrievePendingWhileStoring reads the row back while Put is blocked. A
+// slow store must leave the row visibly pending, with its first ChatChange
+// already published, before it turns ready.
+func TestRetrievePendingWhileStoring(t *testing.T) {
+	row := insertMedia(t, "document", nil, nil, nil)
+	row.openSession(t)
+	store := &gatedStore{memStore: newMemStore("local"), entered: make(chan struct{}), gate: make(chan struct{})}
+	var release sync.Once
+	open := func() { release.Do(func() { close(store.gate) }) }
+	t.Cleanup(open)
+	var mu sync.Mutex
+	var changes int
+	stop := events.Default().SubscribeChat(func(change events.ChatChange) {
+		if change.MediaID != row.mediaID {
+			return
+		}
+		mu.Lock()
+		changes++
+		mu.Unlock()
+	})
+	t.Cleanup(stop)
+	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("slow")), nil
+	})
+	type result struct {
+		file *File
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		file, err := svc.Retrieve(t.Context(), row.sessionID, row.conversationID, row.mediaID, false)
+		done <- result{file, err}
+	}()
+	select {
+	case <-store.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Put not reached")
+	}
+	if status := row.storageStatus(t); status != "pending" {
+		t.Fatalf("status while storing %q", status)
+	}
+	mu.Lock()
+	early := changes
+	mu.Unlock()
+	if early != 1 {
+		t.Fatalf("changes while storing %d", early)
+	}
+	open()
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	defer got.file.Release()
+	if string(readAll(t, got.file)) != "slow" {
+		t.Fatal("body")
+	}
+	if status := row.storageStatus(t); status != "ready" {
+		t.Fatalf("status after storing %q", status)
+	}
+}
+
+func (f mediaFixture) storageStatus(t *testing.T) string {
+	t.Helper()
+	var status *string
+	if err := f.pool.QueryRow(t.Context(), `SELECT storage_status FROM wa_message_media WHERE id = $1`, f.mediaID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status == nil {
+		return ""
+	}
+	return *status
+}
+
+// gatedStore holds Put until the test opens the gate.
+type gatedStore struct {
+	*memStore
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (s *gatedStore) Put(ctx context.Context, key string, r io.Reader, size int64, mime string) error {
+	close(s.entered)
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.memStore.Put(ctx, key, r, size, mime)
+}

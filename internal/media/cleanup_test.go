@@ -1,6 +1,7 @@
 package media
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,5 +97,61 @@ func TestCleanupConversationKeepsUnknownStoragePending(t *testing.T) {
 	}
 	if finished != nil {
 		t.Fatal("files marked deleted")
+	}
+}
+
+// TestCleanupConversationRemovesS3Objects deletes every object under the
+// conversation prefix of an S3 receipt and leaves the neighbour's objects.
+func TestCleanupConversationRemovesS3Objects(t *testing.T) {
+	pool := testdb.New(t)
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{})
+	conversationID := uuid.NewString()
+	prefix, err := ConversationPrefix(session.ID, conversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ConversationPrefix(session.ID, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newFakeS3("media-bucket")
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	store := newS3At(t, srv.URL, false)
+	for _, key := range []string{prefix + "m1", prefix + "m2", other + "m3"} {
+		if err := store.Put(t.Context(), key, strings.NewReader("x"), 1, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversation_deletions
+			(conversation_id, session_id, jid, deleted_at, history_before, storages)
+		VALUES ($1,$2,'5511888000001@s.whatsapp.net',$3,$3,ARRAY['s3'])`,
+		conversationID, session.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.MediaStorage{
+		Driver:          "s3",
+		Bucket:          "media-bucket",
+		Region:          "us-east-1",
+		Endpoint:        srv.URL,
+		AccessKeyID:     "access",
+		SecretAccessKey: "secret",
+		ForcePathStyle:  true,
+	}
+	if !CleanupConversation(t.Context(), pool, cfg, session.ID, conversationID) {
+		t.Fatal("cleanup pending")
+	}
+	got := listKeys(t, store)
+	if len(got) != 1 || got[other+"m3"] != 1 {
+		t.Fatal(got)
+	}
+	var finished *time.Time
+	if err := pool.QueryRow(t.Context(), `
+		SELECT files_deleted_at FROM wa_conversation_deletions WHERE conversation_id = $1`, conversationID).Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	if finished == nil {
+		t.Fatal("files still pending")
 	}
 }
