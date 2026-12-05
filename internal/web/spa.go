@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
@@ -16,6 +17,9 @@ import (
 
 //go:embed all:dist
 var dist embed.FS
+
+// files is what Serve reads. Tests replace it: the Go build does not run the frontend build.
+var files fs.FS = dist
 
 // builtAt is the Last-Modified value until the frontend build stamps a real one.
 var builtAt = time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
@@ -92,7 +96,7 @@ func readFile(name string) ([]byte, bool) {
 	if name == "" {
 		return nil, false
 	}
-	f, err := dist.Open(path.Join("dist", name))
+	f, err := files.Open(path.Join("dist", name))
 	if err != nil {
 		return nil, false
 	}
@@ -113,6 +117,11 @@ func serve(w http.ResponseWriter, r *http.Request, name string, body []byte, cac
 	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 	if cache != "" {
 		w.Header().Set("Cache-Control", cache)
+	}
+	// Go's MIME table has no .webmanifest, so ServeContent would sniff text/plain.
+	// Hono's serveStatic sent application/manifest+json.
+	if path.Ext(name) == ".webmanifest" {
+		w.Header().Set("Content-Type", "application/manifest+json")
 	}
 	http.ServeContent(w, r, path.Base(name), builtAt, bytes.NewReader(body))
 }

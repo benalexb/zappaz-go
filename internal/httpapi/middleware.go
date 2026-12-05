@@ -279,6 +279,12 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 			_ = b.src.Close()
 		})
 	}
+	// Read at most one byte past the limit, and never hand that byte to the caller.
+	// json.Decoder returns a value that is complete in its buffer even when the read
+	// that filled it also failed, so a body over the limit could otherwise decode.
+	if room := b.max - b.read + 1; int64(len(p)) > room {
+		p = p[:room]
+	}
 	b.mu.Unlock()
 	n, err := b.src.Read(p)
 	b.mu.Lock()
@@ -289,7 +295,7 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	b.read += int64(n)
 	if b.read > b.max {
 		b.fault = limits.ErrBodyTooLarge
-		return n, b.fault
+		return n - int(b.read-b.max), b.fault
 	}
 	return n, err
 }
