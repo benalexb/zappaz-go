@@ -149,8 +149,10 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 		IdleTimeout:       90 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+	// The listener outlives ctx: a signal during startup still goes through the
+	// ordered shutdown below.
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", fmt.Sprintf(":%d", cfg.Port))
+	ln, err := lc.Listen(context.Background(), "tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

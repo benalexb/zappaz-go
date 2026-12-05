@@ -23,19 +23,7 @@ import (
 // TestServeStartAndShutdownOrder runs serve in-process against an empty database
 // and cancels it like SIGTERM does (§7.5, §9.7, §8.12, §22.3).
 func TestServeStartAndShutdownOrder(t *testing.T) {
-	dsn := emptyDatabase(t)
-	port := freePort(t)
-	t.Setenv("APP_ENV", "test")
-	t.Setenv("DATABASE_URL", dsn)
-	t.Setenv("PORT", fmt.Sprint(port))
-	t.Setenv("CLIENT_SECRET", strings.Repeat("s", 32))
-	t.Setenv("APP_URL", fmt.Sprintf("http://127.0.0.1:%d", port))
-	t.Setenv("ADMIN_EMAIL", "admin@example.com")
-	t.Setenv("ADMIN_PASSWORD", "password1")
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	dsn, port, cfg := serveConfig(t)
 	logs := logging.Capture(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -236,4 +224,44 @@ func emptyDatabase(t *testing.T) string {
 	}
 	u.Path = "/" + name
 	return u.String()
+}
+
+// TestServeCanceledDuringStartup: a signal that lands while serve is still
+// starting must end in the normal ordered shutdown and a nil error.
+func TestServeCanceledDuringStartup(t *testing.T) {
+	_, _, cfg := serveConfig(t)
+	logs := logging.Capture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, cfg) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
+		t.Fatal(logs.String())
+	}
+}
+
+func serveConfig(t *testing.T) (string, int, *config.Config) {
+	t.Helper()
+	dsn := emptyDatabase(t)
+	port := freePort(t)
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", dsn)
+	t.Setenv("PORT", fmt.Sprint(port))
+	t.Setenv("CLIENT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("APP_URL", fmt.Sprintf("http://127.0.0.1:%d", port))
+	t.Setenv("ADMIN_EMAIL", "admin@example.com")
+	t.Setenv("ADMIN_PASSWORD", "password1")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dsn, port, cfg
 }
