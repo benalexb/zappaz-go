@@ -27,16 +27,20 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 		rt.gen++ // events still arriving from the old client are now stale
 	}
 	rt.dialing = true
+	done := make(chan struct{})
+	rt.dialDone = done
 	rt.mu.Unlock()
+	defer func() {
+		rt.mu.Lock()
+		rt.dialing = false
+		rt.dialDone = nil
+		rt.mu.Unlock()
+		close(done)
+	}()
 	if stale != nil {
 		stale.SetAutoReconnect(false)
 		stale.Disconnect()
 	}
-	defer func() {
-		rt.mu.Lock()
-		rt.dialing = false
-		rt.mu.Unlock()
-	}()
 	rt.mu.Lock()
 	if rt.cancel != nil {
 		rt.cancel()

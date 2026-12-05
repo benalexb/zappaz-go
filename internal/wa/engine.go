@@ -249,9 +249,12 @@ func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 	case UnloadArchive:
 		rt.mu.Lock()
 		rt.marked = true
-		status := rt.status
 		rt.mu.Unlock()
-		if status != "close" {
+		// marked stops new dials. A running one must finish first, or its client outlives the runtime.
+		if err := rt.waitDial(ctx); err != nil {
+			slog.Warn("archive session while connecting", "sessionId", id, "err", err)
+		}
+		if rt.statusNow() != "close" {
 			_ = rt.beginLogout(ctx, false)
 		}
 		e.remove(id)
@@ -259,6 +262,11 @@ func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 	case UnloadDelete:
 		rt.mu.Lock()
 		rt.marked = true
+		rt.mu.Unlock()
+		if err := rt.waitDial(ctx); err != nil {
+			slog.Warn("delete session while connecting", "sessionId", id, "err", err)
+		}
+		rt.mu.Lock()
 		cli := rt.client
 		status := rt.status
 		rt.mu.Unlock()
