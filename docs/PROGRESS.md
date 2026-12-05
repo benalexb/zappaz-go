@@ -68,6 +68,8 @@ M11 code is done, through `c4c0510`. OpenAPI is generated from the pinned docume
 
 - Issue #3 manual: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Conectar" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. Record the result in `docs/DECISIONS.md`. `TestConnectAfterTerminalClose` covers the same path with fakes.
 
+- Issue #6: §28 is 47 of 48. Each ticked item names its tests. The tests found five bugs, now fixed: the realtime hub closed sockets on shutdown without 1001, a streamed JSON body could pass the cap and be decoded, the PWA manifest was served as `text/plain`, `serve` closed realtime sockets after the engine instead of right after HTTP, and the `messages.reaction` sender came from the target key instead of the reacting message. The M12 box stays open until the history-sync toast is checked once on a test session (§26.6 manual run).
+- Issue #6 manual: on a test session with `syncFullHistory` on, pair or reconnect so a history sync runs. The chat must show "Sincronizando histórico…" with the message count, then "Histórico disponibilizado pelo WhatsApp sincronizado". `web/test/chat/status-toasts-browser.test.ts` already drives these toasts in Chrome with fake state. Record the date and what you saw in the §28 item, tick it, and tick the M12 box.
 ## Open questions
 
 None. Frontend tests stay serial (`bun test --max-concurrency 1`) because Chrome 158 dropped a selection click in `frontend-delete-browser` once while the race detector was also running. The same file passed alone.

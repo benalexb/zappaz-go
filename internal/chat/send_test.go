@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -305,4 +306,55 @@ var png1x1 = []byte{
 	0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
 	0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0xd4, 0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
 	0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+}
+
+// TestSendVoiceChromeRecording sends bytes that Chrome's MediaRecorder wrote
+// (HeadlessChrome 158, audio/webm;codecs=opus, fake microphone, 1.5 s). Such
+// a stream has no duration in its header, which the ffmpeg fixture above
+// cannot reproduce. The MP3 must still come out about as long as the input.
+func TestSendVoiceChromeRecording(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	webm, err := os.ReadFile(filepath.Join("testdata", "voice", "chrome-158-opus.webm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, _, sessionID := testStore(t)
+	base := seedText(t, store, sessionID, "5511888000602@s.whatsapp.net", "voice-chrome", "oi", true)
+	fake := &sendFake{connected: true, store: store}
+	dto, err := store.SendChatMedia(t.Context(), sessionID, base.ConversationID, SendMediaInput{
+		Kind: "audio", Voice: true, File: webm, FileName: "gravacao.webm", ClientRequestID: sendClientID,
+	}, fake, 8<<20, 8)
+	if err != nil || dto.ID == "" {
+		t.Fatal(err, dto.ID)
+	}
+	if len(fake.media) != 1 || fake.media[0].Mimetype != "audio/mpeg" || fake.media[0].PTT {
+		t.Fatalf("%+v", fake.media)
+	}
+	mp3 := filepath.Join(t.TempDir(), "out.mp3")
+	if err := os.WriteFile(mp3, fake.media[0].Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration,format_name",
+		"-of", "default=noprint_wrappers=1", mp3).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	var seconds float64
+	var format string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if value, ok := strings.CutPrefix(line, "duration="); ok {
+			seconds, err = strconv.ParseFloat(value, 64)
+			if err != nil {
+				t.Fatal(line, err)
+			}
+		}
+		if value, ok := strings.CutPrefix(line, "format_name="); ok {
+			format = value
+		}
+	}
+	if format != "mp3" || seconds < 1.2 || seconds > 1.8 {
+		t.Fatalf("format %q seconds %v", format, seconds)
+	}
 }
