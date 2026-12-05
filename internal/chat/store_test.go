@@ -572,3 +572,117 @@ func hashOption(name string) []byte {
 	sum := sha256.Sum256([]byte(name))
 	return sum[:]
 }
+
+// TestStoreMessageNonImageMedia stores a video, a document, a voice note and an audio file
+// and reads back every wa_message_media column StoreMessage writes (§12.9, §13).
+func TestStoreMessageNonImageMedia(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	cases := []struct {
+		id       string
+		message  *waE2E.Message
+		kind     string
+		msgType  string
+		text     *string
+		mime     string
+		fileName *string
+		size     float64
+		duration *float64
+		width    *int32
+		height   *int32
+		voice    bool
+	}{
+		{
+			id: "vid",
+			message: &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+				Mimetype: proto.String("video/mp4"), Caption: proto.String("olha"), FileLength: proto.Uint64(2048),
+				Seconds: proto.Uint32(7), Width: proto.Uint32(640), Height: proto.Uint32(360),
+			}},
+			kind: "video", msgType: "video", text: proto.String("olha"), mime: "video/mp4", size: 2048,
+			duration: ptrFloat(7), width: ptrInt32(640), height: ptrInt32(360),
+		},
+		{
+			id: "doc",
+			message: &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+				Mimetype: proto.String("application/pdf"), FileName: proto.String("contrato.pdf"),
+				Title: proto.String("contrato.pdf"), FileLength: proto.Uint64(4096), PageCount: proto.Uint32(3),
+			}},
+			kind: "document", msgType: "document", mime: "application/pdf", fileName: proto.String("contrato.pdf"), size: 4096,
+		},
+		{
+			id: "ptt",
+			message: &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+				Mimetype: proto.String("audio/ogg; codecs=opus"), FileLength: proto.Uint64(900),
+				Seconds: proto.Uint32(3), PTT: proto.Bool(true),
+			}},
+			kind: "audio", msgType: "audio", mime: "audio/ogg; codecs=opus", size: 900, duration: ptrFloat(3), voice: true,
+		},
+		{
+			id: "mp3",
+			message: &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+				Mimetype: proto.String("audio/mpeg"), FileLength: proto.Uint64(12000), Seconds: proto.Uint32(181),
+			}},
+			kind: "audio", msgType: "audio", mime: "audio/mpeg", size: 12000, duration: ptrFloat(181),
+		},
+	}
+	for i, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			env := textEnv(phoneJID, tc.id, "", false, uint64(1700000000+i), "Ada")
+			env.Info.Message = tc.message
+			ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", "")
+			if err != nil || ref == nil {
+				t.Fatal(err, ref)
+			}
+			var msgType string
+			var text *string
+			var rowID string
+			if err := pool.QueryRow(t.Context(), `SELECT id, type, text FROM wa_messages WHERE session_id = $1 AND message_id = $2`, sessionID, tc.id).
+				Scan(&rowID, &msgType, &text); err != nil {
+				t.Fatal(err)
+			}
+			if msgType != tc.msgType || !sameString(text, tc.text) {
+				t.Fatalf("message type %q text %v", msgType, deref(text))
+			}
+			var (
+				kind, status            string
+				mime, fileName          *string
+				storage, key, thumb     *string
+				size, duration          *float64
+				width, height           *int32
+				voice                   bool
+				persisted               *time.Time
+				conversationID, mediaID string
+			)
+			if err := pool.QueryRow(t.Context(), `
+				SELECT id, conversation_id, kind, mime_type, file_name, size, duration, width, height, voice,
+				       thumbnail_base64, storage, key, persisted_at, storage_status
+				FROM wa_message_media WHERE session_id = $1 AND message_id = $2`, sessionID, rowID).
+				Scan(&mediaID, &conversationID, &kind, &mime, &fileName, &size, &duration, &width, &height, &voice,
+					&thumb, &storage, &key, &persisted, &status); err != nil {
+				t.Fatal(err)
+			}
+			if mediaID == "" || conversationID != ref.ConversationID {
+				t.Fatalf("media %q conversation %q want %q", mediaID, conversationID, ref.ConversationID)
+			}
+			if kind != tc.kind || deref(mime) != tc.mime || !sameString(fileName, tc.fileName) || size == nil || *size != tc.size {
+				t.Fatalf("kind %q mime %v file %v size %v", kind, deref(mime), deref(fileName), size)
+			}
+			if !sameFloat(duration, tc.duration) || !sameInt32(width, tc.width) || !sameInt32(height, tc.height) || voice != tc.voice {
+				t.Fatalf("duration %v width %v height %v voice %v", duration, width, height, voice)
+			}
+			// Media is downloaded on demand (§16.5): nothing is stored at ingestion.
+			if thumb != nil || storage != nil || key != nil || persisted != nil || status != "not_saved" {
+				t.Fatalf("thumb %v storage %v key %v persisted %v status %q", thumb != nil, storage, key, persisted, status)
+			}
+		})
+	}
+	if count(t, pool, `SELECT count(*) FROM wa_message_media WHERE session_id = $1`, sessionID) != len(cases) {
+		t.Fatal("media rows")
+	}
+}
+
+func ptrFloat(v float64) *float64 { return &v }
+func ptrInt32(v int32) *int32     { return &v }
+
+func sameFloat(got, want *float64) bool {
+	return (got == nil) == (want == nil) && (got == nil || *got == *want)
+}
