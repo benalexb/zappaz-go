@@ -63,6 +63,7 @@ Em produção, configure também `APP_URL` com origem HTTPS pública. Veja [ambi
 ```bash
 make dev          # API em :3001 e Vite em :5173
 make build        # frontend embutido e binário em bin/zappaz
+make size         # make build e falha se o binário tiver 40 MB ou mais
 make check        # geração, lint e testes
 ./bin/zappaz migrate
 ./bin/zappaz create-admin

@@ -83,6 +83,12 @@ jobs:
         run: docker build -f docker/Dockerfile -t zappaz:ci .
       - name: version
         run: docker run --rm zappaz:ci version
+      - name: binary size
+        run: |
+          # §1.3: the stripped binary stays under 40 MB, the limit make size uses.
+          bytes=$(docker run --rm --entrypoint sh zappaz:ci -c 'wc -c < /usr/local/bin/zappaz')
+          echo "binary bytes: $bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$bytes" -lt 40000000
       - name: smoke
         run: |
           docker run -d --name zappaz-pg -e POSTGRES_PASSWORD=postgres postgres:17-alpine
@@ -105,6 +111,8 @@ jobs:
             sleep 1
           done
           curl -fsS localhost:3001/health
+          # The image embeds the precompressed build: the app shell comes back gzipped.
+          curl -fsS -o /dev/null -D - -H 'Accept: text/html' -H 'Accept-Encoding: gzip' localhost:3001/ | grep -i '^content-encoding: gzip'
       - name: smoke logs
         if: failure()
         run: docker logs zappaz-app || true

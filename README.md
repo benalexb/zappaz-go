@@ -53,6 +53,7 @@ make dev          # API e Vite
 make dev-db       # PostgreSQL 17
 make check        # geração, lint e testes
 make build        # binário em bin/zappaz, com a interface embutida
+make size         # make build e falha se o binário tiver 40 MB ou mais
 make docker       # imagem
 ```
 
