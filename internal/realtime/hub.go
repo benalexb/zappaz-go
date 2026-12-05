@@ -176,10 +176,15 @@ func (h *Hub) Close() {
 		for _, unsub := range h.unsub {
 			unsub()
 		}
-		h.cancel()
+		// Close each socket before canceling the hub context. Socket contexts derive from it,
+		// and a canceled read drops the TCP connection, so clients saw EOF instead of 1001.
+		// The closes run together: each waits for its peer's close frame.
+		var closing sync.WaitGroup
 		for _, item := range conns {
-			item.shutdown(websocket.StatusGoingAway, "")
+			closing.Go(func() { item.shutdown(websocket.StatusGoingAway, "") })
 		}
+		closing.Wait()
+		h.cancel()
 		h.wg.Wait()
 	})
 }
