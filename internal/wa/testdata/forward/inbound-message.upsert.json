@@ -1,0 +1,21 @@
+{
+  "event": "inbound-message.upsert",
+  "payload": {
+    "message": {
+      "chatId": "5511999999999@s.whatsapp.net",
+      "conversationId": "conv",
+      "fromMe": false,
+      "id": "row",
+      "isGroup": false,
+      "lid": null,
+      "messageId": "IN1",
+      "remoteJid": "5511999999999@s.whatsapp.net",
+      "sender": {
+        "id": "5511999999999@s.whatsapp.net"
+      },
+      "text": "oi",
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "type": "text"
+    }
+  }
+}

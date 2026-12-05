@@ -1,0 +1,11 @@
+{
+  "event": "messaging-history.set",
+  "payload": {
+    "syncType": "RECENT",
+    "progress": 50,
+    "chunkOrder": 1,
+    "conversations": 1,
+    "contacts": 1,
+    "messages": 1
+  }
+}

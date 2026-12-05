@@ -1,0 +1,9 @@
+{
+  "event": "contacts.update",
+  "payload": [
+    {
+      "id": "5511999999999@s.whatsapp.net",
+      "notify": "Ada"
+    }
+  ]
+}

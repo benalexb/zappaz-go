@@ -1,0 +1,13 @@
+{
+  "event": "messages.delete",
+  "payload": {
+    "keys": [
+      {
+        "remoteJid": "120363000000000000@g.us",
+        "fromMe": false,
+        "id": "ABC123",
+        "participant": "5511888888888@s.whatsapp.net"
+      }
+    ]
+  }
+}

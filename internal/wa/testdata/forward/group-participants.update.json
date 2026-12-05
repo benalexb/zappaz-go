@@ -1,0 +1,11 @@
+{
+  "event": "group-participants.update",
+  "payload": {
+    "action": "add",
+    "author": "5511888888888@s.whatsapp.net",
+    "id": "120363000000000000@g.us",
+    "participants": [
+      "5511999999999@s.whatsapp.net"
+    ]
+  }
+}

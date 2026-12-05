@@ -1,0 +1,8 @@
+{
+  "event": "blocklist.set",
+  "payload": {
+    "blocklist": [
+      "5511999999999@s.whatsapp.net"
+    ]
+  }
+}

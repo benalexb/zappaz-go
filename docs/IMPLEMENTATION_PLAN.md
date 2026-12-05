@@ -1849,7 +1849,7 @@ Port `lib/vcard.ts` line by line (`contactText`, `unescapeVcard`, `splitVcard` w
 Used for webhooks (§17.6), ported from the TS functions of the same names:
 
 - `NormalizeMessageUpdates(items, ownJID)` → `{messages:[{…reference, status?, pollVotes?, location?}]}`; `location` only for a final live location: `{latitude: <value or null>, longitude: <value or null>}`.
-- `NormalizeMessageReactions(items, ownJID)` → `{reactions:[{…reference of the target, sender:{id: reaction.key.fromMe ? ownJID : (participant ?? remoteJid) ?? null, fromMe}, emoji: text ?? "", timestamp: ISO of SenderTimestampMS/1000 or null}]}`.
+- `NormalizeMessageReactions(items, ownJID)` → `{reactions:[{…reference of the target, sender:{id: reaction.key.fromMe ? ownJID : (participant ?? remoteJid) ?? null, fromMe}, emoji: text ?? "", timestamp: ISO of SenderTimestampMS/1000 or null}]}`. Here `reaction.key` is the key of the reaction message itself: Baileys sets `reaction.key = message.key`, while the `ReactionMessage.Key` proto names the target.
 - `NormalizeMessageReceipts(items)` → `{receipts:[{…reference, recipientId, deliveredAt, readAt, playedAt}]}`; each time is ISO when > 0, else null.
 
 A reference conflict on one item drops that item and logs warn `Dropped webhook item with conflicting identifiers`; the rest of the batch is still forwarded.

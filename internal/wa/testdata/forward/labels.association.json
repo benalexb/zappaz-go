@@ -1,0 +1,11 @@
+{
+  "event": "labels.association",
+  "payload": {
+    "association": {
+      "type": "chat",
+      "chatId": "5511999999999@s.whatsapp.net",
+      "labelId": "1"
+    },
+    "type": "add"
+  }
+}

@@ -222,16 +222,19 @@ func (rt *Runtime) forwardReaction(env *normalize.Envelope, reaction *waE2E.Reac
 		slog.Warn("Dropped webhook item with conflicting identifiers", "sessionId", rt.id)
 		return
 	}
-	fromMe := reaction.GetKey().GetFromMe()
+	// The sender is whoever sent the reaction message. Baileys emits
+	// reaction.key = message.key; the proto key names the target instead.
+	reactor := env.Key()
+	fromMe := reactor.FromMe
 	var senderID *string
 	switch {
 	case fromMe && own != "":
 		senderID = &own
-	case reaction.GetKey().GetParticipant() != "":
-		id := reaction.GetKey().GetParticipant()
+	case reactor.Participant != "":
+		id := reactor.Participant
 		senderID = &id
-	case reaction.GetKey().GetRemoteJID() != "":
-		id := reaction.GetKey().GetRemoteJID()
+	case reactor.RemoteJID != "":
+		id := reactor.RemoteJID
 		senderID = &id
 	}
 	rt.forward("messages.reaction", map[string]any{"reactions": []reactionItem{{

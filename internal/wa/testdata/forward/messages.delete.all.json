@@ -1,0 +1,7 @@
+{
+  "event": "messages.delete",
+  "payload": {
+    "jid": "5511999999999@s.whatsapp.net",
+    "all": true
+  }
+}

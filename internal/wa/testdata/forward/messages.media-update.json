@@ -1,0 +1,17 @@
+{
+  "event": "messages.media-update",
+  "payload": [
+    {
+      "key": {
+        "remoteJid": "5511999999999@s.whatsapp.net",
+        "fromMe": false,
+        "id": "ABC123"
+      },
+      "media": null,
+      "error": {
+        "code": 404,
+        "message": "Message not found"
+      }
+    }
+  ]
+}
