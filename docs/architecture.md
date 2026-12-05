@@ -58,7 +58,7 @@ internal/
 
 ## Frontend
 
-O frontend fica em `web/` (`src/`, `public/`, `vite.config.ts`). O build vai para `internal/web/dist` e o binário o embute.
+O frontend fica em `web/` (`src/`, `public/`, `vite.config.ts`). O build vai para `internal/web/dist`. Em seguida, `internal/web/precompress` troca por uma cópia gzip cada arquivo que encolhe pelo menos 5%, e o binário embute o resultado. O servidor envia a cópia gzip a quem aceita `gzip` em `Accept-Encoding` e descomprime para os demais clientes.
 
 Responsabilidades principais:
 
