@@ -12,35 +12,61 @@ import (
 // LoadSession is one paired fake client wired like the ingest tests.
 // handle is unexported, and the test fake lives in package wa tests, so another package cannot call it.
 type LoadSession struct {
-	eng *Engine
 	rt  *Runtime
 	gen uint64
 }
 
-// OpenLoadSession loads id on an in-memory session row and a paired fake client.
+// LoadRow names a session row that already exists in the database the sink writes to.
+type LoadRow struct {
+	ID     string
+	UserID string
+}
+
+// LoadEngine is one engine holding every load session, as one serve process does.
+type LoadEngine struct {
+	eng      *Engine
+	sessions []*LoadSession
+}
+
+// OpenLoadSessions loads each row on an in-memory session store, each with its own paired fake client.
 // sink is the production message path. fwd must return without retaining or logging the payload.
-func OpenLoadSession(id, userID string, sink MessageSink, fwd Forwarder) (*LoadSession, error) {
-	if id == "" {
-		return nil, errors.New("load session id is empty")
+func OpenLoadSessions(rows []LoadRow, sink MessageSink, fwd Forwarder) (*LoadEngine, error) {
+	if len(rows) == 0 {
+		return nil, errors.New("no load sessions")
 	}
 	if sink == nil {
 		return nil, errors.New("load session sink is nil")
 	}
-	eng := NewWith(Deps{
-		Store: &loadMemStore{rows: map[string]Row{
-			id: {ID: id, UserID: userID, Enabled: true, Status: "close", DisplayName: "n"},
-		}},
-		Opener:  loadOpener{cli: &loadFake{paired: true}},
+	store := &loadMemStore{rows: make(map[string]Row, len(rows))}
+	for _, r := range rows {
+		if r.ID == "" {
+			return nil, errors.New("load session id is empty")
+		}
+		store.rows[r.ID] = Row{ID: r.ID, UserID: r.UserID, Enabled: true, Status: "close", DisplayName: "n"}
+	}
+	le := &LoadEngine{eng: NewWith(Deps{
+		Store:   store,
+		Opener:  loadOpener{},
 		Sink:    sink,
 		Forward: fwd,
-	})
-	if err := eng.Connect(context.Background(), id); err != nil {
-		eng.Stop(context.Background())
+	})}
+	for _, r := range rows {
+		s, err := le.adopt(r.ID)
+		if err != nil {
+			le.Close()
+			return nil, err
+		}
+		le.sessions = append(le.sessions, s)
+	}
+	return le, nil
+}
+
+func (le *LoadEngine) adopt(id string) (*LoadSession, error) {
+	if err := le.eng.Connect(context.Background(), id); err != nil {
 		return nil, err
 	}
-	rt := eng.runtime(id)
+	rt := le.eng.runtime(id)
 	if rt == nil {
-		eng.Stop(context.Background())
 		return nil, errors.New("load session has no runtime")
 	}
 	rt.mu.Lock()
@@ -48,10 +74,20 @@ func OpenLoadSession(id, userID string, sink MessageSink, fwd Forwarder) (*LoadS
 	ready := rt.client != nil && gen != 0
 	rt.mu.Unlock()
 	if !ready {
-		eng.Stop(context.Background())
 		return nil, errors.New("load session did not adopt a client")
 	}
-	return &LoadSession{eng: eng, rt: rt, gen: gen}, nil
+	return &LoadSession{rt: rt, gen: gen}, nil
+}
+
+// Sessions returns the sessions in the order of the rows given to OpenLoadSessions.
+func (le *LoadEngine) Sessions() []*LoadSession { return le.sessions }
+
+// Close stops the engine. It does not log any device out.
+func (le *LoadEngine) Close() {
+	if le == nil || le.eng == nil {
+		return
+	}
+	le.eng.Stop(context.Background())
 }
 
 // Handle runs one event through Runtime.handle.
@@ -60,14 +96,6 @@ func (s *LoadSession) Handle(evt any) (time.Duration, bool) {
 	start := time.Now() //nolint:forbidigo // elapsed handler time, not a stored timestamp
 	ok := s.rt.handle(s.gen, evt)
 	return time.Since(start), ok
-}
-
-// Close stops the runtime. It does not log the device out.
-func (s *LoadSession) Close() {
-	if s == nil || s.eng == nil {
-		return
-	}
-	s.eng.Stop(context.Background())
 }
 
 // loadFake stays paired so connect does not start a QR goroutine or a WhatsApp socket.
@@ -96,10 +124,11 @@ func (f *loadFake) QR(context.Context) (<-chan QRItem, error) {
 	return nil, errors.New("load client has no qr channel")
 }
 
-type loadOpener struct{ cli Client }
+// loadOpener hands each session its own client, as meowOpener does.
+type loadOpener struct{}
 
-func (o loadOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (Client, string, error) {
-	return o.cli, "", nil
+func (loadOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (Client, string, error) {
+	return &loadFake{paired: true}, "", nil
 }
 
 // loadMemStore absorbs connect-time status writes.

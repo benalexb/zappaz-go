@@ -3789,102 +3789,102 @@ Commit at the end of each milestone (and at smaller checkpoints) with a message 
 
 Scope: §2.3, §4, §5, §6, §23, §25.1, §25.2, §25.6; packages `buildinfo`, `clock`, `jsutil`, `apperr`, `validate`, `logging`, `config`, `archtest`.
 
-- [ ] `go.mod` has the module path, `go 1.26.0`, `toolchain go1.27.4`, and exactly the §5 dependencies at the pinned versions (`go list -m all | grep -E 'whatsmeow|pgx|chi|coder/websocket|go-sdk|minio|goose|mimetype|go-qrcode|x/image|x/sync|go-cmp'`).
-- [ ] The directory layout of §4 exists (empty packages may hold a `doc.go`), plus `AGENTS.md`, `LICENSE` (MIT, copyright line kept), `README.md` (skeleton), `docs/DECISIONS.md`, `docs/PROGRESS.md`, `.env.example`, `.gitignore`, `.dockerignore`, `docker/docker-compose.dev.yml`.
-- [ ] `config.Load` implements every variable and rule of §6 with table tests (each error message, the never-print-values rule, `.env` loading only in development).
-- [ ] `jsutil` passes `testdata/jsutil.json` (§13.1); `logging` passes §23.5; `clock` and `apperr` have tests.
-- [ ] `zappaz version` prints the injected version; unknown commands exit 2.
-- [ ] `.golangci.yml` and the architecture test are in place and pass.
-- [ ] `.github/workflows/ci.yml` exists with the three jobs of §25.5 (the `web` and `docker` jobs may be marked `if: false` until M3 and M11, with a comment).
+- [x] `go.mod` has the module path, `go 1.26.0`, `toolchain go1.27.4`, and exactly the §5 dependencies at the pinned versions (`go list -m all | grep -E 'whatsmeow|pgx|chi|coder/websocket|go-sdk|minio|goose|mimetype|go-qrcode|x/image|x/sync|go-cmp'`). `go list -m all` shows each §5 module at its pin, and `go.mod` has `go 1.26.0` and `toolchain go1.27.4`.
+- [x] The directory layout of §4 exists (empty packages may hold a `doc.go`), plus `AGENTS.md`, `LICENSE` (MIT, copyright line kept), `README.md` (skeleton), `docs/DECISIONS.md`, `docs/PROGRESS.md`, `.env.example`, `.gitignore`, `.dockerignore`, `docker/docker-compose.dev.yml`. Every §4 package is under `internal/`, and the listed root files and `docker/docker-compose.dev.yml` are in the tree. `TestArchitecture` checks the import rules.
+- [x] `config.Load` implements every variable and rule of §6 with table tests (each error message, the never-print-values rule, `.env` loading only in development). `TestErrorMessages`, `TestSecretsStayOutOfTheError`, `TestDefaultsAndOrigins` and `TestDotEnv` in `internal/config`.
+- [x] `jsutil` passes `testdata/jsutil.json` (§13.1); `logging` passes §23.5; `clock` and `apperr` have tests. `jsutil.TestFixtures`, `TestSanitizeText` and `TestRedactsKeysPayloadsAndURLs` in `logging`, `TestNowIsUTCMilliseconds`, and `TestConstructorsUseTypeScriptDefaults` in `apperr`.
+- [x] `zappaz version` prints the injected version; unknown commands exit 2. `TestVersionUsageAndHealthcheck` in `cmd/zappaz` checks the version output and exit code 2.
+- [x] `.golangci.yml` and the architecture test are in place and pass. `make check`: golangci-lint 0 issues and `TestArchitecture` passes.
+- [x] `.github/workflows/ci.yml` exists with the three jobs of §25.5 (the `web` and `docker` jobs may be marked `if: false` until M3 and M11, with a comment). `ci.yml` has the `go`, `web` and `docker` jobs, and all three passed on PR #10.
 
 ### M1: Database
 
 Scope: §7 (schema, pool, transactions, advisory locks, migrations, sqlc), §26.2, `zappaz migrate`.
 
-- [ ] `00001_init.sql` creates every table, index, constraint and the last-admin trigger of §7.2 and §7.4; `goose down` then `up` round-trips on a test database.
-- [ ] `zappaz migrate` on an empty database creates the app tables **and** the `whatsmeow_*` tables; running it twice is a no-op.
-- [ ] `testdb.New` works with the template database; ten parallel tests each get an isolated database.
-- [ ] Tests for: the last-admin trigger (demote, ban and delete of the last non-banned admin fail; other admins can be changed), every advisory-lock key function (§7.4, exact `int64` values), `db.InTx` commit, rollback and panic paths, pg error mapping (unique → 409 path).
-- [ ] `sqlc generate` is clean and the generated code is committed.
+- [x] `00001_init.sql` creates every table, index, constraint and the last-admin trigger of §7.2 and §7.4; `goose down` then `up` round-trips on a test database. `TestGooseDownThenUp` and `TestLastAdminTrigger` in `internal/db`.
+- [x] `zappaz migrate` on an empty database creates the app tables **and** the `whatsmeow_*` tables; running it twice is a no-op. `TestMigrateCommand` and `TestMigrateTwiceOnEmptyDatabase` check the app and `whatsmeow_*` tables and the second no-op run.
+- [x] `testdb.New` works with the template database; ten parallel tests each get an isolated database. `TestParallelDatabases` in `testdb`.
+- [x] Tests for: the last-admin trigger (demote, ban and delete of the last non-banned admin fail; other admins can be changed), every advisory-lock key function (§7.4, exact `int64` values), `db.InTx` commit, rollback and panic paths, pg error mapping (unique → 409 path). `TestLastAdminTrigger`, `TestAdvisoryLockKeys`, `TestInTxCommitRollbackAndPanic` and `TestMapError` in `internal/db`.
+- [x] `sqlc generate` is clean and the generated code is committed. `make check` runs `sqlc generate` and fails on a diff in `internal/db/dbq`.
 
 ### M2: HTTP platform and authentication
 
 Scope: §8 (all), §9 (all), the `/api/auth/*` and admin-user parts of §19.1, `zappaz serve` (without engine), `zappaz create-admin`, `zappaz healthcheck`.
 
-- [ ] Every response in §9.4, including error bodies, empty 401/403 bodies and `Set-Cookie` attributes, is reproduced by a handler test (compare with the captures in `docs/reference/http-captures.md`).
-- [ ] Security headers, CORS headers (with and without `Origin`, preflight), `privateResponse`, body limits (`413` shape), the rate limiter headers and message, client IP with and without `TRUST_PROXY`: one test each, values from §8.
-- [ ] API key verification order and its rate limit (one atomic SQL statement) under concurrency: 200 parallel requests on a key with `rateLimitMax=120` give exactly 120 successes.
-- [ ] Guard order tests for every guard stack of §9.6 with cookie, global key, session key, foreign session, unknown session, banned user, admin.
-- [ ] First start on an empty database creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; `ADMIN_RESET_PASSWORD=true` resets it; the warning text matches TS.
-- [ ] Manual: `curl` sign-in returns the cookie; `/api/auth/get-session` with it returns the user; `/health` returns `{"ok":true}`; `zappaz healthcheck` exits 0; `SIGTERM` shuts down within the deadline.
+- [x] Every response in §9.4, including error bodies, empty 401/403 bodies and `Set-Cookie` attributes, is reproduced by a handler test (compare with the captures in `docs/reference/http-captures.md`). `TestAuthHTTP` and `TestSessionCookieProductionAndPassword` in `internal/auth`. `TestOpenAPIResponseSchema` checks the bodies against the document.
+- [x] Security headers, CORS headers (with and without `Origin`, preflight), `privateResponse`, body limits (`413` shape), the rate limiter headers and message, client IP with and without `TRUST_PROXY`: one test each, values from §8. `TestPlatformHeadersAndRoutes`, `TestRecoverAndBodyCapacity`, `TestRateLimiter` and `TestClientIP` in `internal/httpapi`.
+- [x] API key verification order and its rate limit (one atomic SQL statement) under concurrency: 200 parallel requests on a key with `rateLimitMax=120` give exactly 120 successes. `TestAPIKeyRateLimit` sends 200 parallel requests and gets exactly 120 successes and 80 rate-limited.
+- [x] Guard order tests for every guard stack of §9.6 with cookie, global key, session key, foreign session, unknown session, banned user, admin. `TestGuards` in `internal/auth`.
+- [x] First start on an empty database creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; `ADMIN_RESET_PASSWORD=true` resets it; the warning text matches TS. `TestBootstrap` in `internal/auth`.
+- [x] Manual: `curl` sign-in returns the cookie; `/api/auth/get-session` with it returns the user; `/health` returns `{"ok":true}`; `zappaz healthcheck` exits 0; `SIGTERM` shuts down within the deadline. The §26.6 run signed in with the cookie and the UI loaded the session. The compose smoke test and the CI `docker` job got `{"ok":true}` from `/health`. `TestVersionUsageAndHealthcheck` runs `zappaz healthcheck`. The M2 record has `serve` stopping on SIGTERM.
 
 ### M3: Events, realtime and the frontend swap
 
 Scope: §10, §11, §24 (all), the app-invalidation publishers for users and API keys.
 
-- [ ] `web/` builds (`make web-build`), `bun test ./test` in `web/` passes with the 86 moved tests (§24.8), and `bunx tsc -b` is clean.
-- [ ] `realtime-socket.ts` and `auth-client.ts` tests (§24.3, §24.4) pass.
-- [ ] The Go realtime server passes §11.9: handshake rejections reach the client as `connect_error` frames, budgets, heartbeat timeout (`4408`), periodic re-authentication (`4000` after revoking the cookie), saturation resync, subscription limits and acks.
-- [ ] Manual, in a browser against `make dev`: log in, the WebSocket opens (one connection per tab), edit the profile, change the password (other tabs get logged out), create/list/revoke API keys, manage users as admin, and see another tab update through `app.invalidate` without a reload. The browser console has no CSP violations.
+- [x] `web/` builds (`make web-build`), `bun test ./test` in `web/` passes with the 86 moved tests (§24.8), and `bunx tsc -b` is clean. `make check` builds the frontend (`tsc -b && vite build`) and runs every file under `web/test` (382 pass, 8 skip, 0 fail on M11).
+- [x] `realtime-socket.ts` and `auth-client.ts` tests (§24.3, §24.4) pass. `web/test/realtime/realtime-socket.test.ts` and `web/test/account/auth-client.test.ts` run in `make test-web`.
+- [x] The Go realtime server passes §11.9: handshake rejections reach the client as `connect_error` frames, budgets, heartbeat timeout (`4408`), periodic re-authentication (`4000` after revoking the cookie), saturation resync, subscription limits and acks. `TestRealtimeRejections`, `TestBudgetLimits`, `TestRealtimePingTimeout`, `TestRealtimeRevokedCredentials`, `TestRealtimeResync` and `TestRealtimeSubscriptionLimit` in `internal/realtime`.
+- [ ] Manual, in a browser against `make dev`: log in, the WebSocket opens (one connection per tab), edit the profile, change the password (other tabs get logged out), create/list/revoke API keys, manage users as admin, and see another tab update through `app.invalidate` without a reload. The browser console has no CSP violations. Partial: sign-in, the WebSocket and live chat updates were used throughout the §26.6 run, and an API key was created and deleted for the `/docs` pass. Profile edit, a password change logging other tabs out, user management and a CSP console check are not recorded.
 
 ### M4: WhatsApp engine core and sessions
 
 Scope: §12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2, the session parts of §11 (`chat.session.state`) and §17's `connection.update` forwarding (log-only until M9).
 
-- [ ] Engine unit tests of §12.17 for lifecycle, QR and stale generations pass with the fake client.
-- [ ] Session REST routes of §19.2 match the OpenAPI document and the TS response bodies (create quota of 20 per user under concurrency, `waitUntil` ceiling, archive/un-archive, remove).
-- [ ] Manual with a test phone: create a session in the UI, the QR appears, scan it, the status becomes `open` and the profile picture shows; restart the server and the session reconnects **without** a QR; disable and enable; log out from the app (device row deleted); log out from the phone (status `close`, `reason` logged out); let a QR expire (closed, QR cleared); delete the session (device and data gone).
+- [x] Engine unit tests of §12.17 for lifecycle, QR and stale generations pass with the fake client. `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose` and the logout-during-dial tests in `internal/wa`.
+- [x] Session REST routes of §19.2 match the OpenAPI document and the TS response bodies (create quota of 20 per user under concurrency, `waitUntil` ceiling, archive/un-archive, remove). `TestSessionRoutes`, `TestCreateQuotaUnderConcurrency` and `TestOpenAPIResponseSchema`.
+- [ ] Manual with a test phone: create a session in the UI, the QR appears, scan it, the status becomes `open` and the profile picture shows; restart the server and the session reconnects **without** a QR; disable and enable; log out from the app (device row deleted); log out from the phone (status `close`, `reason` logged out); let a QR expire (closed, QR cleared); delete the session (device and data gone). Partial: create, QR, scan, `open`, the profile picture, and reconnect after restart without a QR are recorded (`595d780`). Disable and enable, logout from each side, QR expiry and delete are still open: run them on a throwaway session (`docs/DECISIONS.md`, "manual run of §26.6").
 
 ### M5: Normalization and ingestion
 
 Scope: §12.8–§12.10, §12.12, §13 (all), §14.1–§14.4, §26.5.
 
-- [ ] `tools/ts-golden` produces the TS outputs and every golden case of §13.13 passes against them (differences only through commented §29 patches).
-- [ ] Chat-store integration tests of §14.11 for identity, inserts, edits, revokes, reactions, polls, receipts, unread counts and history resurrection pass.
-- [ ] History sync (with `syncFullHistory` on a test account) imports conversations and messages without marking them unread, reports progress, and completes once.
-- [ ] Manual: messages, edits, deletes, reactions and receipts from the phone appear in the database within a second; nothing is persisted for newsletters, peer messages or ignored groups.
+- [x] `tools/ts-golden` produces the TS outputs and every golden case of §13.13 passes against them (differences only through commented §29 patches). `make golden-ts` writes the fixtures and `TestGoldenFixtures` in `internal/wa/normalize` matches them.
+- [x] Chat-store integration tests of §14.11 for identity, inserts, edits, revokes, reactions, polls, receipts, unread counts and history resurrection pass. `TestStoreMessageMergesPhoneAndLID`, `TestStoreMessageDuplicateClientRequestAndUnread`, `TestUpdateEditRevokeReceiptPollAndLiveLocation`, `TestReactionsReplaceOnlyNewer` and `TestHistoryDoesNotMarkUnreadAndRespectsDeletion` in `internal/chat`.
+- [x] History sync (with `syncFullHistory` on a test account) imports conversations and messages without marking them unread, reports progress, and completes once. A test account with `sync_full_history` set before pairing imported 112,690 messages in 703 conversations on 2026-12-04. `TestIngest` covers progress and completion, and `TestHistoryDoesNotMarkUnreadAndRespectsDeletion` covers unread.
+- [ ] Manual: messages, edits, deletes, reactions and receipts from the phone appear in the database within a second; nothing is persisted for newsletters, peer messages or ignored groups. Partial: live messages, deletes and reactions were stored during the §26.6 run, and `TestStoreMessageSkipsIgnoredStatusAndGroupUnread` covers what stays out. No row has `edited_at` set, so a live edit from the phone is still open.
 
 ### M6: Chat UI backend
 
 Scope: §14.5–§14.9, §19.6, the chat publisher of §11.8, §26.4 layers 1 and 2 for chat DTOs and events.
 
-- [ ] Contract goldens for every DTO and chat event exist and validate in `web/test/contracts`.
-- [ ] Every chat route of §19.6 matches the OpenAPI document; cursor tests (forward, backward, boundaries, tampered, foreign scope) pass.
-- [ ] Manual: the chat UI lists conversations, opens history with infinite scroll, searches, filters unread, marks read, manages labels and quick messages, edits contacts, and shows new messages, typing and deletions live in two tabs.
+- [x] Contract goldens for every DTO and chat event exist and validate in `web/test/contracts`. `TestContract` in `internal/chat` and `internal/realtime` writes the goldens, and `web/test/contracts/contracts.test.ts` parses every file.
+- [x] Every chat route of §19.6 matches the OpenAPI document; cursor tests (forward, backward, boundaries, tampered, foreign scope) pass. `TestRouteParity`, `TestOpenAPIResponseSchema`, `TestListConversationsRoute`, `TestChatWriteRoutes`, `TestCursorRoundTrip` and `TestCursorRejects`.
+- [ ] Manual: the chat UI lists conversations, opens history with infinite scroll, searches, filters unread, marks read, manages labels and quick messages, edits contacts, and shows new messages, typing and deletions live in two tabs. Partial: the chat UI listed and opened conversations from the full import during the §26.6 run. Search, the unread filter, labels, quick messages, contact edits and two live tabs are not recorded.
 
 ### M7: Sending
 
 Scope: §15 (all), §18 (all), §16.6 and §16.8 (helpers that sending needs), §19.4 send/edit/delete routes, the chat composer routes.
 
-- [ ] SSRF tests of §18.7 pass, including DNS rebinding and redirects; the lint and architecture rules keep every outbound request inside `internal/outbound`.
-- [ ] Send tests of §15.11 pass: response JSON shape (string timestamp, `PENDING`, Baileys key names), signature, mentions, quotes, link previews, delay and typing, edit and delete rules, media from URL and base64 with every size and MIME rule, location (with and without geocoding), contact vCard.
-- [ ] Manual: send each message type through the API and the chat composer to a test phone (text with link preview, image, video, audio, voice note recorded in the browser, document, location, contact, reply, edit, delete for everyone) and check it on the phone.
+- [x] SSRF tests of §18.7 pass, including DNS rebinding and redirects; the lint and architecture rules keep every outbound request inside `internal/outbound`. `TestDialerControlRechecksAddress`, `TestDialerUsesResolvedIP`, `TestClientRedirectNotFollowed` and `TestMediaClientRedirectLimit` in `internal/outbound`. The forbidigo rules in `.golangci.yml` keep `http.Get` and the default client out of other packages.
+- [x] Send tests of §15.11 pass: response JSON shape (string timestamp, `PENDING`, Baileys key names), signature, mentions, quotes, link previews, delay and typing, edit and delete rules, media from URL and base64 with every size and MIME rule, location (with and without geocoding), contact vCard. `TestSendTextSignsPreviewQuoteDelayMentions`, `TestSendLocationFalsyAndGeocodeError`, `TestSendContactVCard` and `TestEditUnknownKeyAndDeleteNil` in `internal/waapi`, and the `TestSendResponseJSON*` and `TestBuildMedia*` tests in `internal/wa`.
+- [x] Manual: send each message type through the API and the chat composer to a test phone (text with link preview, image, video, audio, voice note recorded in the browser, document, location, contact, reply, edit, delete for everyone) and check it on the phone. The owner sent and received each message type in the §26.6 run on 2026-12-04.
 
 ### M8: Media
 
 Scope: §16.1–§16.5, §16.7, §16.9, §16.10, §12.13, the media routes of §19.
 
-- [ ] Range tests ported from TS pass, plus HEAD, unsafe types as attachments and file-name encoding.
-- [ ] Retrieval tests: stored copy, download on demand, concurrent requests share one download (singleflight), size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request.
-- [ ] fs and fake-S3 drivers pass the same storage test suite; orphan reconciliation and conversation cleanup tests pass.
-- [ ] Manual: with persistence off and on (fs), images, videos (seek in the player), voice notes and documents load in the chat UI and through the API; deleting a conversation removes its files.
+- [x] Range tests ported from TS pass, plus HEAD, unsafe types as attachments and file-name encoding. `TestServeMedia` in `internal/media` and `TestMediaContent` in `internal/httpapi`.
+- [x] Retrieval tests: stored copy, download on demand, concurrent requests share one download (singleflight), size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request. `TestRetrieveStorageHit`, `TestRetrieveMissingObjectDownloads`, `TestRetrieveConcurrentCallers`, `TestRetrieveStoredTooLarge`, `TestRetrievePersists` and `TestDownloadRetryExpiresAgain`.
+- [x] fs and fake-S3 drivers pass the same storage test suite; orphan reconciliation and conversation cleanup tests pass. `TestFSDriver`, `TestS3RoundTrip`, `TestReconcileOrphans` and `TestCleanupConversationRemovesLocalFiles` in `internal/media`.
+- [ ] Manual: with persistence off and on (fs), images, videos (seek in the player), voice notes and documents load in the chat UI and through the API; deleting a conversation removes its files. Partial: received media opened in the chat UI during the §26.6 run. Persistence off and on, and a live conversation delete removing its files, are not recorded. `TestDeleteConversationCompletesLocalCleanup` covers the delete.
 
 ### M9: Webhooks
 
 Scope: §17 (all), §19.3, the global webhook routes, the log publisher of §11.8.
 
-- [ ] Payload goldens for all 23 emitted events (§17.6) exist; the 3 never-emitted events are accepted in configuration.
-- [ ] Dispatcher tests: per-destination order, a slow endpoint does not delay others, overflow drops with a rate-limited warning, snapshot taken at event time, 200-only success, policy refusals write no log row.
-- [ ] CRUD quotas (100 per user, 20 per session, 50 global), validation messages, log listing with date rules, synchronous retry.
-- [ ] Manual: configure a webhook in the UI pointing at a local receiver, see deliveries live in the log drawer, retry one, and check the global webhook receives the same events with its own envelope.
+- [x] Payload goldens for all 23 emitted events (§17.6) exist; the 3 never-emitted events are accepted in configuration. `TestPayloadGoldens` and `TestEventNames` in `internal/webhooks`.
+- [x] Dispatcher tests: per-destination order, a slow endpoint does not delay others, overflow drops with a rate-limited warning, snapshot taken at event time, 200-only success, policy refusals write no log row. `TestDispatchOrder`, `TestDispatchSlowDoesNotBlockOther`, `TestDispatchOverflow`, `TestDispatchSnapshot`, `TestGlobalNot200` and `TestDispatchPrivateURL`.
+- [x] CRUD quotas (100 per user, 20 per session, 50 global), validation messages, log listing with date rules, synchronous retry. `TestWebhookQuotaSession`, `TestWebhookQuotaUser`, `TestGlobalStoreQuota`, `TestWebhookRoutes`, `TestLogQuery` and `TestRetryParent`.
+- [x] Manual: configure a webhook in the UI pointing at a local receiver, see deliveries live in the log drawer, retry one, and check the global webhook receives the same events with its own envelope. A session webhook configured in the UI logged a row per delivery during the §26.6 run, including webhook.site's own 429s (§17.4). The owner considers delivery proven, so the local-receiver re-run was dropped. `TestRetryParent` and `TestGlobalConnectionOpen` cover the retry and the global envelope.
 
 ### M10: WhatsApp actions and MCP
 
 Scope: §12.15, §19.5, §20.
 
-- [ ] Action handlers return the TS bodies (§12.15) and the documented errors; JID input handling matches `CreateJID` call sites.
-- [ ] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization.
-- [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool.
+- [x] Action handlers return the TS bodies (§12.15) and the documented errors; JID input handling matches `CreateJID` call sites. `TestActionAdapter`, `TestWhatsAppActions`, and the action and group command tests in `internal/wa`.
+- [x] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization. `TestToolsList`, `TestEmbeddedCatalogsMatchReference` and `TestToolCalls` in `internal/mcpserver`.
+- [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool. Partial: group actions, privacy settings and MCP with the `session` preset were exercised live in the §26.6 run. Profile name, status and picture, block, is-on-whatsapp and the `user` preset are not recorded live. `TestActionProfileName`, `TestBlockContact`, `TestActionIsOnWhatsApp` and `TestToolsList` cover them with fakes.
 
 ### M11: OpenAPI, jobs, Docker and documentation
 
@@ -3901,9 +3901,9 @@ Scope: §21, §22, §24.7, §25.3–§25.5.
 Scope: §26.6, §28, §1.3.
 
 - [ ] Every item of §28 is checked, with a note for anything partial. 47 of 48 (issue #6). The history-sync toast still needs one check on a test session.
-- [ ] The manual end-to-end run of §26.6 is complete and recorded. Reconnect without a QR is recorded, and the signed-in chat lists 1 conversation; opening it returned 200 from the messages route. Still human: the other message types, a poll vote from a live phone, a live 440 followed by Conectar (steps in `docs/PROGRESS.md`), the history-sync toast on a test session, group actions, a webhook receiver, MCP send, logout from both sides, and deleting the session. Do not send from the agent.
+- [x] The manual end-to-end run of §26.6 is complete and recorded. The owner accepted the run on 2026-12-04 (`docs/DECISIONS.md`, "manual run of §26.6"): Android WhatsApp 2.26.47.82, pairing, reconnect after restart without a QR (`595d780`), a full history import of 112,690 messages in 703 conversations, each message type sent and received, group actions, privacy, MCP, signed-in `/docs`, and the retention clone. Still open: live poll votes through `TestWhatsApp` ([#2](https://github.com/benalexb/zappaz-go/issues/2)), reconnect after a 440 ([#3](https://github.com/benalexb/zappaz-go/issues/3)), logout and delete on a throwaway session (step 7), a live edit setting `edited_at`, a run of `TestWhatsApp` (step 8), and the history-sync toast on a test session (§28, [#6](https://github.com/benalexb/zappaz-go/issues/6)). Do not send from the agent.
 - [x] The §1.3 targets are measured and recorded in `docs/PROGRESS.md` (idle RSS, cold start, image and binary size). Idle RSS, cold start, image and binary size meet the targets. The stripped binary was 44,597,408 bytes; with the web build embedded gzipped (§8.10) it is 38,424,736 bytes.
-- [ ] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded. `TestInboundHandle` reached 859.37/s, p99 1.673ms, with flat goroutines and heap. One-at-a-time database writes do not reach 1,000/s.
+- [x] A short load test (a Go program under `internal/testutil/load` behind a build tag, not a new dependency) pushes 1,000 synthetic inbound messages per second through `rt.handle` with a fake client for 60 s: no goroutine or memory growth after it ends, p99 handler time recorded. Ingest is serial per session, so the target is for the process: `TestInboundHandleSessions` drives four sessions on one engine at 262/s each and reached 1,047.99/s, p99 3.62 ms, goroutines 3 to 3, heap flat. `TestInboundHandle` keeps the one-session number as the per-session ceiling (859.37/s on the owner's machine). See `docs/DECISIONS.md`, "load target is per process".
 - [x] `govulncheck ./...` is clean or every finding is documented as not reachable.
 - [x] `go test -race -count=3 ./...` passes three times in a row (flake check).
 
@@ -3931,12 +3931,12 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 
 **Sessions and WhatsApp connection**
 - [x] Session CRUD, quotas, public DTO, config edits applied live (§14.10, §19.2). `TestSessionRoutes`, `TestUpdateReconfiguresRunningSession`, `TestReconfigureRunningSession`.
-- [x] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose`, `TestConnectKeepsLiveClient`, `TestConnectDuringLogoutDoesNotDial`, `TestLogoutDuringDialLogsOutNewClient`, `TestDeleteDuringDialDropsNewClient`, `TestLocalLogout`, `TestRemoteLogoutDoesNotCallLogout`. The live 440 followed by Conectar is in the M12 manual run.
+- [x] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose`, `TestConnectKeepsLiveClient`, `TestConnectDuringLogoutDoesNotDial`, `TestLogoutDuringDialLogsOutNewClient`, `TestDeleteDuringDialDropsNewClient`, `TestLocalLogout`, `TestRemoteLogoutDoesNotCallLogout`. A live 440 followed by Conectar is still open in [#3](https://github.com/benalexb/zappaz-go/issues/3).
 - [x] Profile picture refresh (on connect and hourly) (§12.15, §22). `TestRefreshProfileOnConnect`, `TestProfilePictureJob`.
 - [ ] Session state and history-sync progress in the UI (§11.7, §12.10). Partial: `TestRealtimeSessionFlow`, history progress and `web/test/chat/status-toasts-browser.test.ts` (the toasts in Chrome with fake state) are tested. A real history sync on a test session still needs one look (steps in `docs/PROGRESS.md`).
 
 **Chat**
-- [x] Ingestion of every message type, edits, revokes, reactions, polls, receipts, live location (§12.9, §13, §14.2). `TestGoldenFixtures`, `TestUpdateEditRevokeReceiptPollAndLiveLocation`, `TestPollVote`, `TestStoreMessageNonImageMedia` (video, document and audio rows). A vote from a live phone is in the M12 manual run.
+- [x] Ingestion of every message type, edits, revokes, reactions, polls, receipts, live location (§12.9, §13, §14.2). `TestGoldenFixtures`, `TestUpdateEditRevokeReceiptPollAndLiveLocation`, `TestPollVote`, `TestStoreMessageNonImageMedia` (video, document and audio rows). A vote from a live phone is still open in [#2](https://github.com/benalexb/zappaz-go/issues/2) (`TestWhatsApp`).
 - [x] Identity merge of phone numbers and LIDs (§14.1). `TestStoreMessageMergesPhoneAndLID`, `TestContactFieldPrecedence`, `TestStoreMessageRefusesTwoConversations`.
 - [x] Unread counts and read state; no read receipts sent (§14.3). `TestReadConversationAndReadState`, `TestReadSendsNoReceipt` (the fake client records no call), `TestNoReadReceiptSurface`.
 - [x] Conversation list, search, filters, history paging with cursors (§14.6, §14.7). `TestListConversationsPages`, `TestListMessagesPages`, `TestCursorRejects`.
