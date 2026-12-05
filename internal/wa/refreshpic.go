@@ -20,8 +20,6 @@ type profilePictureLookup interface {
 	GetProfilePictureInfo(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
 }
 
-var _ profilePictureLookup = (*meowClient)(nil)
-
 // RefreshProfilePicture stores this account's full-size CDN picture URL.
 // No runtime is "Session not found" and is not logged here.
 // A closed, unidentified, deleted, or logging-out runtime returns nil without a write.

@@ -19,6 +19,11 @@ type engineSink struct {
 
 var _ wa.MessageSink = engineSink{}
 
+// wa.rawPersister is unexported. Without PersistRaw, a media retry path is not written back.
+var _ interface {
+	PersistRaw(context.Context, string, normalize.Key, []byte) error
+} = engineSink{}
+
 func (s engineSink) ClearSessionMessages(ctx context.Context, sessionID string) error {
 	if s.clear == nil {
 		return nil

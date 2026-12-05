@@ -111,8 +111,6 @@ type sessionActions interface {
 	SetDefaultDisappearingTimer(ctx context.Context, timer time.Duration) error
 }
 
-var _ sessionActions = (*meowClient)(nil)
-
 func (m *meowClient) SendAppState(ctx context.Context, patch appstate.PatchInfo) error {
 	return m.cli.SendAppState(ctx, patch)
 }

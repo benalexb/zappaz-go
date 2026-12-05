@@ -15,6 +15,7 @@ import (
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -93,6 +94,25 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 }
 
 type meowClient struct{ cli *whatsmeow.Client }
+
+// Optional capabilities are detected with a type assertion on Client.
+// *meowClient must implement each one or the build fails. A test fake can omit them.
+var (
+	_ Client               = (*meowClient)(nil)
+	_ pollDecryptor        = (*meowClient)(nil)
+	_ lidPhone             = (*meowClient)(nil)
+	_ messageSender        = (*meowClient)(nil)
+	_ editBuilder          = (*meowClient)(nil)
+	_ pnToLID              = (*meowClient)(nil)
+	_ MediaUploader        = (*meowClient)(nil)
+	_ mediaDownloader      = (*meowClient)(nil)
+	_ sessionActions       = (*meowClient)(nil)
+	_ groupAPI             = (*meowClient)(nil)
+	_ profilePictureLookup = (*meowClient)(nil)
+	_ interface {
+		ProfilePicture(context.Context, string) (*string, error)
+	} = (*meowClient)(nil)
+)
 
 func (m *meowClient) Connect() error                   { return m.cli.Connect() }
 func (m *meowClient) Disconnect()                      { m.cli.Disconnect() }
@@ -228,6 +248,11 @@ func (m *meowClient) SendMediaRetryReceipt(ctx context.Context, message *types.M
 
 func (m *meowClient) SendMessage(ctx context.Context, to types.JID, message *waE2E.Message) (whatsmeow.SendResponse, error) {
 	return m.cli.SendMessage(ctx, to, message)
+}
+
+// DecryptPollVote decrypts a live pollUpdateMessage with the poll's stored message secret (§12.9 step 3).
+func (m *meowClient) DecryptPollVote(ctx context.Context, evt *events.Message) (*waE2E.PollVoteMessage, error) {
+	return m.cli.DecryptPollVote(ctx, evt)
 }
 
 func (m *meowClient) SendChatPresence(ctx context.Context, to types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error {

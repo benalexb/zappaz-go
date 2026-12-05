@@ -10,5 +10,6 @@ Rules for working in zappaz-go. Translated from zappaz-lite `AGENTS.md` (§2.3 o
 6. Do not add a dependency when the standard library, or one already in §5 of the plan, does the job.
 7. Comments explain *why*, not *what*.
 8. Keep user-facing strings in pt-BR, verbatim from the TypeScript reference.
+9. A new optional capability detected with a type assertion on `Client` gets a compile-time assertion against `*meowClient` in the same commit. Do the same for a type assertion on the sink or the store, in the package that owns the production type. Fakes in tests can hide a missing method, but the build cannot.
 
 `docs/IMPLEMENTATION_PLAN.md` is the source of truth for structure. When it and the TypeScript code disagree on behaviour, the TypeScript code wins unless §29 lists the difference. Record anything still unspecified in `docs/DECISIONS.md`.

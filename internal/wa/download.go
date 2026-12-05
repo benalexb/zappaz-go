@@ -53,8 +53,6 @@ type rawPersister interface {
 	PersistRaw(ctx context.Context, sessionID string, key normalize.Key, raw []byte) error
 }
 
-var _ mediaDownloader = (*meowClient)(nil)
-
 // Download fetches one media payload into a temp file.
 // maxBytes is the caller's cap: a declared FileLength and every write are checked against it.
 func (e *Engine) Download(ctx context.Context, sessionID string, env *normalize.Envelope, maxBytes int64) (*DownloadResult, error) {
