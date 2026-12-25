@@ -1,8 +1,10 @@
 import { Download, FileText, Loader2 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { useChatMedia } from '@/hooks/use-chat-media'
-import { documentSize, documentType } from '@/lib/chat/media-library'
+import { useFormat } from '@/hooks/use-format'
+import { documentType } from '@/lib/chat/media-library'
 import type { MediaDTO } from '@/lib/chat/schemas'
 import { cn } from '@/lib/utils'
 
@@ -15,13 +17,15 @@ export default function MessageDocument({
   onOpen?: (blob: Blob | null) => void
   metadata?: ReactNode
 }) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const [requested, setRequested] = useState(false)
   const [previewFailed, setPreviewFailed] = useState(false)
   const downloadPending = useRef(false)
   const { elementRef, url, blob, state, retry } = useChatMedia(media, requested)
-  const name = media.fileName ?? 'Documento'
-  const type = documentType(media)
-  const size = documentSize(media.size)
+  const name = media.fileName ?? t('document')
+  const type = documentType(media) ?? t('document')
+  const size = media.size === null ? null : format.fileSize(media.size)
   const preview =
     !previewFailed && media.thumbnail
       ? `data:${media.thumbnail.mimeType};base64,${media.thumbnail.base64}`
@@ -47,14 +51,14 @@ export default function MessageDocument({
       {preview && (
         <button
           type="button"
-          aria-label={`Abrir ${name}`}
+          aria-label={t('file.openNamed', { name })}
           disabled={!onOpen}
           onClick={() => onOpen?.(blob)}
           className="block w-full cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
         >
           <img
             src={preview}
-            alt={`Prévia de ${name}`}
+            alt={t('file.previewOf', { name })}
             onError={() => setPreviewFailed(true)}
             className="block h-28 w-full object-cover object-top"
           />
@@ -87,11 +91,11 @@ export default function MessageDocument({
           type="button"
           variant="ghost"
           className="min-w-0 flex-1 rounded-none"
-          aria-label={`Abrir ${name}`}
+          aria-label={t('file.openNamed', { name })}
           disabled={!onOpen}
           onClick={() => onOpen?.(blob)}
         >
-          Abrir
+          {t('file.open')}
         </Button>
         {url ? (
           <Button
@@ -99,9 +103,9 @@ export default function MessageDocument({
             className="min-w-0 flex-1 rounded-none border-l border-foreground/10"
             asChild
           >
-            <a href={url} download={name} aria-label={`Baixar ${name}`}>
+            <a href={url} download={name} aria-label={t('file.downloadNamed', { name })}>
               <Download aria-hidden="true" className="size-4" />
-              Baixar
+              {t('file.download')}
             </a>
           </Button>
         ) : (
@@ -109,7 +113,7 @@ export default function MessageDocument({
             type="button"
             variant="ghost"
             className="min-w-0 flex-1 rounded-none border-l border-foreground/10"
-            aria-label={`Baixar ${name}`}
+            aria-label={t('file.downloadNamed', { name })}
             disabled={state === 'loading'}
             onClick={() => {
               downloadPending.current = true
@@ -122,13 +126,13 @@ export default function MessageDocument({
             ) : (
               <Download aria-hidden="true" className="size-4" />
             )}
-            {state === 'loading' ? 'Baixando…' : 'Baixar'}
+            {state === 'loading' ? t('file.downloading') : t('file.download')}
           </Button>
         )}
       </div>
       {state === 'error' && (
         <p role="alert" className="px-3 pb-3 text-xs text-destructive">
-          Não foi possível baixar o arquivo. Tente novamente em Baixar.
+          {t('file.downloadFailed')}
         </p>
       )}
     </div>

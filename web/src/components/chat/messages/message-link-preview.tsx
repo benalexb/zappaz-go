@@ -1,5 +1,6 @@
 import { Link2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import { linkPreviewSchema } from '@/lib/chat/schemas'
 
@@ -8,6 +9,7 @@ export default function MessageLinkPreview({
 }: {
   preview: z.infer<typeof linkPreviewSchema>
 }) {
+  const { t } = useTranslation('chat')
   const [imageFailed, setImageFailed] = useState(false)
   const parsed = linkPreviewSchema.safeParse(preview)
   if (!parsed.success) return null
@@ -20,7 +22,7 @@ export default function MessageLinkPreview({
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`Abrir link: ${title || domain}`}
+      aria-label={t('message.openLink', { title: title || domain })}
       className="group/link-preview block w-full min-w-0 overflow-hidden rounded-lg bg-black/5 text-foreground transition-colors hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:bg-black/15 dark:hover:bg-black/25"
       data-slot="message-link-preview"
     >

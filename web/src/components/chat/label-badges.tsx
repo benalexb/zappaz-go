@@ -1,4 +1,5 @@
 import { useAtomValue } from 'jotai'
+import { useTranslation } from 'react-i18next'
 import { chatLabelsAtom } from '@/atoms/chat-labels'
 import { cn } from '@/lib/utils'
 
@@ -9,6 +10,7 @@ export default function LabelBadges({
   labelIds: string[]
   singleLine?: boolean
 }) {
+  const { t } = useTranslation('chat')
   const { data: labels } = useAtomValue(chatLabelsAtom)
   const selected = labels?.filter((label) => labelIds.includes(label.id)) ?? []
   if (!selected.length) return null
@@ -40,8 +42,8 @@ export default function LabelBadges({
       ))}
       {remaining > 0 && (
         <span className="shrink-0 text-xs font-medium text-muted-foreground">
-          <span aria-hidden="true">+{remaining}</span>
-          <span className="sr-only">Mais {remaining} etiquetas</span>
+          <span aria-hidden="true">{`+${remaining}`}</span>
+          <span className="sr-only">{t('labels.more', { count: remaining })}</span>
         </span>
       )}
     </span>

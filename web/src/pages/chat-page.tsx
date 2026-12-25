@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import {
   apiChatConversationsAtom,
@@ -18,9 +19,11 @@ import ChatStatusToasts from '@/components/chat/chat-status-toasts'
 import ConversationList from '@/components/chat/conversation-list'
 import ConversationPanel from '@/components/chat/conversation-panel'
 import EditMessageDialog from '@/components/chat/messages/edit-message-dialog'
+import { t as translate } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 
 export default function ChatPage() {
+  const { t } = useTranslation('chat')
   const conversations = useAtomValue(apiChatConversationsAtom)
   const visibleConversations = useAtomValue(visibleChatConversationsAtom)
   const [selectedId, setSelectedId] = useAtom(selectedChatIdAtom)
@@ -33,14 +36,14 @@ export default function ChatPage() {
   const sessionState = useAtomValue(chatSessionStateAtom)
   const conversationPages = useAtomValue(chatConversationPagesAtom)
   const messagePages = useAtomValue(chatMessagePagesAtom)
-  const [announcement, setAnnouncement] = useState('')
+  const [announcement, setAnnouncement] = useState<'sent' | 'sentUnconfirmed' | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedId)
   const onRead = useCallback(
     (messageId: string) => {
       if (!selectedId) return
       void markApiRead({ conversationId: selectedId, messageId }).catch((error) =>
-        toast.error(errorText(error, 'Não foi possível marcar leitura')),
+        toast.error(errorText(error, translate('chat:read.markFailed'))),
       )
     },
     [selectedId, markApiRead],
@@ -48,7 +51,7 @@ export default function ChatPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <h1 className="sr-only">Chat</h1>
+      <h1 className="sr-only">{t('title')}</h1>
       <ChatStatusToasts />
       <ChatSearchSync />
       <EditMessageDialog conversation={selectedConversation} />
@@ -64,7 +67,7 @@ export default function ChatPage() {
           }}
           onSelect={(id) => {
             setSelectedId(id)
-            setAnnouncement('')
+            setAnnouncement(null)
           }}
         />
         <ConversationPanel
@@ -85,17 +88,13 @@ export default function ChatPage() {
           onSend={async (text, file, voice) => {
             if (!selectedId) return false
             const sent = await sendApiMessage({ conversationId: selectedId, text, file, voice })
-            setAnnouncement(
-              sent
-                ? 'Mensagem aceita para envio'
-                : 'Envio não confirmado. Confira o histórico antes de reenviar.',
-            )
+            setAnnouncement(sent ? 'sent' : 'sentUnconfirmed')
             return sent
           }}
         />
       </div>
       <p role="status" className="sr-only top-0 left-0">
-        {announcement}
+        {announcement && t(announcement)}
       </p>
     </div>
   )

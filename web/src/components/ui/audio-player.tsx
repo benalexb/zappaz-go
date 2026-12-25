@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { mergeProps } from '@base-ui/react/merge-props'
 import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import { useRender } from '@base-ui/react/use-render'
@@ -257,12 +258,13 @@ export interface AudioPlayerPlayProps extends Omit<useRender.ComponentProps<'but
 
 export const AudioPlayerPlay = ({ children, className, ...props }: AudioPlayerPlayProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerPlay')
+  const { t } = useTranslation('ui')
   const loading = player.status === 'loading'
   const content =
     typeof children === 'function' ? children({ loading, playing: player.playing }) : children
   return usePlayerButton(
     'audio-player-play',
-    player.playing ? 'Pause' : 'Play',
+    player.playing ? t('player.pause') : t('player.play'),
     () => {
       player.toggle()
     },
@@ -280,14 +282,16 @@ export const AudioPlayerPlay = ({ children, className, ...props }: AudioPlayerPl
 
 export const AudioPlayerPrevious = (props: PlayerButtonProps) => {
   const { onPrevious } = useAudioPlayerPart('AudioPlayerPrevious')
-  return usePlayerButton('audio-player-previous', 'Previous', () => onPrevious?.(), props, {
+  const { t } = useTranslation('ui')
+  return usePlayerButton('audio-player-previous', t('player.previous'), () => onPrevious?.(), props, {
     disabled: !onPrevious,
   })
 }
 
 export const AudioPlayerNext = (props: PlayerButtonProps) => {
   const { onNext } = useAudioPlayerPart('AudioPlayerNext')
-  return usePlayerButton('audio-player-next', 'Next', () => onNext?.(), props, {
+  const { t } = useTranslation('ui')
+  return usePlayerButton('audio-player-next', t('player.next'), () => onNext?.(), props, {
     disabled: !onNext,
   })
 }
@@ -299,9 +303,10 @@ export interface AudioPlayerSkipProps extends PlayerButtonProps {
 
 export const AudioPlayerSkipBack = ({ seconds = 10, ...props }: AudioPlayerSkipProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerSkipBack')
+  const { t } = useTranslation('ui')
   return usePlayerButton(
     'audio-player-skip-back',
-    `Back ${seconds} seconds`,
+    t('player.back', { count: seconds }),
     () => player.seek(player.currentTime - seconds),
     props,
   )
@@ -309,9 +314,10 @@ export const AudioPlayerSkipBack = ({ seconds = 10, ...props }: AudioPlayerSkipP
 
 export const AudioPlayerSkipForward = ({ seconds = 10, ...props }: AudioPlayerSkipProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerSkipForward')
+  const { t } = useTranslation('ui')
   return usePlayerButton(
     'audio-player-skip-forward',
-    `Forward ${seconds} seconds`,
+    t('player.forward', { count: seconds }),
     () => player.seek(player.currentTime + seconds),
     props,
   )
@@ -335,6 +341,7 @@ export const AudioPlayerSeek = ({
   ...props
 }: AudioPlayerSeekProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerSeek')
+  const { t } = useTranslation('ui')
   const [time, setTime] = useState(player.currentTime)
   const [dragValue, setDragValue] = useState<number | null>(null)
   const duration = player.duration || 0
@@ -381,10 +388,10 @@ export const AudioPlayerSeek = ({
             data-slot="audio-player-seek-range"
           />
           <SliderPrimitive.Thumb
-            aria-label="Seek"
+            aria-label={t('player.seek')}
             className="bg-background ring-foreground/15 hover:ring-ring/30 focus-visible:ring-ring/40 block size-3 shrink-0 rounded-full shadow-sm ring-1 outline-hidden transition-[box-shadow] hover:ring-4 focus-visible:ring-4"
             data-slot="audio-player-seek-thumb"
-            getAriaValueText={() => `${formatTime(value)} of ${formatTime(duration)}`}
+            getAriaValueText={() => t('player.position', { time: formatTime(value), duration: formatTime(duration) })}
             onKeyDown={(event) => {
               const amount = event.shiftKey ? largeStep : step
               if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -482,11 +489,12 @@ export const AudioPlayerRate = ({
   ...props
 }: AudioPlayerRateProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerRate')
+  const { t } = useTranslation('ui')
   const index = rates.indexOf(player.playbackRate)
   const next = rates[(index + 1) % rates.length] ?? 1
   return usePlayerButton(
     'audio-player-rate',
-    `Playback speed ${player.playbackRate}×`,
+    t('player.speed', { speed: player.playbackRate }),
     () => player.setPlaybackRate(next),
     {
       children: children ?? (
@@ -509,9 +517,10 @@ export const AudioPlayerRate = ({
 
 export const AudioPlayerLoop = (props: PlayerButtonProps) => {
   const { player } = useAudioPlayerPart('AudioPlayerLoop')
+  const { t } = useTranslation('ui')
   return usePlayerButton(
     'audio-player-loop',
-    player.loop ? 'Loop on' : 'Loop off',
+    player.loop ? t('player.loopOn') : t('player.loopOff'),
     () => player.setLoop(!player.loop),
     {
       'aria-pressed': player.loop,

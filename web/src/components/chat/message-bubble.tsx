@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { OpenChatMedia } from '@/lib/chat/media-library'
 import type { ReplyDTO } from '@/lib/chat/schemas'
 import type { ChatMessage } from '@/lib/chat/types'
@@ -29,6 +30,8 @@ export default function MessageBubble({
   onNavigateReply?: (reply: ReplyDTO) => void
   onOpenMedia?: OpenChatMedia
 }) {
+  const { t } = useTranslation('chat')
+  const { t: tMessage } = useTranslation('message')
   if (message.type === 'album') return null
 
   const sticker = message.type === 'sticker' && !message.deletedAt
@@ -65,7 +68,7 @@ export default function MessageBubble({
       highlighted={highlighted}
     >
       {message.deletedAt ? (
-        <p className="text-sm italic text-muted-foreground">Mensagem removida</p>
+        <p className="text-sm italic text-muted-foreground">{tMessage('deleted')}</p>
       ) : (
         <>
           <MessageReply
@@ -85,7 +88,7 @@ export default function MessageBubble({
             }
             audioSender={
               audioSender ?? {
-                name: message.fromMe ? 'Você' : (message.sender.name ?? 'Contato'),
+                name: message.fromMe ? t('you') : (message.sender.name ?? t('contactFallback')),
                 avatarUrl: null,
               }
             }

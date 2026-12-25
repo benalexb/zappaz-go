@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import AIVoice from '@/components/kokonutui/ai-voice'
-import { errorText } from '@/lib/error-text'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useFormat } from '@/hooks/use-format'
 import { useVoiceRecorder } from './use-voice-recorder'
 
 export default function VoiceRecorder({
@@ -12,10 +14,23 @@ export default function VoiceRecorder({
   onSend: (file: File) => boolean | Promise<boolean>
   onClose: () => void
 }) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
+  const errorText = useErrorText()
   const recorder = useVoiceRecorder(Boolean(disabled))
   const [sending, setSending] = useState(false)
   const [uncertain, setUncertain] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{
+    key: 'preview' | 'playback' | 'unconfirmed' | 'send'
+    cause?: unknown
+  } | null>(null)
+  const recorderErrorText =
+    recorder.error === 'limit'
+      ? t('sizeLimitUnavailable')
+      : recorder.error &&
+        t(`voice.errors.${recorder.error}`, {
+          max: format.number((recorder.maxBytes ?? 0) / 1024 / 1024),
+        })
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
   const audioRef = useRef<HTMLAudioElement>(null)
@@ -51,7 +66,7 @@ export default function VoiceRecorder({
     try {
       await audio.play()
     } catch {
-      setError('Não foi possível ouvir a prévia. Tente novamente ou retome a gravação.')
+      setError({ key: 'preview' })
     }
   }
   async function send() {
@@ -67,19 +82,12 @@ export default function VoiceRecorder({
         if (mounted.current) onClose()
       } else if (mounted.current) {
         setUncertain(true)
-        setError(
-          'Envio não confirmado. Confira o histórico antes de gravar e enviar novamente para evitar duplicação.',
-        )
+        setError({ key: 'unconfirmed' })
       }
     } catch (cause) {
       if (mounted.current) {
         setUncertain(true)
-        setError(
-          errorText(
-            cause,
-            'Não foi possível confirmar o envio. Confira o histórico antes de reenviar.',
-          ),
-        )
+        setError({ key: 'send', cause })
       }
     } finally {
       sendLock.current = false
@@ -101,7 +109,7 @@ export default function VoiceRecorder({
         onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
         onError={() => {
           setPlaying(false)
-          setError('Não foi possível reproduzir a prévia. A gravação foi preservada.')
+          setError({ key: 'playback' })
         }}
       />
       <AIVoice
@@ -133,9 +141,9 @@ export default function VoiceRecorder({
           void send()
         }}
       />
-      {(error || recorder.error) && (
+      {(error || recorderErrorText) && (
         <p role="alert" className="px-3 pb-2 text-xs text-destructive">
-          {error || recorder.error}
+          {error ? errorText(error.cause, t(`voice.errors.${error.key}`)) : recorderErrorText}
         </p>
       )}
     </>

@@ -65,7 +65,7 @@ await check('recording above the configured 1 MiB is rejected and releases the m
   const before = stopped
   await act(async () => { await recorder.start() })
   await act(async () => recorder.pause())
-  assert(recorder.error?.includes('1 MiB') && stopped === before + 1, 'configured recording limit or cleanup failed')
+  assert(recorder.error === 'tooLarge' && recorder.maxBytes === 1024 * 1024 && stopped === before + 1, 'configured recording limit or cleanup failed')
   let result: File | null = null
   await act(async () => { result = await recorder.finish(); recorder.discard() })
   assert(result === null, 'oversized recording was returned')
@@ -74,10 +74,10 @@ await check('recording above the configured 1 MiB is rejected and releases the m
 await check('permission denial and unsupported browser', async () => {
   permission = async () => { throw new DOMException('denied', 'NotAllowedError') }
   await act(async () => { await recorder.start() })
-  assert(recorder.status === 'idle' && recorder.error?.includes('Permita'), 'permission error missing')
+  assert(recorder.status === 'idle' && recorder.error === 'permission', 'permission error missing')
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
   await act(async () => { await recorder.start() })
-  assert(recorder.error?.includes('navegador'), 'unsupported error missing')
+  assert(recorder.error === 'unsupported', 'unsupported error missing')
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => permission() } })
 })
 await check('cancel pending permission stops late stream', async () => {
@@ -177,6 +177,14 @@ await check('unconfirmed voice keeps preview and blocks another send', async () 
   await click('Cancelar gravação')
   assert(textarea().value === 'rascunho', 'uncertain discard lost draft')
 })
+await check('a recording over the limit shows the limit', async () => {
+  chunk = new Uint8Array(1024 * 1024 + 1)
+  await click('Gravar áudio')
+  await click('Pausar gravação')
+  assert(document.querySelector('[role="alert"]')?.textContent === 'A gravação excedeu 1 MiB. Grave um áudio menor.', 'limit missing from the error')
+  chunk = 'chunk'
+  await click('Cancelar gravação')
+})
 await act(async () => root.unmount())
 await check('unavailable limit blocks recording before microphone access', async () => {
   const unavailableStore = createStore()
@@ -186,7 +194,7 @@ await check('unavailable limit blocks recording before microphone access', async
   root = createRoot(document.body)
   await act(async () => root.render(<Provider store={unavailableStore}><Harness /></Provider>))
   await act(async () => { await recorder.start() })
-  assert(accesses === 0 && recorder.status === 'idle' && !!recorder.error, 'recording allowed without limits')
+  assert(accesses === 0 && recorder.status === 'idle' && recorder.error === 'limit', 'recording allowed without limits')
   await act(async () => root.unmount())
 })
 document.body.textContent = JSON.stringify(results)

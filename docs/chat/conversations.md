@@ -24,11 +24,11 @@ Base: `/api/v1/session/:sessionId`.
 
 The search covers name, phone number and JID, not message content. The search delay is described in [contacts](contacts.md#pagination). The interface has an unread filter and a [filter by one label](labels.md#filter-and-display).
 
-The all, unread and labels buttons (**Todas**, **Não lidas**, **Etiquetas**) use the buttons' default corner radius, which comes from the selected theme, with no fixed pill shape.
+The **All**, **Unread** and **Labels** buttons use the buttons' default corner radius, which comes from the selected theme, with no fixed pill shape.
 
 The conversations panel has a 72 px header, with its bottom divider aligned to the headers of the conversation and the contact details. The session switcher inside it follows shadcn's TeamSwitcher pattern: avatar, name and status on two lines, with no external label. The menu lists only enabled sessions, marks the selected one, and opens to the right on desktop or below on mobile. Changing the session still clears the selection, filters and panels; choosing the active session changes nothing. The `/use` page keeps its own selector.
 
-On mobile, opening a conversation hides the global bar with the menu and user, and gives its height to the chat. The conversation header keeps a back button (**Voltar para conversas**) that restores the list and the global bar. Desktop navigation and other pages do not change. The chat uses the window's dynamic height and respects the device's safe areas; the viewport asks for the content to resize when the keyboard opens, in browsers that support it.
+On mobile, opening a conversation hides the global bar with the menu and user, and gives its height to the chat. The conversation header keeps a **Back to conversations** button that restores the list and the global bar. Desktop navigation and other pages do not change. The chat uses the window's dynamic height and respects the device's safe areas; the viewport asks for the content to resize when the keyboard opens, in browsers that support it.
 
 ```json
 {"status":"success","data":[],"page":{"nextCursor":null,"hasMore":false}}

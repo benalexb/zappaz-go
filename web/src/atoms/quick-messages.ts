@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import type { QuickMessageInput } from '@/lib/chat/quick-messages'
 import { errorText } from '@/lib/error-text'
 import { deleteQuickMessage, getQuickMessages, saveQuickMessage } from '@/services/quick-messages'
@@ -49,11 +50,11 @@ export const manageQuickMessageAtom = atom(
     try {
       await get(quickMessageMutationAtom).mutateAsync({ sessionId, ...input })
       toast.success(
-        input.action === 'delete' ? 'Mensagem rápida excluída.' : 'Mensagem rápida salva.',
+        input.action === 'delete' ? t('chat:quickMessages.deleted') : t('chat:quickMessages.saved'),
       )
       return true
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível atualizar as mensagens rápidas.'))
+      toast.error(errorText(error, t('chat:quickMessages.updateFailed')))
       return false
     }
   },

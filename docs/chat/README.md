@@ -17,7 +17,7 @@ The [integration API](../api.md) documents sessions, messages sent by phone numb
 
 ## Interface and technical layout
 
-The private `/chat` route, reached from the sidebar, uses only real sessions. With no session selected it starts empty; there is no local demo and no simulated sending. On phones, the list and the conversation alternate, with a back button. The screen uses all the available area, with no top bar of its own. The session picker sits above the conversations title (**Conversas**); the `/use` page has its own.
+The private `/chat` route, reached from the sidebar, uses only real sessions. With no session selected it starts empty; there is no local demo and no simulated sending. On phones, the list and the conversation alternate, with a back button. The screen uses all the available area, with no top bar of its own. The session picker sits above the **Conversations** title; the `/use` page has its own.
 
 The side column is 320 px wide at `md` and 360 px at `lg` (`w-90`), and full width on phones. The details panel is also 360 px, next to the conversation from `xl` up, and does not grow at `2xl`.
 

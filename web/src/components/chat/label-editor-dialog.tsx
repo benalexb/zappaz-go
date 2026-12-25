@@ -21,7 +21,7 @@ import type { ChatConversation } from '@/lib/chat/types'
 
 function EditorForm({ conversation }: { conversation: ChatConversation }) {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
   const labels = useAtomValue(chatLabelsAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
   const mutate = useSetAtom(manageChatLabelAtom)
@@ -56,15 +56,15 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
             <Plus aria-hidden="true" className="size-5" />
           </span>
-          Criar etiqueta
+          {t('labels.create')}
         </Button>
         {labels.isPending ? (
           <p role="status" className="p-4 text-sm text-muted-foreground">
-            Carregando etiquetas…
+            {t('labels.loading')}
           </p>
         ) : labels.error ? (
           <div role="alert" className="p-3 text-sm">
-            <p>{errorText(labels.error, t('loadFailed'))}</p>
+            <p>{errorText(labels.error, t('errors:loadFailed'))}</p>
             <Button
               type="button"
               variant="outline"
@@ -72,16 +72,14 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
                 void labels.refetch()
               }}
             >
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : !labels.data?.length ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            Crie sua primeira etiqueta para organizar esta conversa.
-          </p>
+          <p className="p-4 text-sm text-muted-foreground">{t('labels.firstForConversation')}</p>
         ) : (
           <fieldset disabled={pending} className="space-y-1">
-            <legend className="sr-only">Etiquetas disponíveis</legend>
+            <legend className="sr-only">{t('labels.available')}</legend>
             {labels.data.map((label) => (
               <label
                 key={label.id}
@@ -105,15 +103,15 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
       </div>
       {form.formState.errors.labelIds && (
         <p role="alert" className="text-sm text-destructive">
-          Selecione até 100 etiquetas.
+          {t('labels.limit')}
         </p>
       )}
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={pending} onClick={() => setTarget(null)}>
-          Cancelar
+          {t('common:cancel')}
         </Button>
         <Button type="submit" disabled={pending || !changed || !labels.isSuccess}>
-          {pending ? 'Salvando…' : 'Confirmar'}
+          {pending ? t('saving') : t('labels.confirm')}
         </Button>
       </DialogFooter>
     </form>
@@ -121,6 +119,7 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
 }
 
 export default function LabelEditorDialog() {
+  const { t } = useTranslation(['chat', 'common'])
   const [target, setTarget] = useAtom(chatLabelTargetAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
   const conversation = useAtomValue(apiChatConversationsAtom).find((item) => item.id === target)
@@ -133,9 +132,9 @@ export default function LabelEditorDialog() {
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Escolher etiquetas</DialogTitle>
+          <DialogTitle>{t('labels.choose')}</DialogTitle>
           <DialogDescription>
-            {conversation?.displayName ?? 'Conversa selecionada'}
+            {conversation?.displayName ?? t('labels.conversationFallback')}
           </DialogDescription>
         </DialogHeader>
         {conversation ? (
@@ -145,7 +144,7 @@ export default function LabelEditorDialog() {
           />
         ) : (
           <p role="alert" className="text-sm text-muted-foreground">
-            Esta conversa não está mais disponível.
+            {t('labels.conversationGone')}
           </p>
         )}
       </DialogContent>

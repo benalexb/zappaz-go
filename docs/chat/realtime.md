@@ -44,6 +44,6 @@ A failed media download logs one `debug` line with the session and message. `MED
 
 ## Acknowledging sync failures
 
-After an import failure, `chat.session.state.data.syncProgress.errorId` identifies the current error. Closing the notice, or choosing to reload the history (**Recarregar histórico**), sends `chat.sync.acknowledge` with `{ sessionId, errorId }`, and the response is `{ ok: boolean }`. The socket must be subscribed and authorized in the session.
+After an import failure, `chat.session.state.data.syncProgress.errorId` identifies the current error. Closing the notice, or choosing **Reload history**, sends `chat.sync.acknowledge` with `{ sessionId, errorId }`, and the response is `{ ok: boolean }`. The socket must be subscribed and authorized in the session.
 
 The acknowledgement clears only the matching failure in the server's memory and publishes the updated state to clients, without deleting data or restarting the import. A later failure gets another ID, and old acknowledgements do not remove it. If there is pending work, the sync continues. Reloading the history also refetches the conversation and message queries that are active in the interface.

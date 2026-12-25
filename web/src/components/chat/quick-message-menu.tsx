@@ -26,7 +26,7 @@ export default function QuickMessageMenu({
   onActiveItemChange: (listId: string, optionId: string | undefined) => void
 }) {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const item = root.current?.querySelector(`[data-value="${CSS.escape(selected)}"]`)
@@ -39,9 +39,9 @@ export default function QuickMessageMenu({
       <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5 text-xs text-muted-foreground">
         <span className="flex items-center gap-2 font-medium">
           <Zap aria-hidden="true" className="size-3.5" />
-          Mensagens rápidas
+          {t('quickMessages.title')}
         </span>
-        <span>↑ ↓ selecionar · Enter inserir · Esc fechar</span>
+        <span>{t('quickMessages.keys')}</span>
       </div>
       <Command
         ref={root}
@@ -50,26 +50,29 @@ export default function QuickMessageMenu({
         onValueChange={onHighlight}
         className="rounded-none"
       >
-        <CommandList aria-label="Mensagens rápidas" className="max-h-[min(40dvh,20rem)] p-1.5">
+        <CommandList
+          aria-label={t('quickMessages.title')}
+          className="max-h-[min(40dvh,20rem)] p-1.5"
+        >
           {loading ? (
             <p role="status" className="p-4 text-sm text-muted-foreground">
-              Carregando mensagens rápidas…
+              {t('quickMessages.loading')}
             </p>
           ) : error ? (
             <div role="alert" className="space-y-2 p-4 text-sm">
-              <p className="text-destructive">{errorText(error, t('loadFailed'))}</p>
+              <p className="text-destructive">{errorText(error, t('errors:loadFailed'))}</p>
               <Button
                 type="button"
                 variant="outline"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={onRetry}
               >
-                Tentar novamente
+                {t('common:retry')}
               </Button>
             </div>
           ) : (
             <>
-              <CommandEmpty>Nenhuma mensagem rápida encontrada.</CommandEmpty>
+              <CommandEmpty>{t('quickMessages.notFound')}</CommandEmpty>
               {items.map((item) => (
                 <CommandItem
                   key={item.id}
@@ -83,7 +86,7 @@ export default function QuickMessageMenu({
                   </span>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2">
-                      <span className="font-medium text-primary">/{item.command}</span>
+                      <span className="font-medium text-primary">{`/${item.command}`}</span>
                       <span className="truncate font-medium">{item.name}</span>
                     </div>
                     <p className="line-clamp-2 text-xs text-muted-foreground">{item.message}</p>

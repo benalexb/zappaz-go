@@ -1,4 +1,4 @@
-import { type ChatMessage, formatMessageDay } from './types'
+import { type ChatMessage, messageDay } from './types'
 
 function isGroupableImage(message: ChatMessage): boolean {
   return (
@@ -18,7 +18,7 @@ function canGroup(previous: ChatMessage, next: ChatMessage): boolean {
     previous.conversationId === next.conversationId &&
     previous.fromMe === next.fromMe &&
     previous.sender.jid === next.sender.jid &&
-    formatMessageDay(previous.orderAt) === formatMessageDay(next.orderAt)
+    messageDay(previous) === messageDay(next)
   )
 }
 

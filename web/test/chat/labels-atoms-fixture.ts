@@ -144,7 +144,7 @@ assert.equal(
 )
 assert.deepEqual(store.get(ui.chatConversationSelectionAtom)?.ids, [ids[1]])
 assert.deepEqual(conversations[1].labelIds, [secondLabel])
-assert.ok(notices.some((message) => message.includes('não foram atualizadas')))
+assert.ok(notices.some((message) => message.startsWith('1 conversa não foi atualizada.')))
 failId = null
 
 assert.equal(

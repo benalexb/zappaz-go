@@ -1,5 +1,6 @@
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { chatKeys } from '@/lib/chat/merge'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import { deleteChatMessage, editChatMessage } from '@/services/chat'
@@ -22,9 +23,7 @@ export const editChatMessageMutationAtom = atomWithMutation((get) => ({
     void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(message.sessionId) })
   },
   onError: () => {
-    toast.error(
-      'Não foi possível editar a mensagem. Confira o histórico antes de tentar novamente.',
-    )
+    toast.error(t('chat:edit.failed'))
   },
 }))
 
@@ -44,6 +43,6 @@ export const deleteChatMessageMutationAtom = atomWithMutation((get) => ({
     void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(message.sessionId) })
   },
   onError: () => {
-    toast.error('Não foi possível apagar a mensagem para todos.')
+    toast.error(t('chat:message.deleteFailed'))
   },
 }))

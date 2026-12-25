@@ -1,5 +1,6 @@
 import { FileText, Headphones, Video } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Carousel, type CarouselApi, CarouselContent, CarouselItem } from '@/components/ui/carousel'
 import { type ChatMediaMessage, mediaThumbnail } from '@/lib/chat/media-library'
 import { cn } from '@/lib/utils'
@@ -14,6 +15,7 @@ export default function MediaGalleryThumbnails({
   selectedId: string
   onSelect: (id: string) => void
 }) {
+  const { t } = useTranslation('chat')
   const [api, setApi] = useState<CarouselApi>()
   const opts = useMemo(
     () => ({ align: 'center' as const, containScroll: 'keepSnaps' as const, dragFree: true }),
@@ -35,7 +37,7 @@ export default function MediaGalleryThumbnails({
     <Carousel
       opts={opts}
       setApi={setApi}
-      aria-label="Miniaturas da conversa"
+      aria-label={t('gallery.thumbnails')}
       className="min-w-0 flex-1"
     >
       <CarouselContent className="ml-0 gap-2">
@@ -43,7 +45,12 @@ export default function MediaGalleryThumbnails({
           <CarouselItem key={message.id} className="basis-16 pl-0 md:basis-20">
             <button
               type="button"
-              aria-label={`Abrir ${message.type === 'image' ? 'imagem' : message.type === 'video' ? 'vídeo' : message.type === 'audio' ? 'áudio' : 'documento'} ${index + 1}`}
+              aria-label={t(
+                `gallery.open.${message.media.kind === 'sticker' ? 'image' : message.media.kind}`,
+                {
+                  index: index + 1,
+                },
+              )}
               aria-current={message.id === selectedId ? 'true' : undefined}
               onClick={() => onSelect(message.id)}
               className={cn(

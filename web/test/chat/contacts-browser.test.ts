@@ -19,7 +19,7 @@ for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] 
     const match = output.match(/<body\b[^>]*>(.*?)<\/body>/s)
     if (!match?.[1]) throw new Error(`Browser output does not contain test results: ${output}`)
     const results = JSON.parse(match[1]) as { name: string; ok: boolean; error?: string }[]
-    expect(results).toHaveLength(6)
+    expect(results).toHaveLength(7)
     expect(results.filter(result => !result.ok)).toEqual([])
   } finally { await rm(dir, { recursive: true, force: true }) }
 }, 30000)

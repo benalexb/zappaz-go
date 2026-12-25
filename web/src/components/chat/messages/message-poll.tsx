@@ -1,8 +1,10 @@
 import { ChartNoAxesColumnIncreasing, Check } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import MessageText from './message-text'
 
 export default function MessagePoll({ poll }: { poll: MessageDTO['poll'] }) {
+  const { t } = useTranslation('chat')
   if (!poll) return null
   const voters = poll.votes.filter((vote) => vote.selectedOptions.length > 0).length
   const selected = new Set(
@@ -11,30 +13,30 @@ export default function MessagePoll({ poll }: { poll: MessageDTO['poll'] }) {
   return (
     <section
       data-slot="message-poll"
-      aria-label="Enquete"
+      aria-label={t('poll.title')}
       className="w-72 max-w-full space-y-3 text-sm"
     >
       <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
         <ChartNoAxesColumnIncreasing className="size-4" aria-hidden="true" />
-        Enquete
+        {t('poll.title')}
       </div>
       <div className="font-semibold">
         <MessageText text={poll.name} />
       </div>
       <p className="text-xs text-muted-foreground">
         {poll.selectableOptionsCount === 1
-          ? 'Uma opção'
+          ? t('poll.single')
           : poll.selectableOptionsCount > 1
-            ? `Até ${poll.selectableOptionsCount} opções`
-            : 'Múltiplas opções'}
+            ? t('poll.upTo', { max: poll.selectableOptionsCount })
+            : t('poll.multiple')}
       </p>
-      <ul className="space-y-3" aria-label="Resultados recebidos">
+      <ul className="space-y-3" aria-label={t('poll.results')}>
         {poll.options.map((option) => (
           <li key={option.hash} className="space-y-1.5">
             <div className="flex items-start gap-2">
               <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-primary/50">
                 {selected.has(option.hash) && (
-                  <Check className="size-3 text-primary" aria-label="Sua escolha" />
+                  <Check className="size-3 text-primary" aria-label={t('poll.yourChoice')} />
                 )}
               </span>
               <span className="min-w-0 flex-1 break-words">{option.name}</span>
@@ -60,8 +62,7 @@ export default function MessagePoll({ poll }: { poll: MessageDTO['poll'] }) {
         ))}
       </ul>
       <p className="border-t border-foreground/10 pt-2 text-xs text-muted-foreground">
-        {voters} {voters === 1 ? 'participante' : 'participantes'} · Votos recebidos. Para votar,
-        use o WhatsApp.
+        {t('poll.voters', { count: voters })}
       </p>
     </section>
   )

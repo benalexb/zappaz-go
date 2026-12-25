@@ -1,0 +1,74 @@
+import { mockConversations, mockMessage, mockSessionId } from '../chat/mock-data'
+import { appFile, appUser } from '../support/app'
+
+const label = { id: '00000000-0000-4000-8000-000000000901', sessionId: mockSessionId, name: 'VIP', description: '', color: '#14b8a6' }
+const sessions = [{ id: mockSessionId, displayName: 'Loja', status: 'open', jid: '5511900000100@s.whatsapp.net', profilePictureUrl: '', enabled: true, archived: false, userId: appUser.id, config: { signatureEnabled: false, signatureName: '', messageOnCall: '', rejectCalls: false, ignoreGroups: false, markOnlineOnConnect: false, syncFullHistory: false } }]
+
+/** Two days before `now` for the first message of the first conversation, and today for the others. */
+function conversations(now: Date) {
+  const today = now.toISOString()
+  const before = new Date(now.getTime() - 2 * 86_400_000).toISOString()
+  return mockConversations.map((conversation, index) => {
+    const extra = index ? [] : [
+      mockMessage(220, conversation.id, { fromMe: true, status: 'read', text: 'Editado', editedAt: today }),
+      mockMessage(221, conversation.id, { type: 'poll', text: null, poll: { name: 'Quando?', selectableOptionsCount: 1, options: [{ name: 'Segunda', hash: 'a', votes: 1 }, { name: 'Sexta', hash: 'b', votes: 0 }], votes: [{ voterId: 'x', fromMe: false, selectedOptions: ['a'], timestamp: null }] } }),
+      mockMessage(222, conversation.id, { type: 'text', text: 'Pedido', interactive: { title: null, footer: null, buttons: [], payment: { referenceId: 'A1', currency: 'BRL', totalAmount: { value: 123_456, offset: 100 }, items: [{ name: 'Camisa', quantity: 2 }], pixCode: '000201' } } }),
+      mockMessage(223, conversation.id, { type: 'text', text: 'Escolha', interactive: { title: null, footer: null, buttons: [], list: { buttonText: 'Ver', sections: [{ title: null, rows: [{ id: '1', title: 'Um', description: null }] }] } } }),
+      mockMessage(224, conversation.id, { type: 'text', text: 'https://youtu.be/dQw4w9WgXcQ' }),
+    ]
+    const messages = [...conversation.messages, ...extra].map((message, position) => ({ ...message, orderAt: index === 0 && position === 0 ? before : new Date(now.getTime() + position).toISOString() }))
+    return { ...conversation, labelIds: index ? [] : [label.id], contact: conversation.contact && { ...conversation.contact, isSaved: index < 3 }, lastMessage: messages.at(-1) ?? null, lastActivityAt: messages.length ? today : null, messages }
+  })
+}
+
+const list = (data: unknown[]) => ({ status: 'success', data, page: { hasMore: false, nextCursor: null } })
+const one = (data: unknown) => ({ status: 'success', data })
+
+/** The built app with one session and its chats, so a test can use the chat page as a person does. */
+export function serveChat(output: string) {
+  const chats = conversations(new Date())
+  const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
+  function api(path: string, params: URLSearchParams, method: string): unknown {
+    if (path === '/api/auth/get-session') return { session: {}, user: appUser }
+    if (path === '/api/v1/session') return { data: sessions, total: 1 }
+    if (path === '/api/v1/media/limits') return one({ maxFileSizeBytes: 1_048_576, maxFileSizeMb: 1 })
+    const [, section, id, part] = path.replace(`/api/v1/session/${mockSessionId}`, '').split('/')
+    if (section === 'conversation-labels') return one([label])
+    if (section === 'quick-messages') return one([])
+    if (section === 'contacts') return list(chats.flatMap((chat) => chat.contact ?? []))
+    if (section === 'library') {
+      const entries = params.get('kind') === 'media' || params.get('kind') === 'all' ? media : media.filter((item) => item.kind === params.get('kind'))
+      const { id: chatId, sessionId, displayName, avatarUrl } = chats[0]
+      return { ...list(entries.map(({ message }) => ({ message, conversation: { id: chatId, sessionId, displayName, avatarUrl } }))), count: entries.length }
+    }
+    if (section !== 'conversations') return undefined
+    if (!id) return list(chats.map(({ messages: _, ...chat }) => chat))
+    const chat = chats.find((item) => item.id === id)
+    if (!chat) return undefined
+    const { messages, ...conversation } = chat
+    if (part === 'messages' && method === 'GET') return { ...list(messages), boundaries: { first: null, last: null } }
+    if (part === 'media') return { ...list(chat === chats[0] ? media : []), count: chat === chats[0] ? media.length : 0 }
+    return one(conversation)
+  }
+  return Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request, server) {
+      const { pathname, searchParams } = new URL(request.url)
+      if (pathname === '/api/ws') return server.upgrade(request) ? undefined : new Response('websocket only', { status: 400 })
+      if (!pathname.startsWith('/api/')) return new Response(await appFile(output, pathname))
+      const answer = api(pathname, searchParams, request.method)
+      return answer ? Response.json(answer) : new Response('not found', { status: 404 })
+    },
+    websocket: {
+      open(socket) { socket.send(JSON.stringify({ t: 'open', id: 'socket' })) },
+      message(socket, raw) {
+        const frame = JSON.parse(String(raw)) as { t: string; event?: string; ack?: number }
+        if (frame.ack === undefined) return
+        const subscribe = frame.event === 'chat.session.subscribe'
+        socket.send(JSON.stringify({ t: 'ack', ack: frame.ack, data: subscribe ? { ok: true, data: { sessionId: mockSessionId, subscribed: true } } : { ok: true } }))
+        if (subscribe) socket.send(JSON.stringify({ t: 'event', event: 'chat.session.state', data: { version: 1, eventId: crypto.randomUUID(), occurredAt: new Date().toISOString(), sessionId: mockSessionId, data: { sessionId: mockSessionId, connected: true, enabled: true, syncStatus: 'idle' } } }))
+      },
+    },
+  })
+}

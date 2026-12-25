@@ -17,6 +17,7 @@ export default function MessageReply({
   contactName?: string
   onNavigate?: (reply: ReplyDTO) => void
 }) {
+  const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
   const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null)
   if (!reply) return null
@@ -29,8 +30,10 @@ export default function MessageReply({
   const fromMe = quotedMessage?.fromMe ?? reply.fromMe
   const author =
     fromMe === true
-      ? 'Você'
-      : (quotedMessage?.sender.name ?? (fromMe === false ? contactName : null) ?? 'Mensagem citada')
+      ? t('you')
+      : (quotedMessage?.sender.name ??
+        (fromMe === false ? contactName : null) ??
+        t('quote.fallback'))
   const Icon = type === 'video' ? Video : Camera
   const contacts = quotedMessage?.contacts ?? reply.contacts
   const contactNames =
@@ -38,12 +41,12 @@ export default function MessageReply({
       ? contacts
           .map(
             (contact) =>
-              contact.name || contact.parsed?.phones[0]?.number || 'Contato compartilhado',
+              contact.name || contact.parsed?.phones[0]?.number || t('sharedContact.fallback'),
           )
           .join(', ')
       : null
   const text = deleted
-    ? 'Mensagem removida'
+    ? tMessage('deleted')
     : ((quotedMessage && messageText(quotedMessage, tMessage)) ??
       messageText(reply, tMessage) ??
       contactNames ??
@@ -52,7 +55,7 @@ export default function MessageReply({
   return (
     <button
       type="button"
-      aria-label="Ir para mensagem citada"
+      aria-label={t('quote.goTo')}
       disabled={!onNavigate}
       onClick={() => onNavigate?.(reply)}
       className="mb-2 flex w-full min-w-0 overflow-hidden rounded-lg border-l-4 border-primary bg-muted/50 text-left text-xs [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
@@ -65,7 +68,9 @@ export default function MessageReply({
             <MessageFormattedText
               text={
                 visual
-                  ? quotedMessage?.text || reply.text || (type === 'image' ? 'Foto' : 'Vídeo')
+                  ? quotedMessage?.text ||
+                    reply.text ||
+                    (type === 'image' ? t('quote.photo') : t('quote.video'))
                   : text
               }
               links={false}
@@ -76,7 +81,7 @@ export default function MessageReply({
       {thumbnailUrl && thumbnailUrl !== failedThumbnail && (
         <img
           src={thumbnailUrl}
-          alt={type === 'image' ? 'Miniatura da foto citada' : 'Miniatura do vídeo citado'}
+          alt={type === 'image' ? t('quote.photoAlt') : t('quote.videoAlt')}
           className="size-16 shrink-0 self-center object-cover"
           onError={() => setFailedThumbnail(thumbnailUrl)}
         />

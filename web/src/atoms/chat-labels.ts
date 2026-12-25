@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import type { BulkLabelsInput, LabelInput } from '@/lib/chat/labels'
 import { chatKeys } from '@/lib/chat/merge'
 import type { ConversationDTO } from '@/lib/chat/schemas'
@@ -99,14 +100,10 @@ export const manageChatLabelAtom = atom(
           set(chatLabelFilterAtom, null)
       }
       if (input.action !== 'link')
-        toast.success(
-          input.action === 'delete'
-            ? 'Etiqueta excluída. As conversas foram mantidas.'
-            : 'Etiqueta salva no Zappaz',
-        )
+        toast.success(input.action === 'delete' ? t('chat:labels.deleted') : t('chat:labels.saved'))
       return true
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível atualizar as etiquetas'))
+      toast.error(errorText(error, t('chat:labels.updateFailed')))
       return false
     }
   },
@@ -134,7 +131,10 @@ type BulkLabelsMutationInput = BulkLabelsInput & {
   sessionId: string
   conversationIds: string[]
 }
-type BulkLabelsResult = { updated: ConversationDTO[]; failed: { id: string; error: unknown }[] }
+type BulkLabelsResult = {
+  updated: ConversationDTO[]
+  failed: { id: string; error: unknown }[]
+}
 export const chatBulkLabelsMutationAtom = atomWithMutation((get) => ({
   mutationKey: ['chat', 'bulk-labels'],
   retry: false,
@@ -209,16 +209,17 @@ export const applyChatBulkLabelsAtom = atom(
         if (!result.failed.length) set(chatBulkLabelsOpenAtom, false)
       }
       if (result.updated.length)
-        toast.success(
-          `Etiquetas atualizadas em ${result.updated.length} ${result.updated.length === 1 ? 'conversa' : 'conversas'}.`,
-        )
+        toast.success(t('chat:labels.bulk.done', { count: result.updated.length }))
       if (result.failed.length)
         toast.error(
-          `${result.failed.length} conversas não foram atualizadas. ${errorText(result.failed[0].error, 'Não foi possível alterar as etiquetas')}`,
+          t('chat:labels.bulk.failedMany', {
+            count: result.failed.length,
+            reason: errorText(result.failed[0].error, t('chat:labels.bulk.failed')),
+          }),
         )
       return !result.failed.length
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível atualizar as etiquetas'))
+      toast.error(errorText(error, t('chat:labels.updateFailed')))
       return false
     }
   },

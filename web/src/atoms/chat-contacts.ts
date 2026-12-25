@@ -7,6 +7,7 @@ import {
   queryClientAtom,
 } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { chatKeys, mergeEntities } from '@/lib/chat/merge'
 import type { ContactDTO } from '@/lib/chat/schemas'
 import { errorText } from '@/lib/error-text'
@@ -113,21 +114,14 @@ export const sharedSavedContactAtom = atomFamily((phoneNumber: string) =>
   }),
 )
 
+// The list searches and sorts them, because both follow the interface language.
 export const chatSavedContactsAtom = atom((get) => {
   if (get(chatAccessDeniedAtom)) return []
   const sessionId = get(chatSessionIdAtom) ?? ''
   const pages = get(chatContactPagesAtom).data?.pages.flatMap((page) => page.data) ?? []
-  const query = get(chatContactQueryAtom).trim().toLocaleLowerCase('pt-BR')
-  return mergeEntities(pages, get(chatLiveCacheAtom).contacts, sessionId)
-    .filter(
-      (contact) =>
-        contact.isSaved &&
-        (!query ||
-          `${contact.displayName} ${contact.phoneNumber ?? ''} ${contact.jid} ${contact.lid ?? ''}`
-            .toLocaleLowerCase('pt-BR')
-            .includes(query)),
-    )
-    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR') || a.id.localeCompare(b.id))
+  return mergeEntities(pages, get(chatLiveCacheAtom).contacts, sessionId).filter(
+    (contact) => contact.isSaved,
+  )
 })
 
 type ContactMutation = { sessionId: string; email?: string; annotations?: string } & (
@@ -182,11 +176,11 @@ export const submitChatContactAtom = atom(
         get(chatContactFormAtom) === form
       ) {
         set(chatContactFormAtom, null)
-        toast.success(form.saved ? 'Contato atualizado' : 'Contato salvo no Zappaz')
+        toast.success(form.saved ? t('chat:contacts.updated') : t('chat:contacts.saved'))
       }
       return true
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível salvar o contato'))
+      toast.error(errorText(error, t('chat:contacts.saveFailed')))
       return false
     }
   },
@@ -209,9 +203,9 @@ export const removeChatContactAtom = atom(null, async (get, set) => {
       get(chatDeleteContactAtom) === target
     ) {
       set(chatDeleteContactAtom, null)
-      toast.success('Contato removido da agenda. A conversa foi mantida.')
+      toast.success(t('chat:contacts.deleted'))
     }
   } catch (error) {
-    toast.error(errorText(error, 'Não foi possível excluir o contato'))
+    toast.error(errorText(error, t('chat:contacts.deleteFailed')))
   }
 })

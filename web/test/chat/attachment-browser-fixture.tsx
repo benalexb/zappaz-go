@@ -121,6 +121,7 @@ await check('workspace selection, cancel confirmation and discard', async () => 
   await act(async () => element<HTMLButtonElement>('[aria-label="Cancelar envio de arquivos"]').click())
   await act(async () => button('Descartar').click())
   assert(!document.querySelector('[aria-label="Preparar envio de arquivos"]') && document.body.textContent?.includes('Conversation header'), 'discard failed')
+  assert(document.activeElement?.getAttribute('aria-label') === 'Selecionar anexo', 'focus did not return to the attachment button')
 })
 await check('invalid-only attachment selection reports the validation error', async () => {
   const input = element<HTMLInputElement>('input[aria-label="Anexar arquivo"]')
@@ -199,7 +200,7 @@ await check('real image editor applies, cancels, restores original and preserves
   })
   await act(async () => button('Aplicar').click())
   await waitFor(() => !!document.querySelector('[aria-label="Restaurar imagem original"]'), 'edited image applied')
-  assert(document.body.textContent?.includes('photo-editada.png'), 'edited filename missing')
+  assert(document.body.textContent?.includes('photo-edited.png'), 'edited filename missing')
   assert(element<HTMLTextAreaElement>('[aria-label="Legenda do arquivo"]').value === 'foto especial', 'caption lost on apply')
   await act(async () => button('Editar').click())
   await waitFor(() => cancelButtons().length === 1, 'editor reopened')
@@ -209,7 +210,7 @@ await check('real image editor applies, cancels, restores original and preserves
   assert(cancelButtons().length === 1 && !!workspace.querySelector('.iu-root'), 'cancel confirmation did not preserve editing')
   await act(async () => cancelButtons()[0].click())
   await act(async () => button('Descartar').click())
-  assert(document.body.textContent?.includes('photo-editada.png'), 'cancel edit lost previous file')
+  assert(document.body.textContent?.includes('photo-edited.png'), 'cancel edit lost previous file')
   await act(async () => element<HTMLButtonElement>('[aria-label="Restaurar imagem original"]').click())
   assert(!document.querySelector('[aria-label="Restaurar imagem original"]') && document.body.textContent?.includes('photo.png'), 'original not restored')
   assert(element<HTMLTextAreaElement>('[aria-label="Legenda do arquivo"]').value === 'foto especial', 'caption lost on restore')
@@ -225,7 +226,7 @@ await check('real image editor applies, cancels, restores original and preserves
   await waitFor(() => !!document.querySelector('[aria-label="Restaurar imagem original"]'), 'edited image ready to send')
   await act(async () => element<HTMLButtonElement>('[aria-label="Enviar 1 arquivo"]').click())
   const exported = sent[1]?.file
-  assert(sent.length === 2 && sent[1].caption === 'editada' && exported instanceof File && exported !== original && exported.name === 'photo-editada.png' && exported.type === 'image/png' && exported.size > 0, 'edited image and caption not sent')
+  assert(sent.length === 2 && sent[1].caption === 'editada' && exported instanceof File && exported !== original && exported.name === 'photo-edited.png' && exported.type === 'image/png' && exported.size > 0, 'edited image and caption not sent')
 })
 await act(async () => root.unmount())
 await check('unavailable limit blocks the attachment queue', async () => {

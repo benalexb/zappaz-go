@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildApp, csp } from '../support/app'
+import { appFile, appUser as user, buildApp, csp } from '../support/app'
 import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
 
@@ -11,8 +11,6 @@ let signedIn = false
 // Paths of locale chunks that the server delays or refuses.
 let slow: string | undefined
 let broken: string | undefined
-const user = { id: 'u1', email: 'maria@example.com', name: 'Maria', lastName: 'Silva', phone: '5511999999999', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z' }
-
 beforeAll(async () => {
   if (!chrome) return
   output = await buildApp()
@@ -29,9 +27,7 @@ beforeAll(async () => {
       if (pathname.startsWith('/api/')) return new Response('not found', { status: 404 })
       if (pathname === broken) return new Response('gone', { status: 503 })
       if (pathname === slow) await Bun.sleep(1500)
-      const file = Bun.file(join(output, pathname))
-      const found = pathname !== '/' && await file.exists()
-      return new Response(found ? file : Bun.file(join(output, 'index.html')), { headers: { 'Content-Security-Policy': csp } })
+      return new Response(await appFile(output, pathname), { headers: { 'Content-Security-Policy': csp } })
     },
   })
 }, 60000)

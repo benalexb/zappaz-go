@@ -30,6 +30,7 @@ export default function MessageContent({
   fullWidth?: boolean
   onOpenMedia?: OpenChatMedia
 }) {
+  const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
   if (message.interactive) {
     return (
@@ -105,7 +106,7 @@ export default function MessageContent({
               onOpen={onOpenMedia ? (blob) => onOpenMedia(message.id, blob) : undefined}
             />
           ) : (
-            <p>Arquivo indisponível</p>
+            <p>{t('message.fileUnavailable')}</p>
           )}
           {message.text && (
             <div
@@ -126,7 +127,7 @@ export default function MessageContent({
       return (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <FileQuestion aria-hidden="true" className="size-4" />
-          Conteúdo não suportado
+          {tMessage('type.unknown')}
         </p>
       )
   }

@@ -39,5 +39,43 @@
     "next": "Next",
     "nextLabel": "Go to the next page",
     "more": "More pages"
+  },
+  "carousel": {
+    "role": "carousel",
+    "slide": "slide",
+    "previous": "Previous item",
+    "next": "Next item"
+  },
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "seek": "Seek",
+    "position": "{{time}} of {{duration}}",
+    "previous": "Previous",
+    "next": "Next",
+    "back_one": "Back {{count}} second",
+    "back_other": "Back {{count}} seconds",
+    "forward_one": "Forward {{count}} second",
+    "forward_other": "Forward {{count}} seconds",
+    "speed": "Playback speed {{speed}}×",
+    "loopOn": "Loop on",
+    "loopOff": "Loop off"
+  },
+  "waveform": {
+    "start": "Region start",
+    "end": "Region end"
+  },
+  "volume": {
+    "label": "Volume",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "muted": "Muted"
+  },
+  "youtube": {
+    "title": "YouTube video",
+    "play": "Play YouTube video",
+    "expanded": "{{title}} expanded",
+    "minimize": "Minimize video",
+    "expand": "Expand video"
   }
 }

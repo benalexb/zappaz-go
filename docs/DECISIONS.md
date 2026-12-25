@@ -157,7 +157,7 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **English text that `pt-BR` users already saw is now Portuguese** on the converted screens: country names, "Select a country", and the labels that screen readers announce for notifications, the mobile sidebar and spinners. The message for a name or password that is too long was Zod's English one and now has its own text. The rest of the wording did not change.
 - **Spanish formats use `es-419`**, so 1,234.5 as in Latin America, not 1234,5 as in Spain.
 - **A language that cannot load at startup** leaves one English message on the page, since no catalog arrived. After the first visit the service worker has the three chunks.
-- **Hard-coded `pt-BR` formats stay** in the 14 files that have them until their screens are converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
+- **Hard-coded `pt-BR` formats stayed** in the 14 files that had them until their screens were converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
 
 ## 2026-12-25 — Text for messages that WhatsApp sends without one (§13.4, §13.5, §13.7, §29.7)
 
@@ -173,3 +173,11 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **The event picker still has a hidden "Dismiss" button for screen readers.** `@base-ui/react` hard-codes that label.
 - **Webhook event names are never translated.** `eventLabel()` makes the readable form from the identifier in every language, so what a person selects matches what the payload carries. Header names and JSON are shown as they are.
 - **Totals in the paginated tables and the usage chart are formatted**, so 1234 now shows as 1.234 in Portuguese.
+
+## 2026-12-25 — Chat translation (§5)
+
+- **`pt-BR` wording that changed.** Counts of one now use the singular ("1 conversa", "1 mídia", "1 arquivo") where the old text wrote the plural or "(s)". Counts have thousands separators, and sizes have a decimal comma ("1,5 MiB"). Labels that were in English for every user are now translated: the seek and volume sliders, the carousel, the close button of a dialog footer, and the filter and sticker names of the image editor. The voice recorder had two versions of the sentence for an audio processor that does not close, and now has the longer one.
+- **An edited image is saved as `photo-edited.png` in every language**, instead of `-editada`. The recipient sees the file name, and their language is unknown.
+- **The contact list sorts and filters in the component**, not in `chatSavedContactsAtom`. Both follow the rules of the language, and an atom would not run again when the language changes.
+- **Emoji search loads the data of the active language** in its own chunk, so Spanish and English users search in their own words. The service worker precaches the three languages (about 50 kB each, compressed), as it does every chunk: after a deploy, a page that is still open can only load the old chunks from that cache.
+- **The image editor's labels are TypeScript files next to the catalogs** (`locales/<locale>/image-editor.ts`). The package brings the English ones and reads single braces (`{name}`), so they do not go through i18next. They load with the editor, not with the page.

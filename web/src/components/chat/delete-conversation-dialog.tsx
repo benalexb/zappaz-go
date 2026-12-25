@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Loader2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { chatDeleteMutationAtom, deleteChatConversationsAtom } from '@/atoms/chat-delete'
 import { chatDeleteConversationIdsAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ export default function DeleteConversationDialog({
 }: {
   conversations: ChatConversation[]
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const [targetIds, setTargets] = useAtom(chatDeleteConversationIdsAtom)
   const remove = useSetAtom(deleteChatConversationsAtom)
   const { isPending } = useAtomValue(chatDeleteMutationAtom)
@@ -32,23 +34,21 @@ export default function DeleteConversationDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {multiple ? `Excluir ${targetIds.length} conversas?` : 'Excluir conversa?'}
+            {multiple
+              ? t('deleteConversation.titleMany', { count: targetIds.length })
+              : t('deleteConversation.title')}
           </DialogTitle>
           <DialogDescription>
-            O histórico e todas as mídias{' '}
             {multiple
-              ? `das ${targetIds.length} conversas selecionadas`
+              ? t('deleteConversation.many', { count: targetIds.length })
               : conversations[0]
-                ? `de ${conversations[0].displayName}`
-                : 'da conversa selecionada'}{' '}
-            serão excluídos permanentemente do Zappaz.{' '}
-            {multiple ? 'Os contatos serão mantidos' : 'O contato será mantido'} e nada será apagado
-            no WhatsApp. Esta ação não pode ser desfeita.
+                ? t('deleteConversation.named', { name: conversations[0].displayName })
+                : t('deleteConversation.selected')}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={isPending} onClick={() => setTargets([])}>
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -58,7 +58,11 @@ export default function DeleteConversationDialog({
             }}
           >
             {isPending && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
-            {isPending ? 'Excluindo…' : multiple ? 'Excluir selecionadas' : 'Excluir conversa'}
+            {isPending
+              ? t('deleting')
+              : multiple
+                ? t('list.selection.delete')
+                : t('list.actions.delete')}
           </Button>
         </DialogFooter>
       </DialogContent>

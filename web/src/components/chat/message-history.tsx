@@ -1,9 +1,12 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { useFormat } from '@/hooks/use-format'
+import { t as translate } from '@/i18n'
 import { groupChatMessages } from '@/lib/chat/group-messages'
 import type { ReplyDTO } from '@/lib/chat/schemas'
-import { type ChatMessage, formatMessageDay } from '@/lib/chat/types'
+import { type ChatMessage, messageDay } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 import MediaGallery from './media-gallery'
 import MessageBubble from './message-bubble'
@@ -34,6 +37,8 @@ export default function MessageHistory({
   onLoadOlder,
   scrollToBottomRequest,
 }: MessageHistoryProps) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const historyRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ height: number; top: number } | null>(null)
@@ -94,7 +99,7 @@ export default function MessageHistory({
         const target = findMessage()
         if (target) {
           if (target.deletedAt) {
-            toast.info('A mensagem citada foi removida.')
+            toast.info(translate('chat:quote.deleted'))
             return
           }
           const history = historyRef.current
@@ -116,7 +121,7 @@ export default function MessageHistory({
         }
         const { hasOlder: more, loadingOlder: busy, onLoadOlder: load } = latest.current
         if (!more || !load) {
-          toast.info('Mensagem citada indisponível nesta conversa.')
+          toast.info(translate('chat:quote.unavailable'))
           return
         }
         const first = latest.current.messages[0]?.id
@@ -131,7 +136,7 @@ export default function MessageHistory({
           } catch {
             if (active()) {
               anchor.current = null
-              toast.error('Não foi possível carregar a mensagem citada.')
+              toast.error(translate('chat:quote.loadFailed'))
             }
             return
           }
@@ -148,7 +153,7 @@ export default function MessageHistory({
         }
         if (active() && attempts >= 100) {
           anchor.current = null
-          toast.error('Não foi possível carregar a mensagem citada.')
+          toast.error(translate('chat:quote.loadFailed'))
           return
         }
       }
@@ -195,7 +200,7 @@ export default function MessageHistory({
   return (
     <section
       ref={historyRef}
-      aria-label={`Histórico de ${displayName}`}
+      aria-label={t('conversation.history', { name: displayName })}
       onScroll={(event) => {
         const element = event.currentTarget
         if (!element.clientHeight) return
@@ -222,20 +227,19 @@ export default function MessageHistory({
                 void onLoadOlder()
               }}
             >
-              {loadingOlder ? 'Carregando…' : 'Carregar mensagens anteriores'}
+              {loadingOlder ? t('loading') : t('conversation.loadOlder')}
             </Button>
           </div>
         )}
         {loading && (
           <p role="status" className="py-4 text-center text-sm text-muted-foreground">
-            Carregando histórico…
+            {t('conversation.historyLoading')}
           </p>
         )}
         {groups.length ? (
           <ol className="flex flex-col gap-3">
             {groups.map((group, index) => {
               const message = group[0]
-              const day = formatMessageDay(message.orderAt)
               const previous = groups[index - 1]?.at(-1)
               const renderMessage = (item: ChatMessage, grouped = false) => (
                 <MessageBubble
@@ -265,17 +269,21 @@ export default function MessageHistory({
                     })
                   }}
                   audioSender={{
-                    name: item.fromMe ? 'Você' : (item.sender.name ?? displayName),
+                    name: item.fromMe ? t('you') : (item.sender.name ?? displayName),
                     avatarUrl: item.fromMe ? null : (avatarUrl ?? null),
                   }}
                 />
               )
               return (
                 <Fragment key={message.id}>
-                  {(!previous || formatMessageDay(previous.orderAt) !== day) && (
+                  {(!previous || messageDay(previous) !== messageDay(message)) && (
                     <li className="my-2 text-center">
                       <span className="inline-block rounded-md border bg-card px-3 py-1 text-xs text-muted-foreground">
-                        {day}
+                        {format.date(message.orderAt, {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
                       </span>
                     </li>
                   )}
@@ -285,7 +293,7 @@ export default function MessageHistory({
                       className={cn('flex', message.fromMe ? 'justify-end' : 'justify-start')}
                     >
                       <ol
-                        aria-label={`${group.length} imagens sem legenda em sequência`}
+                        aria-label={t('conversation.imageGroup', { count: group.length })}
                         className="grid w-full max-w-[min(88%,28rem)] grid-cols-2 items-start gap-1 md:max-w-[min(85%,28rem)]"
                       >
                         {group.map((item) => renderMessage(item, true))}
@@ -302,7 +310,7 @@ export default function MessageHistory({
           !loading &&
           !typing && (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              Esta conversa ainda não tem mensagens. Envie a primeira.
+              {t('conversation.noMessages')}
             </p>
           )
         )}

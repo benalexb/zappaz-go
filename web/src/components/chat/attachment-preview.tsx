@@ -1,5 +1,7 @@
 import { FileText, Loader2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useFormat } from '@/hooks/use-format'
 
 const PdfFirstPagePreview = lazy(() =>
   import('./pdf-document').then((module) => ({ default: module.PdfFirstPagePreview })),
@@ -26,6 +28,8 @@ export default function AttachmentPreview({
   thumbnail?: boolean
   onPdfLoad?: (pages: number) => void
 }) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const sourceRef = useAttachmentSource(file)
   const [failedFile, setFailedFile] = useState<File | null>(null)
   if (failedFile !== file && file.type.startsWith('image/'))
@@ -58,7 +62,7 @@ export default function AttachmentPreview({
         fallback={
           <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
-            Carregando prévia…
+            {t('attachments.previewLoading')}
           </div>
         }
       >
@@ -76,7 +80,12 @@ export default function AttachmentPreview({
         <>
           <p className="max-w-sm break-all text-sm text-foreground">{file.name}</p>
           <p className="text-xs">
-            {(file.size / 1024 / 1024).toFixed(1)} MiB · Sem prévia disponível
+            {t('attachments.noPreview', {
+              size: format.number(file.size / 1024 / 1024, {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              }),
+            })}
           </p>
         </>
       )}

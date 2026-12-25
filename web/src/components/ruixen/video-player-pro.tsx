@@ -1,6 +1,7 @@
 import { Maximize, Minimize, Pause, Play, RotateCcw, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { formatTime } from '@/lib/audio/time'
 import { cn } from '@/lib/utils'
@@ -15,12 +16,13 @@ export interface VideoPlayerProProps {
 
 const speeds = [0.5, 1, 1.5, 2] as const
 
-function mediaError(error: MediaError | null): string {
-  if (error?.code === 2)
-    return 'Não foi possível carregar o vídeo. Tente baixar o arquivo novamente.'
-  if (error?.code === 3) return 'O navegador não conseguiu decodificar este vídeo.'
-  if (error?.code === 4) return 'Este formato de vídeo não é compatível com o navegador.'
-  return 'Não foi possível reproduzir o vídeo. Tente novamente.'
+type PlaybackError = 'network' | 'decode' | 'format' | 'blocked' | 'play'
+
+function mediaError(error: MediaError | null): PlaybackError {
+  if (error?.code === 2) return 'network'
+  if (error?.code === 3) return 'decode'
+  if (error?.code === 4) return 'format'
+  return 'play'
 }
 
 /** CLI-installed Ruixen Video Player Pro, adapted for the app's theme and accessibility. */
@@ -31,10 +33,12 @@ export function VideoPlayerPro(props: VideoPlayerProProps) {
 function VideoPlayerSession({
   src,
   poster,
-  label = 'Vídeo da conversa',
+  label: customLabel,
   className,
   onRetry,
 }: VideoPlayerProProps) {
+  const { t } = useTranslation(['chat', 'common'])
+  const label = customLabel ?? t('video.label')
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const lastVolume = useRef(1)
@@ -51,8 +55,8 @@ function VideoPlayerSession({
   const [focused, setFocused] = useState(false)
   const [scrubbing, setScrubbing] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<PlaybackError | null>(null)
+  const [notice, setNotice] = useState<'fullscreenUnavailable' | 'fullscreenFailed' | null>(null)
   const [width, setWidth] = useState(0)
 
   useEffect(() => {
@@ -102,7 +106,7 @@ function VideoPlayerSession({
     } catch (failure) {
       setError(
         failure instanceof DOMException && failure.name === 'NotAllowedError'
-          ? 'O navegador bloqueou a reprodução. Clique em reproduzir para tentar novamente.'
+          ? 'blocked'
           : mediaError(video.error),
       )
       setPlaying(false)
@@ -134,9 +138,9 @@ function VideoPlayerSession({
     try {
       if (document.fullscreenElement === container) await document.exitFullscreen()
       else if (container.requestFullscreen) await container.requestFullscreen()
-      else setNotice('Tela cheia não está disponível neste navegador.')
+      else setNotice('fullscreenUnavailable')
     } catch {
-      setNotice('Não foi possível ativar a tela cheia. Tente novamente.')
+      setNotice('fullscreenFailed')
     }
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -173,11 +177,7 @@ function VideoPlayerSession({
   }
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume > 0.5 ? Volume2 : Volume1
   const controlsVisible = show || !playing || focused || scrubbing
-  const playLabel = ended
-    ? 'Reproduzir vídeo novamente'
-    : playing
-      ? 'Pausar vídeo'
-      : 'Reproduzir vídeo'
+  const playLabel = ended ? t('video.replay') : playing ? t('video.pause') : t('video.play')
   const iconButton =
     'size-9 shrink-0 text-white/90 hover:bg-white/15 hover:text-white focus-visible:ring-white'
 
@@ -251,7 +251,7 @@ function VideoPlayerSession({
             role="alert"
             className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white"
           >
-            <p>{error}</p>
+            <p>{t(`video.errors.${error}`)}</p>
             <Button
               variant="outline"
               className="border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"
@@ -263,7 +263,7 @@ function VideoPlayerSession({
                 else videoRef.current?.load()
               }}
             >
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </motion.div>
         ) : (
@@ -302,8 +302,11 @@ function VideoPlayerSession({
           >
             <input
               type="range"
-              aria-label="Posição do vídeo"
-              aria-valuetext={`${formatTime(time)} de ${formatTime(duration)}`}
+              aria-label={t('video.position')}
+              aria-valuetext={t('video.positionText', {
+                time: formatTime(time),
+                duration: formatTime(duration),
+              })}
               min={0}
               max={duration || 0}
               step={0.1}
@@ -339,7 +342,7 @@ function VideoPlayerSession({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={muted ? 'Ativar som do vídeo' : 'Silenciar vídeo'}
+                  aria-label={muted ? t('video.unmute') : t('video.mute')}
                   className={iconButton}
                   onClick={toggleMute}
                 >
@@ -348,7 +351,7 @@ function VideoPlayerSession({
                 {width >= 480 && (
                   <input
                     type="range"
-                    aria-label="Volume do vídeo"
+                    aria-label={t('video.volume')}
                     min={0}
                     max={1}
                     step={0.05}
@@ -358,7 +361,7 @@ function VideoPlayerSession({
                   />
                 )}
                 <span className="shrink-0 text-xs text-white/90 tabular-nums">
-                  {formatTime(time)} / {formatTime(duration)}
+                  {`${formatTime(time)} / ${formatTime(duration)}`}
                 </span>
               </div>
               <div className="flex items-center gap-1">
@@ -367,14 +370,14 @@ function VideoPlayerSession({
                     {/* biome-ignore lint/a11y/useSemanticElements: Playback command group. */}
                     <div
                       role="group"
-                      aria-label="Velocidade do vídeo"
+                      aria-label={t('video.speed')}
                       className="flex rounded-lg bg-white/10 p-0.5"
                     >
                       {speeds.map((value) => (
                         <button
                           key={value}
                           type="button"
-                          aria-label={`Velocidade ${value}x`}
+                          aria-label={t('video.speedValue', { speed: value })}
                           aria-pressed={speed === value}
                           onClick={() => {
                             if (videoRef.current) videoRef.current.playbackRate = value
@@ -394,14 +397,14 @@ function VideoPlayerSession({
                               }
                             />
                           )}
-                          {value}x
+                          {t('video.speedShort', { speed: value })}
                         </button>
                       ))}
                     </div>
                   </LayoutGroup>
                 ) : (
                   <select
-                    aria-label="Velocidade do vídeo"
+                    aria-label={t('video.speed')}
                     value={speed}
                     onChange={(event) => {
                       const value = Number(event.target.value)
@@ -413,7 +416,7 @@ function VideoPlayerSession({
                   >
                     {speeds.map((value) => (
                       <option key={value} value={value}>
-                        {value}x
+                        {t('video.speedShort', { speed: value })}
                       </option>
                     ))}
                   </select>
@@ -422,7 +425,7 @@ function VideoPlayerSession({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={fullscreen ? 'Sair da tela cheia do vídeo' : 'Tela cheia do vídeo'}
+                  aria-label={fullscreen ? t('video.exitFullscreen') : t('video.fullscreen')}
                   className={iconButton}
                   onClick={() => {
                     void toggleFullscreen()
@@ -440,7 +443,7 @@ function VideoPlayerSession({
           role="status"
           className="absolute top-3 inset-x-3 rounded bg-black/80 px-3 py-2 text-center text-xs text-white"
         >
-          {notice}
+          {t(`video.${notice}`)}
         </p>
       )}
     </div>

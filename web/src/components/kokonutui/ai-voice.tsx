@@ -3,6 +3,7 @@
  * Controlled inline presentation; recording and playback use real browser audio.
  */
 import { ArrowUp, Loader2, Mic, Pause, Play, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -41,6 +42,7 @@ export default function AIVoice({
   onPlay,
   onSend,
 }: AIVoiceProps) {
+  const { t } = useTranslation('chat')
   const whole = Math.floor(seconds)
   const timer = `${Math.floor(whole / 60)
     .toString()
@@ -51,7 +53,7 @@ export default function AIVoice({
     <div
       className="flex min-h-16 w-full min-w-0 items-center gap-1 px-2 py-2 sm:gap-2"
       role="group"
-      aria-label="Gravador de mensagem de voz"
+      aria-label={t('voice.region')}
       aria-busy={sending || requesting}
     >
       <Button
@@ -59,8 +61,8 @@ export default function AIVoice({
         type="button"
         variant="ghost"
         size="icon-lg"
-        aria-label="Cancelar gravação"
-        title="Cancelar gravação"
+        aria-label={t('voice.cancel')}
+        title={t('voice.cancel')}
         disabled={sending}
         onClick={onDiscard}
       >
@@ -71,8 +73,8 @@ export default function AIVoice({
           type="button"
           variant="ghost"
           size="icon-lg"
-          aria-label={playing ? 'Pausar prévia' : 'Ouvir gravação'}
-          title={playing ? 'Pausar prévia' : 'Ouvir gravação'}
+          aria-label={playing ? t('voice.pausePreview') : t('voice.playPreview')}
+          title={playing ? t('voice.pausePreview') : t('voice.playPreview')}
           disabled={!canPreview || sending}
           onClick={onPlay}
         >
@@ -110,8 +112,8 @@ export default function AIVoice({
           type="button"
           variant="ghost"
           size="icon-lg"
-          aria-label={recording ? 'Pausar gravação' : 'Retomar gravação'}
-          title={recording ? 'Pausar gravação' : 'Retomar gravação'}
+          aria-label={recording ? t('voice.pause') : t('voice.resume')}
+          title={recording ? t('voice.pause') : t('voice.resume')}
           disabled={sending || disabled || uncertain}
           onClick={recording ? onPause : onResume}
         >
@@ -126,8 +128,8 @@ export default function AIVoice({
         type="button"
         size="icon-lg"
         className="rounded-full"
-        aria-label="Enviar áudio"
-        title="Enviar áudio"
+        aria-label={t('voice.send')}
+        title={t('voice.send')}
         disabled={requesting || sending || disabled || uncertain || seconds <= 0}
         onClick={onSend}
       >
@@ -139,12 +141,12 @@ export default function AIVoice({
       </Button>
       <span role="status" className="sr-only">
         {requesting
-          ? 'Aguardando permissão do microfone'
+          ? t('voice.status.permission')
           : sending
-            ? 'Enviando áudio'
+            ? t('voice.status.sending')
             : recording
-              ? 'Gravando áudio'
-              : 'Gravação pausada'}
+              ? t('voice.status.recording')
+              : t('voice.status.paused')}
       </span>
     </div>
   )

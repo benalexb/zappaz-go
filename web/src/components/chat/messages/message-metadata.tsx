@@ -1,15 +1,16 @@
 import { AlertCircle, Check, CheckCheck, Clock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { useFormat } from '@/hooks/use-format'
 import type { ChatMessage } from '@/lib/chat/types'
-import { formatMessageTime } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 
-const statuses = {
-  error: { Icon: AlertCircle, label: 'Erro de envio' },
-  pending: { Icon: Clock, label: 'Aguardando confirmação' },
-  sent: { Icon: Check, label: 'Enviada' },
-  delivered: { Icon: CheckCheck, label: 'Entregue' },
-  read: { Icon: CheckCheck, label: 'Lida' },
-  played: { Icon: CheckCheck, label: 'Reproduzida' },
+const statusIcons = {
+  error: AlertCircle,
+  pending: Clock,
+  sent: Check,
+  delivered: CheckCheck,
+  read: CheckCheck,
+  played: CheckCheck,
 }
 
 export default function MessageMetadata({
@@ -21,14 +22,10 @@ export default function MessageMetadata({
   standalone?: boolean
   overlay?: boolean
 }) {
-  const status = message.fromMe && message.status ? statuses[message.status] : null
-  const localLabel =
-    message.localStatus &&
-    {
-      sending: 'Enviando…',
-      failed: 'Falha no envio',
-      uncertain: 'Resultado incerto. Consulte o histórico antes de reenviar.',
-    }[message.localStatus]
+  const { t } = useTranslation('chat')
+  const format = useFormat()
+  const status = message.fromMe ? message.status : null
+  const StatusIcon = status && statusIcons[status]
   return (
     <div
       data-slot="message-metadata"
@@ -39,17 +36,14 @@ export default function MessageMetadata({
           'pointer-events-none absolute inset-x-0 bottom-0 mt-0 rounded-b-md bg-linear-to-t from-black/70 to-transparent px-2 pb-1.5 pt-6 text-white [&>svg]:shrink-0',
       )}
     >
-      {message.editedAt && !message.deletedAt && <span>Editada</span>}
-      <time
-        dateTime={message.orderAt}
-        title={message.sentAt ? undefined : 'Horário de recebimento local'}
-      >
-        {formatMessageTime(message.sentAt ?? message.orderAt)}
+      {message.editedAt && !message.deletedAt && <span>{t('message.edited')}</span>}
+      <time dateTime={message.orderAt} title={message.sentAt ? undefined : t('message.localTime')}>
+        {format.time(message.sentAt ?? message.orderAt, { timeStyle: 'short' })}
       </time>
-      {localLabel ? (
-        <span role="status">{localLabel}</span>
+      {message.localStatus ? (
+        <span role="status">{t(`message.localStatus.${message.localStatus}`)}</span>
       ) : (
-        status && <status.Icon className="size-3.5" aria-label={status.label} />
+        StatusIcon && <StatusIcon className="size-3.5" aria-label={t(`message.status.${status}`)} />
       )}
     </div>
   )

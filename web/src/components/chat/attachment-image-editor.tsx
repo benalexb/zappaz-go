@@ -1,10 +1,20 @@
+import { useTranslation } from 'react-i18next'
+import { useFormat } from '@/hooks/use-format'
+import type { Locale } from '@/i18n/locales'
+import spanish from '@/locales/es/image-editor'
+import portuguese from '@/locales/pt-BR/image-editor'
 import '@image-ultra/react/styles.css'
-import { type ExportResult, ImageEditor } from '@image-ultra/react'
+import { type ExportResult, ImageEditor, type LabelOverrides } from '@image-ultra/react'
 import { useAtomValue } from 'jotai'
 import { useTheme } from 'next-themes'
 import { type FocusEvent, type PointerEvent, useState } from 'react'
 import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
-import { imageEditorLabels } from './image-editor-labels'
+
+// The editor's own labels are in English. This chunk loads only when an image is edited.
+const editorLabels: Partial<Record<Locale, LabelOverrides>> = {
+  'pt-BR': portuguese,
+  es: spanish,
+}
 
 export default function AttachmentImageEditor({
   file,
@@ -15,9 +25,13 @@ export default function AttachmentImageEditor({
   onApply: (file: File) => void
   onCancel: () => void
 }) {
+  const { t, i18n } = useTranslation('chat')
+  const format = useFormat()
   const { resolvedTheme } = useTheme()
   const maxBytes = useAtomValue(mediaMaxFileSizeBytesAtom)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<
+    'exportFailed' | 'limitUnavailable' | 'tooLarge' | 'processFailed' | null
+  >(null)
   function prepareToolTooltip(event: PointerEvent<HTMLDivElement> | FocusEvent<HTMLDivElement>) {
     if (!(event.target instanceof Element)) return
     const button = event.target.closest<HTMLButtonElement>('.iu-rail__item')
@@ -42,21 +56,19 @@ export default function AttachmentImageEditor({
       !Number.isInteger(result.height) ||
       result.height <= 0
     ) {
-      setError('Não foi possível exportar a imagem. Tente novamente.')
+      setError('exportFailed')
       return
     }
     if (maxBytes === null) {
-      setError('Limite de arquivos indisponível. Recarregue a página para tentar novamente.')
+      setError('limitUnavailable')
       return
     }
     if (result.blob.size > maxBytes) {
-      setError(
-        `A imagem editada excede ${maxBytes / 1024 / 1024} MiB. Reduza as dimensões antes de aplicar.`,
-      )
+      setError('tooLarge')
       return
     }
     onApply(
-      new File([result.blob], `${file.name.replace(/\.[^.]+$/, '')}-editada.${extension}`, {
+      new File([result.blob], `${file.name.replace(/\.[^.]+$/, '')}-edited.${extension}`, {
         type: result.blob.type,
       }),
     )
@@ -65,7 +77,11 @@ export default function AttachmentImageEditor({
     <div className="flex min-h-0 flex-1 flex-col">
       {error && (
         <p role="alert" className="px-4 py-2 text-sm text-destructive">
-          {error}
+          {error === 'limitUnavailable'
+            ? t('sizeLimitUnavailable')
+            : t(`attachments.editor.${error}`, {
+                size: format.number((maxBytes ?? 0) / 1024 / 1024),
+              })}
         </p>
       )}
       <div
@@ -77,7 +93,7 @@ export default function AttachmentImageEditor({
           src={file}
           theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
           className="[--iu-accent:var(--primary)]! [--iu-accent-hover:var(--primary)]! [--iu-accent-contrast:var(--primary-foreground)]! [--iu-accent-soft:color-mix(in_oklch,var(--primary),transparent_85%)]! [--iu-accent-text:var(--foreground)]! [--iu-bg:var(--background)]! [--iu-stage:var(--background)]! [--iu-surface-1:var(--card)]! [--iu-surface-2:var(--muted)]! [--iu-surface-3:var(--accent)]! [--iu-text:var(--foreground)]! [--iu-text-muted:var(--muted-foreground)]! [--iu-text-subtle:var(--muted-foreground)]! [--iu-border:var(--border)]! [--iu-border-strong:var(--border)]! [--iu-danger:var(--destructive)]!"
-          labels={imageEditorLabels}
+          labels={editorLabels[i18n.language as Locale]}
           persistLooks={false}
           exportOptions={{
             mimeType:
@@ -90,11 +106,7 @@ export default function AttachmentImageEditor({
           }}
           onSave={apply}
           onCancel={onCancel}
-          onError={() =>
-            setError(
-              'Não foi possível processar esta imagem. Cancele a edição para enviar o arquivo original.',
-            )
-          }
+          onError={() => setError('processFailed')}
         />
       </div>
     </div>

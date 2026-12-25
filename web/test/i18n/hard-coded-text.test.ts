@@ -1,44 +1,21 @@
 import { expect, test } from 'bun:test'
-import biome from '../../biome.json'
 import { hardCodedText } from '../support/ui-text'
 
-// Biome's noJsxLiterals covers JSX text in the converted folders. This test adds what Biome does
-// not check there (attributes, constants, toasts, Zod messages, `t` at module level), and covers src/components/ui,
-// which Biome skips.
-const converted = biome.overrides.find((override) => 'style' in override.linter.rules)?.includes ?? []
-const convertedModules = [
-  ...['api-keys', 'appearance', 'auth', 'locale', 'message', 'realtime-logs', 'session', 'users', 'webhook'].map((name) => `src/atoms/${name}.ts`),
-  'src/i18n/start.ts', 'src/lib/api-client.ts', 'src/lib/auth-client.ts', 'src/services/message.ts',
-  'src/hooks/use-error-text.ts', 'src/hooks/use-server-issues.ts', 'src/lib/error-text.ts',
-  'src/lib/chat/message-text.ts', 'src/components/chat/messages/message-notice.tsx', 'src/components/chat/messages/message-group-invite.tsx',
+// Biome's noJsxLiterals covers JSX text. This test adds what Biome does not check (attributes, constants, toasts,
+// state setters, Zod messages, `t` at module level), and covers src/components/ui, which Biome skips.
+const notInterfaceText = [
+  'src/locales/', // The catalogs.
+  'src/i18n/locales.ts', // The name of each language, in that language.
+  'src/lib/appearance.ts', // What is wrong in themes.json, for developers.
 ]
-// Primitives that still wait for their screens. Remove a file from here when you convert it.
-const pending = [
-  'audio-player.tsx', 'carousel.tsx', 'volume-control.tsx', 'waveform.tsx',
-  'youtube-video-player.tsx',
-].map((name) => `src/components/ui/${name}`)
-
-const files = (patterns: string[]) => {
-  const found = new Set<string>()
-  for (const pattern of patterns) {
-    const matches = [...new Bun.Glob(pattern).scanSync('.')].filter((path) => /(?<!\.d)\.tsx?$/.test(path))
-    if (matches.length === 0) throw new Error(`No source files match ${pattern}`)
-    for (const path of matches) found.add(path)
-  }
-  return [...found].sort()
-}
+const files = [...new Bun.Glob('{src,shared}/**/*.{ts,tsx}').scanSync('.')]
+  .filter((path) => !notInterfaceText.some((prefix) => path.startsWith(prefix)) && !path.endsWith('.d.ts'))
 const scan = async (path: string) =>
   hardCodedText(path, await Bun.file(path).text()).map((text) => `${path}:${text}`)
 
-test('converted screens take all their text from the catalogs', async () => {
-  expect(converted.length).toBeGreaterThan(0)
-  expect((await Promise.all(files([...converted, ...convertedModules]).map(scan))).flat()).toEqual([])
-})
-
-test('ui primitives take their text from the catalogs, except the pending ones', async () => {
-  const primitives = files(['src/components/ui/**/*.tsx'])
-  expect((await Promise.all(primitives.filter((path) => !pending.includes(path)).map(scan))).flat()).toEqual([])
-  for (const path of pending) expect({ path, texts: (await scan(path)).length }).not.toEqual({ path, texts: 0 })
+test('the interface takes all its text from the catalogs', async () => {
+  expect(files.length).toBeGreaterThan(0)
+  expect((await Promise.all(files.map(scan))).flat()).toEqual([])
 })
 
 test('the scan finds text in every place a screen can put it', () => {
@@ -63,4 +40,10 @@ test('the scan finds text that is held in a constant or a schema', () => {
   expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
     'Uso', 'Sem nome', 'Foto', 'zappaz-teste.txt', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
   ])
+})
+
+test('the scan finds text that is put in state', () => {
+  const source = `
+    function Search() { setNotice('Nenhum resultado'); setError(busy ? 'search.busy' : 'Falhou'); setLoadError('tooLarge'); setStatus('idle'); setLoadError(null) }`
+  expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual(['Nenhum resultado', 'Falhou'])
 })

@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import { setChatConversationReadState } from '@/services/chat'
 import { applyChatConversationsAtom, chatKeys } from './chat-cache'
@@ -74,17 +75,20 @@ export const setChatReadStateAtom = atom(
         })
       if (updated.length)
         toast.success(
-          updated.length === 1
-            ? `Conversa marcada como ${input.read ? 'lida' : 'não lida'} no Zappaz.`
-            : `${updated.length} conversas marcadas como ${input.read ? 'lidas' : 'não lidas'} no Zappaz.`,
+          t(input.read ? 'chat:read.markedRead' : 'chat:read.markedUnread', {
+            count: updated.length,
+          }),
         )
       if (failed.length)
         toast.error(
-          `${failed.length > 1 ? `${failed.length} conversas não foram atualizadas. ` : ''}${errorText(failed[0].error, 'Não foi possível atualizar a leitura.')}`,
+          t('chat:read.failedMany', {
+            count: failed.length,
+            reason: errorText(failed[0].error, t('chat:read.failed')),
+          }),
         )
       return failed.length === 0
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível atualizar a leitura.'))
+      toast.error(errorText(error, t('chat:read.failed')))
       return false
     }
   },

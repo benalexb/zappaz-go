@@ -21,10 +21,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { t as translate } from '@/i18n'
 import { messageText } from '@/lib/chat/message-text'
 import type { ChatMessage } from '@/lib/chat/types'
 
 export default function MessageActions({ message }: { message: ChatMessage }) {
+  const { t } = useTranslation(['chat', 'common'])
   const { t: tMessage } = useTranslation('message')
   const text = messageText(message, tMessage)
   const setReplies = useSetAtom(chatRepliesAtom)
@@ -54,13 +56,13 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Ações da mensagem"
+            aria-label={t('actions.title')}
             className="absolute right-1 top-1 z-10 size-7 rounded-full bg-card/95 text-muted-foreground shadow-sm transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0"
           >
             <ChevronDown aria-hidden="true" className="size-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" aria-label="Ações da mensagem">
+        <DropdownMenuContent align="end" aria-label={t('actions.title')}>
           <DropdownMenuItem
             onClick={() =>
               setReplies((previous) => ({
@@ -70,21 +72,21 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
             }
           >
             <Reply aria-hidden="true" />
-            Responder
+            {t('actions.reply')}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!text}
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(text ?? '')
-                toast.success('Mensagem copiada')
+                toast.success(translate('chat:actions.copied'))
               } catch {
-                toast.error('Não foi possível copiar a mensagem')
+                toast.error(translate('chat:actions.copyFailed'))
               }
             }}
           >
             <Copy aria-hidden="true" />
-            Copiar mensagem
+            {t('actions.copy')}
           </DropdownMenuItem>
           {message.fromMe &&
             message.type === 'text' &&
@@ -92,13 +94,13 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
             !message.deletedAt && (
               <DropdownMenuItem onClick={() => setEditMessage(message)}>
                 <Pencil aria-hidden="true" />
-                Editar mensagem
+                {t('actions.edit')}
               </DropdownMenuItem>
             )}
           {message.fromMe && (
             <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}>
               <Trash2 aria-hidden="true" />
-              Apagar para todos
+              {t('actions.delete')}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
@@ -111,15 +113,12 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
       >
         <DialogContent showCloseButton={!deleting}>
           <DialogHeader>
-            <DialogTitle>Apagar mensagem para todos?</DialogTitle>
-            <DialogDescription>
-              A exclusão será solicitada ao WhatsApp para você e para o destinatário. Esta ação não
-              pode ser desfeita.
-            </DialogDescription>
+            <DialogTitle>{t('actions.deleteTitle')}</DialogTitle>
+            <DialogDescription>{t('actions.deleteDescription')}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" disabled={deleting} onClick={() => setConfirm(false)}>
-              Cancelar
+              {t('common:cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -128,7 +127,7 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
                 void remove()
               }}
             >
-              {deleting ? 'Apagando…' : 'Apagar para todos'}
+              {deleting ? t('actions.deleting') : t('actions.delete')}
             </Button>
           </DialogFooter>
         </DialogContent>

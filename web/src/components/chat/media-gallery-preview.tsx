@@ -1,5 +1,6 @@
 import { FileText, Loader2 } from 'lucide-react'
 import { type RefObject, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { VideoPlayerPro } from '@/components/ruixen/video-player-pro'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -27,6 +28,7 @@ export default function MediaGalleryPreview({
   blob?: Blob | null
   audioSender?: AudioSender
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const [failed, setFailed] = useState(false)
   const preview = mediaThumbnail(message)
   const loading = !url && state !== 'error'
@@ -42,7 +44,7 @@ export default function MediaGalleryPreview({
       {!error && message.type === 'image' && (url || preview) && (
         <img
           src={url ?? preview}
-          alt={message.media.fileName ?? message.text ?? 'Imagem da conversa'}
+          alt={message.media.fileName ?? message.text ?? t('gallery.imageAlt')}
           className="max-h-full max-w-full object-contain"
           onError={() => setFailed(true)}
         />
@@ -53,14 +55,14 @@ export default function MediaGalleryPreview({
           <VideoPlayerPro
             src={url}
             poster={preview}
-            label={message.media.fileName ?? 'Vídeo da conversa'}
+            label={message.media.fileName ?? t('gallery.videoAlt')}
             onRetry={onRetry}
           />
         ) : (
           preview && (
             <img
               src={preview}
-              alt="Prévia do vídeo"
+              alt={t('gallery.videoPreview')}
               className="max-h-full max-w-full object-contain"
             />
           )
@@ -69,16 +71,14 @@ export default function MediaGalleryPreview({
         <div className="flex max-w-sm flex-col items-center gap-3 text-center">
           <FileText aria-hidden="true" className="size-14 text-muted-foreground" />
           <p className="max-w-full break-all text-sm font-medium">
-            {message.media.fileName ?? 'Documento'}
+            {message.media.fileName ?? t('document')}
           </p>
           {isPdfMedia(message.media) && onOpenPdf ? (
             <Button ref={pdfTriggerRef} variant="outline" onClick={onOpenPdf}>
-              Abrir PDF
+              {t('gallery.openPdf')}
             </Button>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              Baixe o arquivo para abrir no aplicativo compatível.
-            </p>
+            <p className="text-xs text-muted-foreground">{t('gallery.downloadToOpen')}</p>
           )}
         </div>
       )}
@@ -88,7 +88,7 @@ export default function MediaGalleryPreview({
             className="aspect-video max-h-full w-full max-w-4xl rounded-lg motion-reduce:animate-none"
             aria-hidden="true"
           />
-          <span className="sr-only">Carregando arquivo…</span>
+          <span className="sr-only">{t('gallery.fileLoading')}</span>
         </div>
       )}
       {!error && message.type === 'audio' && url && blob && (
@@ -100,12 +100,12 @@ export default function MediaGalleryPreview({
           className="absolute inset-0 flex items-center justify-center gap-2 bg-background/60 text-sm"
         >
           <Loader2 aria-hidden="true" className="size-5 animate-spin" />
-          Carregando arquivo…
+          {t('gallery.fileLoading')}
         </span>
       )}
       {error && (
         <div role="alert" className="flex flex-col items-center gap-3 text-center text-sm">
-          <p>Não foi possível abrir o arquivo.</p>
+          <p>{t('gallery.openFailed')}</p>
           <Button
             variant="outline"
             onClick={() => {
@@ -113,7 +113,7 @@ export default function MediaGalleryPreview({
               onRetry()
             }}
           >
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </div>
       )}

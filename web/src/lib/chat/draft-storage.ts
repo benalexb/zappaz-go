@@ -1,17 +1,13 @@
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { t } from '@/i18n'
 
 export const chatDraftStorageKey = 'zappaz.chat.drafts'
 const draftsSchema = z.record(z.string(), z.string().max(4096))
 
 function reportStorageError(error: unknown) {
   console.error('Could not access chat draft storage', error)
-  toast.error(
-    'Não foi possível acessar os rascunhos nesta aba. Eles podem se perder ao recarregar.',
-    {
-      id: 'chat-draft-storage-error',
-    },
-  )
+  toast.error(t('chat:status.draftsFailed'), { id: 'chat-draft-storage-error' })
 }
 
 export const chatDraftStorage = {

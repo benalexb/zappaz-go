@@ -37,7 +37,7 @@ The text is in `locales/<locale>/<area>.json`. `common` holds what several areas
 - For a count, use `key_one` and `key_other`, and call `t('key', { count })`. Portuguese uses the singular for 0, so add `key_zero` in every language where the count can be 0. For a formatted number, write `{{count, number}}`.
 - For dates, numbers, file sizes, sorting and search, use `useFormat()` from `@/hooks/use-format`, or `formatFor(currentLocale())` outside React. Do not write a locale in the code.
 - For the text of a chat message, use `messageText` or `messagePreview` from `@/lib/chat/message-text`. `message.text` alone can be an English or Portuguese placeholder that the server saved.
-- When you convert a folder, add it to the `noJsxLiterals` override in `web/biome.json`. `test/i18n/hard-coded-text.test.ts` reads that list to check attributes, constants, toasts, Zod messages and module-level `t` calls too, and has its own list of the primitives in `components/ui/` that are still pending.
+- Biome's `noJsxLiterals` rejects text in JSX. `test/i18n/hard-coded-text.test.ts` rejects it in attributes, constants, toasts, state setters and Zod messages, and rejects `t` calls at module level.
 - Tests run in `pt-BR`. A new `*-fixture` file imports `test/support/pt-br` first, because it does not see the preload in `bunfig.toml`.
 
 **To add a language**

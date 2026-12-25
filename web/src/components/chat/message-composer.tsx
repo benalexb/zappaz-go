@@ -16,6 +16,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useFormat } from '@/hooks/use-format'
 import { insertEmoji } from '@/lib/chat/emoji'
 import { messagePreview } from '@/lib/chat/message-text'
 import {
@@ -23,7 +25,6 @@ import {
   type QuickMessage,
   quickMessageSearch,
 } from '@/lib/chat/quick-messages'
-import { errorText } from '@/lib/error-text'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
@@ -42,10 +43,13 @@ export default function MessageComposer({
   onSend,
   onAttach,
 }: MessageComposerProps) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const { t: tMessage } = useTranslation('message')
   const [drafts, setDrafts] = useAtom(chatDraftsAtom)
   const mediaLimits = useAtomValue(mediaLimitsAtom)
   const maxFileSizeMb = mediaLimits.data?.maxFileSizeMb
+  const max = maxFileSizeMb && format.number(maxFileSizeMb)
   const draft = drafts[draftKey] ?? ''
   const [replies, setReplies] = useAtom(chatRepliesAtom)
   const reply = replies[draftKey]
@@ -87,7 +91,11 @@ export default function MessageComposer({
   useEffect(() => {
     if (reply) textInput.current?.focus()
   }, [reply])
-  const [error, setError] = useState<string | null>(null)
+  const errorText = useErrorText()
+  const [error, setError] = useState<{
+    key: 'unconfirmed' | 'send' | 'files' | 'emoji'
+    cause?: unknown
+  } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   async function send() {
     if (
@@ -108,12 +116,9 @@ export default function MessageComposer({
         setDrafts((previous) =>
           previous[draftKey] === draft ? { ...previous, [draftKey]: '' } : previous,
         )
-      } else
-        setError(
-          'Envio não confirmado. Atualize o histórico antes de tentar novamente para evitar duplicação.',
-        )
+      } else setError({ key: 'unconfirmed' })
     } catch (cause) {
-      setError(errorText(cause, 'Não foi possível enviar a mensagem'))
+      setError({ key: 'send', cause })
     } finally {
       sendLock.current = false
       setSending(false)
@@ -130,7 +135,9 @@ export default function MessageComposer({
       >
         {error && (
           <p role="alert" className="mb-2 text-xs text-destructive">
-            {error}
+            {error.key === 'files' && !maxFileSizeMb
+              ? t('sizeLimitUnavailable')
+              : errorText(error.cause, t(`composer.errors.${error.key}`, { max }))}
           </p>
         )}
         {menuOpen && (
@@ -155,7 +162,11 @@ export default function MessageComposer({
             >
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-primary">
-                  Respondendo a {reply.fromMe ? 'você' : reply.sender.name || 'contato'}
+                  {reply.fromMe
+                    ? t('composer.replyingToYou')
+                    : reply.sender.name
+                      ? t('composer.replyingTo', { name: reply.sender.name })
+                      : t('composer.replyingToContact')}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {messagePreview(reply, tMessage)}
@@ -165,7 +176,7 @@ export default function MessageComposer({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Cancelar resposta"
+                aria-label={t('composer.cancelReply')}
                 onClick={() => setReplies((previous) => ({ ...previous, [draftKey]: undefined }))}
               >
                 <X aria-hidden="true" />
@@ -188,7 +199,7 @@ export default function MessageComposer({
                 type="file"
                 multiple
                 className="hidden"
-                aria-label="Anexar arquivo"
+                aria-label={t('composer.attachInput')}
                 onChange={(event) => {
                   const selected = Array.from(event.target.files ?? [])
                   event.target.value = ''
@@ -198,19 +209,14 @@ export default function MessageComposer({
                     setDrafts((previous) =>
                       previous[draftKey] === draft ? { ...previous, [draftKey]: '' } : previous,
                     )
-                  else
-                    setError(
-                      maxFileSizeMb
-                        ? `Arquivos vazios ou maiores que ${maxFileSizeMb} MiB não podem ser adicionados. Selecione outros arquivos.`
-                        : 'Limite de arquivos indisponível. Recarregue a página para tentar novamente.',
-                    )
+                  else setError({ key: 'files' })
                 }}
               />
               <Textarea
                 ref={textInput}
                 role="combobox"
-                aria-label="Mensagem"
-                placeholder="Escreva uma mensagem…"
+                aria-label={t('composer.label')}
+                placeholder={t('composer.placeholder')}
                 rows={1}
                 maxLength={4096}
                 value={draft}
@@ -273,7 +279,7 @@ export default function MessageComposer({
                         input.selectionEnd,
                       )
                       if (!result) {
-                        setError('O emoji excede o limite de 4.096 caracteres da mensagem.')
+                        setError({ key: 'emoji' })
                         return
                       }
                       setError(null)
@@ -289,7 +295,8 @@ export default function MessageComposer({
                         type="button"
                         variant="ghost"
                         size="icon-lg"
-                        aria-label="Selecionar anexo"
+                        data-slot="composer-attach"
+                        aria-label={t('composer.attach')}
                         disabled={sending || disabled || !maxFileSizeMb}
                         onClick={() => fileInput.current?.click()}
                       >
@@ -298,10 +305,10 @@ export default function MessageComposer({
                     </TooltipTrigger>
                     <TooltipContent side="top">
                       {maxFileSizeMb
-                        ? `Anexar arquivos (até ${maxFileSizeMb} MiB cada)`
+                        ? t('composer.attachHint', { max })
                         : mediaLimits.isError
-                          ? 'Limite indisponível; recarregue a página'
-                          : 'Carregando limite de arquivos'}
+                          ? t('composer.attachLimitUnavailable')
+                          : t('composer.attachLimitLoading')}
                     </TooltipContent>
                   </Tooltip>
                   <Tooltip>
@@ -310,7 +317,7 @@ export default function MessageComposer({
                         type="button"
                         variant="ghost"
                         size="icon-lg"
-                        aria-label="Gravar áudio"
+                        aria-label={t('composer.record')}
                         disabled={sending || disabled || !maxFileSizeMb}
                         onClick={() => {
                           setError(null)
@@ -320,7 +327,7 @@ export default function MessageComposer({
                         <Mic aria-hidden="true" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">Gravar mensagem de voz</TooltipContent>
+                    <TooltipContent side="top">{t('composer.recordHint')}</TooltipContent>
                   </Tooltip>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -328,7 +335,7 @@ export default function MessageComposer({
                         type="button"
                         variant="ghost"
                         size="icon-lg"
-                        aria-label="Mensagens rápidas"
+                        aria-label={t('quickMessages.title')}
                         disabled={!sessionId}
                         onClick={() => {
                           if (sessionId) openManager(sessionId)
@@ -337,7 +344,7 @@ export default function MessageComposer({
                         <Zap aria-hidden="true" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">Gerenciar mensagens rápidas</TooltipContent>
+                    <TooltipContent side="top">{t('quickMessages.manage')}</TooltipContent>
                   </Tooltip>
                   {session && (
                     <Tooltip>
@@ -360,13 +367,12 @@ export default function MessageComposer({
                             }}
                           />
                           <Label htmlFor="chat-sign-message" className="text-xs">
-                            Assinar mensagem
+                            {t('composer.sign')}
                           </Label>
                         </div>
                       </TooltipTrigger>
                       <TooltipContent side="top">
-                        {session.config.signatureName ||
-                          'Defina o nome da assinatura nas configurações da sessão'}
+                        {session.config.signatureName || t('composer.signHint')}
                       </TooltipContent>
                     </Tooltip>
                   )}
@@ -377,7 +383,7 @@ export default function MessageComposer({
                         size="icon-lg"
                         className="ml-auto rounded-full"
                         disabled={disabled || sending || updatingSignature || !draft.trim()}
-                        aria-label="Enviar mensagem"
+                        aria-label={t('composer.send')}
                       >
                         {sending ? (
                           <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />
@@ -386,7 +392,7 @@ export default function MessageComposer({
                         )}
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">Enviar mensagem</TooltipContent>
+                    <TooltipContent side="top">{t('composer.send')}</TooltipContent>
                   </Tooltip>
                 </div>
               </TooltipProvider>
@@ -395,9 +401,9 @@ export default function MessageComposer({
         </div>
         {(disabled || draft.length > 3600) && (
           <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            {disabled && <span>Envio indisponível · rascunho preservado</span>}
+            {disabled && <span>{t('composer.unavailable')}</span>}
             {draft.length > 3600 && (
-              <span className="ml-auto shrink-0 tabular-nums">{draft.length}/4096</span>
+              <span className="ml-auto shrink-0 tabular-nums">{`${draft.length}/4096`}</span>
             )}
           </div>
         )}

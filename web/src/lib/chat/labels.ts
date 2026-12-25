@@ -1,9 +1,17 @@
 import { z } from 'zod'
+import { t } from '@/i18n'
 
 export const labelFormSchema = z.object({
-  name: z.string().trim().min(1, 'Informe o nome').max(60, 'Use até 60 caracteres'),
-  description: z.string().trim().max(500, 'Use até 500 caracteres'),
-  color: z.string().regex(/^#[0-9a-f]{6}$/, 'Selecione uma cor'),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => t('chat:labels.nameRequired') })
+    .max(60, { error: () => t('chat:labels.nameTooLong') }),
+  description: z
+    .string()
+    .trim()
+    .max(500, { error: () => t('chat:labels.descriptionTooLong') }),
+  color: z.string().regex(/^#[0-9a-f]{6}$/, { error: () => t('chat:labels.colorInvalid') }),
 })
 export const labelSchema = labelFormSchema.extend({ id: z.uuid(), sessionId: z.string().min(1) })
 export type ChatLabel = z.infer<typeof labelSchema>
@@ -25,21 +33,22 @@ export function getBulkLabelState(
   return count === conversations.length ? true : 'indeterminate'
 }
 
+/** `key` is one of `labels.colors` in the chat catalog. */
 export const labelColors = [
-  { name: 'Turquesa', value: '#14b8a6' },
-  { name: 'Ciano', value: '#06b6d4' },
-  { name: 'Azul', value: '#3b82f6' },
-  { name: 'Índigo', value: '#6366f1' },
-  { name: 'Violeta', value: '#8b5cf6' },
-  { name: 'Roxo', value: '#a855f7' },
-  { name: 'Rosa', value: '#ec4899' },
-  { name: 'Rosé', value: '#f43f5e' },
-  { name: 'Vermelho', value: '#ef4444' },
-  { name: 'Laranja', value: '#f97316' },
-  { name: 'Amarelo', value: '#eab308' },
-  { name: 'Lima', value: '#84cc16' },
-  { name: 'Verde', value: '#22c55e' },
-  { name: 'Esmeralda', value: '#10b981' },
-  { name: 'Marrom', value: '#a16207' },
-  { name: 'Cinza', value: '#737373' },
+  { key: 'teal', value: '#14b8a6' },
+  { key: 'cyan', value: '#06b6d4' },
+  { key: 'blue', value: '#3b82f6' },
+  { key: 'indigo', value: '#6366f1' },
+  { key: 'violet', value: '#8b5cf6' },
+  { key: 'purple', value: '#a855f7' },
+  { key: 'pink', value: '#ec4899' },
+  { key: 'rose', value: '#f43f5e' },
+  { key: 'red', value: '#ef4444' },
+  { key: 'orange', value: '#f97316' },
+  { key: 'yellow', value: '#eab308' },
+  { key: 'lime', value: '#84cc16' },
+  { key: 'green', value: '#22c55e' },
+  { key: 'emerald', value: '#10b981' },
+  { key: 'brown', value: '#a16207' },
+  { key: 'gray', value: '#737373' },
 ] as const
