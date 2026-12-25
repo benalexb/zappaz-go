@@ -1,87 +1,90 @@
 # Zappaz
 
-API de WhatsApp auto-hospedada. Um binário Go serve a API, o WebSocket, o MCP, a documentação OpenAPI e a interface React.
+Self-hosted WhatsApp API. A single Go binary serves the API, the WebSocket, MCP, the OpenAPI documentation and the React interface.
 
-O Zappaz usa a biblioteca [whatsmeow](https://github.com/tulir/whatsmeow) e não é afiliado, autorizado ou endossado pelo WhatsApp ou pela Meta. A integração não usa a API oficial do WhatsApp e pode sofrer mudanças ou interrupções. Avalie os termos aplicáveis, a privacidade dos dados e o risco de restrição da conta antes de usar o serviço.
+Zappaz uses the [whatsmeow](https://github.com/tulir/whatsmeow) library and is not affiliated with, authorized by or endorsed by WhatsApp or Meta. The integration does not use the official WhatsApp API and may be subject to changes or interruptions. Assess the applicable terms, data privacy and the risk of account restriction before using the service.
 
-## Funcionalidades
+## Features
 
-- Sessões WhatsApp via whatsmeow.
-- Mensagens de texto, imagem, vídeo, áudio, documento, contato e localização.
-- Webhooks e logs ao vivo pelo WebSocket compartilhado da interface.
-- Autenticação por cookie HttpOnly e API Keys globais ou restritas à sessão.
-- PostgreSQL, com migrations goose e consultas sqlc.
-- PWA instalável, com aviso de atualização e tela de conexão indisponível ([detalhes](docs/frontend.md#pwa-e-instalação)).
-- MCP em `/mcp` ([configuração](docs/mcp.md)).
-- SDK TypeScript: [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) ([guia](docs/sdk.md)).
+- WhatsApp sessions through whatsmeow.
+- Text, image, video, audio, document, contact and location messages.
+- Webhooks, with live delivery logs over the interface's shared WebSocket.
+- Authentication with an HttpOnly cookie, and API keys that are global or limited to one session.
+- PostgreSQL, with goose migrations and sqlc queries.
+- Installable PWA, with an update notice and a screen for when the connection is unavailable ([details](docs/frontend.md#pwa-e-instalação)).
+- MCP at `/mcp` ([configuration](docs/mcp.md)).
+- TypeScript SDK: [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) ([guide](docs/sdk.md)).
 
-## Estrutura
+## Structure
 
 ```text
 zappaz-go/
-├── cmd/zappaz/           # binário
-├── internal/             # API, auth, realtime, banco
+├── cmd/zappaz/           # binary
+├── internal/             # API, auth, realtime, database
 ├── web/                  # React 19 + Vite
-├── docker/               # PostgreSQL de desenvolvimento e imagem
+├── docker/               # development PostgreSQL and Docker image
 ├── docs/
 └── Makefile
 ```
 
-## Setup local
+## Local setup
 
-Pré-requisitos: Go 1.27, Bun 1.4.x, Docker e gcc ou clang.
+Prerequisites: Go 1.27, Bun 1.4.x, Docker, and gcc or clang.
 
 ```bash
+git clone https://github.com/benalexb/zappaz-go.git
+cd zappaz-go
 cp .env.example .env
 ```
 
-Gere `CLIENT_SECRET` com `openssl rand -hex 32` e defina `ADMIN_EMAIL` e `ADMIN_PASSWORD` (8 a 128 caracteres). Confirme `DATABASE_URL`. Não use os valores de exemplo em produção.
+In `.env`, set `CLIENT_SECRET` to the output of `openssl rand -hex 32`, and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (8 to 128 characters). Check `DATABASE_URL`; the example value matches the database that `make dev-db` starts. Do not use the example values in production.
 
 ```bash
+(cd web && bun install --frozen-lockfile)
 make dev-db
 make dev
 ```
 
-Acesse `http://localhost:5173` e entre com o administrador do `.env`. A API responde em `http://localhost:3001` (`GET /health`). O frontend usa a mesma origem, com proxy local. Não há variáveis de ambiente de frontend.
+Open `http://localhost:5173` and sign in with the administrator from `.env`. The API responds at `http://localhost:3001` (`GET /health`). The frontend uses the same origin, through a local proxy. There are no frontend environment variables.
 
-No primeiro startup sem usuários, o processo cria o administrador. Reinícios seguintes preservam a senha alterada na interface. Para recuperar o acesso, veja [deploy](docs/deployment.md).
+On the first startup with no users, the process creates the administrator. Later restarts keep a password changed in the interface. To recover access, see [deployment](docs/deployment.md).
 
-## Comandos
+## Commands
 
 ```bash
-make dev          # API e Vite
+make dev          # API and Vite
 make dev-db       # PostgreSQL 17
-make check        # geração, lint e testes
-make build        # binário em bin/zappaz, com a interface embutida
-make size         # make build e falha se o binário tiver 40 MB ou mais
-make docker       # imagem
+make check        # code generation, lint and tests
+make build        # binary at bin/zappaz, with the interface embedded
+make size         # runs make build and fails if the binary is 40 MB or larger
+make docker       # Docker image
 ```
 
-`./bin/zappaz` também aceita `migrate`, `create-admin`, `healthcheck` e `version`.
+`./bin/zappaz` also accepts `migrate`, `create-admin`, `healthcheck` and `version`.
 
-### Testes fora do CI
+### Tests outside CI
 
-Dois testes ficam atrás de build tags e não rodam no `make check` nem no CI.
+The load test and the real WhatsApp test sit behind build tags and do not run in `make check` or in CI.
 
 ```bash
-# Carga: 60 s em uma sessão e 60 s em quatro sessões ao mesmo tempo (meta de 1.000/s no total)
+# Load: 60 s on one session, then 60 s on four sessions at once (target of 1,000/s in total)
 go test -tags load -run TestInboundHandle -v -timeout 10m ./internal/testutil/load
 
-# WhatsApp real: pareia uma sessão nova, troca mensagem e voto em enquete com outra conta, e faz logout
+# Real WhatsApp: pairs a new session, exchanges a message and a poll vote with another account, and logs out
 ZAPPAZ_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
 ZAPPAZ_WA_PEER=5511999999999 \
 go test -tags whatsapp -run TestWhatsApp -v -timeout 10m ./internal/wa
 ```
 
-O teste de WhatsApp pula quando uma das duas variáveis falta. Use somente contas de teste, nunca um número pessoal. Ele imprime o QR como texto e grava um PNG em um diretório temporário; escaneie em "Aparelhos conectados" no telefone de teste. Depois, responda à mensagem e vote na enquete pelo telefone de `ZAPPAZ_WA_PEER`. Cada etapa espera até 2 minutos. Se o teste falhar depois do pareamento, ele tenta fazer logout para não deixar um aparelho conectado no telefone.
+The WhatsApp test is skipped when either variable is missing. Use test accounts only, never a personal number. It prints the QR code as text and writes a PNG to a temporary directory; scan it from "Linked devices" on the test phone. Then reply to the message and vote in the poll from the `ZAPPAZ_WA_PEER` phone. Each step waits up to 2 minutes. If the test fails after pairing, it tries to log out so that no linked device is left on the phone.
 
-## Ferramentas
+## Tools
 
-- Go `1.27.4` (`go 1.26.0` no `go.mod`, toolchain `go1.27.4`)
+- Go `1.27.5` (`go 1.26.0` in `go.mod`, toolchain `go1.27.5`)
 - Bun 1.4.x
-- Docker, para o PostgreSQL 17 e a imagem
-- `ffmpeg` e `ffprobe`
-- gcc ou clang, para `go test -race`
+- Docker, for PostgreSQL 17 and the production image
+- `ffmpeg` and `ffprobe`
+- gcc or clang, for `go test -race`
 - sqlc v1.31.1
 - golangci-lint v2.15.0
 - govulncheck v1.10.0 (`golang.org/x/vuln`)
@@ -94,4 +97,4 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 ```
 
-A imagem `sqlc/sqlc:1.31.1` é a alternativa quando o binário não pode ser instalado.
+The `sqlc/sqlc:1.31.1` image is the alternative when the binary cannot be installed.

@@ -10,7 +10,7 @@
 |---|---|---|
 | zappaz-lite (behaviour reference) | `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718` | MIT licence. 958 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
 | whatsmeow | `go.mau.fi/whatsmeow v0.0.0-20261130232652-189ca997a8a8` (commit `189ca997a8a8`, 2026-11-30) | `go.mod` needs `go 1.26.0`, toolchain `go1.27.4`. |
-| Go toolchain | `go1.27.4` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
+| Go toolchain | `go1.27.5` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
 
 Every whatsmeow, pgx, coder/websocket, MCP SDK, chi, minio-go, goose, mimetype, go-qrcode and x/image call named in this plan was **checked by compiling a probe program** against the pinned versions. If a name does not compile for you, check that your versions match §5 before you redesign anything.
 
@@ -189,7 +189,7 @@ Sign in with `curl -c jar -H 'Origin: http://localhost:3901' -H 'Content-Type: a
 ```
 zappaz-go/
 ├── AGENTS.md                      # rules from §2.3
-├── README.md                      # pt-BR product readme (port of TS README, updated for Go)
+├── README.md                      # English product readme (port of TS README, updated for Go)
 ├── LICENSE                        # MIT; keep the "Copyright (c) 2026 Zappaz" notice from zappaz-lite
 ├── go.mod / go.sum
 ├── Makefile                       # dev, build, test, lint, generate, docker targets (§25)
@@ -253,7 +253,7 @@ Rules:
 
 | Concern | Choice | Version | Why |
 |---|---|---|---|
-| Language | Go | `go 1.26.0` in go.mod, `toolchain go1.27.4` | Matches whatsmeow's requirement |
+| Language | Go | `go 1.26.0` in go.mod, `toolchain go1.27.5` | Matches whatsmeow's requirement |
 | WhatsApp | `go.mau.fi/whatsmeow` | `v0.0.0-20261130232652-189ca997a8a8` | The point of the rewrite |
 | Postgres driver | `github.com/jackc/pgx/v5` (+ `pgxpool`, `stdlib`) | `v5.13.0` | Fast, native; `stdlib.OpenDBFromPool` gives whatsmeow a `*sql.DB` on the **same pool** |
 | SQL codegen | `sqlc` (dev tool, `pgx/v5` driver) | `v1.31.1` | Type-safe queries, no ORM |
@@ -284,7 +284,7 @@ module github.com/benalexb/zappaz-go
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 ```
 
 Install pinned versions with `go get <module>@<version>`, then `go mod tidy`.
@@ -3559,7 +3559,7 @@ Targets (each a few lines; `.PHONY` all of them):
 
 | Target | Does |
 |---|---|
-| `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d` / `down` |
+| `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d --wait` / `down` |
 | `dev` | Run the Go server (`go run ./cmd/zappaz serve`) and `cd web && bun run dev` together; stop both on Ctrl-C (`trap 'kill 0' INT TERM` in a subshell). |
 | `generate` | `sqlc generate` (§7.6) and `go generate ./internal/openapi` (§21.1). |
 | `web-build` | `cd web && bun install --frozen-lockfile && bun run build`, then `go run ./internal/web/precompress internal/web/dist` (§8.10), then `touch internal/web/dist/.gitkeep` |
@@ -3594,7 +3594,7 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN mkdir -p ../internal/web/dist && bun run build
 
-FROM golang:1.27.4-alpine3.24 AS build
+FROM golang:1.27.5-alpine3.24 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY go.mod go.sum ./
@@ -3639,7 +3639,7 @@ Trigger on `push` to `main` and on `pull_request`. Use the current major version
 
 | Job | Steps |
 |---|---|
-| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.4`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `go generate ./internal/openapi && git diff --exit-code`. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
+| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `go generate ./internal/openapi && git diff --exit-code`. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
 | `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.4.5). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
 | `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
 
