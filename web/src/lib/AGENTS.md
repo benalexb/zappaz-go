@@ -16,7 +16,7 @@ Frontend utilities and infrastructure that are not components.
 - Keep the HTTP clients and our own authentication client (`@/lib/auth-client`) in `lib/` and the domain calls in `src/services/`, following the `atom → services → backend` flow. The authentication, profile, password and user services use `authClient`; the others use the shared HTTP client.
 - `API_URL` is empty: use relative paths on the same origin, without `VITE_*` variables. In development, the Vite proxy forwards HTTP and the WebSocket upgrade to the API. Do not use `fetch` directly or hardcode a host in consumers.
 - Services export thin functions by domain; `src/services/types.ts` mirrors the Zappaz contracts. When a route changes, update its consumers and the matching guide: `docs/api.md` for integrations, or `docs/chat/` for the chat's contacts, conversations, labels, messages, media and realtime.
-- Do not call `toast` here; that is the atoms' responsibility. Handle errors by `ApiError.status`.
+- Do not call `toast` here; that is the atoms' responsibility. Decide by `ApiError.status` or `ApiError.code`, never by the message, and show a failure with `errorText` (see [Interface text](../AGENTS.md#interface-text)).
 
 ### `utils/` — pure helpers
 

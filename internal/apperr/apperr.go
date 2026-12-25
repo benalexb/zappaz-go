@@ -3,10 +3,12 @@ package apperr
 
 import "net/http"
 
-// Code is a stable machine-readable error identifier.
+// Code is a stable machine-readable error identifier. The web UI translates errors by it.
 type Code string
 
-// Codes from common/errors/error-codes.ts. Messages for each situation live at the call site.
+// Every code an HTTP or realtime response can carry, including /api/auth. The web catalogs
+// translate this list, and a web test compares the two, so a new code needs its text there.
+// Messages for each situation live at the call site, in English.
 const (
 	CodeInternalServerError       Code = "INTERNAL_SERVER_ERROR"
 	CodeValidationError           Code = "VALIDATION_ERROR"
@@ -30,6 +32,33 @@ const (
 	CodeContactIdentityConflict   Code = "CONTACT_IDENTITY_CONFLICT"
 	CodeMessageNotEditable        Code = "MESSAGE_NOT_EDITABLE"
 	CodeMessageEditFailed         Code = "MESSAGE_EDIT_FAILED"
+	CodeUntrustedOrigin           Code = "UNTRUSTED_ORIGIN"
+
+	CodeSessionNotFound         Code = "SESSION_NOT_FOUND"
+	CodeSessionAlreadyConnected Code = "SESSION_ALREADY_CONNECTED"
+	CodeSessionLimitReached     Code = "SESSION_LIMIT_REACHED"
+	CodeConversationNotFound    Code = "CONVERSATION_NOT_FOUND"
+	CodeConversationEmpty       Code = "CONVERSATION_EMPTY"
+	CodeMessageNotFound         Code = "MESSAGE_NOT_FOUND"
+	CodeContactNotFound         Code = "CONTACT_NOT_FOUND"
+	CodeContactPhoneTaken       Code = "CONTACT_PHONE_TAKEN"
+	CodeLabelNotFound           Code = "LABEL_NOT_FOUND"
+	CodeQuickMessageNotFound    Code = "QUICK_MESSAGE_NOT_FOUND"
+	CodeQuickCommandTaken       Code = "QUICK_COMMAND_TAKEN"
+	CodeSignatureNameRequired   Code = "SIGNATURE_NAME_REQUIRED"
+	CodeWebhookNotFound         Code = "WEBHOOK_NOT_FOUND"
+	CodeWebhookLogNotFound      Code = "WEBHOOK_LOG_NOT_FOUND"
+	CodeWebhookLimitReached     Code = "WEBHOOK_LIMIT_REACHED"
+
+	CodeLastAdmin              Code = "LAST_ADMIN"
+	CodeSelfDelete             Code = "SELF_DELETE"
+	CodeUserNotFound           Code = "USER_NOT_FOUND"
+	CodeUserAlreadyExists      Code = "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+	CodeInvalidEmail           Code = "INVALID_EMAIL"
+	CodeInvalidEmailOrPassword Code = "INVALID_EMAIL_OR_PASSWORD"
+	CodeInvalidPassword        Code = "INVALID_PASSWORD"
+	CodeBannedUser             Code = "BANNED_USER"
+	CodeKeyNotFound            Code = "KEY_NOT_FOUND"
 )
 
 // Issue is one zod-shaped validation problem.

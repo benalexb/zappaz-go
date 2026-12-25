@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Plus } from 'lucide-react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { apiChatConversationsAtom } from '@/atoms/chat-cache'
 import { chatLabelMutationAtom, chatLabelsAtom, manageChatLabelAtom } from '@/atoms/chat-labels'
 import { chatLabelManagerAtom, chatLabelTargetAtom, chatSessionIdAtom } from '@/atoms/ui'
@@ -14,10 +15,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useErrorText } from '@/hooks/use-error-text'
 import { type ConversationLabelsInput, conversationLabelsFormSchema } from '@/lib/chat/labels'
 import type { ChatConversation } from '@/lib/chat/types'
 
 function EditorForm({ conversation }: { conversation: ChatConversation }) {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const labels = useAtomValue(chatLabelsAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
   const mutate = useSetAtom(manageChatLabelAtom)
@@ -60,7 +64,7 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
           </p>
         ) : labels.error ? (
           <div role="alert" className="p-3 text-sm">
-            <p>{labels.error.message}</p>
+            <p>{errorText(labels.error, t('loadFailed'))}</p>
             <Button
               type="button"
               variant="outline"

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,11 +52,37 @@ func replaceTime(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
+// Captured is a log that a test reads while the code under test may still write to it.
+type Captured struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (c *Captured) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
+}
+
+// String is everything logged so far.
+func (c *Captured) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String()
+}
+
+// Reset forgets what was logged so far.
+func (c *Captured) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.buf.Reset()
+}
+
 // Capture installs a redacting JSON logger on slog.Default until t ends.
 // The test must not call Parallel.
-func Capture(t testing.TB) *bytes.Buffer {
+func Capture(t testing.TB) *Captured {
 	t.Helper()
-	buf := &bytes.Buffer{}
+	buf := &Captured{}
 	prev := slog.Default()
 	handler := Redacting(slog.NewJSONHandler(buf, &slog.HandlerOptions{
 		Level:       slog.LevelDebug,

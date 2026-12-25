@@ -23,6 +23,7 @@ import {
   type QuickMessage,
   quickMessageSearch,
 } from '@/lib/chat/quick-messages'
+import { errorText } from '@/lib/error-text'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
@@ -112,7 +113,7 @@ export default function MessageComposer({
           'Envio não confirmado. Atualize o histórico antes de tentar novamente para evitar duplicação.',
         )
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível enviar a mensagem')
+      setError(errorText(cause, 'Não foi possível enviar a mensagem'))
     } finally {
       sendLock.current = false
       setSending(false)

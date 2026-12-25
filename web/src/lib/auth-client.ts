@@ -1,10 +1,8 @@
 import { z } from 'zod'
-import { t } from '@/i18n'
 import type { User } from '../services/types'
 import { ApiError } from './api-error'
 
-type AuthError = { message?: string; status: number; code?: string }
-type AuthResult<T> = { data: T | null; error: AuthError | null }
+type AuthResult<T> = { data: T | null; error: ApiError | null }
 type FetchOptions = { fetchOptions?: { signal?: AbortSignal } }
 type Query = Record<string, string | number | undefined>
 
@@ -49,19 +47,19 @@ async function call<T>(
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(init.body) }),
   })
   const text = await response.text()
-  let parsed: { message?: string; code?: string } | null = null
+  let parsed: unknown = null
+  let valid = true
   if (text !== '') {
     try {
       parsed = JSON.parse(text)
     } catch {
-      if (response.ok) return { data: null, error: { status: response.status } }
-      return { data: null, error: { status: response.status } }
+      valid = false
     }
   }
-  if (response.ok) return { data: parsed as T, error: null }
+  if (response.ok && valid) return { data: parsed as T, error: null }
   return {
     data: null,
-    error: { status: response.status, message: parsed?.message, code: parsed?.code },
+    error: new ApiError(`${path} answered ${response.status}`, response.status, parsed),
   }
 }
 
@@ -112,13 +110,9 @@ export const authClient = {
   },
 }
 
-export function unwrapAuthResult<T>(result: {
-  data: T | null
-  error: { message?: string; status: number } | null
-}): T {
-  if (result.error)
-    throw new ApiError(result.error.message ?? t('auth:failed'), result.error.status)
-  if (!result.data) throw new ApiError(t('auth:sessionExpired'), 401)
+export function unwrapAuthResult<T>(result: { data: T | null; error: ApiError | null }): T {
+  if (result.error) throw result.error
+  if (!result.data) throw new ApiError('No session', 401, { code: 'UNAUTHORIZED' })
   return result.data
 }
 

@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	editTextRequired = "Informe o texto da mensagem"
+	editTextRequired = "Enter the message text"
 	editTextLimit    = 65536
-	editTextTooLong  = "Use até 65.536 caracteres"
+	editTextTooLong  = "Use at most 65,536 characters"
 )
 
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
@@ -236,12 +236,12 @@ func (s *Store) loadChatMessage(ctx context.Context, sessionID, conversationID, 
 		return loadedMessage{}, fmt.Errorf("load message: %w", err)
 	}
 	if len(found) == 0 {
-		return loadedMessage{}, apperr.NotFound("Message not found")
+		return loadedMessage{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	var jid string
 	err = s.pool.QueryRow(ctx, `SELECT jid FROM wa_conversations WHERE session_id = $1 AND id = $2`, sessionID, conversationID).Scan(&jid)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return loadedMessage{}, apperr.NotFound("Message not found")
+		return loadedMessage{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	if err != nil {
 		return loadedMessage{}, fmt.Errorf("load message: %w", err)
@@ -263,7 +263,7 @@ func (s *Store) privateJID(ctx context.Context, sessionID, conversationID string
 		SELECT jid FROM wa_conversations
 		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", apperr.NotFound("Conversation not found")
+		return "", apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
 	if err != nil {
 		return "", fmt.Errorf("load conversation: %w", err)

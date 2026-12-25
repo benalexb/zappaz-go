@@ -50,7 +50,7 @@ Then continue to the next milestone without waiting, unless you are blocked on s
 
 ## Rules
 
-- **Behaviour parity.** Same routes, guards, JSON shapes, status codes and error codes as TS, and the same messages until the language change (§29.7 entry 56) reaches them. Code, comments, logs, tests and docs are in English. User-facing text supports `en`, `pt-BR` and `es`; until a screen or message is converted, its Portuguese text stays as it is.
+- **Behaviour parity.** Same routes, guards, JSON shapes and status codes as TS. Error codes and messages follow Appendix B, and other text keeps the TS wording until the language change (§29.7 entry 56) reaches it. Code, comments, logs, tests and docs are in English. User-facing text supports `en`, `pt-BR` and `es`; until a screen or message is converted, its Portuguese text stays as it is.
 - **Dependencies.** Only those in §5 of the plan, at the pinned versions. No ORM, DI framework, web framework other than chi, assertion library, cron library or validation library. If you think you need one, write the reason in `DECISIONS.md` and ask first.
 - **whatsmeow.** Every whatsmeow call in the plan was compiled against the pinned commit (Appendix C). If a name does not compile, check your `go.mod` versions before changing the design. Read the whatsmeow source in `../whatsmeow` when in doubt; never guess an API.
 - **Code quality** (§2.3): explicit types at boundaries, validate all external input, wrap errors with context and handle them once, no swallowed errors, comments explain why, no speculative abstractions. Keep functions and packages small and named as the plan names them.

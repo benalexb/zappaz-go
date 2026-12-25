@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -75,7 +76,7 @@ func ParseLabelIDs(data map[string]any) ([]string, error) {
 		ids = append(ids, text)
 	}
 	if duplicate {
-		issues = append(issues, apperr.Issue{Path: "labelIds", Code: "custom", Message: "Etiquetas repetidas"})
+		issues = append(issues, apperr.Issue{Path: "labelIds", Code: "custom", Message: "Duplicate labels"})
 	}
 	if len(issues) > 0 {
 		return nil, validation(issues)
@@ -131,7 +132,7 @@ func (s *Store) SaveLabel(ctx context.Context, sessionID string, input LabelInpu
 			if errUpdate != nil {
 				err = errUpdate
 			} else if tag.RowsAffected() == 0 {
-				err = apperr.NotFound("Etiqueta não encontrada")
+				err = apperr.New(http.StatusNotFound, apperr.CodeLabelNotFound, "Label not found")
 			}
 		}
 		if err != nil {
@@ -162,7 +163,7 @@ func (s *Store) DeleteLabel(ctx context.Context, sessionID, labelID string) erro
 			return fmt.Errorf("delete label: %w", err)
 		}
 		if !exists {
-			return apperr.NotFound("Etiqueta não encontrada")
+			return apperr.New(http.StatusNotFound, apperr.CodeLabelNotFound, "Label not found")
 		}
 		rows, err := tx.Query(ctx, `SELECT conversation_id FROM wa_conversation_label_links WHERE session_id = $1 AND label_id = $2`, sessionID, labelID)
 		if err != nil {
@@ -207,14 +208,14 @@ func (s *Store) SetConversationLabels(ctx context.Context, sessionID, conversati
 			return fmt.Errorf("set labels: %w", err)
 		}
 		if !exists {
-			return apperr.NotFound("Conversa não encontrada")
+			return apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 		}
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM wa_conversation_labels WHERE session_id = $1 AND id = ANY($2::text[])`, sessionID, labelIDs).Scan(&count); err != nil {
 			return fmt.Errorf("set labels: %w", err)
 		}
 		if count != len(labelIDs) {
-			return apperr.NotFound("Etiqueta não encontrada nesta sessão")
+			return apperr.New(http.StatusNotFound, apperr.CodeLabelNotFound, "Label not found in this session")
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM wa_conversation_label_links WHERE session_id = $1 AND conversation_id = $2`, sessionID, conversationID); err != nil {
 			return fmt.Errorf("set labels: %w", err)

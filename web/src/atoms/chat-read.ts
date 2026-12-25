@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { errorText } from '@/lib/error-text'
 import { setChatConversationReadState } from '@/services/chat'
 import { applyChatConversationsAtom, chatKeys } from './chat-cache'
 import { chatConversationSelectionAtom, chatSessionIdAtom, selectedChatIdAtom } from './ui'
@@ -18,15 +19,12 @@ export const chatReadStateMutationAtom = atomWithMutation(() => ({
     read: boolean
   }) => {
     const updated: Awaited<ReturnType<typeof setChatConversationReadState>>[] = []
-    const failed: { id: string; message: string }[] = []
+    const failed: { id: string; error: unknown }[] = []
     for (const id of new Set(conversationIds)) {
       try {
         updated.push(await setChatConversationReadState(sessionId, id, read))
       } catch (error) {
-        failed.push({
-          id,
-          message: error instanceof Error ? error.message : 'Não foi possível atualizar a leitura.',
-        })
+        failed.push({ id, error })
       }
     }
     return { updated, failed }
@@ -82,11 +80,11 @@ export const setChatReadStateAtom = atom(
         )
       if (failed.length)
         toast.error(
-          `${failed.length > 1 ? `${failed.length} conversas não foram atualizadas. ` : ''}${failed[0].message}`,
+          `${failed.length > 1 ? `${failed.length} conversas não foram atualizadas. ` : ''}${errorText(failed[0].error, 'Não foi possível atualizar a leitura.')}`,
         )
       return failed.length === 0
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível atualizar a leitura.')
+      toast.error(errorText(error, 'Não foi possível atualizar a leitura.'))
       return false
     }
   },

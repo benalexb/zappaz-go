@@ -31,6 +31,9 @@ The text is in `locales/<locale>/<area>.json`. `common` holds what several areas
 - In Zod schemas, pass a function: `z.string().min(1, { error: () => t('area:key') })`. Give a message to every check a person can fail; Zod's own ones are generic. When the language changes, `Form` validates again the top-level fields that show an error.
 - Do not keep translated text in state or in an atom. Keep what happened and build the text when you render it, as `failedAppearanceAtom` does.
 - Write whole sentences with placeholders (`{{name}}`), never joined fragments. Use `Trans` when the sentence contains markup.
+- For a failure, use `errorText(error, t('area:key'))` from `@/lib/error-text`, or the one from `useErrorText()` in a component. It returns the translation of the API's error code, or the text you pass, which names the action that failed. Do not show `error.message`: it is technical and in English. Keep the error itself in state, not its text.
+- A form that the server can reject calls `useServerIssues(form, error)`, which marks the fields in the answer.
+- A new code in `internal/apperr` needs its text in `errors.json`; a test compares the two.
 - For a count, use `key_one` and `key_other`, and call `t('key', { count })`. Portuguese uses the singular for 0, so add `key_zero` in every language where the count can be 0. For a formatted number, write `{{count, number}}`.
 - For dates, numbers, file sizes, sorting and search, use `useFormat()` from `@/hooks/use-format`, or `formatFor(currentLocale())` outside React. Do not write a locale in the code.
 - For the text of a chat message, use `messageText` or `messagePreview` from `@/lib/chat/message-text`. `message.text` alone can be an English or Portuguese placeholder that the server saved.

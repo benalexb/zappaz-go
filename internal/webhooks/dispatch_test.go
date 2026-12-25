@@ -1278,7 +1278,7 @@ func TestRetryNotLoaded(t *testing.T) {
 	payload := `{"n":1}`
 	logID := insertLogRow(t, pool, hookID, sessionID, "messages.update", &payload)
 	_, err := d.Retry(t.Context(), sessionID, hookID, logID)
-	assertNotFound(t, err, "Session not found")
+	assertNotFound(t, err, "Session not enabled")
 	time.Sleep(absentFor)
 	if hits.Load() != 0 {
 		t.Fatalf("hits %d", hits.Load())

@@ -68,7 +68,7 @@ async function run() {
   check(calls === 2, 'disabled button triggered another request')
   check(!!button('Abrir imagem 1')?.hasAttribute('aria-current'), 'selection changed during loading')
   fail!()
-  await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes('Page failed'), 'page error')
+  await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes('Não foi possível carregar mídias anteriores.'), 'page error')
   check(!!button('Abrir imagem 1')?.hasAttribute('aria-current'), 'selection changed after error')
   await wait(() => !!button('Carregar mídias anteriores'), 'retry button after error')
   button('Carregar mídias anteriores')!.click()

@@ -65,12 +65,12 @@ func TestIsText(t *testing.T) {
 
 func TestPortuguese(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"Sessões", "Lista de grupos", "mensagem", "sessao-123", "Apaga para todos"} {
+	for _, text := range []string{"Sessões", "Lista de grupos", "mensagem", "sessao-123", "Apaga para todos", "Tente novamente", "Etiqueta nao encontrada", "Conta bloqueada", "Item inexistente", "Dados invalidos", "Nao autorizado", "Horario fora do intervalo"} {
 		if Portuguese([]byte(text)) == "" {
 			t.Errorf("%q was not found", text)
 		}
 	}
-	for _, text := range []string{"Lists groups in the session.", "Google São Paulo", "https://example.com/media"} {
+	for _, text := range []string{"Lists groups in the session.", "Google São Paulo", "https://example.com/media", "Invalid value: internal limit reached"} {
 		if got := Portuguese([]byte(text)); got != "" {
 			t.Errorf("%q reported %q", text, got)
 		}

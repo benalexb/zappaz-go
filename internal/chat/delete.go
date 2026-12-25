@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -73,7 +74,7 @@ func deleteConversation(ctx context.Context, tx pgx.Tx, sessionID, conversationI
 		SELECT jid, last_activity_at FROM wa_conversations
 		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid, &activity)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, apperr.NotFound("Conversation not found")
+		return time.Time{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
 	if err != nil {
 		return time.Time{}, fmt.Errorf("load conversation: %w", err)

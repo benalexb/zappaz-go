@@ -71,7 +71,7 @@ func TestSendText(t *testing.T) {
 	fake := &sendFake{connected: true, store: store}
 	in := SendTextInput{Text: "oi", ClientRequestID: sendClientID}
 	missing := "01900000-0000-7000-8000-000000000099"
-	if _, err := store.SendChatText(t.Context(), sessionID, missing, in, fake); !isNotFound(err, "Conversation not found") {
+	if _, err := store.SendChatText(t.Context(), sessionID, missing, in, fake); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	groupID := "01900000-0000-7000-8000-0000000000b1"
@@ -80,7 +80,7 @@ func TestSendText(t *testing.T) {
 		VALUES ($1, $2, '120363000000099@g.us', true, now(), now())`, groupID, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SendChatText(t.Context(), sessionID, groupID, in, fake); !isNotFound(err, "Conversation not found") {
+	if _, err := store.SendChatText(t.Context(), sessionID, groupID, in, fake); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	base := seedText(t, store, sessionID, "5511888000401@s.whatsapp.net", "base-wa", "oi", true)
@@ -101,7 +101,7 @@ func TestSendText(t *testing.T) {
 		t.Fatal(err, offline.reqs)
 	}
 	in.ReplyID = "01900000-0000-7000-8000-0000000000b2"
-	if _, err := store.SendChatText(t.Context(), sessionID, base.ConversationID, in, fake); !isNotFound(err, "Quoted message not found") {
+	if _, err := store.SendChatText(t.Context(), sessionID, base.ConversationID, in, fake); !isNotFound(err, apperr.CodeMessageNotFound, "Quoted message not found") {
 		t.Fatal(err)
 	}
 	gone := seedText(t, store, sessionID, "5511888000402@s.whatsapp.net", "gone-wa", "x", true)
@@ -109,7 +109,7 @@ func TestSendText(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.ReplyID = gone.ID
-	if _, err := store.SendChatText(t.Context(), sessionID, gone.ConversationID, in, fake); !isNotFound(err, "Quoted message not found") {
+	if _, err := store.SendChatText(t.Context(), sessionID, gone.ConversationID, in, fake); !isNotFound(err, apperr.CodeMessageNotFound, "Quoted message not found") {
 		t.Fatal(err)
 	}
 	if len(fake.reqs) != 0 {

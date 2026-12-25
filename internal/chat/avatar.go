@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -58,7 +59,7 @@ func (s *Store) refreshAvatar(ctx context.Context, sessionID, contactID string, 
 	}
 	url, err := pictures.Picture(ctx, sessionID, jid)
 	if err != nil {
-		unavailable := apperr.New(503, apperr.CodeProfilePictureUnavailable, "Não foi possível atualizar a foto de perfil")
+		unavailable := apperr.New(503, apperr.CodeProfilePictureUnavailable, "Could not update the profile picture")
 		unavailable.Cause = err
 		return ContactDTO{}, unavailable
 	}
@@ -70,7 +71,7 @@ func (s *Store) refreshAvatar(ctx context.Context, sessionID, contactID string, 
 			return err
 		}
 		if current.ID == "" {
-			return apperr.NotFound("Contato com conversa não encontrado")
+			return apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact with a conversation not found")
 		}
 		conversationIDs = publishIDs
 		now := clock.Now()
@@ -98,7 +99,7 @@ func (s *Store) refreshAvatar(ctx context.Context, sessionID, contactID string, 
 	}
 	row, ok := loaded[contactID]
 	if !ok {
-		return ContactDTO{}, apperr.NotFound("Contato com conversa não encontrado")
+		return ContactDTO{}, apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact with a conversation not found")
 	}
 	dto = ContactDTOOf(row)
 	events.PublishChat(events.ChatChange{SessionID: sessionID, ContactID: contactID})
@@ -118,7 +119,7 @@ func (s *Store) avatarContact(ctx context.Context, sessionID, contactID string) 
 		return dbq.WaContact{}, fmt.Errorf("load avatar contact: %w", err)
 	}
 	if len(found) == 0 {
-		return dbq.WaContact{}, apperr.NotFound("Contato com conversa não encontrado")
+		return dbq.WaContact{}, apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact with a conversation not found")
 	}
 	return found[0], nil
 }

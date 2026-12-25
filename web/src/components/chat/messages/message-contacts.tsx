@@ -13,6 +13,7 @@ import { chatContactFormAtom, chatSessionIdAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import { sharedContactPhone } from '@/lib/chat/shared-contact'
+import { errorText } from '@/lib/error-text'
 
 function ContactCard({
   contact,
@@ -84,9 +85,7 @@ function ContactCard({
           onClick={() => {
             if (phoneNumber)
               void open(saved ? saved.id : { phoneNumber }).catch((error) =>
-                toast.error(
-                  error instanceof Error ? error.message : 'Não foi possível abrir a conversa',
-                ),
+                toast.error(errorText(error, 'Não foi possível abrir a conversa')),
               )
           }}
         >

@@ -71,7 +71,7 @@ func TestAuthHTTP(t *testing.T) {
 	}
 
 	evil := postJSON(t, srv, "/api/auth/sign-in/email", `{"email":"ada@example.com","password":"password1"}`, "http://evil.example")
-	if evil.Code != http.StatusForbidden || !strings.Contains(evil.Body.String(), "Untrusted request origin") {
+	if evil.Code != http.StatusForbidden || evil.Body.String() != `{"message":"Untrusted request origin","code":"UNTRUSTED_ORIGIN"}` {
 		t.Fatalf("origin %d %s", evil.Code, evil.Body)
 	}
 	withCookie := httptest.NewRequest(http.MethodPost, "/api/auth/sign-in/email", strings.NewReader(`{"email":"ada@example.com","password":"password1"}`))
@@ -133,9 +133,9 @@ func TestAuthHTTP(t *testing.T) {
 		t.Fatalf("tampered %s", body)
 	}
 
-	emptyAuth := post(t, srv, "/api/auth/update-user", `{"name":"Ann"}`, nil)
-	if emptyAuth.Code != http.StatusUnauthorized || emptyAuth.Body.Len() != 0 || emptyAuth.Header().Get("Content-Type") != "application/json" {
-		t.Fatalf("empty 401 %d %q %s", emptyAuth.Code, emptyAuth.Body.String(), emptyAuth.Header().Get("Content-Type"))
+	noAuth := post(t, srv, "/api/auth/update-user", `{"name":"Ann"}`, nil)
+	if noAuth.Code != http.StatusUnauthorized || noAuth.Body.String() != `{"message":"Unauthorized","code":"UNAUTHORIZED"}` || noAuth.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("401 %d %q %s", noAuth.Code, noAuth.Body.String(), noAuth.Header().Get("Content-Type"))
 	}
 	badProfile := post(t, srv, "/api/auth/update-user", `{"name":"Ann","extra":1}`, cookie)
 	if badProfile.Code != http.StatusBadRequest || !strings.Contains(badProfile.Body.String(), "Invalid profile input") {
@@ -257,7 +257,7 @@ func TestAdminUsers(t *testing.T) {
 	}
 	userCookie := signIn(t, srv, "maria@example.com", "password1")
 	forbidden := get(t, srv, "/api/auth/admin/list-users", userCookie)
-	if forbidden.Code != http.StatusForbidden || forbidden.Body.Len() != 0 {
+	if forbidden.Code != http.StatusForbidden || forbidden.Body.String() != `{"message":"Forbidden","code":"FORBIDDEN"}` {
 		t.Fatalf("forbidden %d %q", forbidden.Code, forbidden.Body.String())
 	}
 	maria := userID(t, pool, "maria@example.com")
@@ -266,11 +266,11 @@ func TestAdminUsers(t *testing.T) {
 		t.Fatalf("update %d %s", updated.Code, updated.Body)
 	}
 	missingUser := post(t, srv, "/api/auth/admin/set-role", `{"userId":"missing","role":"USER"}`, cookie)
-	if missingUser.Code != http.StatusNotFound || strings.Contains(missingUser.Body.String(), `"code"`) {
+	if missingUser.Code != http.StatusNotFound || !strings.Contains(missingUser.Body.String(), `"code":"USER_NOT_FOUND"`) {
 		t.Fatalf("set-role missing %d %s", missingUser.Code, missingUser.Body)
 	}
 	self := post(t, srv, "/api/auth/admin/remove-user", `{"userId":"`+userID(t, pool, "admin@example.com")+`"}`, cookie)
-	if self.Code != http.StatusConflict || !strings.Contains(self.Body.String(), "Não é possível remover o último administrador.") {
+	if self.Code != http.StatusConflict || self.Body.String() != `{"message":"The last administrator cannot be removed.","code":"LAST_ADMIN"}` {
 		t.Fatalf("last admin %d %s", self.Code, self.Body)
 	}
 	second := post(t, srv, "/api/auth/admin/create-user", `{"email":"boss@example.com","password":"password1","name":"Boss","role":"ADMIN","data":{"lastName":"Z"}}`, cookie)
@@ -279,7 +279,7 @@ func TestAdminUsers(t *testing.T) {
 	}
 	bossCookie := signIn(t, srv, "boss@example.com", "password1")
 	own := post(t, srv, "/api/auth/admin/remove-user", `{"userId":"`+userID(t, pool, "boss@example.com")+`"}`, bossCookie)
-	if own.Code != http.StatusBadRequest || !strings.Contains(own.Body.String(), "Não é possível excluir sua própria conta.") {
+	if own.Code != http.StatusBadRequest || own.Body.String() != `{"message":"You cannot delete your own account.","code":"SELF_DELETE"}` {
 		t.Fatalf("self %d %s", own.Code, own.Body)
 	}
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: maria})
@@ -372,7 +372,7 @@ func TestAuthProductionLimiter(t *testing.T) {
 		}
 	}
 	blocked := postJSON(t, srv, "/api/auth/sign-in/email", `{"email":"ada@example.com","password":"password1"}`, "")
-	if blocked.Code != http.StatusTooManyRequests || blocked.Header().Get("X-Retry-After") == "" || !strings.Contains(blocked.Body.String(), "Too many requests") {
+	if blocked.Code != http.StatusTooManyRequests || blocked.Header().Get("X-Retry-After") == "" || !strings.Contains(blocked.Body.String(), `"code":"RATE_LIMITED"`) {
 		t.Fatalf("limited %d %s retry %q", blocked.Code, blocked.Body, blocked.Header().Get("X-Retry-After"))
 	}
 }
@@ -392,7 +392,7 @@ func TestGuards(t *testing.T) {
 	h := guardRouter(t, pool, srv, other.ID)
 
 	unknown := hit(t, h, http.MethodGet, "/api/v1/session/missing", nil, "")
-	if unknown.Code != http.StatusUnauthorized || !strings.Contains(unknown.Body.String(), "Unknown session") {
+	if unknown.Code != http.StatusUnauthorized || !strings.Contains(unknown.Body.String(), `"code":"SESSION_NOT_FOUND","message":"Unknown session"`) {
 		t.Fatalf("unknown %d %s", unknown.Code, unknown.Body)
 	}
 	noAuth := hit(t, h, http.MethodGet, "/api/v1/session/"+owned.ID, nil, "")
@@ -400,14 +400,14 @@ func TestGuards(t *testing.T) {
 		t.Fatalf("no auth %d %s", noAuth.Code, noAuth.Body)
 	}
 	disabled := hit(t, h, http.MethodGet, "/api/v1/session/"+owned.ID, userCookie, "")
-	if disabled.Code != http.StatusBadRequest || !strings.Contains(disabled.Body.String(), "Session not enabled") {
+	if disabled.Code != http.StatusBadRequest || !strings.Contains(disabled.Body.String(), `"code":"SESSION_NOT_ENABLED","message":"Session not enabled"`) {
 		t.Fatalf("disabled %d %s", disabled.Code, disabled.Body)
 	}
 	if _, err := pool.Exec(context.Background(), "UPDATE wa_sessions SET enabled = true WHERE id = $1", owned.ID); err != nil {
 		t.Fatal(err)
 	}
 	offline := hit(t, h, http.MethodGet, "/api/v1/session/"+owned.ID, userCookie, "")
-	if offline.Code != http.StatusBadRequest || !strings.Contains(offline.Body.String(), "Session not connected") {
+	if offline.Code != http.StatusBadRequest || !strings.Contains(offline.Body.String(), `"code":"SESSION_NOT_CONNECTED","message":"Session not connected"`) {
 		t.Fatalf("offline %d %s", offline.Code, offline.Body)
 	}
 	online := hit(t, h, http.MethodGet, "/api/v1/session/"+other.ID, adminCookie, "")

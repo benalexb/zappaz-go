@@ -21,6 +21,7 @@ test.skipIf(!chrome).each([
   ['an open update notice changes language in place and stays dismissed', 'update-prompt-fixture.tsx'],
   ['a form translates the errors of its schema and keeps the others', 'form-fixture.tsx'],
   ['copying a message without text copies what the screen shows', 'copy-message-fixture.tsx'],
+  ['a form marks the fields that the server rejected', 'server-issues-fixture.tsx'],
 ])('%s', async (_, fixture) => {
   const build = await Bun.build({ entrypoints: [`./test/i18n/${fixture}`], target: 'browser', plugins: [serviceWorker] })
   expect(build.success).toBe(true)

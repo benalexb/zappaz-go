@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"net/http"
 	"regexp"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -33,7 +34,7 @@ func SignText(text string, cfg SignatureConfig, signMessage *bool, signatureName
 	}
 	name = jsutil.Trim(name)
 	if name == "" {
-		return "", apperr.BadRequest("Informe um nome para assinar a mensagem")
+		return "", apperr.New(http.StatusBadRequest, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 	}
 	return "*" + name + ":*\n" + text, nil
 }
@@ -49,7 +50,7 @@ func ValidateSignatureName(name string) (string, error) {
 	}
 	if !signatureLine.MatchString(name) {
 		return "", validation([]apperr.Issue{{
-			Path: "signatureName", Code: "invalid_string", Message: "Use uma única linha para a assinatura",
+			Path: "signatureName", Code: "invalid_string", Message: "Use a single line for the signature",
 		}})
 	}
 	if jsutil.LenUTF16(name) < 1 {

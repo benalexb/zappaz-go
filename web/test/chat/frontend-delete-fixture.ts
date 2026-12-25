@@ -112,7 +112,7 @@ if (scenario === 'success' || scenario === 'pending') {
 } else if (scenario === 'fail') {
   outcome = 'fail'
   assert.equal(await store.set(deletion.deleteChatConversationsAtom, [target.id]), false)
-  assert.deepEqual(notices, ['error:failed'])
+  assert.deepEqual(notices, ['error:Não foi possível excluir a conversa.'])
   assert.deepEqual(store.get(cache.chatLiveCacheAtom).conversations, [target, other])
   assert.equal(store.get(ui.selectedChatIdAtom), target.id)
   assert.deepEqual(client.getQueryData(cache.chatKeys.conversations(session)), page)

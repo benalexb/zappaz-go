@@ -82,12 +82,12 @@ func TestRequireMcpAccessRejects(t *testing.T) {
 		{
 			name: "cookie missing origin", preset: "user", gate: user("USER", nil),
 			setCookie: true, cookie: "zappaz.session_token=abc",
-			status: http.StatusForbidden, code: "FORBIDDEN", message: "Untrusted request origin",
+			status: http.StatusForbidden, code: "UNTRUSTED_ORIGIN", message: "Untrusted request origin",
 		},
 		{
 			name: "cookie origin is exact", preset: "user", gate: user("USER", nil),
 			setCookie: true, cookie: "zappaz.session_token=abc", setOrigin: true, origin: "http://localhost:9999",
-			status: http.StatusForbidden, code: "FORBIDDEN", message: "Untrusted request origin",
+			status: http.StatusForbidden, code: "UNTRUSTED_ORIGIN", message: "Untrusted request origin",
 		},
 		{name: "session id missing", preset: "session", status: http.StatusBadRequest, code: "BAD_REQUEST", message: "x-zappaz-session-id is required"},
 		{
@@ -127,7 +127,7 @@ func TestRequireMcpAccessRejects(t *testing.T) {
 			name: "session cookie origin", preset: "session", setSession: true, sessionHdr: "sess-1",
 			setCookie: true, cookie: "zappaz.session_token=abc",
 			gate:   session(true, true),
-			status: http.StatusForbidden, code: "FORBIDDEN", message: "Untrusted request origin",
+			status: http.StatusForbidden, code: "UNTRUSTED_ORIGIN", message: "Untrusted request origin",
 		},
 	}
 	for _, tc := range tests {

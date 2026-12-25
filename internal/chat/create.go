@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"regexp"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -66,7 +67,7 @@ func parseCreatePhone(data map[string]any) (CreateInput, error) {
 	}
 	cleaned := stripPhone(raw)
 	if !phonePattern.MatchString(cleaned) {
-		return CreateInput{}, validation([]apperr.Issue{{Path: "phoneNumber", Code: "invalid_format", Message: "Informe o telefone com código do país e DDD"}})
+		return CreateInput{}, validation([]apperr.Issue{{Path: "phoneNumber", Code: "invalid_format", Message: "Enter the phone number with country code and area code"}})
 	}
 	return CreateInput{Phone: cleaned}, nil
 }
@@ -106,7 +107,7 @@ func (s *Store) CreateConversation(ctx context.Context, sessionID string, input 
 			return err
 		}
 		if !jidutil.IsPrivate(contact.JID) {
-			return apperr.NotFound("Contact not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact not found")
 		}
 		found, err := findConversationByIdentity(ctx, tx, sessionID, contact.JID)
 		if err != nil {
@@ -147,7 +148,7 @@ func loadCreateContact(ctx context.Context, tx pgx.Tx, sessionID string, input C
 			return contactRow{}, err
 		}
 		if row.ID == "" {
-			return contactRow{}, apperr.NotFound("Contact not found")
+			return contactRow{}, apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact not found")
 		}
 		return row, nil
 	}

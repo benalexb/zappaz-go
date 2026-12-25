@@ -96,7 +96,7 @@ func parseCreate(body map[string]any) (createInput, error) {
 	}
 	in.Config = cfg
 	if cfg.SignatureEnabled && jsutil.Trim(cfg.SignatureName) == "" {
-		return createInput{}, apperr.BadRequest("Informe um nome para ativar a assinatura")
+		return createInput{}, apperr.New(http.StatusBadRequest, apperr.CodeSignatureNameRequired, "Enter a name to turn on the signature")
 	}
 	return in, nil
 }
@@ -220,7 +220,7 @@ func signatureNameError(name string) error {
 	if !linePattern.MatchString(name) {
 		return &apperr.Error{
 			Status: http.StatusBadRequest, Code: apperr.CodeValidationError, Message: "Invalid request data",
-			Issues: []apperr.Issue{{Path: "signatureName", Code: "invalid_string", Message: "Use uma única linha para a assinatura"}},
+			Issues: []apperr.Issue{{Path: "signatureName", Code: "invalid_string", Message: "Use a single line for the signature"}},
 		}
 	}
 	return &apperr.Error{

@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { KeyRound, MoreHorizontal, Search, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { apiKeySessionsAtom, apiKeysAtom, revokeApiKeyAtom } from '@/atoms/api-keys'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useErrorText } from '@/hooks/use-error-text'
 
 function dateLabel(value: string | Date | null | undefined, empty: string) {
   if (!value) return empty
@@ -35,6 +37,8 @@ function dateLabel(value: string | Date | null | undefined, empty: string) {
 }
 
 export default function ApiKeysTable() {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const keys = useAtomValue(apiKeysAtom)
   const sessions = useAtomValue(apiKeySessionsAtom)
   const revoke = useAtomValue(revokeApiKeyAtom)
@@ -74,7 +78,7 @@ export default function ApiKeysTable() {
           </div>
         ) : keys.isError ? (
           <div role="alert" className="space-y-3 p-6">
-            <p className="text-sm">{keys.error.message}</p>
+            <p className="text-sm">{errorText(keys.error, t('loadFailed'))}</p>
             <Button variant="outline" onClick={() => void keys.refetch()}>
               Tentar novamente
             </Button>

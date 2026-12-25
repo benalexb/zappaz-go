@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
@@ -70,7 +71,7 @@ func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	email, isStr := strField(body, "email")
 	if !isStr || !validEmail(email) {
-		writeMsg(w, http.StatusBadRequest, "Invalid email", "INVALID_EMAIL")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeInvalidEmail, "Invalid email")
 		return
 	}
 	email = lowerEmail(email)
@@ -81,7 +82,7 @@ func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
 			a.writeErr(w, r, verr)
 			return
 		}
-		writeMsg(w, http.StatusUnauthorized, "Invalid email or password", "INVALID_EMAIL_OR_PASSWORD")
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeInvalidEmailOrPassword, "Invalid email or password")
 		return
 	}
 	if err != nil {
@@ -93,7 +94,7 @@ func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
 			a.writeErr(w, r, verr)
 			return
 		}
-		writeMsg(w, http.StatusUnauthorized, "Invalid email or password", "INVALID_EMAIL_OR_PASSWORD")
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeInvalidEmailOrPassword, "Invalid email or password")
 		return
 	}
 	match, err := Verify(r.Context(), password, user.PasswordHash)
@@ -102,11 +103,11 @@ func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !match {
-		writeMsg(w, http.StatusUnauthorized, "Invalid email or password", "INVALID_EMAIL_OR_PASSWORD")
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeInvalidEmailOrPassword, "Invalid email or password")
 		return
 	}
 	if user.Banned {
-		writeMsg(w, http.StatusForbidden, "You have been banned from this application. Please contact support if you believe this is an error.", "BANNED_USER")
+		writeMsg(w, http.StatusForbidden, apperr.CodeBannedUser, "You have been banned from this application. Please contact support if you believe this is an error.")
 		return
 	}
 	if err := a.issueSession(r.Context(), w, r, user.ID); err != nil {
@@ -150,14 +151,14 @@ func (a *Auth) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "name", "lastName", "phone") {
-		writeMsg(w, http.StatusBadRequest, "Invalid profile input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid profile input")
 		return
 	}
 	first, firstSet, firstOK := optionalName(body, "name")
 	last, lastSet, lastOK := optionalName(body, "lastName")
 	phone, phoneSet, phoneOK := optionalPhone(body, false)
 	if !firstOK || !lastOK || !phoneOK || !firstSet && !lastSet && !phoneSet {
-		writeMsg(w, http.StatusBadRequest, "Invalid profile input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid profile input")
 		return
 	}
 	if !firstSet {
@@ -193,12 +194,12 @@ func (a *Auth) changeEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	email, isStr := strField(body, "newEmail")
 	if !isStr || !validEmail(email) {
-		writeMsg(w, http.StatusBadRequest, "[body.newEmail] Invalid email address", "VALIDATION_ERROR")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "[body.newEmail] Invalid email address")
 		return
 	}
 	email = lowerEmail(email)
 	if email == user.Email {
-		writeMsg(w, http.StatusBadRequest, "Email is the same", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeBadRequest, "Email is the same")
 		return
 	}
 	other, err := a.q().GetUserByEmail(r.Context(), email)
@@ -241,19 +242,19 @@ func (a *Auth) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "currentPassword", "newPassword", "revokeOtherSessions") {
-		writeMsg(w, http.StatusBadRequest, "Invalid password input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid password input")
 		return
 	}
 	current, currentOK := strField(body, "currentPassword")
 	next, nextOK := strField(body, "newPassword")
 	if _, present := body["revokeOtherSessions"]; present {
 		if _, isBool := body["revokeOtherSessions"].(bool); !isBool {
-			writeMsg(w, http.StatusBadRequest, "Invalid password input", "")
+			writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid password input")
 			return
 		}
 	}
 	if !currentOK || current == "" || !nextOK || !passwordLenOK(next) {
-		writeMsg(w, http.StatusBadRequest, "Invalid password input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid password input")
 		return
 	}
 	match, err := Verify(r.Context(), current, user.PasswordHash)
@@ -262,7 +263,7 @@ func (a *Auth) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !match {
-		writeMsg(w, http.StatusBadRequest, "Invalid password", "INVALID_PASSWORD")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeInvalidPassword, "Invalid password")
 		return
 	}
 	hashed, err := Hash(r.Context(), next)
@@ -311,7 +312,7 @@ func (a *Auth) activeUser(w http.ResponseWriter, r *http.Request) (dbq.User, boo
 		return dbq.User{}, false
 	}
 	if !ok || user.Banned {
-		writeEmpty(w, http.StatusUnauthorized)
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeUnauthorized, "Unauthorized")
 		return dbq.User{}, false
 	}
 	return user, true

@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import {
   applyChatBulkLabelsAtom,
   chatBulkLabelConversationsAtom,
@@ -21,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useErrorText } from '@/hooks/use-error-text'
 import {
   type BulkLabelsInput,
   bulkLabelsFormSchema,
@@ -109,6 +111,8 @@ function BulkLabelsForm({
 }
 
 function BulkLabelsContent() {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const labels = useAtomValue(chatLabelsAtom)
   const conversations = useAtomValue(chatBulkLabelConversationsAtom)
   const sessionId = useAtomValue(chatSessionIdAtom)
@@ -118,7 +122,7 @@ function BulkLabelsContent() {
   if (!labels.isSuccess || !conversations.isSuccess)
     return (
       <div role="alert" className="space-y-3">
-        <p>{labels.error?.message ?? conversations.error?.message}</p>
+        <p>{errorText(labels.error ?? conversations.error, t('loadFailed'))}</p>
         <Button
           variant="outline"
           onClick={() => {

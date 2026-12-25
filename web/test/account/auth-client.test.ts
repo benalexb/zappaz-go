@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
+import { ApiError } from '../../src/lib/api-error.ts'
+import { updateUser } from '../../src/services/auth.ts'
 import { authClient, toUser, unwrapAuthResult } from '../../src/lib/auth-client.ts'
 
 const original = globalThis.fetch
@@ -67,17 +69,21 @@ test('auth client sends every method with credentials', async () => {
 test('auth client maps success, errors, empty bodies, and aborts', async () => {
   stub(async () => new Response(JSON.stringify({ message: 'nope', code: 'NOPE' }), { status: 400 }))
   const error = await authClient.signIn.email({ email: 'a@example.com', password: 'x' })
-  expect(error.error).toEqual({ status: 400, message: 'nope', code: 'NOPE' })
+  expect(error.error).toBeInstanceOf(ApiError)
+  expect(error.error).toMatchObject({ status: 400, message: 'nope', code: 'NOPE' })
   expect(() => unwrapAuthResult(error)).toThrow('nope')
 
-  stub(async () => new Response('', { status: 401 }))
-  const empty = await authClient.getSession()
-  expect(empty.error).toEqual({ status: 401, message: undefined, code: undefined })
-  expect(() => unwrapAuthResult(empty)).toThrow('Erro de autenticação')
+  // A proxy in front of the server can answer without the server's body.
+  for (const body of ['', '<html>Bad gateway</html>']) {
+    stub(async () => new Response(body, { status: 502 }))
+    const { error } = await authClient.getSession()
+    expect(error).toMatchObject({ status: 502, message: '/get-session answered 502', issues: [] })
+    expect(error?.code).toBeUndefined()
+  }
 
   stub(async () => new Response('null', { status: 200 }))
   const session = await authClient.getSession()
-  expect(() => unwrapAuthResult(session)).toThrow('Sessão expirada, faça login novamente')
+  expect(() => unwrapAuthResult(session)).toThrow(expect.objectContaining({ status: 401, code: 'UNAUTHORIZED' }))
 
   const abort = new Error('aborted')
   abort.name = 'AbortError'
@@ -97,4 +103,18 @@ test('auth client maps success, errors, empty bodies, and aborts', async () => {
   })
   expect(user.firstName).toBe('Ada')
   expect(user.createdAt).toBe('2026-12-02T12:00:00.000Z')
+})
+
+test('a profile change with the same email in other letters does not change the email', async () => {
+  const user = { id: 'u', email: 'ada@example.com', name: 'Ada', lastName: 'Lovelace', role: 'USER', createdAt: '2026-12-02T12:00:00.000Z' }
+  const paths: string[] = []
+  stub(async (input) => {
+    paths.push(String(input))
+    return Response.json(String(input).endsWith('/get-session') ? { session: {}, user } : { status: true })
+  })
+  const profile = { firstName: 'Ada', lastName: 'Lovelace', phone: null }
+  await updateUser({ ...profile, email: 'Ada@Example.com' })
+  expect(paths).not.toContain('/api/auth/change-email')
+  await updateUser({ ...profile, email: 'countess@example.com' })
+  expect(paths).toContain('/api/auth/change-email')
 })

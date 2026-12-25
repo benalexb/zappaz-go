@@ -13,17 +13,6 @@ interface RequestOptions {
   responseType?: AxiosRequestConfig['responseType']
 }
 
-interface ErrorPayload {
-  ok?: boolean
-  error?:
-    | {
-        code?: string
-        message?: string
-      }
-    | string
-  message?: string
-}
-
 export const api = axios.create({
   baseURL: API_URL,
   withCredentials: true,
@@ -32,17 +21,8 @@ export const api = axios.create({
 
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<ErrorPayload>) => {
-    const status = error.response?.status ?? 0
-    const payload = error.response?.data
-    const message =
-      (typeof payload?.error === 'string' ? payload.error : payload?.error?.message) ??
-      payload?.message ??
-      error.message ??
-      'Erro ao comunicar com a API'
-
-    return Promise.reject(new ApiError(message, status, payload))
-  },
+  (error: AxiosError) =>
+    Promise.reject(new ApiError(error.message, error.response?.status ?? 0, error.response?.data)),
 )
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {

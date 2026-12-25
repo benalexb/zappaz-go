@@ -110,7 +110,7 @@ func TestChatWriteRoutes(t *testing.T) {
 		t.Fatalf("quick %d %s", quick.Code, quick.Body)
 	}
 	quickDup := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Outro","command":"oi","message":"x"}`, cookie, "")
-	if quickDup.Code != http.StatusConflict || !strings.Contains(quickDup.Body.String(), "Já existe uma mensagem rápida com este comando nesta sessão.") { //nolint:misspell // pt-BR product copy
+	if quickDup.Code != http.StatusConflict || !strings.Contains(quickDup.Body.String(), `"code":"QUICK_COMMAND_TAKEN"`) {
 		t.Fatalf("quick dup %d %s", quickDup.Code, quickDup.Body)
 	}
 	text := sessionCall(t, srv, http.MethodGet, base+"/conversations/"+id+"/messages/text", "", cookie, "")
@@ -200,7 +200,7 @@ func TestLabelAndQuickMessageUpdates(t *testing.T) {
 		t.Fatalf("label list %s", list.Body)
 	}
 	res = sessionCall(t, srv, http.MethodPatch, base+"/conversation-labels/"+missing, `{"name":"x","description":"","color":"#112233"}`, cookie, "")
-	if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), "Etiqueta não encontrada") {
+	if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), `"code":"LABEL_NOT_FOUND"`) {
 		t.Fatalf("label missing %d %s", res.Code, res.Body)
 	}
 	res = sessionCall(t, srv, http.MethodPatch, base+"/conversation-labels/"+labelID, `{"name":"novo","description":"","color":"#112233"}`, cookie, "")
@@ -228,11 +228,11 @@ func TestLabelAndQuickMessageUpdates(t *testing.T) {
 	}
 	invalidated(events.ResourceQuickMessages)
 	res = sessionCall(t, srv, http.MethodPatch, base+"/quick-messages/"+missing, `{"name":"x","command":"x","message":"x"}`, cookie, "")
-	if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), "Mensagem rápida não encontrada") {
+	if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), `"code":"QUICK_MESSAGE_NOT_FOUND"`) {
 		t.Fatalf("quick missing %d %s", res.Code, res.Body)
 	}
 	res = sessionCall(t, srv, http.MethodPatch, base+"/quick-messages/"+quickID, `{"name":"x","command":"Tchau","message":"x"}`, cookie, "")
-	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "Já existe uma mensagem rápida com este comando nesta sessão.") { //nolint:misspell // pt-BR product copy
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), `"code":"QUICK_COMMAND_TAKEN"`) {
 		t.Fatalf("quick dup %d %s", res.Code, res.Body)
 	}
 }

@@ -17,6 +17,7 @@ import { type ChatMediaMessage, getChatMediaMessages, isPdfMedia } from '@/lib/c
 import { mergeMessages } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
 import { contactInitials } from '@/lib/chat/types'
+import { errorText } from '@/lib/error-text'
 import ContactAvatar from './contact-avatar'
 import MediaGalleryCarousel from './media-gallery-carousel'
 import MediaGalleryPreview from './media-gallery-preview'
@@ -255,9 +256,7 @@ function SelectedGalleryContent({
                           await media.fetchNextPage({ throwOnError: true, cancelRefetch: false })
                         } catch (error) {
                           setLoadError(
-                            error instanceof Error
-                              ? error.message
-                              : 'Não foi possível carregar mídias anteriores.',
+                            errorText(error, 'Não foi possível carregar mídias anteriores.'),
                           )
                         }
                       }}

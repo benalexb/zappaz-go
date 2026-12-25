@@ -68,7 +68,7 @@ var errJIDNotReady = errors.New("session jid not ready")
 // Retry delivers one stored payload now, ignoring enabled and the event map.
 func (d *Dispatcher) Retry(ctx context.Context, sessionID, webhookID, logID string) (LogDTO, error) {
 	if d.rt == nil || !d.rt.Loaded(sessionID) {
-		return LogDTO{}, apperr.NotFound(msgSessionMissing)
+		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeSessionNotEnabled, "Session not enabled")
 	}
 	if d.pool == nil {
 		return LogDTO{}, errors.New("retry webhook: nil pool")
@@ -80,7 +80,7 @@ func (d *Dispatcher) Retry(ctx context.Context, sessionID, webhookID, logID stri
 	if !KnownEvent(row.event) {
 		slog.Warn(fmt.Sprintf("WebhookLog has unknown event: %s", row.event),
 			"sessionId", sessionID, "webhookId", webhookID, "logId", logID)
-		return LogDTO{}, apperr.NotFound(msgRetryMissing)
+		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookLogNotFound, msgRetryMissing)
 	}
 	status, jid := d.rt.Snapshot(sessionID)
 	parent := logID
@@ -90,7 +90,7 @@ func (d *Dispatcher) Retry(ctx context.Context, sessionID, webhookID, logID stri
 	}
 	dto, err := d.deliverSession(ctx, row.cfg, item)
 	if policyRefusal(err) {
-		return LogDTO{}, apperr.NotFound(msgRetryMissing)
+		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookLogNotFound, msgRetryMissing)
 	}
 	if err != nil {
 		return LogDTO{}, err
@@ -120,7 +120,7 @@ func (d *Dispatcher) loadRetry(ctx context.Context, sessionID, webhookID, logID 
 		WHERE l.id = $1 AND l.webhook_id = $2 AND l.session_id = $3
 	`, logID, webhookID, sessionID).Scan(&event, &logURL, &payload, &hookURL, &display, &headers, &owner)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(payload) == 0) {
-		return retryRow{}, apperr.NotFound(msgRetryMissing)
+		return retryRow{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookLogNotFound, msgRetryMissing)
 	}
 	if err != nil {
 		return retryRow{}, fmt.Errorf("load webhook log %s: %w", logID, err)

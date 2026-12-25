@@ -2,6 +2,7 @@ import { atomFamily } from 'jotai-family'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { connectSessionIdAtom } from '@/atoms/ui'
+import { errorText } from '@/lib/error-text'
 import {
   connectSession,
   createSession,
@@ -100,7 +101,7 @@ export const createSessionAtom = atomWithMutation((get) => ({
     toast.success('Sessão criada com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao criar sessão')
+    toast.error(errorText(error, 'Erro ao criar sessão'))
   },
 }))
 
@@ -118,7 +119,7 @@ export const updateSessionAtom = atomWithMutation((get) => ({
     toast.success('Sessão atualizada com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Falha ao atualizar sessão')
+    toast.error(errorText(error, 'Falha ao atualizar sessão'))
   },
 }))
 
@@ -133,7 +134,7 @@ export const connectSessionAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: sessionKeys.list() })
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Falha ao conectar sessão')
+    toast.error(errorText(error, 'Falha ao conectar sessão'))
   },
 }))
 
@@ -151,7 +152,7 @@ export const logoutSessionAtom = atomWithMutation((get) => ({
     toast.success('Sessão desconectada com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Falha ao desconectar sessão')
+    toast.error(errorText(error, 'Falha ao desconectar sessão'))
   },
 }))
 
@@ -167,6 +168,6 @@ export const removeSessionAtom = atomWithMutation((get) => ({
     toast.success('Sessão excluída permanentemente')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Falha ao excluir sessão')
+    toast.error(errorText(error, 'Falha ao excluir sessão'))
   },
 }))

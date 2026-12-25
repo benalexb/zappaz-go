@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import type { ChatConversation, ChatMessage } from '@/lib/chat/types'
 import { editChatMessageSchema } from '@/services/chat'
 import MessageFormattedText from './message-formatted-text'
@@ -62,6 +63,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
     defaultValues: { text: original.text ?? '' },
     mode: 'onChange',
   })
+  useServerIssues(form, mutation.error)
   const submitting = form.formState.isSubmitting
   const text = form.watch('text')
   const unavailable = !!message.deletedAt

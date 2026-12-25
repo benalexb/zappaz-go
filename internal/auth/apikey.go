@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
@@ -20,7 +21,7 @@ func (a *Auth) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.Banned {
-		writeEmpty(w, http.StatusForbidden)
+		writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Forbidden")
 		return
 	}
 	body, ok := a.readObject(w, r)
@@ -29,7 +30,7 @@ func (a *Auth) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	parsed, ok := parseAPIKeyCreate(body)
 	if !ok {
-		writeMsg(w, http.StatusBadRequest, "Invalid API key input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid API key input")
 		return
 	}
 	if parsed.scope == "session" {
@@ -40,7 +41,7 @@ func (a *Auth) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		}
 		owned := err == nil && session.UserID != nil && *session.UserID == user.ID
 		if err != nil || (user.Role != "ADMIN" && !owned) {
-			writeEmpty(w, http.StatusForbidden)
+			writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Forbidden")
 			return
 		}
 	}
@@ -84,7 +85,7 @@ func (a *Auth) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.Banned {
-		writeEmpty(w, http.StatusForbidden)
+		writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Forbidden")
 		return
 	}
 	asc := r.URL.Query().Get("sortBy") == "createdAt" && r.URL.Query().Get("sortDirection") == "asc"
@@ -126,7 +127,7 @@ func (a *Auth) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.Banned {
-		writeEmpty(w, http.StatusForbidden)
+		writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Forbidden")
 		return
 	}
 	body, ok := a.readObject(w, r)
@@ -134,12 +135,12 @@ func (a *Auth) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "keyId") {
-		writeMsg(w, http.StatusBadRequest, "Invalid API key input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid API key input")
 		return
 	}
 	keyID, isStr := strField(body, "keyId")
 	if !isStr || keyID == "" {
-		writeMsg(w, http.StatusBadRequest, "Invalid API key input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid API key input")
 		return
 	}
 	n, err := a.q().DeleteAPIKeyForUser(r.Context(), dbq.DeleteAPIKeyForUserParams{ID: keyID, UserID: user.ID})
@@ -148,7 +149,7 @@ func (a *Auth) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n == 0 {
-		writeMsg(w, http.StatusNotFound, "API Key not found", "KEY_NOT_FOUND")
+		writeMsg(w, http.StatusNotFound, apperr.CodeKeyNotFound, "API Key not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -164,7 +165,7 @@ func (a *Auth) cookieActor(w http.ResponseWriter, r *http.Request) (dbq.User, bo
 		return dbq.User{}, false
 	}
 	if !ok {
-		writeEmpty(w, http.StatusUnauthorized)
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeUnauthorized, "Unauthorized")
 		return dbq.User{}, false
 	}
 	return user, true

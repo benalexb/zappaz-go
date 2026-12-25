@@ -61,7 +61,7 @@ func (a *Auth) RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		row, err := a.q().GetWASession(r.Context(), chi.URLParam(r, "sessionId"))
 		if errors.Is(err, pgx.ErrNoRows) {
-			a.writeErr(w, r, apperr.Unauthorized("Unknown session"))
+			a.writeErr(w, r, apperr.New(http.StatusUnauthorized, apperr.CodeSessionNotFound, "Unknown session"))
 			return
 		}
 		if err != nil {
@@ -78,7 +78,7 @@ func (a *Auth) RequireSessionAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := SessionFrom(r.Context())
 		if session == nil {
-			a.writeErr(w, r, apperr.Unauthorized("Unknown session"))
+			a.writeErr(w, r, apperr.New(http.StatusUnauthorized, apperr.CodeSessionNotFound, "Unknown session"))
 			return
 		}
 		p, err := a.RequestUser(r)
@@ -126,7 +126,7 @@ func (a *Auth) RequireEnabledSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := SessionFrom(r.Context())
 		if session == nil || !session.Enabled {
-			a.writeErr(w, r, apperr.BadRequest("Session not enabled"))
+			a.writeErr(w, r, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled"))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -139,7 +139,7 @@ func (a *Auth) RequireConnectedSession(next http.Handler) http.Handler {
 		session := SessionFrom(r.Context())
 		connected := session != nil && a.Connected != nil && a.Connected(session.ID)
 		if !connected {
-			a.writeErr(w, r, apperr.BadRequest("Session not connected"))
+			a.writeErr(w, r, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotConnected, "Session not connected"))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -153,7 +153,7 @@ func (a *Auth) allowOrigin(w http.ResponseWriter, r *http.Request) bool {
 	if hasHeader(r, "Origin") && contains(a.cfg.AllowedOrigins, r.Header.Get("Origin")) {
 		return true
 	}
-	a.writeErr(w, r, apperr.Forbidden("Untrusted request origin"))
+	a.writeErr(w, r, apperr.New(http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin"))
 	return false
 }
 

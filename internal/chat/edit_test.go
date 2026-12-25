@@ -29,17 +29,17 @@ func TestParseEditMessage(t *testing.T) {
 	}
 	_, err = ParseEditMessage(map[string]any{"text": ""})
 	requireIssues(t, err, []apperr.Issue{
-		{Path: "text", Code: "too_small", Message: "Informe o texto da mensagem"},
-		{Path: "text", Code: "custom", Message: "Informe o texto da mensagem"},
+		{Path: "text", Code: "too_small", Message: "Enter the message text"},
+		{Path: "text", Code: "custom", Message: "Enter the message text"},
 	})
 	_, err = ParseEditMessage(map[string]any{"text": "   "})
-	requireIssues(t, err, []apperr.Issue{{Path: "text", Code: "custom", Message: "Informe o texto da mensagem"}})
+	requireIssues(t, err, []apperr.Issue{{Path: "text", Code: "custom", Message: "Enter the message text"}})
 	_, err = ParseEditMessage(map[string]any{"text": strings.Repeat("a", 65537)})
-	requireIssues(t, err, []apperr.Issue{{Path: "text", Code: "too_big", Message: "Use até 65.536 caracteres"}})
+	requireIssues(t, err, []apperr.Issue{{Path: "text", Code: "too_big", Message: "Use at most 65,536 characters"}})
 	_, err = ParseEditMessage(map[string]any{"text": strings.Repeat(" ", 65537)})
 	requireIssues(t, err, []apperr.Issue{
-		{Path: "text", Code: "too_big", Message: "Use até 65.536 caracteres"},
-		{Path: "text", Code: "custom", Message: "Informe o texto da mensagem"},
+		{Path: "text", Code: "too_big", Message: "Use at most 65,536 characters"},
+		{Path: "text", Code: "custom", Message: "Enter the message text"},
 	})
 	_, err = ParseEditMessage(map[string]any{})
 	requireIssues(t, err, []apperr.Issue{{Path: "text", Code: "invalid_type", Message: "Invalid input: expected string, received undefined"}})
@@ -54,8 +54,8 @@ func TestParseEditMessage(t *testing.T) {
 	})
 	_, err = ParseEditMessage(map[string]any{"text": "", "extra": true})
 	requireIssues(t, err, []apperr.Issue{
-		{Path: "text", Code: "too_small", Message: "Informe o texto da mensagem"},
-		{Path: "text", Code: "custom", Message: "Informe o texto da mensagem"},
+		{Path: "text", Code: "too_small", Message: "Enter the message text"},
+		{Path: "text", Code: "custom", Message: "Enter the message text"},
 		{Path: "", Code: "unrecognized_keys", Message: `Unrecognized key: "extra"`},
 	})
 }
@@ -65,7 +65,7 @@ func TestEditMessage(t *testing.T) {
 	store, pool, sessionID := testStore(t)
 	editor := &editFake{connected: true}
 
-	if _, err := store.EditMessage(t.Context(), sessionID, "01900000-0000-7000-8000-0000000000a1", "01900000-0000-7000-8000-0000000000a2", "novo", editor); !isNotFound(err, "Message not found") {
+	if _, err := store.EditMessage(t.Context(), sessionID, "01900000-0000-7000-8000-0000000000a1", "01900000-0000-7000-8000-0000000000a2", "novo", editor); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	foreign := seedText(t, store, sessionID, "5511888000101@s.whatsapp.net", "foreign", "deles", false)
@@ -173,7 +173,7 @@ func TestDeleteChatMessage(t *testing.T) {
 		VALUES ($1, $2, '120363000000099@g.us', true, now(), now())`, groupID, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteChatMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-0000000000b2", editor); !isNotFound(err, "Conversation not found") {
+	if _, err := store.DeleteChatMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-0000000000b2", editor); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	own := seedText(t, store, sessionID, "5511888000201@s.whatsapp.net", "own", "oi", true)
@@ -193,7 +193,7 @@ func TestDeleteChatMessage(t *testing.T) {
 	if _, err := store.DeleteChatMessage(t.Context(), sessionID, own.ConversationID, own.ID, offline); !isCode(err, 409, apperr.CodeSessionNotConnected, "Session is disconnected") || len(offline.revokes) != 0 {
 		t.Fatal(err, offline.revokes)
 	}
-	if _, err := store.DeleteChatMessage(t.Context(), sessionID, own.ConversationID, "01900000-0000-7000-8000-0000000000b3", editor); !isNotFound(err, "Message not found") {
+	if _, err := store.DeleteChatMessage(t.Context(), sessionID, own.ConversationID, "01900000-0000-7000-8000-0000000000b3", editor); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	foreign := seedText(t, store, sessionID, "5511888000202@s.whatsapp.net", "foreign-del", "deles", false)

@@ -113,13 +113,13 @@ func TestReadConversationAndReadState(t *testing.T) {
 	if err != nil || group == nil {
 		t.Fatal(err, group)
 	}
-	if err := store.ReadConversation(t.Context(), sessionID, group.ConversationID, group.ID); !notFound(err, "Message not found") {
+	if err := store.ReadConversation(t.Context(), sessionID, group.ConversationID, group.ID); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
-	if err := store.SetReadState(t.Context(), sessionID, group.ConversationID, true); !notFound(err, "Conversation not found") {
+	if err := store.SetReadState(t.Context(), sessionID, group.ConversationID, true); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
-	if err := store.ReadConversation(t.Context(), sessionID, first.ConversationID, "missing"); !notFound(err, "Message not found") {
+	if err := store.ReadConversation(t.Context(), sessionID, first.ConversationID, "missing"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	empty, err := store.StoreMessage(t.Context(), sessionID, textEnv("5511666000001@s.whatsapp.net", "only", "x", false, 1700000700, "Ada"), events.SourceLive, "", "")
@@ -129,7 +129,7 @@ func TestReadConversationAndReadState(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `DELETE FROM wa_messages WHERE conversation_id = $1`, empty.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetReadState(t.Context(), sessionID, empty.ConversationID, true); !notFound(err, "Message not found") {
+	if err := store.SetReadState(t.Context(), sessionID, empty.ConversationID, true); !isNotFound(err, apperr.CodeConversationEmpty, "The conversation has no messages") {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_conversations SET unread_count = 3 WHERE id = $1`, first.ConversationID); err != nil {
@@ -142,7 +142,7 @@ func TestReadConversationAndReadState(t *testing.T) {
 	if unread != 3 {
 		t.Fatal(unread)
 	}
-	if err := store.SetReadState(t.Context(), sessionID, "missing", true); !notFound(err, "Conversation not found") {
+	if err := store.SetReadState(t.Context(), sessionID, "missing", true); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	none, err := store.FindRawMessage(t.Context(), sessionID, "", "")
@@ -208,9 +208,4 @@ func readState(t *testing.T, pool *pgxpool.Pool, conversationID string) (int, st
 func ambiguous(err error) bool {
 	var app *apperr.Error
 	return errors.As(err, &app) && app.Code == apperr.CodeAmbiguousMessageID && app.Message == "AMBIGUOUS_MESSAGE_ID: specify the conversation"
-}
-
-func notFound(err error, message string) bool {
-	var app *apperr.Error
-	return errors.As(err, &app) && app.Status == 404 && app.Message == message
 }

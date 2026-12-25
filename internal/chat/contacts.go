@@ -112,7 +112,7 @@ func ParseSaveContact(data map[string]any) (SaveContactInput, error) {
 		stripped = stripPhone(phone)
 		if !savedPhonePattern.MatchString(stripped) {
 			err = addIssue(err, apperr.Issue{
-				Path: "phoneNumber", Code: "invalid_format", Message: "Informe o telefone com código do país e DDD",
+				Path: "phoneNumber", Code: "invalid_format", Message: "Enter the phone number with country code and area code",
 			})
 		}
 	}
@@ -331,7 +331,7 @@ func (s *Store) SaveContact(ctx context.Context, sessionID string, input SaveCon
 			return err
 		}
 		if row.IsSaved {
-			return apperr.Conflict("Este telefone já está salvo nos contatos desta sessão")
+			return apperr.New(http.StatusConflict, apperr.CodeContactPhoneTaken, "This phone number is already saved in the contacts of this session")
 		}
 		if err := bumpContactConversations(ctx, tx, sessionID, row.ID); err != nil {
 			return err
@@ -385,7 +385,7 @@ func (s *Store) changeSaved(ctx context.Context, sessionID, contactID, op string
 			return err
 		}
 		if !ok {
-			return apperr.NotFound("Contato não encontrado")
+			return apperr.New(http.StatusNotFound, apperr.CodeContactNotFound, "Contact not found")
 		}
 		if err := bumpContactConversations(ctx, tx, sessionID, contactID); err != nil {
 			return err

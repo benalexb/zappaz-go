@@ -212,17 +212,17 @@ func TestAPIMessageReads(t *testing.T) {
 	if err != nil || withMedia.Media == nil || withMedia.Media.Kind != "image" {
 		t.Fatal(err, withMedia.Media)
 	}
-	if _, err := store.GetAPIMessage(t.Context(), sessionID, e1, APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, "Message not found") {
+	if _, err := store.GetAPIMessage(t.Context(), sessionID, e1, APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.GetAPIMessage(t.Context(), sessionID, "missing", APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, "Message not found") {
+	if _, err := store.GetAPIMessage(t.Context(), sessionID, "missing", APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	_, err = store.GetAPIMessage(t.Context(), sessionID, "wa-1", APIMessageFilters{})
 	requireIssues(t, err, []apperr.Issue{{Path: "", Code: "custom", Message: "At least one conversation filter is required"}})
 	_, err = store.GetAPIMessage(t.Context(), sessionID, "", APIMessageFilters{PhoneNumber: "5511900000001"})
 	requireIssues(t, err, []apperr.Issue{{Path: "messageId", Code: "too_small", Message: "Too small: expected string to have >=1 characters"}})
-	if _, err := store.GetAPIMessage(t.Context(), sessionID, strings.Repeat("a", 128), APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, "Message not found") {
+	if _, err := store.GetAPIMessage(t.Context(), sessionID, strings.Repeat("a", 128), APIMessageFilters{PhoneNumber: "5511900000001"}); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 

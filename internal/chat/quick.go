@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ import (
 
 var quickCommandPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-const quickCommandMessage = "Use letras sem acentos, números, hífen ou sublinhado, sem /."
+const quickCommandMessage = "Use unaccented letters, numbers, hyphens or underscores, without /."
 
 // QuickMessageDTO is one slash command.
 type QuickMessageDTO struct {
@@ -59,7 +60,7 @@ func ParseQuickMessage(data map[string]any) (QuickInput, error) {
 		}
 	}
 	if messageOK && jsutil.Trim(message) == "" {
-		err = appendIssue(err, apperr.Issue{Path: "message", Code: "custom", Message: "Informe a mensagem."})
+		err = appendIssue(err, apperr.Issue{Path: "message", Code: "custom", Message: "Enter the message."})
 	}
 	if err != nil {
 		return QuickInput{}, err
@@ -120,13 +121,13 @@ func (s *Store) SaveQuickMessage(ctx context.Context, sessionID string, input Qu
 			if errUpdate != nil {
 				err = errUpdate
 			} else if tag.RowsAffected() == 0 {
-				err = apperr.NotFound("Mensagem rápida não encontrada")
+				err = apperr.New(http.StatusNotFound, apperr.CodeQuickMessageNotFound, "Quick message not found")
 			} else {
 				saved, err = loadQuick(ctx, tx, sessionID, quickID)
 			}
 		}
 		if duplicateCommand(err) {
-			return apperr.Conflict("Já existe uma mensagem rápida com este comando nesta sessão.") //nolint:misspell // pt-BR product copy
+			return apperr.New(http.StatusConflict, apperr.CodeQuickCommandTaken, "A quick message with this command already exists in this session")
 		}
 		if err != nil {
 			return fmt.Errorf("save quick message: %w", err)
@@ -154,7 +155,7 @@ func (s *Store) DeleteQuickMessage(ctx context.Context, sessionID, quickID strin
 			return fmt.Errorf("delete quick message: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return apperr.NotFound("Mensagem rápida não encontrada")
+			return apperr.New(http.StatusNotFound, apperr.CodeQuickMessageNotFound, "Quick message not found")
 		}
 		return nil
 	})

@@ -20,7 +20,8 @@ export async function updateUser(body: UpdateProfileRequest) {
     }),
   )
   const current = await getUser()
-  if (email && email !== current.email)
+  // The server stores emails in lower case and refuses a change to the same one.
+  if (email && email.toLowerCase() !== current.email)
     unwrapAuthResult(await authClient.changeEmail({ newEmail: email }))
   return getUser()
 }

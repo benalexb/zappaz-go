@@ -1,8 +1,8 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import { ApiError } from '@/lib/api-error'
 import { chatDraftStorage, chatDraftStorageKey } from '@/lib/chat/draft-storage'
+import { errorText } from '@/lib/error-text'
 import { changePassword, getUser, login, logout, updateUser } from '@/services/auth'
 import type {
   ChangePasswordRequest,
@@ -23,11 +23,7 @@ export const userAtom = atomWithQuery(() => ({
   queryFn: ({ signal }) => getUser(signal),
   retry: false,
   onError: (error: Error) => {
-    if (error instanceof ApiError && error.status === 401) {
-      toast.error(t('auth:sessionExpired'))
-    } else {
-      toast.error(error.message || t('auth:userLoadFailed'))
-    }
+    toast.error(errorText(error, t('auth:userLoadFailed')))
   },
 }))
 
@@ -44,7 +40,7 @@ export const loginAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: sessionKeys.all })
   },
   onError(error) {
-    toast.error(error instanceof Error ? error.message : t('auth:signIn.failed'))
+    toast.error(errorText(error, t('auth:signIn.failed')))
   },
 }))
 
@@ -64,7 +60,7 @@ export const updateUserAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: userManagementKeys.all })
   },
   onError: (error: Error) => {
-    toast.error(error.message || t('account:profile.saveFailed'))
+    toast.error(errorText(error, t('account:profile.saveFailed')))
   },
 }))
 
@@ -72,7 +68,7 @@ export const changePasswordAtom = atomWithMutation(() => ({
   mutationKey: ['changePassword'],
   mutationFn: (req: ChangePasswordRequest) => changePassword(req),
   onSuccess: () => toast.success(t('account:password.saved')),
-  onError: (error: Error) => toast.error(error.message || t('account:password.saveFailed')),
+  onError: (error: Error) => toast.error(errorText(error, t('account:password.saveFailed'))),
 }))
 
 export const logoutAtom = atomWithMutation((get) => ({
@@ -88,6 +84,6 @@ export const logoutAtom = atomWithMutation((get) => ({
     window.location.href = '/sign-in' // Redirect to login page after logout
   },
   onError: (error: Error) => {
-    toast.error(error.message || t('auth:signOut.failed'))
+    toast.error(errorText(error, t('auth:signOut.failed')))
   },
 }))

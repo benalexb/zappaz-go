@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 )
 
@@ -79,20 +80,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(body)
 }
 
-func writeMsg(w http.ResponseWriter, status int, message, code string) {
-	if code == "" {
-		writeJSON(w, status, struct {
-			Message string `json:"message"`
-		}{message})
-		return
-	}
+// writeMsg is the /api/auth error body. Every error has a code, because the UI translates by it.
+func writeMsg(w http.ResponseWriter, status int, code apperr.Code, message string) {
 	writeJSON(w, status, struct {
-		Message string `json:"message"`
-		Code    string `json:"code"`
+		Message string      `json:"message"`
+		Code    apperr.Code `json:"code"`
 	}{message, code})
-}
-
-func writeEmpty(w http.ResponseWriter, status int) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
 }

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"time"
@@ -78,7 +79,7 @@ func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, sec
 		return MessageList{}, fmt.Errorf("list messages: %w", err)
 	}
 	if !exists {
-		return MessageList{}, apperr.NotFound("Conversation not found")
+		return MessageList{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
 	cursor := query.Before
 	forward := false

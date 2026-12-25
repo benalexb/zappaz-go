@@ -74,14 +74,14 @@ func TestGetConversationAndMessage(t *testing.T) {
 	if err != nil || empty.DisplayName != "551100000034@s.whatsapp.net" || empty.LastMessage != nil || len(empty.LabelIDs) != 0 {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
-	if _, err := store.GetConversation(t.Context(), sessionID, groupID); !isNotFound(err, "Conversation not found") {
+	if _, err := store.GetConversation(t.Context(), sessionID, groupID); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.GetConversation(t.Context(), sessionID, "nope"); !isInvalidID(err) {
 		t.Fatal(err)
 	}
 	other := fixtures.Session(t, pool, fixtures.SessionOpts{})
-	if _, err := store.GetConversation(t.Context(), other.ID, conversationID); !isNotFound(err, "Conversation not found") {
+	if _, err := store.GetConversation(t.Context(), other.ID, conversationID); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 
@@ -96,10 +96,10 @@ func TestGetConversationAndMessage(t *testing.T) {
 	if err != nil || deleted.Text != nil || deleted.DeletedAt == nil || deleted.Media != nil {
 		t.Fatalf("deleted %+v %v", deleted, err)
 	}
-	if _, err := store.GetMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-000000000037"); !isNotFound(err, "Message not found") {
+	if _, err := store.GetMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-000000000037"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.GetMessage(t.Context(), sessionID, conversationID, "01900000-0000-7000-8000-000000000099"); !isNotFound(err, "Message not found") {
+	if _, err := store.GetMessage(t.Context(), sessionID, conversationID, "01900000-0000-7000-8000-000000000099"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	_, err = store.GetMessage(t.Context(), sessionID, "nope", "also")

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AIVoice from '@/components/kokonutui/ai-voice'
+import { errorText } from '@/lib/error-text'
 import { useVoiceRecorder } from './use-voice-recorder'
 
 export default function VoiceRecorder({
@@ -74,9 +75,10 @@ export default function VoiceRecorder({
       if (mounted.current) {
         setUncertain(true)
         setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Não foi possível confirmar o envio. Confira o histórico antes de reenviar.',
+          errorText(
+            cause,
+            'Não foi possível confirmar o envio. Confira o histórico antes de reenviar.',
+          ),
         )
       }
     } finally {

@@ -83,14 +83,14 @@ func (s *Store) ReadConversation(ctx context.Context, sessionID, conversationID,
 			return err
 		}
 		if marker == nil {
-			return apperr.NotFound("Message not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 		}
 		message, err := loadReadMessage(ctx, tx, sessionID, conversationID, messageID)
 		if err != nil {
 			return err
 		}
 		if message == nil {
-			return apperr.NotFound("Message not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 		}
 		if !message.after(marker) {
 			return nil
@@ -119,14 +119,14 @@ func (s *Store) SetReadState(ctx context.Context, sessionID, conversationID stri
 			return err
 		}
 		if marker == nil {
-			return apperr.NotFound("Conversation not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 		}
 		latest, err := loadLatestMessage(ctx, tx, sessionID, conversationID)
 		if err != nil {
 			return err
 		}
 		if latest == nil {
-			return apperr.NotFound("Message not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeConversationEmpty, "The conversation has no messages")
 		}
 		if read {
 			return setReadMarker(ctx, tx, conversationID, &latest.id, &latest.orderAt, 0)

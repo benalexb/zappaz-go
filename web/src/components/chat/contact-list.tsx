@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { chatAccessDeniedAtom } from '@/atoms/chat-cache'
 import {
@@ -38,10 +39,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { useErrorText } from '@/hooks/use-error-text'
 import { contactInitials } from '@/lib/chat/types'
 import ContactAvatar from './contact-avatar'
 
 export default function ContactList() {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const [search, setSearch] = useAtom(chatContactSearchAtom)
   const setForm = useSetAtom(chatContactFormAtom)
   const setDelete = useSetAtom(chatDeleteContactAtom)
@@ -54,7 +58,7 @@ export default function ContactList() {
   const { isPending: opening } = useAtomValue(openChatConversationMutationAtom)
   const open = (contactId: string) => {
     void select(contactId).catch((error) =>
-      toast.error(error instanceof Error ? error.message : 'Não foi possível abrir a conversa'),
+      toast.error(errorText(error, 'Não foi possível abrir a conversa')),
     )
   }
 
@@ -129,7 +133,7 @@ export default function ContactList() {
           </p>
         ) : pages.error ? (
           <div role="alert" className="space-y-3 p-6 text-sm">
-            <p>{pages.error.message}</p>
+            <p>{errorText(pages.error, t('loadFailed'))}</p>
             <Button
               variant="outline"
               size="sm"

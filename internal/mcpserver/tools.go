@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -353,10 +354,10 @@ func checkGate(ctx context.Context, backend Backend, sessionID string, kind tool
 		return err
 	}
 	if !enabled {
-		return apperr.BadRequest("Session not enabled")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled")
 	}
 	if kind.connected && !connected {
-		return apperr.BadRequest("Session not connected")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotConnected, "Session not connected")
 	}
 	return nil
 }

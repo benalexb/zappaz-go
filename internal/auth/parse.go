@@ -32,12 +32,12 @@ func (a *Auth) readObject(w http.ResponseWriter, r *http.Request) (map[string]an
 		if a.writeBodyFault(w, r, err) {
 			return nil, false
 		}
-		writeMsg(w, http.StatusBadRequest, "Invalid JSON", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeBadRequest, "Invalid JSON")
 		return nil, false
 	}
 	obj, ok := v.(map[string]any)
 	if !ok {
-		writeMsg(w, http.StatusBadRequest, "Invalid JSON", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeBadRequest, "Invalid JSON")
 		return nil, false
 	}
 	return obj, true

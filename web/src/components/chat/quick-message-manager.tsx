@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Pencil, Plus, Trash2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import {
   manageQuickMessageAtom,
   quickMessageMutationAtom,
@@ -21,6 +22,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounce } from '@/hooks/use-debounce'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import {
   filterQuickMessages,
   type QuickMessage,
@@ -36,11 +39,12 @@ function QuickMessageForm({
   onBack: () => void
 }) {
   const mutate = useSetAtom(manageQuickMessageAtom)
-  const pending = useAtomValue(quickMessageMutationAtom).isPending
+  const { isPending: pending, error } = useAtomValue(quickMessageMutationAtom)
   const form = useForm<QuickMessageInput>({
     resolver: zodResolver(quickMessageFormSchema),
     defaultValues: message ?? { name: '', command: '', message: '' },
   })
+  useServerIssues(form, error)
   return (
     <form
       className="space-y-4"
@@ -129,6 +133,8 @@ function QuickMessageForm({
 }
 
 function ManagerContent() {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const query = useAtomValue(quickMessagesAtom)
   const mutate = useSetAtom(manageQuickMessageAtom)
   const pending = useAtomValue(quickMessageMutationAtom).isPending
@@ -190,7 +196,7 @@ function ManagerContent() {
             </p>
           ) : query.error ? (
             <div role="alert" className="space-y-2">
-              <p className="text-sm text-destructive">{query.error.message}</p>
+              <p className="text-sm text-destructive">{errorText(query.error, t('loadFailed'))}</p>
               <Button
                 variant="outline"
                 onClick={() => {

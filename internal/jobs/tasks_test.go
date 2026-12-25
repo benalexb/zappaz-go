@@ -42,7 +42,7 @@ func TestJobRemoveMessages(t *testing.T) {
 	if err := job.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`Periodical message clean up removed 1 messages at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).Match(buf.Bytes()) {
+	if !regexp.MustCompile(`Periodical message clean up removed 1 messages at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).MatchString(buf.String()) {
 		t.Fatal(buf.String())
 	}
 	if countRows(t, pool, `SELECT count(*) FROM wa_messages WHERE id = $1`, oldID) != 0 {
@@ -129,7 +129,7 @@ func TestWebhookLogCleanup(t *testing.T) {
 	if err := job.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`Periodical webhook log clean up removed 25000 logs at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).Match(buf.Bytes()) {
+	if !regexp.MustCompile(`Periodical webhook log clean up removed 25000 logs at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).MatchString(buf.String()) {
 		t.Fatal(buf.String())
 	}
 	if countRows(t, pool, `SELECT count(*) FROM webhook_logs`) != newN {
@@ -181,7 +181,7 @@ func TestProfilePictureJob(t *testing.T) {
 	if err := job.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`No sessions require profile picture update at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).Match(buf.Bytes()) {
+	if !regexp.MustCompile(`No sessions require profile picture update at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`).MatchString(buf.String()) {
 		t.Fatal(buf.String())
 	}
 

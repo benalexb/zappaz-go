@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner'
 import { chatKeys, mergeEntities } from '@/lib/chat/merge'
 import type { ContactDTO } from '@/lib/chat/schemas'
+import { errorText } from '@/lib/error-text'
 import {
   deleteChatContact,
   findSavedChatContact,
@@ -185,7 +186,7 @@ export const submitChatContactAtom = atom(
       }
       return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível salvar o contato')
+      toast.error(errorText(error, 'Não foi possível salvar o contato'))
       return false
     }
   },
@@ -211,6 +212,6 @@ export const removeChatContactAtom = atom(null, async (get, set) => {
       toast.success('Contato removido da agenda. A conversa foi mantida.')
     }
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Não foi possível excluir o contato')
+    toast.error(errorText(error, 'Não foi possível excluir o contato'))
   }
 })

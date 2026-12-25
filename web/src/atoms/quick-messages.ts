@@ -2,6 +2,7 @@ import { atom } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import type { QuickMessageInput } from '@/lib/chat/quick-messages'
+import { errorText } from '@/lib/error-text'
 import { deleteQuickMessage, getQuickMessages, saveQuickMessage } from '@/services/quick-messages'
 import { chatAccessDeniedAtom, chatSubscribedAtom, chatSubscribedSessionIdAtom } from './chat-cache'
 import { chatSessionIdAtom } from './ui'
@@ -52,9 +53,7 @@ export const manageQuickMessageAtom = atom(
       )
       return true
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Não foi possível atualizar as mensagens rápidas.',
-      )
+      toast.error(errorText(error, 'Não foi possível atualizar as mensagens rápidas.'))
       return false
     }
   },

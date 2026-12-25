@@ -37,11 +37,11 @@ func TestSignTextSessionDefaultAndOverrides(t *testing.T) {
 func TestSignTextBlankNameAndTrim(t *testing.T) {
 	blank := SignatureConfig{Enabled: true, Name: "  "}
 	_, err := SignText("hello", blank, nil, nil)
-	requireBadRequest(t, err, "Informe um nome para assinar a mensagem")
+	requireBadRequest(t, err, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 	space := " "
 	on := SignatureConfig{Enabled: true, Name: " Alice "}
 	_, err = SignText("hello", on, nil, &space)
-	requireBadRequest(t, err, "Informe um nome para assinar a mensagem")
+	requireBadRequest(t, err, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 	off := false
 	if got, err := SignText("hello", blank, &off, nil); err != nil || got != "hello" {
 		t.Fatalf("%q %v", got, err)
@@ -57,7 +57,7 @@ func TestSignTextBlankNameAndTrim(t *testing.T) {
 	}
 	onlyMark := SignatureConfig{Enabled: true, Name: "\ufeff"}
 	_, err = SignText("hello", onlyMark, nil, nil)
-	requireBadRequest(t, err, "Informe um nome para assinar a mensagem")
+	requireBadRequest(t, err, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 }
 
 func TestValidateSignatureName(t *testing.T) {
@@ -87,7 +87,7 @@ func TestValidateSignatureName(t *testing.T) {
 	requireSignatureIssue(t, err, "too_big", "Too big: expected string to have <=100 characters")
 	for _, value := range []string{"a\nb", "a\rb", "a\r\nb"} {
 		_, err = ValidateSignatureName(value)
-		requireSignatureIssue(t, err, "invalid_string", "Use uma única linha para a assinatura")
+		requireSignatureIssue(t, err, "invalid_string", "Use a single line for the signature")
 	}
 	for _, value := range []string{"", "  ", "\n", "\ufeff"} {
 		_, err = ValidateSignatureName(value)
@@ -95,10 +95,10 @@ func TestValidateSignatureName(t *testing.T) {
 	}
 }
 
-func requireBadRequest(t *testing.T, err error, message string) {
+func requireBadRequest(t *testing.T, err error, code apperr.Code, message string) {
 	t.Helper()
 	var app *apperr.Error
-	if !errors.As(err, &app) || app.Status != 400 || app.Code != apperr.CodeBadRequest || app.Message != message {
+	if !errors.As(err, &app) || app.Status != 400 || app.Code != code || app.Message != message {
 		t.Fatalf("%v", err)
 	}
 }

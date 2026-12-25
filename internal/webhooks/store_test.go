@@ -559,7 +559,7 @@ func raceCreates(t *testing.T, n int, message string, fn func() error) (int, int
 				return
 			}
 			var app *apperr.Error
-			if errors.As(err, &app) && app.Code == apperr.CodeRateLimited && app.Message == message {
+			if errors.As(err, &app) && app.Code == apperr.CodeWebhookLimitReached && app.Message == message {
 				limited++
 				return
 			}

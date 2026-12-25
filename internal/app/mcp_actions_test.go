@@ -75,11 +75,11 @@ func TestMCPActionSendMessage(t *testing.T) {
 		t.Fatal("nil result skipped the sender")
 	}
 
-	sender.err = apperr.BadRequest("Session not connected")
+	sender.err = apperr.New(400, apperr.CodeSessionNotConnected, "Session not connected")
 	_, err = b.SendMessage(context.Background(), "sess", "text", map[string]any{
 		"number": "5511999999999", "message": "olá",
 	})
-	requireMCP(t, err, 400, apperr.CodeBadRequest, "Session not connected")
+	requireMCP(t, err, 400, apperr.CodeSessionNotConnected, "Session not connected")
 
 	b.messages.Signatures = func(context.Context, string) (chat.SignatureConfig, error) {
 		return chat.SignatureConfig{}, errors.New("session signature: down")
@@ -103,7 +103,7 @@ func TestMCPActionSendMessage(t *testing.T) {
 	_, err = b.SendMessage(context.Background(), "sess", "text", map[string]any{
 		"number": "5511999999999", "message": "olá",
 	})
-	requireMCP(t, err, 400, apperr.CodeBadRequest, "Informe um nome para assinar a mensagem")
+	requireMCP(t, err, 400, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 	if sender.called {
 		t.Fatal("blank signature sent")
 	}
@@ -259,7 +259,7 @@ func TestMCPActionEditMessage(t *testing.T) {
 
 	store.raw = nil
 	_, err = b.EditMessage(context.Background(), "sess", "wa-1", map[string]any{"text": "novo"})
-	requireMCP(t, err, 404, apperr.CodeNotFound, "Message not found")
+	requireMCP(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
 
 	_, err = b.EditMessage(context.Background(), "sess", "wa-1", map[string]any{})
 	requireMCP(t, err, 400, apperr.CodeValidationError, "Invalid request data")
@@ -297,9 +297,9 @@ func TestMCPActionListGroups(t *testing.T) {
 		t.Fatalf("%#v", got)
 	}
 
-	actions.err = apperr.BadRequest("Session not connected")
+	actions.err = apperr.New(400, apperr.CodeSessionNotConnected, "Session not connected")
 	_, err = b.ListGroups(context.Background(), "sess")
-	requireMCP(t, err, 400, apperr.CodeBadRequest, "Session not connected")
+	requireMCP(t, err, 400, apperr.CodeSessionNotConnected, "Session not connected")
 }
 
 func TestMCPActionGroupParticipants(t *testing.T) {
