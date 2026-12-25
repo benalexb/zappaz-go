@@ -132,7 +132,7 @@ func TestArchiveDeletesStoredLogin(t *testing.T) {
 	}
 	engine := wa.Open(sqlDB, wa.NewStore(a.pool), a.sink)
 	t.Cleanup(func() { engine.Stop(context.Background()) })
-	svc := New(a.pool, a.media, engine, a.clean)
+	svc := New(a.pool, a.media, 20, engine, a.clean)
 	a.exec(t, `UPDATE wa_sessions SET enabled = false WHERE id = $1`, a.id)
 	if err := svc.Archive(t.Context(), a.id); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func (a *archiveFixture) start(t *testing.T) {
 	})
 	t.Cleanup(func() { engine.Stop(context.Background()) })
 	a.engine = engine
-	a.svc = New(a.pool, a.media, engine, a.clean)
+	a.svc = New(a.pool, a.media, 20, engine, a.clean)
 }
 
 // restart drops everything in memory and loads the stored sessions as the server does.

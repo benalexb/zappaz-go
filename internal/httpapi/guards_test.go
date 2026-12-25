@@ -174,7 +174,7 @@ func TestRouteGuards(t *testing.T) {
 	pool := testdb.New(t)
 	cfg := sessionTestConfig()
 	store := chat.New(pool)
-	svc := sessions.New(pool, cfg.MediaStorage, newRouteEngine(), nil)
+	svc := sessions.New(pool, cfg.MediaStorage, 20, newRouteEngine(), nil)
 	srv := New(cfg, pool,
 		WithSessions(svc),
 		WithChat(store),

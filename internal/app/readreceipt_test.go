@@ -45,7 +45,7 @@ func TestReadSendsNoReceipt(t *testing.T) {
 	})
 	t.Cleanup(func() { engine.Stop(context.Background()) })
 	api := httpapi.New(cfg, pool,
-		httpapi.WithSessions(sessions.New(pool, cfg.MediaStorage, engine, clean)),
+		httpapi.WithSessions(sessions.New(pool, cfg.MediaStorage, 20, engine, clean)),
 		httpapi.WithChat(store),
 		httpapi.WithSender(engineSender{engine: engine}),
 		httpapi.WithRealtime(runtimeAdapter{engine: engine}),

@@ -486,7 +486,7 @@ func mcpClient(t *testing.T, backend mcpserver.Backend, gate mcpserver.Gate, hea
 
 func sessionsService(t *testing.T, pool *pgxpool.Pool) *sessions.Service {
 	t.Helper()
-	return sessions.New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, nil, nil)
+	return sessions.New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 20, nil, nil)
 }
 
 type retryStub struct {

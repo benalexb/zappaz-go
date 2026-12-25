@@ -25,17 +25,18 @@ const qrWait = 30 * time.Second
 
 // Service is session CRUD. Publish runs after the database commit.
 type Service struct {
-	pool   *pgxpool.Pool
-	engine Engine
-	clean  *Cleaner
+	pool         *pgxpool.Pool
+	quotaPerUser int64
+	engine       Engine
+	clean        *Cleaner
 }
 
-// New builds the service. clean may be nil; a private cleaner is used then.
-func New(pool *pgxpool.Pool, store config.MediaStorage, engine Engine, clean *Cleaner) *Service {
+// New builds the service. quotaPerUser is the most sessions one user can have. clean may be nil; a private cleaner is used then.
+func New(pool *pgxpool.Pool, store config.MediaStorage, quotaPerUser int64, engine Engine, clean *Cleaner) *Service {
 	if clean == nil {
 		clean = NewCleaner(pool, store)
 	}
-	return &Service{pool: pool, engine: engine, clean: clean}
+	return &Service{pool: pool, quotaPerUser: quotaPerUser, engine: engine, clean: clean}
 }
 
 func (s *Service) q() *dbq.Queries { return dbq.New(s.pool) }
@@ -137,8 +138,9 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 		if err != nil {
 			return err
 		}
-		if count >= 20 {
-			return apperr.New(http.StatusTooManyRequests, apperr.CodeSessionLimitReached, "Maximum 20 sessions per user")
+		if count >= s.quotaPerUser {
+			return apperr.New(http.StatusTooManyRequests, apperr.CodeSessionLimitReached,
+				fmt.Sprintf("Maximum %d sessions per user", s.quotaPerUser))
 		}
 		name := in.DisplayName
 		if !in.HasDisplayName {

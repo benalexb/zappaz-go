@@ -114,7 +114,7 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("start whatsapp: %w", err)
 	}
-	svc := sessions.New(pool, cfg.MediaStorage, engine, clean)
+	svc := sessions.New(pool, cfg.MediaStorage, cfg.SessionQuotaPerUser, engine, clean)
 	mediaSvc := &media.Service{
 		Pool:     pool,
 		Store:    media.Active(cfg.MediaStorage),

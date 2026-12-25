@@ -3,6 +3,8 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -65,51 +67,81 @@ func TestClearSessionMessagesResetsConversations(t *testing.T) {
 
 func TestCreateQuotaUnderConcurrency(t *testing.T) {
 	pool := testdb.New(t)
-	user := fixtures.User(t, pool, fixtures.UserOpts{})
-	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
-	caller := Caller{UserID: user.ID, Role: "ADMIN"}
-	body := map[string]any{"config": map[string]any{}}
+	for _, quota := range []int64{1, 3, 20, 25} {
+		for _, role := range []string{"ADMIN", "USER"} {
+			t.Run(fmt.Sprintf("%d %s", quota, role), func(t *testing.T) {
+				user := fixtures.User(t, pool, fixtures.UserOpts{})
+				svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, quota, &quotaEngine{}, nil)
+				raceCreates(t, svc, Caller{UserID: user.ID, Role: role}, quota)
+				var n int64
+				if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wa_sessions WHERE user_id = $1`, user.ID).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				if n != quota {
+					t.Fatalf("rows %d, quota %d", n, quota)
+				}
+			})
+		}
+	}
+}
+
+// raceCreates starts quota+2 creates at once and expects exactly two to be over the limit.
+func raceCreates(t *testing.T, svc *Service, caller Caller, quota int64) {
+	t.Helper()
+	const extra = 2
+	errs := make([]error, quota+extra)
 	var wg sync.WaitGroup
-	codes := make([]int, 21)
-	for i := 0; i < 21; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			_, err := svc.Create(context.Background(), caller, body)
-			if err == nil {
-				return
-			}
-			var app *apperr.Error
-			if asApp(err, &app) {
-				codes[i] = app.Status
-			} else {
-				codes[i] = 1
-			}
-		}(i)
+	for i := range errs {
+		wg.Go(func() {
+			_, errs[i] = svc.Create(t.Context(), caller, map[string]any{"config": map[string]any{}, "enabled": true})
+		})
 	}
 	wg.Wait()
 	limited := 0
-	other := 0
-	for _, code := range codes {
-		if code == 429 {
-			limited++
+	for _, err := range errs {
+		if err == nil {
 			continue
 		}
-		if code != 0 {
-			other++
+		var app *apperr.Error
+		if !asApp(err, &app) || app.Status != http.StatusTooManyRequests || app.Code != apperr.CodeSessionLimitReached ||
+			app.Message != fmt.Sprintf("Maximum %d sessions per user", quota) {
+			t.Fatalf("create: %v", err)
 		}
+		limited++
 	}
-	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM wa_sessions WHERE user_id = $1`, user.ID).Scan(&n); err != nil {
+	if limited != extra {
+		t.Fatalf("limited %d, want %d", limited, extra)
+	}
+}
+
+// A user above the limit, after the operator lowered it, keeps the sessions and cannot add one.
+// Archived sessions count too.
+func TestCreateAboveLoweredQuota(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	for range 3 {
+		fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET archived = true, enabled = false`); err != nil {
 		t.Fatal(err)
 	}
-	if n != 20 || limited != 1 || other != 0 {
-		t.Fatalf("rows %d limited %d other %d", n, limited, other)
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 2, &quotaEngine{}, nil)
+	_, err := svc.Create(t.Context(), Caller{UserID: user.ID, Role: "ADMIN"}, map[string]any{"config": map[string]any{}})
+	var app *apperr.Error
+	if !asApp(err, &app) || app.Message != "Maximum 2 sessions per user" {
+		t.Fatalf("create: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wa_sessions WHERE user_id = $1`, user.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("session rows %d", n)
 	}
 }
 
 func TestScopedCreateIsRejectedBeforeInsert(t *testing.T) {
-	svc := New(nil, config.MediaStorage{}, nil, nil)
+	svc := New(nil, config.MediaStorage{}, 20, nil, nil)
 	_, err := svc.Create(context.Background(), Caller{UserID: "user", Role: "ADMIN", ScopeSession: "session"}, map[string]any{})
 	var app *apperr.Error
 	if !asApp(err, &app) || app.Message != "Scoped API keys cannot create sessions" {
@@ -121,7 +153,7 @@ func TestScopedCreateIsRejectedBeforeInsert(t *testing.T) {
 func TestCreateRejectsBlockedOrRemovedCaller(t *testing.T) {
 	pool := testdb.New(t)
 	blocked := fixtures.User(t, pool, fixtures.UserOpts{Banned: true})
-	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 20, &quotaEngine{}, nil)
 	for name, id := range map[string]string{"blocked": blocked.ID, "removed": "missing"} {
 		_, err := svc.Create(context.Background(), Caller{UserID: id, Role: "USER"}, map[string]any{"config": map[string]any{}})
 		var app *apperr.Error
@@ -142,7 +174,7 @@ func TestCreateRejectsBlockedOrRemovedCaller(t *testing.T) {
 func TestCreateSeesBlockCommittedWhileItWaited(t *testing.T) {
 	pool := testdb.New(t)
 	user := fixtures.User(t, pool, fixtures.UserOpts{})
-	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 20, &quotaEngine{}, nil)
 	ctx := t.Context()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
