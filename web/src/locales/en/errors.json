@@ -26,6 +26,7 @@
     "SESSION_ALREADY_CONNECTED": "The session is already connected.",
     "SESSION_LIMIT_REACHED": "You have reached the limit of sessions per user.",
     "CONVERSATION_NOT_FOUND": "This conversation was not found.",
+    "CONVERSATION_EMPTY": "This conversation has no messages yet.",
     "MESSAGE_NOT_FOUND": "This message was not found.",
     "AMBIGUOUS_MESSAGE_ID": "This message exists in more than one conversation.",
     "MESSAGE_NOT_EDITABLE": "Only text messages and text replies can be edited.",

@@ -242,7 +242,7 @@ In both, `messageId` is the WhatsApp ID, not the internal UUID `messageRecordId`
 
 - The chat uses a [binary download scoped by conversation](chat/media.md#persistence-thumbnails-and-downloads).
 - Live logs use `logs.subscribe`/`logs.entry` on the `/api/ws` WebSocket. See [realtime](realtime.md#live-logs).
-- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer differently: `{ "message": "...", "code": "..." }`.
+- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer their own errors differently: `{ "message": "...", "code": "..." }`. Only 408, 413, 500 and a 429 for capacity keep the first shape there.
 
 ## Error codes
 
@@ -257,7 +257,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `RATE_LIMITED` | Too many requests, or the server is at capacity |
 | `PAYLOAD_TOO_LARGE`, `REQUEST_TIMEOUT`, `UNSUPPORTED_MEDIA_TYPE`, `RANGE_NOT_SATISFIABLE` | The body or the requested byte range was refused |
 | `SESSION_NOT_FOUND`, `SESSION_NOT_ENABLED`, `SESSION_NOT_CONNECTED`, `SESSION_ALREADY_CONNECTED`, `SESSION_LIMIT_REACHED` | State of the WhatsApp session, or the limit per user |
-| `CONVERSATION_NOT_FOUND`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
+| `CONVERSATION_NOT_FOUND`, `CONVERSATION_EMPTY`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
 | `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |

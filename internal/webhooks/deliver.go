@@ -68,7 +68,7 @@ var errJIDNotReady = errors.New("session jid not ready")
 // Retry delivers one stored payload now, ignoring enabled and the event map.
 func (d *Dispatcher) Retry(ctx context.Context, sessionID, webhookID, logID string) (LogDTO, error) {
 	if d.rt == nil || !d.rt.Loaded(sessionID) {
-		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeSessionNotFound, msgSessionMissing)
+		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeSessionNotEnabled, "Session not enabled")
 	}
 	if d.pool == nil {
 		return LogDTO{}, errors.New("retry webhook: nil pool")

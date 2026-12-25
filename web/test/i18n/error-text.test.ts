@@ -22,7 +22,7 @@ afterEach(() => {
 // The catalogs have the same keys, which catalogs.test.ts checks, so one of them is enough here.
 test('every code that the server declares has a translation, and no other code has one', async () => {
   const source = await Bun.file('../internal/apperr/apperr.go').text()
-  const declared = [...source.matchAll(/^\s*Code\w*\s+Code\s*=\s*"([^"]+)"/gm)].map((match) => match[1])
+  const declared = [...source.matchAll(/^\s*Code\w*\s+(?:Code\s*)?=\s*"([^"]+)"/gm)].map((match) => match[1])
   expect(declared).toContain('LAST_ADMIN')
   expect(Object.keys(en.catalog.errors.codes).sort()).toEqual(declared.sort())
 })

@@ -26,6 +26,7 @@
     "SESSION_ALREADY_CONNECTED": "La sesión ya está conectada.",
     "SESSION_LIMIT_REACHED": "Alcanzaste el límite de sesiones por usuario.",
     "CONVERSATION_NOT_FOUND": "No se encontró esta conversación.",
+    "CONVERSATION_EMPTY": "Esta conversación todavía no tiene mensajes.",
     "MESSAGE_NOT_FOUND": "No se encontró este mensaje.",
     "AMBIGUOUS_MESSAGE_ID": "Este mensaje existe en más de una conversación.",
     "MESSAGE_NOT_EDITABLE": "Solo se pueden editar mensajes y respuestas de texto.",

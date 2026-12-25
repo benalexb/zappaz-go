@@ -126,7 +126,7 @@ func (s *Store) SetReadState(ctx context.Context, sessionID, conversationID stri
 			return err
 		}
 		if latest == nil {
-			return apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+			return apperr.New(http.StatusNotFound, apperr.CodeConversationEmpty, "The conversation has no messages")
 		}
 		if read {
 			return setReadMarker(ctx, tx, conversationID, &latest.id, &latest.orderAt, 0)

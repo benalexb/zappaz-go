@@ -129,7 +129,7 @@ func TestReadConversationAndReadState(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `DELETE FROM wa_messages WHERE conversation_id = $1`, empty.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetReadState(t.Context(), sessionID, empty.ConversationID, true); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
+	if err := store.SetReadState(t.Context(), sessionID, empty.ConversationID, true); !isNotFound(err, apperr.CodeConversationEmpty, "The conversation has no messages") {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_conversations SET unread_count = 3 WHERE id = $1`, first.ConversationID); err != nil {

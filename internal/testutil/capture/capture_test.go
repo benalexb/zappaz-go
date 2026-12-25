@@ -65,7 +65,7 @@ func TestIsText(t *testing.T) {
 
 func TestPortuguese(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"Sessões", "Lista de grupos", "mensagem", "sessao-123", "Apaga para todos", "Tente novamente", "Etiqueta nao encontrada"} {
+	for _, text := range []string{"Sessões", "Lista de grupos", "mensagem", "sessao-123", "Apaga para todos", "Tente novamente", "Etiqueta nao encontrada", "Conta bloqueada", "Item inexistente", "Dados invalidos", "Nao autorizado", "Horario fora do intervalo"} {
 		if Portuguese([]byte(text)) == "" {
 			t.Errorf("%q was not found", text)
 		}

@@ -50,7 +50,7 @@ var portuguese = regexp.MustCompile(`(?i)[à-öø-ÿ]|sessao|_d[ao]_|\bsua_|\b(?
 	`nome|omitir|os|ou|para|pela|pelo|podem|por|privacidade|promover|que|rebaixar|recurso|` +
 	`remover|retorno|sair|segredo|sem|senha|servidor|somente|texto|um|uma|usa|vindas|` +
 	`acesso|atingido|encontrad[ao]|excluir|falha|falhou|informe|invalid[ao]|limite|muitas|nenhuma?|negado|novamente|` +
-	`obrigatori[ao]|salvar|telefone|tentativas|tente|usuario|valor)\b`)
+	`obrigatori[ao]|salvar|telefone|tentativas|tente|usuario|valor|nao|foi|possivel|dados|conta|autorizad[ao]|bloquead[ao]|inexistente|fora)\b`)
 
 // Portuguese returns the first Portuguese-looking text, with some context, or "".
 // The words are ones that no English description or error message here uses. São Paulo is a name, not prose.

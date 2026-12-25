@@ -974,7 +974,7 @@ Mount one handler at `/api/auth/*`. Body limit 16 KiB (§8.5). Run these checks 
 3. For `POST`: if `Origin` is present and not in `AllowedOrigins`, or `Origin` is absent and a `Cookie` header is present: **403** `{"message":"Untrusted request origin","code":"UNTRUSTED_ORIGIN"}`.
 4. **Production only** (Better Auth enables its limiter only in production; development has none): rate limit per `(client IP, path)` with fixed windows: `/sign-in/email` 5 per 600 s; `/change-password` and `/change-email` 3 per 10 s; every other auth path 100 per 10 s. On excess: **429** `{"message":"Too many requests. Please try again later.","code":"RATE_LIMITED"}` with header `X-Retry-After: <seconds until the window ends>`. In-memory, same structure as §8.9.
 
-Error bodies on this router are Better Auth style, **not** the app's `{ok:false}` envelope: `{"message":"…","code":"…"}`. Every error has both fields, with a code from Appendix B. TS left the code out of some errors and answered others, such as `APIError('FORBIDDEN')`, with an empty body; Go does not (§29.7 entry 59).
+Error bodies on this router are Better Auth style, **not** the app's `{ok:false}` envelope: `{"message":"…","code":"…"}`. Every error of the table has both fields, with a code from Appendix B. Failures that are not specific to this router keep the envelope of §8.4: 408, 413, 429 for capacity, and 500. TS left the code out of some errors and answered others, such as `APIError('FORBIDDEN')`, with an empty body; Go does not (§29.7 entry 59).
 
 **User JSON** (`authUserJSON`), used by every endpoint that returns a user. Constant fields stay for compatibility with the documented schema:
 
@@ -1783,7 +1783,7 @@ Port `normalizeWhatsappMessage` in this order:
 7. Poll: apply `PollUpdates` (history) with `ApplyPollVotes(poll, NormalizePollVotes(updates, ownJID))` (§13.8).
 8. No `Message`, no stub type (0 counts as none) and no `FinalLiveLocation` → `type "unavailable"`, `unavailable {reason:"missing_content"}`, text `Message content unavailable`.
 9. `FinalLiveLocation` present → `type "location"`, no text, location with only the present coordinates plus `ended: true`.
-10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Disappearing messages turned off` when the duration is 0, else `Disappearing messages setting changed`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contact blocked` / `Contact unblocked` / `Block setting changed`. The placeholder texts are in English and the UI does not show them (§29.7 entry 59).
+10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Disappearing messages turned off` when the duration is 0, else `Disappearing messages setting changed`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contact blocked` / `Contact unblocked` / `Block setting changed`. The placeholder texts are in English and the UI does not show them (§29.7 entry 57).
 11. `Reactions` (history) → `reactions` via §13.11, dropping entries without a sender id.
 12. `UserReceipt` (history) → `receipts` via §13.11.
 13. Reply: `ctx := MessageContext(content)`; when `ctx.StanzaID` is non-empty: `replyTo = {id: StanzaID, senderId: Participant (omitted when empty), …ContentFields(NormalizeContent(QuotedMessage), messageID = "")}` (no `downloadPath` for quotes).
@@ -4236,14 +4236,14 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Media not found`, `Media unavailable or expired`, `Group not found`, `Display picture not found` | §14, §16, §12.15 |
 | `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
 | `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists` | §8.4 |
-| `SESSION_NOT_ENABLED` | 400 in the route guards, 409 in the chat | `Session not enabled`, `Session is disabled` | §9.6, §12.2, §15, §16.5 |
+| `SESSION_NOT_ENABLED` | 400 in the route guards, 409 in the chat, 404 when retrying a webhook log | `Session not enabled`, `Session is disabled` | §9.6, §12.2, §15, §16.5 |
 | `SESSION_NOT_CONNECTED` | 400 in the route guards, 409 in the chat (503 in one TS path; keep each call site's status) | `Session not connected`, `Session is disconnected` | §9.6, §12.2, §15, §16.5 |
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
 | `CONTACT_IDENTITY_CONFLICT` | 409 | `Conflicting WhatsApp contact identifiers; existing history was preserved` | §14.1 |
 | `MESSAGE_NOT_EDITABLE` | 409 | `Only existing text messages and text replies can be edited` | §15.6 |
 | `MESSAGE_EDIT_FAILED` | 502 | `WhatsApp edit could not be confirmed; do not retry automatically` | §15.6 |
 | `MEDIA_UNAVAILABLE` | 404 | `Media is no longer available` | §16.5 |
-| `PROFILE_PICTURE_UNAVAILABLE` | 502 | `Could not update the profile picture` | §14.8 (contact avatar refresh) |
+| `PROFILE_PICTURE_UNAVAILABLE` | 503 | `Could not update the profile picture` | §14.8 (contact avatar refresh) |
 | `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Could not remove all the media of the session. Try again.` | §16.5, §14.10 |
 | `PAYLOAD_TOO_LARGE` | 413 | `Request body exceeds the configured request limit`, `Request body is too large`, `Upload body is too large`, `File exceeds N MiB`, `Media exceeds N MiB`, `Encoded voice note exceeds N MiB` | §8.5, §15.7, §15.8, §16.5 |
 | `REQUEST_TIMEOUT` | 408 | `Request body read timed out` | §8.5 |
@@ -4255,6 +4255,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `SESSION_ALREADY_CONNECTED` | 400 | `Session is already connected` | §12.7 |
 | `SESSION_LIMIT_REACHED` | 429 | `Maximum 20 sessions per user` | §14.10 |
 | `CONVERSATION_NOT_FOUND` | 404 | `Conversation not found` | §14 |
+| `CONVERSATION_EMPTY` | 404 | `The conversation has no messages` (marking it read or unread) | §14 |
 | `MESSAGE_NOT_FOUND` | 404 | `Message not found`, `Quoted message not found` | §14, §15 |
 | `CONTACT_NOT_FOUND` | 404 | `Contact not found`, `Contact with a conversation not found` | §14.8 |
 | `CONTACT_PHONE_TAKEN` | 409 | `This phone number is already saved in the contacts of this session` | §14.8 |
@@ -4276,7 +4277,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `KEY_NOT_FOUND` | 404 | `API Key not found` | §9.4 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
-The `/api/auth/*` router puts `code` and `message` at the top of the body, without the envelope (§9.4).
+The `/api/auth/*` router puts `code` and `message` at the top of the body for its own errors, without the envelope (§9.4).
 
 ---
 

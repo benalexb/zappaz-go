@@ -3,9 +3,9 @@ package realtime
 import (
 	"encoding/json"
 	"errors"
-	"github.com/benalexb/zappaz-go/internal/apperr"
 	"log/slog"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/coder/websocket"

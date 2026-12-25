@@ -21,8 +21,8 @@ var portugueseAllowed = map[string]string{
 	"internal/testutil/capture/": "the word list this test uses",
 }
 
-// codeArg is the position of the apperr.Code in the functions that write an error.
-var codeArg = map[string]int{"New": 1, "ackErr": 0, "writeMsg": 2}
+// codeArg is the position of the code in the functions that write an error and in the conversion apperr.Code("X").
+var codeArg = map[string]int{"New": 1, "Code": 0, "ackErr": 0, "writeMsg": 2}
 
 var errorCode = regexp.MustCompile(`^[A-Z]+(_[A-Z]+)*$`)
 
@@ -54,6 +54,17 @@ func TestErrorCodesAreDeclared(t *testing.T) {
 	calls := 0
 	walkSource(t, func(rel string, file *ast.File, fset *token.FileSet) {
 		names := importNames(file)
+		report := func(values ...ast.Expr) {
+			for _, value := range values {
+				lit, ok := value.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				if text, err := strconv.Unquote(lit.Value); err == nil && errorCode.MatchString(text) {
+					t.Errorf("%s:%d writes the error code %s as text; declare it in internal/apperr", rel, fset.Position(lit.Pos()).Line, text)
+				}
+			}
+		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch node := n.(type) {
 			case *ast.CallExpr:
@@ -62,8 +73,16 @@ func TestErrorCodesAreDeclared(t *testing.T) {
 					return true
 				}
 				calls++
-				if _, literal := node.Args[at].(*ast.BasicLit); literal {
-					t.Errorf("%s:%d writes an error code as text; declare it in internal/apperr", rel, fset.Position(node.Pos()).Line)
+				report(node.Args[at])
+			case *ast.ValueSpec:
+				if typ, ok := node.Type.(*ast.SelectorExpr); ok && typ.Sel.Name == "Code" {
+					report(node.Values...)
+				}
+			case *ast.AssignStmt:
+				for i, left := range node.Lhs {
+					if field, ok := left.(*ast.SelectorExpr); ok && field.Sel.Name == "Code" && len(node.Rhs) == len(node.Lhs) {
+						report(node.Rhs[i])
+					}
 				}
 			case *ast.KeyValueExpr:
 				// {Code: "X"} and {"code": "X"}. Issue codes are lower case.
@@ -74,12 +93,8 @@ func TestErrorCodesAreDeclared(t *testing.T) {
 				case *ast.BasicLit:
 					key, _ = strconv.Unquote(k.Value)
 				}
-				lit, literal := node.Value.(*ast.BasicLit)
-				if !literal || !strings.EqualFold(key, "code") {
-					return true
-				}
-				if value, err := strconv.Unquote(lit.Value); err == nil && errorCode.MatchString(value) {
-					t.Errorf("%s:%d writes the error code %s as text; declare it in internal/apperr", rel, fset.Position(node.Pos()).Line, value)
+				if strings.EqualFold(key, "code") {
+					report(node.Value)
 				}
 			}
 			return true

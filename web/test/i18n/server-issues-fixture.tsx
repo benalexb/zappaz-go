@@ -64,7 +64,7 @@ async function run() {
   await pause(100)
   await until(`${general}||||`)
 
-  setError(rejected('url', 'config.signatureName', 'headers.0.name', 'unknown'))
+  setError(rejected('url', 'config.signatureName', 'headers.untouched', 'unknown'))
   await until(`${general}|${field}|${field}|${field}|`)
   activateLocale('es', es)
   await until(`${generalEs}|${fieldEs}|${fieldEs}|${fieldEs}|`)

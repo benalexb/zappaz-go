@@ -38,6 +38,7 @@ const (
 	CodeSessionAlreadyConnected Code = "SESSION_ALREADY_CONNECTED"
 	CodeSessionLimitReached     Code = "SESSION_LIMIT_REACHED"
 	CodeConversationNotFound    Code = "CONVERSATION_NOT_FOUND"
+	CodeConversationEmpty       Code = "CONVERSATION_EMPTY"
 	CodeMessageNotFound         Code = "MESSAGE_NOT_FOUND"
 	CodeContactNotFound         Code = "CONTACT_NOT_FOUND"
 	CodeContactPhoneTaken       Code = "CONTACT_PHONE_TAKEN"

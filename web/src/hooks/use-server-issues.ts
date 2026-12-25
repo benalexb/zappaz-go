@@ -19,6 +19,7 @@ export function useServerIssues<T extends FieldValues>(
 
   useEffect(() => {
     const names = Object.keys(getValues()) as FieldPath<T>[]
+    const isField = (part: string): part is FieldPath<T> => names.some((name) => name === part)
     const marked = new Set<FieldPath<T>>()
     // A language change: the errors set below have no type, so `Form` leaves them alone.
     if (shown.current !== message)
@@ -26,8 +27,8 @@ export function useServerIssues<T extends FieldValues>(
         if (getFieldState(name).error?.message === shown.current) marked.add(name)
     if (handled.current !== error && error instanceof ApiError)
       for (const { path } of error.issues) {
-        // `config.signatureName` and `headers.0.name` belong to signatureName and headers.
-        const name = names.find((field) => path.split('.').includes(field))
+        // `config.signatureName` and `headers.X-Token` belong to signatureName and headers.
+        const name = path.split('.').find(isField)
         if (name) marked.add(name)
       }
     handled.current = error
