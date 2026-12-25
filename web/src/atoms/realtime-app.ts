@@ -97,18 +97,11 @@ export const realtimeAppEffectAtom = atomEffect((get, set) => {
     pendingActivity.clear()
     for (const event of updates) {
       if (event.resource === 'conversation-labels') {
-        void queryClient.invalidateQueries({
-          queryKey: [...chatKeys.session(event.sessionId), 'labels'],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: chatKeys.conversations(event.sessionId).slice(0, 3),
-        })
-        void queryClient.invalidateQueries({
-          queryKey: [...chatKeys.session(event.sessionId), 'conversation'],
-        })
-        continue
-      }
-      if (event.resource === 'usage') refetchActivity(event, sessionKeys.history(event.sessionId))
+        refetchActivity(event, [...chatKeys.session(event.sessionId), 'labels'])
+        refetchActivity(event, chatKeys.conversations(event.sessionId).slice(0, 3))
+        refetchActivity(event, [...chatKeys.session(event.sessionId), 'conversation'])
+      } else if (event.resource === 'usage')
+        refetchActivity(event, sessionKeys.history(event.sessionId))
       else if (event.webhookId) updateLogs(event.sessionId, event.webhookId)
     }
   }
@@ -118,19 +111,23 @@ export const realtimeAppEffectAtom = atomEffect((get, set) => {
     pending.clear()
     if (updates.some((event) => event.resource === 'sessions'))
       void queryClient.invalidateQueries({ queryKey: sessionKeys.list() })
-    for (const event of updates) {
-      if (event.resource === 'quick-messages') {
-        void queryClient.invalidateQueries({
-          queryKey: [...chatKeys.session(event.sessionId), 'quick-messages'],
-        })
-        continue
+    for (const { resource, sessionId } of updates) {
+      switch (resource) {
+        case 'sessions':
+          void queryClient.invalidateQueries({ queryKey: sessionKeys.detail(sessionId) })
+          break
+        case 'webhooks':
+          void queryClient.invalidateQueries({ queryKey: webhookKeys.list(sessionId) })
+          break
+        case 'quick-messages':
+          void queryClient.invalidateQueries({
+            queryKey: [...chatKeys.session(sessionId), 'quick-messages'],
+          })
+          break
+        default:
+          // flushActivity handles these. A new resource fails the type check until it has a case.
+          resource satisfies 'usage' | 'logs' | 'conversation-labels'
       }
-      void queryClient.invalidateQueries({
-        queryKey:
-          event.resource === 'sessions'
-            ? sessionKeys.detail(event.sessionId)
-            : webhookKeys.list(event.sessionId),
-      })
     }
   }
   socket.on('app.invalidate', (raw: unknown) => {
@@ -147,7 +144,11 @@ export const realtimeAppEffectAtom = atomEffect((get, set) => {
         set(connectSessionIdAtom, null)
       }
     }
-    if (event.resource === 'logs' || event.resource === 'usage') {
+    if (
+      event.resource === 'logs' ||
+      event.resource === 'usage' ||
+      event.resource === 'conversation-labels'
+    ) {
       pendingActivity.set(`${event.resource}:${event.sessionId}:${event.webhookId ?? ''}`, event)
       activityTimer ??= setTimeout(flushActivity, 1000)
     } else {

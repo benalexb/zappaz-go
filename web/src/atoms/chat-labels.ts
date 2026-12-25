@@ -2,7 +2,7 @@ import { atom } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import type { BulkLabelsInput, LabelInput } from '@/lib/chat/labels'
+import type { LabelChangesInput, LabelInput } from '@/lib/chat/labels'
 import { chatKeys } from '@/lib/chat/merge'
 import type { ConversationDTO } from '@/lib/chat/schemas'
 import { errorText } from '@/lib/error-text'
@@ -14,8 +14,10 @@ import {
   setChatConversationLabels,
 } from '@/services/chat-labels'
 import {
+  apiChatConversationsAtom,
   applyChatConversationsAtom,
   chatAccessDeniedAtom,
+  chatDeletedConversationIdsAtom,
   chatSubscribedAtom,
   chatSubscribedSessionIdAtom,
 } from './chat-cache'
@@ -23,6 +25,7 @@ import {
   chatBulkLabelsOpenAtom,
   chatConversationSelectionAtom,
   chatLabelFilterAtom,
+  chatLabelTargetAtom,
   chatSessionIdAtom,
 } from './ui'
 
@@ -45,10 +48,53 @@ export const chatLabelsAtom = atomWithQuery((get) => {
   }
 })
 
+const chatLabelTargetQueryAtom = atomWithQuery((get) => {
+  const sessionId = get(chatSessionIdAtom) ?? ''
+  const conversationId = get(chatLabelTargetAtom) ?? ''
+  return {
+    queryKey: chatKeys.conversation(sessionId, conversationId),
+    enabled:
+      !!conversationId &&
+      !get(chatAccessDeniedAtom) &&
+      get(chatSubscribedAtom) &&
+      get(chatSubscribedSessionIdAtom) === sessionId,
+    retry: false,
+    queryFn: ({ signal }) => getChatConversation(sessionId, conversationId, signal),
+  }
+})
+/** The conversation in the label editor. A refresh can drop it from the loaded pages meanwhile. */
+export const chatLabelTargetConversationAtom = atom((get): ConversationDTO | undefined => {
+  const target = get(chatLabelTargetAtom)
+  const deleted = get(chatDeletedConversationIdsAtom)[get(chatSessionIdAtom) ?? ''] ?? []
+  if (!target || get(chatAccessDeniedAtom) || deleted.includes(target)) return undefined
+  // Read before the pages, so that it is already loaded when they drop the conversation.
+  const { data } = get(chatLabelTargetQueryAtom)
+  return get(apiChatConversationsAtom).find((item) => item.id === target) ?? data
+})
+
+// Applies the changes to the current links, not to the ones on screen: links made elsewhere
+// survive, and a label deleted elsewhere is not sent back.
+const changeConversationLabels = async (
+  sessionId: string,
+  id: string,
+  changes: Record<string, boolean>,
+) => {
+  const conversation = await getChatConversation(sessionId, id)
+  const labelIds = new Set(conversation.labelIds)
+  for (const [labelId, checked] of Object.entries(changes)) {
+    if (checked) labelIds.add(labelId)
+    else labelIds.delete(labelId)
+  }
+  const changed =
+    labelIds.size !== conversation.labelIds.length ||
+    conversation.labelIds.some((labelId) => !labelIds.has(labelId))
+  return changed ? setChatConversationLabels(sessionId, id, [...labelIds]) : conversation
+}
+
 type LabelMutation = { sessionId: string } & (
   | { action: 'save'; input: LabelInput; labelId?: string }
   | { action: 'delete'; labelId: string }
-  | { action: 'link'; conversationId: string; labelIds: string[] }
+  | { action: 'link'; conversationId: string; changes: Record<string, boolean> }
 )
 export const chatLabelMutationAtom = atomWithMutation((get) => ({
   mutationKey: ['chat', 'manage-label'],
@@ -56,10 +102,10 @@ export const chatLabelMutationAtom = atomWithMutation((get) => ({
   mutationFn: async (input: LabelMutation): Promise<{ conversation: ConversationDTO | null }> => {
     if (input.action === 'link')
       return {
-        conversation: await setChatConversationLabels(
+        conversation: await changeConversationLabels(
           input.sessionId,
           input.conversationId,
-          input.labelIds,
+          input.changes,
         ),
       }
     if (input.action === 'delete') await deleteChatLabel(input.sessionId, input.labelId)
@@ -87,7 +133,7 @@ export const manageChatLabelAtom = atom(
     input:
       | { action: 'save'; input: LabelInput; labelId?: string }
       | { action: 'delete'; labelId: string }
-      | { action: 'link'; conversationId: string; labelIds: string[] },
+      | { action: 'link'; conversationId: string; changes: Record<string, boolean> },
   ): Promise<boolean> => {
     const sessionId = get(chatSessionIdAtom)
     if (!sessionId || get(chatAccessDeniedAtom) || get(chatLabelMutationAtom).isPending)
@@ -127,7 +173,7 @@ export const chatBulkLabelConversationsAtom = atomWithQuery((get) => {
   }
 })
 
-type BulkLabelsMutationInput = BulkLabelsInput & {
+type BulkLabelsMutationInput = LabelChangesInput & {
   sessionId: string
   conversationIds: string[]
 }
@@ -143,20 +189,7 @@ export const chatBulkLabelsMutationAtom = atomWithMutation((get) => ({
     const failed: BulkLabelsResult['failed'] = []
     for (const id of new Set(input.conversationIds)) {
       try {
-        const conversation = await getChatConversation(input.sessionId, id)
-        const labelIds = new Set(conversation.labelIds)
-        for (const [labelId, checked] of Object.entries(input.changes)) {
-          if (checked) labelIds.add(labelId)
-          else labelIds.delete(labelId)
-        }
-        const changed =
-          labelIds.size !== conversation.labelIds.length ||
-          conversation.labelIds.some((labelId) => !labelIds.has(labelId))
-        updated.push(
-          changed
-            ? await setChatConversationLabels(input.sessionId, id, [...labelIds])
-            : conversation,
-        )
+        updated.push(await changeConversationLabels(input.sessionId, id, input.changes))
       } catch (error) {
         failed.push({ id, error })
       }
@@ -181,7 +214,7 @@ export const chatBulkLabelsMutationAtom = atomWithMutation((get) => ({
 }))
 export const applyChatBulkLabelsAtom = atom(
   null,
-  async (get, set, input: BulkLabelsInput): Promise<boolean> => {
+  async (get, set, input: LabelChangesInput): Promise<boolean> => {
     const sessionId = get(chatSessionIdAtom)
     const selection = get(chatConversationSelectionAtom)
     if (

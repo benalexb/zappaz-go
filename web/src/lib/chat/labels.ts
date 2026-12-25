@@ -16,11 +16,11 @@ export const labelFormSchema = z.object({
 export const labelSchema = labelFormSchema.extend({ id: z.uuid(), sessionId: z.string().min(1) })
 export type ChatLabel = z.infer<typeof labelSchema>
 export type LabelInput = z.infer<typeof labelFormSchema>
-export const conversationLabelsFormSchema = z.object({ labelIds: z.array(z.uuid()).max(100) })
-export type ConversationLabelsInput = z.infer<typeof conversationLabelsFormSchema>
-
-export const bulkLabelsFormSchema = z.object({ changes: z.record(z.uuid(), z.boolean()) })
-export type BulkLabelsInput = z.infer<typeof bulkLabelsFormSchema>
+/** The server accepts at most this many labels in one conversation. */
+export const maxConversationLabels = 100
+/** What the user changed: `true` adds the label and `false` removes it. */
+export const labelChangesFormSchema = z.object({ changes: z.record(z.uuid(), z.boolean()) })
+export type LabelChangesInput = z.infer<typeof labelChangesFormSchema>
 
 export function getBulkLabelState(
   conversations: { labelIds: string[] }[],
