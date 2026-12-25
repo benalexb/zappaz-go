@@ -124,6 +124,15 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 		if err := db.LockXact(ctx, tx, db.SessionQuotaLockKey(caller.UserID)); err != nil {
 			return err
 		}
+		// Removing a user blocks the account under this lock and then removes the sessions it
+		// finds. A request that was authenticated before the block must not add one after it.
+		user, err := q.GetUserByID(ctx, caller.UserID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Banned) {
+			return apperr.Unauthorized("Access denied")
+		}
+		if err != nil {
+			return err
+		}
 		count, err := q.CountUserSessions(ctx, &caller.UserID)
 		if err != nil {
 			return err

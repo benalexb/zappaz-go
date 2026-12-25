@@ -116,6 +116,27 @@ func TestScopedCreateIsRejectedBeforeInsert(t *testing.T) {
 	}
 }
 
+// A caller that was blocked or removed after authentication cannot create a session (§9.4).
+func TestCreateRejectsBlockedOrRemovedCaller(t *testing.T) {
+	pool := testdb.New(t)
+	blocked := fixtures.User(t, pool, fixtures.UserOpts{Banned: true})
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
+	for name, id := range map[string]string{"blocked": blocked.ID, "removed": "missing"} {
+		_, err := svc.Create(context.Background(), Caller{UserID: id, Role: "USER"}, map[string]any{"config": map[string]any{}})
+		var app *apperr.Error
+		if !asApp(err, &app) || app.Status != 401 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM wa_sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("session rows %d", n)
+	}
+}
+
 func asApp(err error, target **apperr.Error) bool {
 	return errors.As(err, target)
 }

@@ -60,7 +60,7 @@ Superseded by the M4 cleanup entry below. M2 deleted the `wa_sessions` row only.
 
 ## 2026-12-02 — M4 session cleanup and JID formatting (§12.14, §14.10)
 
-`sessions.Service.Remove` unloads the socket, deletes the media prefix, then deletes the row. User deletion calls that method when the HTTP server was given the service. A missing session is skipped so a retry can finish. Auth tests that build `Auth` without the service still delete the row inside the user transaction.
+`sessions.Service.Remove` unloads the socket, deletes the media prefix, then deletes the row. User deletion calls that method when the HTTP server was given the service. A missing session is skipped so a retry can finish. Auth tests that build `Auth` without the service delete only the row.
 
 `CreateJID` follows `JidCreator.createJid`, not the shorter wording in §12.14. Only `@g.us`, `@s.whatsapp.net`, `@lid` and `@broadcast` are returned unchanged. `formatBR` treats the first digit of the last eight as the joker and drops the unmatched digit before that group. `5531987654321` becomes `553187654321`. `5531912345678` stays.
 
@@ -188,3 +188,11 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **No new error code.** A tool error carries only its message, so a code would reach nobody through MCP. The failed revoke uses the same 502 and message as the chat route.
 - **The store returns the reason in `APIDeleteResult.Err`**, not as a second return value, because the HTTP route must keep answering 200 with `deleted: null` (§15.6), as zappaz-lite does.
 - **The message does not say "do not retry automatically"**, unlike an edit. The request names the message to remove, so repeating it cannot remove anything else.
+
+## 2026-12-25 — a failed user removal leaves the account blocked (§9.4, §14.10)
+
+The block used to share one transaction with the whole removal, so a failure undid it. It now has its own transaction, as §9.4 asks.
+
+- **Creating a session checks the block again.** A request that was authenticated just before the block could add a session after the removal had listed them, and the user row could then not be deleted. Both sides take `session-quota:<userId>`. A login or an API key created in the same window needs nothing: every use checks the block, and deleting the user deletes both.
+- **The first failure stops the removal.** The sessions after it stay as they are, and their webhooks keep working, until the call is repeated.
+- **There is no way to unblock a user.** Repeating the removal is the only way forward. The API lists the user with `banned: true`; the users page does not show it.

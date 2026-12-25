@@ -11568,7 +11568,7 @@
         "tags": [
           "Users"
         ],
-        "description": "Delete a user and all their sessions and accounts. Cannot be undone.\n\nRequires an administrator session (ADMIN).\n\nNative endpoint of the web interface under `/api/auth/*`: requires the login cookie and does not accept an API key. For integration operations, use the `x-api-key` header on the `/api/v1/*` routes.\n\nYou cannot delete your own account or the last active administrator. Also removes the user's WhatsApp sessions and related data.",
+        "description": "Delete a user and all their sessions and accounts. Cannot be undone.\n\nRequires an administrator session (ADMIN).\n\nNative endpoint of the web interface under `/api/auth/*`: requires the login cookie and does not accept an API key. For integration operations, use the `x-api-key` header on the `/api/v1/*` routes.\n\nYou cannot delete your own account or the last active administrator. Also removes the user's WhatsApp sessions and related data.\n\nThe user is blocked first. If the removal then fails, the user stays blocked: repeat the call to finish.",
         "operationId": "removeUser",
         "security": [
           {

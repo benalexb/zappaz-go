@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -304,54 +306,7 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
-	err := db.InTx(r.Context(), a.pool, func(q *dbq.Queries, tx pgx.Tx) error {
-		if err := db.LockXact(r.Context(), tx, db.LastAdminLockKey()); err != nil {
-			return err
-		}
-		user, err := q.GetUserByID(r.Context(), userID)
-		if err != nil {
-			return err
-		}
-		if user.Role == "ADMIN" && !user.Banned {
-			n, err := q.CountActiveAdmins(r.Context())
-			if err != nil {
-				return err
-			}
-			if n <= 1 {
-				return errLastAdmin
-			}
-		}
-		if user.ID == actor.ID {
-			return errSelfDelete
-		}
-		now := clock.Now()
-		if err := q.BanUser(r.Context(), dbq.BanUserParams{ID: user.ID, Now: now}); err != nil {
-			return err
-		}
-		if err := q.DeleteUserAuthSessions(r.Context(), user.ID); err != nil {
-			return err
-		}
-		ids, err := q.ListUserWASessionIDs(r.Context(), &user.ID)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if a.remover != nil {
-				if err := a.remover.Remove(r.Context(), id); err != nil {
-					var app *apperr.Error
-					if errors.As(err, &app) && app.Code == apperr.CodeSessionNotFound {
-						continue
-					}
-					return err
-				}
-				continue
-			}
-			if err := q.DeleteWASession(r.Context(), id); err != nil {
-				return err
-			}
-		}
-		return q.DeleteUser(r.Context(), user.ID)
-	})
+	sessionIDs, err := a.blockUser(r.Context(), actor.ID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
@@ -368,9 +323,77 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 		a.writeErr(w, r, err)
 		return
 	}
+	if err := a.deleteBlockedUser(r.Context(), userID, sessionIDs); err != nil {
+		a.writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Success bool `json:"success"`
 	}{true})
+}
+
+// blockUser ends the user's access and returns the WhatsApp sessions left to remove.
+// It commits before the removal starts, so a failure there leaves the account blocked.
+func (a *Auth) blockUser(ctx context.Context, actorID, userID string) ([]string, error) {
+	var sessionIDs []string
+	err := db.InTx(ctx, a.pool, func(q *dbq.Queries, tx pgx.Tx) error {
+		if err := db.LockXact(ctx, tx, db.LastAdminLockKey()); err != nil {
+			return err
+		}
+		user, err := q.GetUserByID(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if user.Role == "ADMIN" && !user.Banned {
+			n, err := q.CountActiveAdmins(ctx)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return errLastAdmin
+			}
+		}
+		if user.ID == actorID {
+			return errSelfDelete
+		}
+		// Session creation checks the block under this lock, so the list below is complete.
+		if err := db.LockXact(ctx, tx, db.SessionQuotaLockKey(user.ID)); err != nil {
+			return err
+		}
+		if err := q.BanUser(ctx, dbq.BanUserParams{ID: user.ID, Now: clock.Now()}); err != nil {
+			return err
+		}
+		if err := q.DeleteUserAuthSessions(ctx, user.ID); err != nil {
+			return err
+		}
+		sessionIDs, err = q.ListUserWASessionIDs(ctx, &user.ID)
+		return err
+	})
+	return sessionIDs, err
+}
+
+// deleteBlockedUser removes the sessions and then the user. Every step can be repeated.
+func (a *Auth) deleteBlockedUser(ctx context.Context, userID string, sessionIDs []string) error {
+	for _, id := range sessionIDs {
+		if a.remover == nil {
+			if err := a.q().DeleteWASession(ctx, id); err != nil {
+				return fmt.Errorf("delete session of removed user: %w", err)
+			}
+			continue
+		}
+		err := a.remover.Remove(ctx, id)
+		var app *apperr.Error
+		if errors.As(err, &app) && app.Code == apperr.CodeSessionNotFound {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("remove session of removed user: %w", err)
+		}
+	}
+	if err := a.q().DeleteUser(ctx, userID); err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	return nil
 }
 
 func (a *Auth) adminUser(w http.ResponseWriter, r *http.Request) (dbq.User, bool) {
