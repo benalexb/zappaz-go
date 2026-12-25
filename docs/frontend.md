@@ -38,7 +38,9 @@ The interface supports `en`, `pt-BR` and `es`. The first visit uses the first su
 
 `i18next` and `react-i18next` do the translation. The code is in `web/src/i18n/`, and the text is in `web/src/locales/<locale>/`, with one JSON file per area of the interface. Each locale is its own chunk, and the page downloads only the active one before the first render. The chunk also has the country names for the phone field. Zod's own messages change with the language.
 
-Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)) and the sessions, API keys, users, logs and usage screens ([#30](https://github.com/benalexb/zappaz-go/issues/30)). Server errors appear as the API sends them ([#31](https://github.com/benalexb/zappaz-go/issues/31)). `/docs` is in English only.
+Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)) and the sessions, API keys, users, logs and usage screens ([#30](https://github.com/benalexb/zappaz-go/issues/30)). `/docs` is in English only.
+
+When an action fails, the message depends on the `code` that the API answered. A failure without a known code, such as a lost connection, shows the text of the action that failed. The API's own message is in English and never appears on the screen. When the server rejects a field, the form marks it.
 
 To add a string or a language, follow [`web/src/AGENTS.md`](../web/src/AGENTS.md#interface-text).
 

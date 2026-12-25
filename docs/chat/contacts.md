@@ -27,7 +27,7 @@ Base: `/api/v1/session/:sessionId`.
 | Method and route | Contract |
 | --- | --- |
 | `GET /contacts` | Lists saved contacts only, with search `q` and cursor pagination. The local name is part of the search and the ordering. |
-| `POST /contacts` | `{name,phoneNumber,email?,annotations?}`; creates a contact (201), reusing an existing identity and conversation. It creates no conversation and sends no message. A phone number already saved in the session returns 409. |
+| `POST /contacts` | `{name,phoneNumber,email?,annotations?}`; creates a contact (201), reusing an existing identity and conversation. It creates no conversation and sends no message. A phone number already saved in the session returns 409 `CONTACT_PHONE_TAKEN`. |
 | `PUT /contacts/:contactId` | `{name,email?,annotations?}`; saves an internal identity to the address book, even one with only a LID. |
 | `PATCH /contacts/:contactId` | `{name,email?,annotations?}`; edits the local data of a saved contact. The phone number cannot be edited, because it identifies the history. |
 | `DELETE /contacts/:contactId` | Sets `isSaved: false` and clears `localName`, `email` and `annotations`; keeps the identity, conversation, messages and media. |

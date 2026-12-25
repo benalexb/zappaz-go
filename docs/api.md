@@ -242,7 +242,29 @@ In both, `messageId` is the WhatsApp ID, not the internal UUID `messageRecordId`
 
 - The chat uses a [binary download scoped by conversation](chat/media.md#persistence-thumbnails-and-downloads).
 - Live logs use `logs.subscribe`/`logs.entry` on the `/api/ws` WebSocket. See [realtime](realtime.md#live-logs).
-- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer differently: `{ "message": "...", "code": "..." }`, where `code` is optional.
+- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer differently: `{ "message": "...", "code": "..." }`.
+
+## Error codes
+
+Decide by `code` or by the HTTP status, never by `message`. The message is in English, for developers, and its wording can change. The app shows its own text for each code, in the user's language.
+
+| Code | Meaning |
+| --- | --- |
+| `VALIDATION_ERROR` | The input is invalid; `issues[].path` names the field |
+| `BAD_REQUEST`, `CONFLICT`, `NOT_FOUND` | Any other rejected request, conflict or missing item |
+| `ROUTE_NOT_FOUND` | No route has this path and method |
+| `UNAUTHORIZED`, `FORBIDDEN`, `UNTRUSTED_ORIGIN` | No valid access, no permission, or a browser request from an address that is not in the allowed origins |
+| `RATE_LIMITED` | Too many requests, or the server is at capacity |
+| `PAYLOAD_TOO_LARGE`, `REQUEST_TIMEOUT`, `UNSUPPORTED_MEDIA_TYPE`, `RANGE_NOT_SATISFIABLE` | The body or the requested byte range was refused |
+| `SESSION_NOT_FOUND`, `SESSION_NOT_ENABLED`, `SESSION_NOT_CONNECTED`, `SESSION_ALREADY_CONNECTED`, `SESSION_LIMIT_REACHED` | State of the WhatsApp session, or the limit per user |
+| `CONVERSATION_NOT_FOUND`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
+| `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
+| `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
+| `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
+| `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
+| `INTERNAL_SERVER_ERROR` | The server failed |
+
+`SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same.
 
 ## History sync
 

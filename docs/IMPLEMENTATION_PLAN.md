@@ -700,8 +700,8 @@ FOR EACH ROW EXECUTE FUNCTION protect_last_admin();
 - `db.Open(ctx, url)` creates a `pgxpool.Pool` (`MaxConns` 20, `MinConns` 2, `MaxConnIdleTime` 5m, `HealthCheckPeriod` 30s), pings it, and returns it plus `stdlib.OpenDBFromPool(pool)` for whatsmeow and goose. Both share the same pool.
 - `db.InTx(ctx, pool, func(q *dbq.Queries, tx pgx.Tx) error) error` runs a `READ COMMITTED` transaction, commits on nil, rolls back on error or panic, and re-panics. Pass a context with a deadline: TS used 90 s timeouts for the media and deletion transactions; use `context.WithTimeout(ctx, 90*time.Second)` for those and 30 s elsewhere.
 - `db.MapError(err) error` translates `*pgconn.PgError`:
-  - `23505` (unique violation) → `apperr.Conflict("A resource with the same unique fields already exists")` unless the caller handles it first (quick messages, labels and contacts map specific constraints to Portuguese messages; see §14).
-  - `23514` with constraint `users_last_admin` → `apperr.Conflict("The last administrator cannot be removed.")`.
+  - `23505` (unique violation) → `apperr.Conflict("A resource with the same unique fields already exists")` unless the caller handles it first (quick messages, labels and contacts map specific constraints to their own codes and messages; see §14).
+  - `23514` with constraint `users_last_admin` → 409 `LAST_ADMIN` "The last administrator cannot be removed.".
   - `pgx.ErrNoRows` → `apperr.NotFound("Resource not found")` only where TS relied on Prisma P2025 (`update`/`delete` of a missing row). Prefer explicit existence checks with the TS message instead.
 
 ### 7.4 Advisory locks (exact keys)
@@ -815,6 +815,8 @@ Constructors mirror the TS classes and their default statuses: `BadRequest` (400
 | unique violation not handled by the domain | 409 | `CONFLICT` "A resource with the same unique fields already exists" |
 | `pgx.ErrNoRows` not handled by the domain | 404 | `NOT_FOUND` "Resource not found" (TS mapped Prisma `P2025` the same way) |
 | anything else | 500 | `INTERNAL_SERVER_ERROR` "Internal server error" |
+
+Messages are English and written for developers. The web UI never shows them: it translates the `code` (§29.7 entry 59), so each failure that a person can act on has its own code (Appendix B). `TestServerTextIsEnglish` and `TestErrorCodesAreDeclared` in `internal/archtest`, and `web/test/i18n/error-text.test.ts`, keep it that way.
 
 Log every error once here: error level for ≥500, warn otherwise, with `{msg:"HTTP request failed", err, extra:{method, path, status}}`. On 416 also set `Cache-Control: private, no-store`.
 
@@ -967,12 +969,12 @@ zappaz-go replaces Better Auth with `internal/auth` (~1,200 lines plus tests). T
 
 Mount one handler at `/api/auth/*`. Body limit 16 KiB (§8.5). Run these checks **before** anything else, in order (TS `appEndpoints.onRequest`):
 
-1. `METHOD path` (path without the `/api/auth` prefix) must be in the allow-list below. Otherwise **404** `{"message":"Not found"}`.
-2. If the request has an `X-Api-Key` header: **403** `{"message":"Login session required"}`.
-3. For `POST`: if `Origin` is present and not in `AllowedOrigins`, or `Origin` is absent and a `Cookie` header is present: **403** `{"message":"Untrusted request origin"}`.
-4. **Production only** (Better Auth enables its limiter only in production; development has none): rate limit per `(client IP, path)` with fixed windows: `/sign-in/email` 5 per 600 s; `/change-password` and `/change-email` 3 per 10 s; every other auth path 100 per 10 s. On excess: **429** `{"message":"Too many requests. Please try again later."}` with header `X-Retry-After: <seconds until the window ends>`. In-memory, same structure as §8.9.
+1. `METHOD path` (path without the `/api/auth` prefix) must be in the allow-list below. Otherwise **404** `{"message":"Not found","code":"ROUTE_NOT_FOUND"}`.
+2. If the request has an `X-Api-Key` header: **403** `{"message":"Login session required","code":"FORBIDDEN"}`.
+3. For `POST`: if `Origin` is present and not in `AllowedOrigins`, or `Origin` is absent and a `Cookie` header is present: **403** `{"message":"Untrusted request origin","code":"UNTRUSTED_ORIGIN"}`.
+4. **Production only** (Better Auth enables its limiter only in production; development has none): rate limit per `(client IP, path)` with fixed windows: `/sign-in/email` 5 per 600 s; `/change-password` and `/change-email` 3 per 10 s; every other auth path 100 per 10 s. On excess: **429** `{"message":"Too many requests. Please try again later.","code":"RATE_LIMITED"}` with header `X-Retry-After: <seconds until the window ends>`. In-memory, same structure as §8.9.
 
-Error bodies on this router are Better Auth style, **not** the app's `{ok:false}` envelope: `{"message":"…"}` or `{"message":"…","code":"…"}`. Where Better Auth threw a bare status (`APIError('FORBIDDEN')`), TS returned an **empty body** with `Content-Type: application/json`; keep that (the frontend then shows its fallback text "Erro de autenticação").
+Error bodies on this router are Better Auth style, **not** the app's `{ok:false}` envelope: `{"message":"…","code":"…"}`. Every error has both fields, with a code from Appendix B. TS left the code out of some errors and answered others, such as `APIError('FORBIDDEN')`, with an empty body; Go does not (§29.7 entry 59).
 
 **User JSON** (`authUserJSON`), used by every endpoint that returns a user. Constant fields stay for compatibility with the documented schema:
 
@@ -992,20 +994,20 @@ Error bodies on this router are Better Auth style, **not** the app's `{ok:false}
 | `GET /get-session` | cookie optional | — | `{"session":{"expiresAt","createdAt","updatedAt","ipAddress","userAgent","userId","impersonatedBy":null,"id"},"user":User}`, or the JSON literal `null` (200) when there is no valid session or the user is banned | — |
 | `POST /sign-in/email` | none | `{email, password, rememberMe?, callbackURL?}` (unknown keys ignored) | `{"redirect":false,"user":User}` + Set-Cookie | 400 `{"message":"Invalid email","code":"INVALID_EMAIL"}`; 401 `{"message":"Invalid email or password","code":"INVALID_EMAIL_OR_PASSWORD"}`; 403 `{"message":"You have been banned from this application. Please contact support if you believe this is an error.","code":"BANNED_USER"}` |
 | `POST /sign-out` | cookie optional | — | `{"success":true}`; deletes the session if the cookie is valid and always clears the cookie | — |
-| `POST /update-user` | cookie | strict `{name?, lastName?, phone?}`: name/lastName trimmed 1–100, phone `^\d{7,15}$`, at least one key | `{"status":true}` | 400 `{"message":"Invalid profile input"}`; 401 empty |
-| `POST /change-email` | cookie | `{newEmail, callbackURL?}` | `{"status":true}`. If another user already has the email, **still** answer `{"status":true}` and change nothing (anti-enumeration, captured) | 400 `{"message":"[body.newEmail] Invalid email address","code":"VALIDATION_ERROR"}`; 400 `{"message":"Email is the same"}` |
-| `POST /change-password` | cookie | strict `{currentPassword (min 1), newPassword (8–128), revokeOtherSessions?}` | Update the hash; delete **all** of the user's auth sessions; create a new session and set its cookie; delete **all** the user's API keys. Response `{"user":User}` | 400 `{"message":"Invalid password input"}`; 400 `{"message":"Invalid password","code":"INVALID_PASSWORD"}` |
-| `POST /api-key/create` | cookie, actor not banned | strict `{name (trim 1–100), metadata: scope, expiresIn?: int 3600–31536000 or null}` | Full key object including `key` (below) | 401 empty (no session); 403 empty (banned actor, or a session scope the actor neither owns nor administers, or unknown session); 400 `{"message":"Invalid API key input"}` |
-| `GET /api-key/list` | cookie | `sortBy=createdAt`, `sortDirection=asc\|desc` (default desc; ignore other values) | `{"apiKeys":[key without "key"],"total":N}` (only the caller's keys) | 401 empty |
+| `POST /update-user` | cookie | strict `{name?, lastName?, phone?}`: name/lastName trimmed 1–100, phone `^\d{7,15}$`, at least one key | `{"status":true}` | 400 `{"message":"Invalid profile input","code":"VALIDATION_ERROR"}`; 401 |
+| `POST /change-email` | cookie | `{newEmail, callbackURL?}` | `{"status":true}`. If another user already has the email, **still** answer `{"status":true}` and change nothing (anti-enumeration, captured) | 400 `{"message":"[body.newEmail] Invalid email address","code":"VALIDATION_ERROR"}`; 400 `{"message":"Email is the same","code":"BAD_REQUEST"}` |
+| `POST /change-password` | cookie | strict `{currentPassword (min 1), newPassword (8–128), revokeOtherSessions?}` | Update the hash; delete **all** of the user's auth sessions; create a new session and set its cookie; delete **all** the user's API keys. Response `{"user":User}` | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 400 `{"message":"Invalid password","code":"INVALID_PASSWORD"}` |
+| `POST /api-key/create` | cookie, actor not banned | strict `{name (trim 1–100), metadata: scope, expiresIn?: int 3600–31536000 or null}` | Full key object including `key` (below) | 401 (no session); 403 (banned actor, or a session scope the actor neither owns nor administers, or unknown session); 400 `{"message":"Invalid API key input","code":"VALIDATION_ERROR"}` |
+| `GET /api-key/list` | cookie | `sortBy=createdAt`, `sortDirection=asc\|desc` (default desc; ignore other values) | `{"apiKeys":[key without "key"],"total":N}` (only the caller's keys) | 401 |
 | `POST /api-key/delete` | cookie | strict `{keyId}` | `{"success":true}` | 404 `{"message":"API Key not found","code":"KEY_NOT_FOUND"}` (also for other users' keys) |
-| `GET /admin/list-users` | admin | `limit`, `offset` (non-negative ints; ignore invalid values), `filterField=role` + `filterValue` + `filterOperator=eq` (ignore other filters) | `{"users":[User],"total":N}` plus `"limit":n` when a valid limit was given and `"offset":n` when a valid offset > 0 was given. Order: `created_at, id` | 401 empty; 403 empty |
-| `POST /admin/create-user` | admin | strict `{email, password, name, role?, data:{lastName, phone?: string\|null}}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 400 `{"message":"User already exists. Use another email.","code":"USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"}` |
-| `POST /admin/update-user` | admin | strict `{userId, data:{name?, lastName?, email?, phone?: string\|null}}`, `data` non-empty | the **bare** User object (not wrapped) | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 400 duplicate email as above |
-| `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 `{"message":"The last administrator cannot be removed."}` |
-| `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions and API keys | 400 `{"message":"Invalid password input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
-| `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 last admin (checked **before** the self check); 400 `{"message":"You cannot delete your own account."}` |
+| `GET /admin/list-users` | admin | `limit`, `offset` (non-negative ints; ignore invalid values), `filterField=role` + `filterValue` + `filterOperator=eq` (ignore other filters) | `{"users":[User],"total":N}` plus `"limit":n` when a valid limit was given and `"offset":n` when a valid offset > 0 was given. Order: `created_at, id` | 401; 403 |
+| `POST /admin/create-user` | admin | strict `{email, password, name, role?, data:{lastName, phone?: string\|null}}` | `{"user":User}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 400 `{"message":"User already exists. Use another email.","code":"USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"}` |
+| `POST /admin/update-user` | admin | strict `{userId, data:{name?, lastName?, email?, phone?: string\|null}}`, `data` non-empty | the **bare** User object (not wrapped) | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 400 duplicate email as above |
+| `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 409 `{"message":"The last administrator cannot be removed.","code":"LAST_ADMIN"}` |
+| `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions and API keys | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
+| `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 409 last admin (checked **before** the self check); 400 `{"message":"You cannot delete your own account.","code":"SELF_DELETE"}` |
 
-"admin" means: valid cookie session (else 401 empty), and the actor exists, is not banned and has role `ADMIN` (else 403 empty).
+"admin" means: valid cookie session (else 401), and the actor exists, is not banned and has role `ADMIN` (else 403). Where the table gives only a status, the body is 401 `{"message":"Unauthorized","code":"UNAUTHORIZED"}` and 403 `{"message":"Forbidden","code":"FORBIDDEN"}`.
 
 **API key object** (captured; `key` only on create):
 
@@ -1044,12 +1046,12 @@ Each guard is a chi middleware that stores results in the request context. Port 
 | Guard | Behaviour |
 |---|---|
 | `Authenticate` (TS `authMiddleware`) | `RequestUser`; nil → 401 "Access denied". If the scope is `session`: unless the request is `GET /api/v1/session` (listing), reject with 403 "API key is restricted to one session" when the path starts with `/admin/` or the route's `{sessionId}` differs from the scope's. Then `requireTrustedOrigin`. Then store the principal and the realtime origin (§10). |
-| `requireTrustedOrigin` (helper) | Skip when the request has `X-Api-Key` or the method is GET, HEAD or OPTIONS. Otherwise `Origin` must be present and in `AllowedOrigins`, else 403 "Untrusted request origin". |
-| `RequireSession` | Load `wa_sessions` by `{sessionId}`; missing → **401** "Unknown session". Runs before authentication on many routes (TS order; keep it). |
+| `requireTrustedOrigin` (helper) | Skip when the request has `X-Api-Key` or the method is GET, HEAD or OPTIONS. Otherwise `Origin` must be present and in `AllowedOrigins`, else 403 `UNTRUSTED_ORIGIN` "Untrusted request origin". |
+| `RequireSession` | Load `wa_sessions` by `{sessionId}`; missing → **401** `SESSION_NOT_FOUND` "Unknown session". Runs before authentication on many routes (TS order; keep it). |
 | `RequireSessionAuth` | Needs the loaded session (else 401 "Unknown session"). `RequestUser`; if the principal exists and `canAccessSession`: `requireTrustedOrigin`, store principal and realtime origin. Otherwise 401 "Access denied". |
 | `RequireRole(roles…)` | No principal → 401 "Access denied"; role not in the list → 403 "Access denied". |
-| `RequireEnabledSession` | `session.Enabled` false → 400 `BAD_REQUEST` "Session not enabled". Uses the DB row loaded by `RequireSession`. |
-| `RequireConnectedSession` | The engine reports the session is not connected → 400 `BAD_REQUEST` "Session not connected". |
+| `RequireEnabledSession` | `session.Enabled` false → 400 `SESSION_NOT_ENABLED` "Session not enabled". Uses the DB row loaded by `RequireSession`. |
+| `RequireConnectedSession` | The engine reports the session is not connected → 400 `SESSION_NOT_CONNECTED` "Session not connected". |
 | `RequireMcpAccess` | §20.2. |
 
 Errors thrown by `RequestUser` inside `RequireSessionAuth` propagate (a bad API key is 401 "Invalid or expired API key", a rate-limited key 429), exactly as in TS. Inside realtime authorization (§11.4) they are treated as "not authorized" instead.
@@ -1453,7 +1455,7 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 | `Archive` | `markedForDeletion = true`; if status is not `close`, `Logout`; remove the runtime. |
 | `Delete` (TS `prepareForDeletion`) | `markedForDeletion = true`; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); `Disconnect`; drop the client; wait for `pending`; delete the device; remove the runtime. Data deletion is done by `sessions.Remove` (§14.10). |
 
-**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `BAD_REQUEST` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened.
+**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened.
 
 ### 12.8 Envelope and `raw_content`
 
@@ -1781,7 +1783,7 @@ Port `normalizeWhatsappMessage` in this order:
 7. Poll: apply `PollUpdates` (history) with `ApplyPollVotes(poll, NormalizePollVotes(updates, ownJID))` (§13.8).
 8. No `Message`, no stub type (0 counts as none) and no `FinalLiveLocation` → `type "unavailable"`, `unavailable {reason:"missing_content"}`, text `Message content unavailable`.
 9. `FinalLiveLocation` present → `type "location"`, no text, location with only the present coordinates plus `ended: true`.
-10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Disappearing messages turned off` when the duration is 0, else `Disappearing messages setting changed`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contact blocked` / `Contact unblocked` / `Block setting changed`. The placeholder texts are in English and the UI does not show them (§29.7 entry 57).
+10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Disappearing messages turned off` when the duration is 0, else `Disappearing messages setting changed`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contact blocked` / `Contact unblocked` / `Block setting changed`. The placeholder texts are in English and the UI does not show them (§29.7 entry 59).
 11. `Reactions` (history) → `reactions` via §13.11, dropping entries without a sender id.
 12. `UserReceipt` (history) → `receipts` via §13.11.
 13. Reply: `ctx := MessageContext(content)`; when `ctx.StanzaID` is non-empty: `replyTo = {id: StanzaID, senderId: Participant (omitted when empty), …ContentFields(NormalizeContent(QuotedMessage), messageID = "")}` (no `downloadPath` for quotes).
@@ -2029,7 +2031,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 |---|---|
 | list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
-| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `RATE_LIMITED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
+| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `SESSION_LIMIT_REACHED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
@@ -2111,7 +2113,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 
 These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through the same two steps.
 
-**Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
+**Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `SESSION_NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
 
 ### 15.3 Text, signature, mentions and link previews
 
@@ -2121,7 +2123,7 @@ These schemas are **not strict** (unknown keys are ignored), unlike the chat sch
 enabled := signMessage ?? cfg.SignatureEnabled          // pointer nil → session default
 if !enabled { return text }
 name := jsutil.Trim(signatureName ?? cfg.SignatureName)   // JS trim(), §13.1
-if name == "" { 400 BAD_REQUEST "Enter a name to sign the message" }
+if name == "" { 400 SIGNATURE_NAME_REQUIRED "Enter a name to sign the message" }
 return "*" + name + ":*\n" + text
 ```
 
@@ -2178,7 +2180,7 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 **Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`). Route body limit: 512 KiB.
 
-1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `NOT_FOUND` "Message not found".
+1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `MESSAGE_NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
 3. `dto := MessageDTO(row)`; `type != "text"`, `deleted_at != NULL` or `dto.Interactive != nil` → 409 `MESSAGE_NOT_EDITABLE` "Only existing text messages and text replies can be edited".
 4. Session not enabled → 409 `SESSION_NOT_ENABLED` "Session is disabled"; not connected → 409 `SESSION_NOT_CONNECTED` "Session is disconnected".
@@ -2205,7 +2207,7 @@ Routes:
 
 **Delete for everyone, chat** (`DELETE /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}`, TS `deleteChatMessage`):
 
-1. The conversation must be non-group (404 `NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
+1. The conversation must be non-group (404 `CONVERSATION_NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
 2. Load the message (404 "Message not found"); `!fromMe` → 403 `FORBIDDEN` "Only your own messages can be deleted for everyone"; already deleted → return its DTO.
 3. `key := {ID: messageId, RemoteJID: conversation.jid, FromMe: true}`; send the revoke built from it. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed".
 4. `UpdateMessage(key, Deleted)`; return 200 `{status:"success", data: MessageDTO}`.
@@ -2260,7 +2262,7 @@ API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted` and no me
 ### 15.8 Chat composer sends (text and multipart media)
 
 **Send context** (TS `sendContext`), shared by text and media:
-1. The conversation `(session_id, id, is_group = false)` must exist, else 404 `NOT_FOUND` "Conversation not found".
+1. The conversation `(session_id, id, is_group = false)` must exist, else 404 `CONVERSATION_NOT_FOUND` "Conversation not found".
 2. The session must be enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
 3. With `replyToMessageRecordId`: the message `(session_id, conversation_id, id, deleted_at IS NULL)` must exist, else 404 "Quoted message not found"; `QuotedID = its message_id`.
 4. Result: `{jid: conversation.jid, quotedID}`.
@@ -2667,7 +2669,7 @@ All of them sit under `/api/v1/session/{sessionId}/webhook` with the `webhookMid
 | Method and path | Behaviour | Response |
 |---|---|---|
 | `GET /` | query `page`, `pageSize`; `ORDER BY` none in TS (use `created_at, id` for stability) | 200 `{status:"success", data:[Webhook], page, pageSize, total}` |
-| `POST /` | `CreateWebhookBodySchema`: `url`, `displayName?`, `events`, `enabled` (default `false`), `secret?` (nullable), `headers` (default `{}`). Then, in one transaction holding `webhook-quota:<ownerUserId>` (§7.4): if the owner has ≥ 100 webhooks or the session has ≥ 20 → 429 `RATE_LIMITED` "Webhook quota exceeded (100 per user, 20 per session)"; insert. After commit: `Reload(sessionID)` when the session is enabled; publish `AppInvalidation{webhooks, sessionId, ownerId}`. Session row missing → 404 "Session not found" | 201 `{status:"success", data: Webhook}` |
+| `POST /` | `CreateWebhookBodySchema`: `url`, `displayName?`, `events`, `enabled` (default `false`), `secret?` (nullable), `headers` (default `{}`). Then, in one transaction holding `webhook-quota:<ownerUserId>` (§7.4): if the owner has ≥ 100 webhooks or the session has ≥ 20 → 429 `WEBHOOK_LIMIT_REACHED` "Webhook quota exceeded (100 per user, 20 per session)"; insert. After commit: `Reload(sessionID)` when the session is enabled; publish `AppInvalidation{webhooks, sessionId, ownerId}`. Session row missing → 404 "Session not found" | 201 `{status:"success", data: Webhook}` |
 | `GET /{webhookId}` | by `(id, wa_session_id)`; missing → 404 "Webhook not found" | 200 `{status:"success", data: Webhook}` |
 | `PUT /{webhookId}` | `UpdateWebhookBodySchema` (every field optional; `secret`: omitted keeps it, `null` removes it, a string replaces it). Missing → 404 "Webhook not found". Apply only the fields present. As in TS, `url` and `displayName` apply only when truthy, so an empty `displayName` is ignored. When `headers` or `secret` is present: `headers = webhookHeaders(body.headers ?? publicWebhook(existing).headers, secret === undefined ? currentSecret : secret)`. Then `Reload`, invalidate. | 200 `{status:"success", data: Webhook}` |
 | `DELETE /{webhookId}` | missing → 404 "Webhook not found"; delete (logs cascade); `Reload`; invalidate | 200 `{status:"success", message:"Webhook deleted"}` |
@@ -2725,7 +2727,7 @@ Write one Go type per payload in `internal/webhooks/payloads.go` (or next to the
 | Method and path | Behaviour | Response |
 |---|---|---|
 | `GET /admin/webhook` | all rows, `publicWebhook` | 200 **bare array** `[GlobalWebhook]` |
-| `POST /admin/webhook` | `CreateGlobalWebhookBodySchema`: `url`, `events`, `enabled` (default false), `secret?`, `headers` (default `{}`); transaction holding `global-webhook-quota`: ≥ 50 rows → 429 `RATE_LIMITED` "Maximum 50 global webhooks"; insert; `ReloadGlobal` | 201 `{status:"success", data: GlobalWebhook}` |
+| `POST /admin/webhook` | `CreateGlobalWebhookBodySchema`: `url`, `events`, `enabled` (default false), `secret?`, `headers` (default `{}`); transaction holding `global-webhook-quota`: ≥ 50 rows → 429 `WEBHOOK_LIMIT_REACHED` "Maximum 50 global webhooks"; insert; `ReloadGlobal` | 201 `{status:"success", data: GlobalWebhook}` |
 | `PUT /admin/webhook/{webhookId}` | `UpdateGlobalWebhookBodySchema`, same update rules as session webhooks; missing → 404 "Global webhook not found"; `ReloadGlobal` | 200 `{status:"success", data: GlobalWebhook}` |
 | `DELETE /admin/webhook/{webhookId}` | missing → 404 "Global webhook not found"; `ReloadGlobal` | 200 `{status:"success", message:"Global webhook deleted"}` |
 
@@ -3436,7 +3438,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, init: {
 
 - `fetch('/api/auth' + path + queryString, { method, credentials: 'same-origin', signal, headers: body === undefined ? undefined : {'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body) })`. Omit `undefined` query values.
 - Read the body as text. Empty → `null`; otherwise `JSON.parse`. A parse failure on a 2xx is an error result with the HTTP status.
-- 2xx → `{data: parsed, error: null}` (`GET /get-session` legitimately returns `null`; `unwrapAuthResult` turns that into "Sessão expirada, faça login novamente"). Non-2xx → `{data: null, error: {status, message: parsed?.message, code: parsed?.code}}`; an empty error body leaves `message` undefined so the existing fallback "Erro de autenticação" shows (§9.4).
+- 2xx → `{data: parsed, error: null}` (`GET /get-session` legitimately returns `null`; `unwrapAuthResult` turns that into a 401 `UNAUTHORIZED`). Non-2xx → `{data: null, error}` with the same `ApiError` as the HTTP client, which holds the `status`, `code` and `message` of the body.
 - Network failures and aborts **throw** (TanStack Query needs the `AbortError` to cancel cleanly). This matches the old client for aborts.
 - Dates stay ISO strings. Better Auth's client turned them into `Date` objects; the only consumer that needed `Date` is `toUser`, fixed below. `dateLabel` in the API keys table already accepts strings.
 
@@ -3805,7 +3807,7 @@ Scope: §7 (schema, pool, transactions, advisory locks, migrations, sqlc), §26.
 
 Scope: §8 (all), §9 (all), the `/api/auth/*` and admin-user parts of §19.1, `zappaz serve` (without engine), `zappaz create-admin`, `zappaz healthcheck`.
 
-- [x] Every response in §9.4, including error bodies, empty 401/403 bodies and `Set-Cookie` attributes, is reproduced by a handler test (compare with the captures in `docs/reference/http-captures.md`). `TestAuthHTTP` and `TestSessionCookieProductionAndPassword` in `internal/auth`. `TestOpenAPIResponseSchema` checks the bodies against the document.
+- [x] Every response in §9.4, including error bodies and `Set-Cookie` attributes, is reproduced by a handler test (compare with the captures in `docs/reference/http-captures.md`). `TestAuthHTTP` and `TestSessionCookieProductionAndPassword` in `internal/auth`. `TestOpenAPIResponseSchema` checks the bodies against the document.
 - [x] Security headers, CORS headers (with and without `Origin`, preflight), `privateResponse`, body limits (`413` shape), the rate limiter headers and message, client IP with and without `TRUST_PROXY`: one test each, values from §8. `TestPlatformHeadersAndRoutes`, `TestRecoverAndBodyCapacity`, `TestRateLimiter` and `TestClientIP` in `internal/httpapi`.
 - [x] API key verification order and its rate limit (one atomic SQL statement) under concurrency: 200 parallel requests on a key with `rateLimitMax=120` give exactly 120 successes. `TestAPIKeyRateLimit` sends 200 parallel requests and gets exactly 120 successes and 80 rate-limited.
 - [x] Guard order tests for every guard stack of §9.6 with cookie, global key, session key, foreign session, unknown session, banned user, admin. `TestGuards` in `internal/auth`.
@@ -4077,6 +4079,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 56 | UI mostly, and docs, frontend guides and some comments and internal messages, in Brazilian Portuguese | code, comments, logs, tests and docs in English; UI in `en`, `pt-BR` and `es`, chosen by the browser's language or in the UI and saved in the browser; the PWA manifest in English; API, webhook, OpenAPI and MCP text in English only. Text not converted yet keeps the TS wording ([#23](https://github.com/benalexb/zappaz-go/issues/23)) | Product | §2.3, §24.7 |
 | 57 | Portuguese text saved in messages that have none: albums, unavailable messages, and disappearing-message and block notices | the same placeholders in English in `text`, for API and webhook users; the UI ignores them and builds the text in its own language from `type`, `system` and `unavailable` ([#32](https://github.com/benalexb/zappaz-go/issues/32)) | Product | §13.4, §13.5 |
 | 58 | Portuguese defaults where WhatsApp sent no value: the caption and name of a group invite, a list's button text and a button's label (an empty string for a template quick reply), plus a fixed caption for an ended live location | `null` (`text` is left out of webhooks), and `ended: true` in `location`; the UI supplies the default. Migration `00003` clears the values saved before, except the ones that are in the original message | Product | §13.4, §13.5, §13.7 |
+| 59 | Error messages partly in Portuguese and shown in the UI as they came; generic codes such as `NOT_FOUND` for most situations; `/api/auth/*` errors without a `code`, or with an empty body | messages in English; a specific code for each situation that a person can act on; every error has a `code` and a `message`, `/api/auth/*` included; the UI translates the code. Statuses are unchanged | Product | §8.4, §9.4, Appendix B |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4220,19 +4223,21 @@ Paths on the left are relative to zappaz-lite `server/src/` unless they start wi
 
 ## Appendix B: Error code catalog
 
-`apperr.Code` constants (TS `common/errors/error-codes.ts`). The table gives each code's usual status and the main messages; the exact message for every situation is in the section that defines the behaviour. To check completeness, grep TS for `new [A-Za-z]+Error(` and `new AppError(`: every message there must exist verbatim in Go, except where §29 changes it.
+`apperr.Code` constants (TS `common/errors/error-codes.ts`, with the additions of §29.7 entry 59). The table gives each code's usual status and the main messages; the exact message for every situation is in the section that defines the behaviour. To check completeness, grep TS for `new [A-Za-z]+Error(` and `new AppError(`: every situation there must exist in Go, with the same status.
+
+Messages are in English. The UI shows its own text for each code (`errors.codes` in `web/src/locales/`), so a new code needs a text in the three languages. A client that matched `NOT_FOUND`, `BAD_REQUEST`, `CONFLICT` or `RATE_LIMITED` for one of the situations with a specific code must match the new one, or the status.
 
 | Code | Status | Typical messages | Defined in |
 |---|---|---|---|
 | `VALIDATION_ERROR` | 400 | `Invalid request data` (with `issues`), `Invalid JSON in request body`, `Invalid data` (default), `Start and end date must be valid ISO 8601 dates`, `Failed to create group`, `Failed to send group invite`, `Failed to retrieve group invite code` | §8.4, §12.15, §14.10, §17.5 |
-| `BAD_REQUEST` | 400 | `Invalid request` (default), `Session not enabled`, `Session not connected`, `Session is already connected`, `Session not found`, `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, `Enter a name to sign the message`, `Enter a name to turn on the signature`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
-| `UNAUTHORIZED` | 401 | `Unauthorized` (default), `Access denied`, `Unknown session`, `Invalid user`, `Invalid or expired API key`, `Invalid API key`, `Invalid API key scope` | §9.3, §9.6, §20.2 |
-| `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Untrusted request origin`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
-| `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Session not found`, `Message not found`, `Quoted message not found`, `Media not found`, `Media unavailable or expired`, `Conversation not found`, `Conversation not found`, `Contact not found`, `Contact not found`, `Contact with a conversation not found`, `Label not found`, `Label not found in this session`, `Quick message not found`, `Group not found`, `Display picture not found`, `Webhook not found`, `Webhook log not found`, `Webhook log not found or has no payload to retry`, `Global webhook not found` | §14, §16, §17, §12.15 |
+| `BAD_REQUEST` | 400 | `Invalid request` (default), `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
+| `UNAUTHORIZED` | 401 | `Unauthorized` (default), `Access denied`, `Invalid user`, `Invalid or expired API key`, `Invalid API key`, `Invalid API key scope` | §9.3, §9.6, §20.2 |
+| `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
+| `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Media not found`, `Media unavailable or expired`, `Group not found`, `Display picture not found` | §14, §16, §12.15 |
 | `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
-| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `A quick message with this command already exists in this session`, `This phone number is already saved in the contacts of this session` | §8.4, §14.8 |
-| `SESSION_NOT_ENABLED` | 409 | `Session is disabled` | §12.2, §15, §16.5 |
-| `SESSION_NOT_CONNECTED` | 409 (503 in one TS path; keep each call site's status) | `Session is disconnected` | §12.2, §15, §16.5 |
+| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists` | §8.4 |
+| `SESSION_NOT_ENABLED` | 400 in the route guards, 409 in the chat | `Session not enabled`, `Session is disabled` | §9.6, §12.2, §15, §16.5 |
+| `SESSION_NOT_CONNECTED` | 400 in the route guards, 409 in the chat (503 in one TS path; keep each call site's status) | `Session not connected`, `Session is disconnected` | §9.6, §12.2, §15, §16.5 |
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
 | `CONTACT_IDENTITY_CONFLICT` | 409 | `Conflicting WhatsApp contact identifiers; existing history was preserved` | §14.1 |
 | `MESSAGE_NOT_EDITABLE` | 409 | `Only existing text messages and text replies can be edited` | §15.6 |
@@ -4244,10 +4249,34 @@ Paths on the left are relative to zappaz-lite `server/src/` unless they start wi
 | `REQUEST_TIMEOUT` | 408 | `Request body read timed out` | §8.5 |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | `File is empty`, `File bytes do not match media kind`, `Could not decode the audio recording`, `Audio encoding timed out` | §15.8 |
 | `RANGE_NOT_SATISFIABLE` | 416 | adds `Content-Range: bytes */<size>` and `Cache-Control: private, no-store` | §8.3, §16.9 |
-| `RATE_LIMITED` | 429 | `Too many requests` (default), `Rate limit exceeded. Blocked until <T>, five seconds.`, `API key rate limit exceeded`, `Resource capacity exceeded; retry later`, `Maximum 20 sessions per user`, `Webhook quota exceeded (100 per user, 20 per session)`, `Maximum 50 global webhooks` | §8.9, §9.3, §16.8, §14.10, §17 |
+| `RATE_LIMITED` | 429 | `Too many requests` (default), `Rate limit exceeded. Blocked until <T>, five seconds.`, `API key rate limit exceeded`, `Resource capacity exceeded; retry later` | §8.9, §9.3, §16.8, §14.10, §17 |
+| `UNTRUSTED_ORIGIN` | 403 | `Untrusted request origin` | §9.4, §9.6, §20.2 |
+| `SESSION_NOT_FOUND` | 404; 401 in the route guards; 400 in session updates and actions | `Session not found`, `Unknown session` | §9.6, §14.10, §15, §17 |
+| `SESSION_ALREADY_CONNECTED` | 400 | `Session is already connected` | §12.7 |
+| `SESSION_LIMIT_REACHED` | 429 | `Maximum 20 sessions per user` | §14.10 |
+| `CONVERSATION_NOT_FOUND` | 404 | `Conversation not found` | §14 |
+| `MESSAGE_NOT_FOUND` | 404 | `Message not found`, `Quoted message not found` | §14, §15 |
+| `CONTACT_NOT_FOUND` | 404 | `Contact not found`, `Contact with a conversation not found` | §14.8 |
+| `CONTACT_PHONE_TAKEN` | 409 | `This phone number is already saved in the contacts of this session` | §14.8 |
+| `LABEL_NOT_FOUND` | 404 | `Label not found`, `Label not found in this session` | §14.8 |
+| `QUICK_MESSAGE_NOT_FOUND` | 404 | `Quick message not found` | §14.8 |
+| `QUICK_COMMAND_TAKEN` | 409 | `A quick message with this command already exists in this session` | §14.8 |
+| `SIGNATURE_NAME_REQUIRED` | 400 | `Enter a name to sign the message`, `Enter a name to turn on the signature` | §14.10, §15 |
+| `WEBHOOK_NOT_FOUND` | 404 | `Webhook not found`, `Global webhook not found` | §17 |
+| `WEBHOOK_LOG_NOT_FOUND` | 404 | `Webhook log not found`, `Webhook log not found or has no payload to retry` | §17 |
+| `WEBHOOK_LIMIT_REACHED` | 429 | `Webhook quota exceeded (100 per user, 20 per session)`, `Maximum 50 global webhooks` | §17 |
+| `LAST_ADMIN` | 409 | `The last administrator cannot be removed.` | §7.3, §9.4 |
+| `SELF_DELETE` | 400 | `You cannot delete your own account.` | §9.4 |
+| `USER_NOT_FOUND` | 404 | `User not found` | §9.4 |
+| `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL` | 400 | `User already exists. Use another email.` | §9.4 |
+| `INVALID_EMAIL` | 400 | `Invalid email` | §9.4 |
+| `INVALID_EMAIL_OR_PASSWORD` | 401 | `Invalid email or password` | §9.4 |
+| `INVALID_PASSWORD` | 400 | `Invalid password` | §9.4 |
+| `BANNED_USER` | 403 | `You have been banned from this application. …` | §9.4 |
+| `KEY_NOT_FOUND` | 404 | `API Key not found` | §9.4 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
-The `/api/auth/*` router uses Better Auth style bodies instead (§9.4); those messages and codes are listed there.
+The `/api/auth/*` router puts `code` and `message` at the top of the body, without the envelope (§9.4).
 
 ---
 
