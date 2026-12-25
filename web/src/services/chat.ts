@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { t } from '@/i18n'
 import { request } from '@/lib/api-client'
 import {
   contactSchema,
@@ -12,7 +13,6 @@ import {
   pageSchema,
   successSchema,
 } from '@/lib/chat/schemas'
-import { EditMessageSchema } from '../../shared/edit-message'
 
 const scope = (sessionId: string) => `/api/v1/session/${encodeURIComponent(sessionId)}`
 const conversationPath = (sessionId: string, conversationId: string) =>
@@ -58,21 +58,29 @@ export async function findSavedChatContact(
   return null
 }
 export const contactNameSchema = z.object({
-  name: z.string().trim().min(1, 'Informe o nome').max(200, 'Use até 200 caracteres'),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => t('chat:contacts.nameRequired') })
+    .max(200, { error: () => t('chat:contacts.nameTooLong') }),
   email: z
     .string()
     .trim()
-    .max(254, 'Use até 254 caracteres')
-    .pipe(z.union([z.email('Informe um email válido'), z.literal('')]))
+    .max(254, { error: () => t('chat:contacts.emailTooLong') })
+    .pipe(z.union([z.email({ error: () => t('chat:contacts.emailInvalid') }), z.literal('')]))
     .optional(),
-  annotations: z.string().trim().max(5000, 'Use até 5.000 caracteres').optional(),
+  annotations: z
+    .string()
+    .trim()
+    .max(5000, { error: () => t('chat:contacts.notesTooLong') })
+    .optional(),
 })
 export const saveChatContactSchema = contactNameSchema.extend({
   phoneNumber: z
     .string()
     .max(40)
     .transform((value) => value.replace(/[+\s()-]/g, ''))
-    .pipe(z.string().regex(/^[1-9]\d{6,14}$/, 'Informe o telefone com código do país e DDD')),
+    .pipe(z.string().regex(/^[1-9]\d{6,14}$/, { error: () => t('chat:contacts.phoneInvalid') })),
 })
 export async function saveChatContact(
   sessionId: string,
@@ -169,17 +177,23 @@ export async function deleteChatMessage(
     ),
   ).data
 }
-export { EditMessageSchema as editChatMessageSchema }
+export const editChatMessageSchema = z.strictObject({
+  text: z
+    .string()
+    .min(1, { error: () => t('chat:edit.required') })
+    .max(65536, { error: () => t('chat:edit.tooLong') })
+    .refine((value) => value.trim().length > 0, { error: () => t('chat:edit.required') }),
+})
 export async function editChatMessage(
   sessionId: string,
   conversationId: string,
   messageRecordId: string,
-  input: z.infer<typeof EditMessageSchema>,
+  input: z.infer<typeof editChatMessageSchema>,
 ) {
   return successSchema(messageSchema).parse(
     await request<unknown>(
       `${conversationPath(sessionId, conversationId)}/messages/${encodeURIComponent(messageRecordId)}`,
-      { method: 'PATCH', body: EditMessageSchema.parse(input) },
+      { method: 'PATCH', body: editChatMessageSchema.parse(input) },
     ),
   ).data
 }

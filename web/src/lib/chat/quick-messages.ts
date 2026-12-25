@@ -1,19 +1,26 @@
 import { z } from 'zod'
+import { t } from '@/i18n'
 
 export const quickMessageFormSchema = z.object({
-  name: z.string().trim().min(1, 'Informe o nome.').max(60, 'Use até 60 caracteres.'),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => t('chat:quickMessages.nameRequired') })
+    .max(60, { error: () => t('chat:quickMessages.nameTooLong') }),
   command: z
     .string()
     .trim()
     .toLowerCase()
-    .min(1, 'Informe o comando.')
-    .max(40, 'Use até 40 caracteres.')
-    .regex(/^[a-z0-9][a-z0-9_-]*$/, 'Use letras sem acentos, números, hífen ou sublinhado, sem /.'),
+    .min(1, { error: () => t('chat:quickMessages.commandRequired') })
+    .max(40, { error: () => t('chat:quickMessages.commandTooLong') })
+    .regex(/^[a-z0-9][a-z0-9_-]*$/, { error: () => t('chat:quickMessages.commandInvalid') }),
   message: z
     .string()
-    .min(1, 'Informe a mensagem.')
-    .max(4096, 'Use até 4096 caracteres.')
-    .refine((value) => value.trim().length > 0, 'Informe a mensagem.'),
+    .min(1, { error: () => t('chat:quickMessages.messageRequired') })
+    .max(4096, { error: () => t('chat:quickMessages.messageTooLong') })
+    .refine((value) => value.trim().length > 0, {
+      error: () => t('chat:quickMessages.messageRequired'),
+    }),
 })
 export const quickMessageSchema = z.object({
   id: z.uuid(),

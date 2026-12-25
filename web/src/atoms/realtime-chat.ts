@@ -4,6 +4,7 @@ import { atomEffect } from 'jotai-effect'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { t } from '@/i18n'
 import { ApiError } from '@/lib/api-error'
 import { chatKeys, mergeEntities } from '@/lib/chat/merge'
 import {
@@ -66,7 +67,7 @@ export const acknowledgeChatSyncErrorAtom = atom(
         throw new Error('Acknowledgement rejected')
       }
     } catch {
-      toast.error('Não foi possível dispensar o aviso de sincronização. Tente novamente.')
+      toast.error(t('chat:sync.dismissFailed'))
     }
   },
 )
@@ -117,7 +118,7 @@ export const chatPresenceEffectAtom = atomEffect((get) => {
       (error: Error | null, response: unknown) => {
         if (disposed) return
         if (error || !z.object({ ok: z.literal(true) }).safeParse(response).success)
-          toast.error('Não foi possível acompanhar a digitação desta conversa.')
+          toast.error(t('chat:status.typingFailed'))
       },
     )
   return () => {

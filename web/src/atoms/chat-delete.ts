@@ -1,6 +1,7 @@
 import { atom } from 'jotai'
 import { atomWithMutation } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import { deleteChatConversation } from '@/services/chat'
 import { forgetChatConversationAtom } from './chat-cache'
@@ -41,31 +42,21 @@ export const deleteChatConversationsAtom = atom(
       for (const conversationId of result.deleted)
         set(forgetChatConversationAtom, { sessionId, conversationId })
       if (result.deleted.length) {
-        if (result.pendingCleanup)
-          toast.warning(
-            'Conversas excluídas. A limpeza dos arquivos será repetida automaticamente.',
-          )
-        else
-          toast.success(
-            result.deleted.length === 1
-              ? 'Conversa, histórico e mídias excluídos do Zappaz.'
-              : `${result.deleted.length} conversas excluídas do Zappaz.`,
-          )
+        if (result.pendingCleanup) toast.warning(t('chat:deleteConversation.cleanupPending'))
+        else toast.success(t('chat:deleteConversation.done', { count: result.deleted.length }))
       }
       if (result.failed.length)
         toast.error(
-          `${result.failed.length > 1 ? `${result.failed.length} conversas não foram excluídas. ` : ''}${errorText(result.failed[0].error, 'Não foi possível excluir a conversa.')}`,
+          t('chat:deleteConversation.failedMany', {
+            count: result.failed.length,
+            reason: errorText(result.failed[0].error, t('chat:deleteConversation.failed')),
+          }),
         )
       if (!result.failed.length && get(chatSessionIdAtom) === sessionId)
         set(chatConversationSelectionAtom, null)
       return result.failed.length === 0
     } catch (error) {
-      toast.error(
-        errorText(
-          error,
-          'Não foi possível excluir a conversa. Verifique a conexão e tente novamente.',
-        ),
-      )
+      toast.error(errorText(error, t('chat:deleteConversation.failedConnection')))
       return false
     }
   },

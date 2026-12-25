@@ -4,20 +4,13 @@ import type { ChatMessage } from './types'
 export type ChatMediaMessage = ChatMessage & { media: NonNullable<ChatMessage['media']> }
 export type OpenChatMedia = (messageId: string, blob: Blob | null) => void
 
-export function documentType(media: MediaDTO) {
+/** The short name of the format, such as PDF, or null when neither the type nor the name tells. */
+export function documentType(media: MediaDTO): string | null {
   if (media.mimeType?.split(';')[0] === 'application/pdf') return 'PDF'
   const extension = media.fileName?.split('.').at(-1)
   if (media.fileName?.includes('.') && extension && /^[a-z0-9]{1,8}$/i.test(extension))
     return extension.toUpperCase()
-  return 'Documento'
-}
-
-export function documentSize(size: number | null) {
-  if (size === null) return null
-  if (size < 1000) return `${size} B`
-  const unit = size < 1_000_000 ? 'kB' : 'MB'
-  const value = size / (unit === 'kB' ? 1000 : 1_000_000)
-  return `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(value)} ${unit}`
+  return null
 }
 
 export function isPdfMedia(media: MediaDTO) {
