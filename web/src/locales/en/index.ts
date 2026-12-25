@@ -2,6 +2,7 @@ import countries from 'react-phone-number-input/locale/en'
 import account from './account.json'
 import apiKeys from './apiKeys.json'
 import auth from './auth.json'
+import chat from './chat.json'
 import common from './common.json'
 import errors from './errors.json'
 import layout from './layout.json'
@@ -18,6 +19,7 @@ export default {
     account,
     apiKeys,
     auth,
+    chat,
     common,
     errors,
     layout,

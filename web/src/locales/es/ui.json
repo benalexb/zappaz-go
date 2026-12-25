@@ -39,5 +39,43 @@
     "next": "Siguiente",
     "nextLabel": "Ir a la página siguiente",
     "more": "Más páginas"
+  },
+  "carousel": {
+    "role": "carrusel",
+    "slide": "diapositiva",
+    "previous": "Elemento anterior",
+    "next": "Elemento siguiente"
+  },
+  "player": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "seek": "Posición",
+    "position": "{{time}} de {{duration}}",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "back_one": "Retroceder {{count}} segundo",
+    "back_other": "Retroceder {{count}} segundos",
+    "forward_one": "Avanzar {{count}} segundo",
+    "forward_other": "Avanzar {{count}} segundos",
+    "speed": "Velocidad de reproducción {{speed}}×",
+    "loopOn": "Repetición activada",
+    "loopOff": "Repetición desactivada"
+  },
+  "waveform": {
+    "start": "Inicio del fragmento",
+    "end": "Fin del fragmento"
+  },
+  "volume": {
+    "label": "Volumen",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "muted": "Sin sonido"
+  },
+  "youtube": {
+    "title": "Video de YouTube",
+    "play": "Reproducir video de YouTube",
+    "expanded": "{{title}} ampliado",
+    "minimize": "Minimizar video",
+    "expand": "Ampliar video"
   }
 }

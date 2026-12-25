@@ -1,5 +1,6 @@
 {
   "retry": "Tentar novamente",
+  "cancel": "Cancelar",
   "language": {
     "label": "Idioma",
     "notRead": "O navegador não permitiu ler sua preferência de idioma.",
