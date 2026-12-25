@@ -38,6 +38,7 @@ function QuickMessageForm({
   message: QuickMessage | null
   onBack: () => void
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const mutate = useSetAtom(manageQuickMessageAtom)
   const { isPending: pending, error } = useAtomValue(quickMessageMutationAtom)
   const form = useForm<QuickMessageInput>({
@@ -53,12 +54,12 @@ function QuickMessageForm({
       })}
     >
       <div className="space-y-2">
-        <Label htmlFor="quick-message-name">Nome</Label>
+        <Label htmlFor="quick-message-name">{t('quickMessages.name')}</Label>
         <Input
           id="quick-message-name"
           autoFocus
           maxLength={60}
-          placeholder="Boas-vindas"
+          placeholder={t('quickMessages.namePlaceholder')}
           disabled={pending}
           {...form.register('name')}
           aria-invalid={!!form.formState.errors.name}
@@ -70,19 +71,19 @@ function QuickMessageForm({
         )}
       </div>
       <div className="space-y-2">
-        <Label htmlFor="quick-message-command">Comando</Label>
+        <Label htmlFor="quick-message-command">{t('quickMessages.command')}</Label>
         <div className="relative">
           <span
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
           >
-            /
+            {'/'}
           </span>
           <Input
             id="quick-message-command"
             className="pl-6"
             maxLength={40}
-            placeholder="ola"
+            placeholder={t('quickMessages.commandPlaceholder')}
             disabled={pending}
             {...form.register('command')}
             aria-invalid={!!form.formState.errors.command}
@@ -90,7 +91,7 @@ function QuickMessageForm({
           />
         </div>
         <p id="quick-message-command-help" className="text-xs text-muted-foreground">
-          Sem espaços ou acentos. O comando é exclusivo desta sessão.
+          {t('quickMessages.commandHint')}
         </p>
         {form.formState.errors.command && (
           <p role="alert" className="text-xs text-destructive">
@@ -99,20 +100,20 @@ function QuickMessageForm({
         )}
       </div>
       <div className="space-y-2">
-        <Label htmlFor="quick-message-body">Mensagem</Label>
+        <Label htmlFor="quick-message-body">{t('quickMessages.message')}</Label>
         <Textarea
           id="quick-message-body"
           rows={6}
           className="max-h-60 min-h-36"
           maxLength={4096}
-          placeholder="Olá! Como podemos ajudar?"
+          placeholder={t('quickMessages.messagePlaceholder')}
           disabled={pending}
           {...form.register('message')}
           aria-invalid={!!form.formState.errors.message}
         />
         <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-          <span>O texto será inserido no campo, sem enviar.</span>
-          <span className="shrink-0 tabular-nums">{form.watch('message').length}/4096</span>
+          <span>{t('quickMessages.messageHint')}</span>
+          <span className="shrink-0 tabular-nums">{`${form.watch('message').length}/4096`}</span>
         </div>
         {form.formState.errors.message && (
           <p role="alert" className="text-xs text-destructive">
@@ -122,10 +123,10 @@ function QuickMessageForm({
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
-          Voltar
+          {t('back')}
         </Button>
         <Button type="submit" disabled={pending}>
-          {pending ? 'Salvando…' : 'Salvar mensagem'}
+          {pending ? t('saving') : t('quickMessages.save')}
         </Button>
       </div>
     </form>
@@ -134,7 +135,7 @@ function QuickMessageForm({
 
 function ManagerContent() {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
   const query = useAtomValue(quickMessagesAtom)
   const mutate = useSetAtom(manageQuickMessageAtom)
   const pending = useAtomValue(quickMessageMutationAtom).isPending
@@ -148,23 +149,23 @@ function ManagerContent() {
       <DialogHeader>
         <DialogTitle>
           {deleting
-            ? 'Excluir mensagem rápida?'
+            ? t('quickMessages.deleteTitle')
             : editing
               ? editing === 'new'
-                ? 'Nova mensagem rápida'
-                : 'Editar mensagem rápida'
-              : 'Mensagens rápidas'}
+                ? t('quickMessages.new')
+                : t('quickMessages.edit')
+              : t('quickMessages.title')}
         </DialogTitle>
         <DialogDescription>
           {deleting
-            ? `Excluir “${deleting.name}” não altera mensagens já enviadas ou rascunhos.`
-            : 'Atalhos desta sessão. Digite / no campo de mensagem para usá-los.'}
+            ? t('quickMessages.deleteDescription', { name: deleting.name })
+            : t('quickMessages.description')}
         </DialogDescription>
       </DialogHeader>
       {deleting ? (
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -173,7 +174,7 @@ function ManagerContent() {
               if (await mutate({ action: 'delete', id: deleting.id })) setDeleting(null)
             }}
           >
-            {pending ? 'Excluindo…' : 'Excluir mensagem'}
+            {pending ? t('deleting') : t('quickMessages.delete')}
           </Button>
         </div>
       ) : editing ? (
@@ -185,34 +186,34 @@ function ManagerContent() {
       ) : (
         <>
           <Input
-            aria-label="Buscar mensagens rápidas"
-            placeholder="Buscar por nome ou comando…"
+            aria-label={t('quickMessages.search')}
+            placeholder={t('quickMessages.searchPlaceholder')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
           {query.isPending ? (
             <p role="status" className="py-6 text-sm text-muted-foreground">
-              Carregando mensagens rápidas…
+              {t('quickMessages.loading')}
             </p>
           ) : query.error ? (
             <div role="alert" className="space-y-2">
-              <p className="text-sm text-destructive">{errorText(query.error, t('loadFailed'))}</p>
+              <p className="text-sm text-destructive">
+                {errorText(query.error, t('errors:loadFailed'))}
+              </p>
               <Button
                 variant="outline"
                 onClick={() => {
                   void query.refetch()
                 }}
               >
-                Tentar novamente
+                {t('common:retry')}
               </Button>
             </div>
           ) : !items.length ? (
             <div className="flex flex-col items-center gap-3 py-8 text-center text-muted-foreground">
               <Zap aria-hidden="true" className="size-8" />
               <p className="text-sm">
-                {query.data?.length
-                  ? 'Nenhuma mensagem encontrada.'
-                  : 'Crie sua primeira mensagem rápida.'}
+                {query.data?.length ? t('quickMessages.noMatches') : t('quickMessages.first')}
               </p>
             </div>
           ) : (
@@ -224,7 +225,7 @@ function ManagerContent() {
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-                      <span className="text-sm font-medium text-primary">/{item.command}</span>
+                      <span className="text-sm font-medium text-primary">{`/${item.command}`}</span>
                       <span className="truncate text-sm font-medium">{item.name}</span>
                     </div>
                     <p className="line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground">
@@ -235,7 +236,7 @@ function ManagerContent() {
                     variant="ghost"
                     size="icon-sm"
                     disabled={pending}
-                    aria-label={`Editar mensagem ${item.name}`}
+                    aria-label={t('quickMessages.editNamed', { name: item.name })}
                     onClick={() => setEditing(item)}
                   >
                     <Pencil aria-hidden="true" />
@@ -244,7 +245,7 @@ function ManagerContent() {
                     variant="ghost"
                     size="icon-sm"
                     disabled={pending}
-                    aria-label={`Excluir mensagem ${item.name}`}
+                    aria-label={t('quickMessages.deleteNamed', { name: item.name })}
                     onClick={() => setDeleting(item)}
                   >
                     <Trash2 aria-hidden="true" />
@@ -260,7 +261,7 @@ function ManagerContent() {
             onClick={() => setEditing('new')}
           >
             <Plus aria-hidden="true" />
-            Nova mensagem rápida
+            {t('quickMessages.new')}
           </Button>
         </>
       )}

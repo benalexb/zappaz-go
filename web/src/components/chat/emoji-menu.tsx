@@ -1,5 +1,6 @@
 import { Smile } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -13,6 +14,7 @@ interface EmojiMenuProps {
 }
 
 export default function EmojiMenu({ disabled, onOpen, onSelect }: EmojiMenuProps) {
+  const { t } = useTranslation('chat')
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (disabled) setOpen(false)
@@ -32,27 +34,27 @@ export default function EmojiMenu({ disabled, onOpen, onSelect }: EmojiMenuProps
               type="button"
               variant="ghost"
               size="icon-lg"
-              aria-label="Selecionar emoji"
+              aria-label={t('emoji.select')}
               disabled={disabled}
             >
               <Smile aria-hidden="true" />
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="top">Emojis</TooltipContent>
+        <TooltipContent side="top">{t('emoji.title')}</TooltipContent>
       </Tooltip>
       <PopoverContent
         side="top"
         align="start"
         sideOffset={12}
-        aria-label="Emojis"
+        aria-label={t('emoji.title')}
         onEscapeKeyDown={(event) => event.stopPropagation()}
         className="h-[min(440px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] overflow-hidden rounded-lg p-0"
       >
         <Suspense
           fallback={
             <p role="status" className="p-6 text-center text-sm text-muted-foreground">
-              Carregando emojis…
+              {t('emoji.loading')}
             </p>
           }
         >

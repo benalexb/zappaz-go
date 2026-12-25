@@ -1,6 +1,7 @@
 import { useAtomValue, useSetAtom } from 'jotai'
 import { Building2, Mail, Phone, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { chatAccessDeniedAtom } from '@/atoms/chat-cache'
 import {
@@ -11,6 +12,7 @@ import {
 } from '@/atoms/chat-contacts'
 import { chatContactFormAtom, chatSessionIdAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
+import { t as translate } from '@/i18n'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import { sharedContactPhone } from '@/lib/chat/shared-contact'
 import { errorText } from '@/lib/error-text'
@@ -22,6 +24,7 @@ function ContactCard({
   contact: MessageDTO['contacts'][number]
   metadata?: ReactNode
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const phoneNumber = sharedContactPhone(contact)
   const query = useAtomValue(sharedContactQueryAtom(phoneNumber ?? ''))
   const saved = useAtomValue(sharedSavedContactAtom(phoneNumber ?? ''))
@@ -30,7 +33,7 @@ function ContactCard({
   const { isPending: opening } = useAtomValue(openChatConversationMutationAtom)
   const open = useSetAtom(openChatContactAtom)
   const setForm = useSetAtom(chatContactFormAtom)
-  const name = contact.name || contact.parsed?.name || phoneNumber || 'Contato compartilhado'
+  const name = contact.name || contact.parsed?.name || phoneNumber || t('sharedContact.fallback')
   const disabled = !phoneNumber || !sessionId || denied
 
   return (
@@ -66,12 +69,10 @@ function ContactCard({
             </p>
           )}
           {contact.vcard && contact.parsed === null && (
-            <p className="text-xs text-muted-foreground">Não foi possível interpretar o vCard.</p>
+            <p className="text-xs text-muted-foreground">{t('sharedContact.vcardFailed')}</p>
           )}
           {!phoneNumber && (
-            <p className="text-xs text-muted-foreground">
-              Telefone indisponível para iniciar conversa ou salvar.
-            </p>
+            <p className="text-xs text-muted-foreground">{t('sharedContact.phoneUnavailable')}</p>
           )}
         </div>
       </div>
@@ -85,11 +86,11 @@ function ContactCard({
           onClick={() => {
             if (phoneNumber)
               void open(saved ? saved.id : { phoneNumber }).catch((error) =>
-                toast.error(errorText(error, 'Não foi possível abrir a conversa')),
+                toast.error(errorText(error, translate('chat:contacts.openFailed'))),
               )
           }}
         >
-          {opening ? 'Abrindo…' : 'Enviar mensagem'}
+          {opening ? t('sharedContact.opening') : t('sharedContact.send')}
         </Button>
         {!saved && (
           <Button
@@ -109,14 +110,14 @@ function ContactCard({
             }}
           >
             {phoneNumber && query.isPending && !disabled
-              ? 'Verificando contato…'
-              : 'Salvar contato'}
+              ? t('sharedContact.checking')
+              : t('contacts.save')}
           </Button>
         )}
       </div>
       {query.isError && !disabled && !saved && (
         <div role="alert" className="px-2.5 pb-2 text-xs text-destructive">
-          <p>Não foi possível verificar a agenda.</p>
+          <p>{t('sharedContact.checkFailed')}</p>
           <Button
             type="button"
             variant="ghost"
@@ -125,7 +126,7 @@ function ContactCard({
               void query.refetch()
             }}
           >
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </div>
       )}
@@ -140,8 +141,9 @@ export default function MessageContacts({
   contacts: MessageDTO['contacts']
   metadata?: ReactNode
 }) {
+  const { t } = useTranslation('chat')
   if (!contacts.length)
-    return <p className="text-sm text-muted-foreground">Contato compartilhado</p>
+    return <p className="text-sm text-muted-foreground">{t('sharedContact.fallback')}</p>
   return (
     <div className="w-72 max-w-full space-y-2">
       {contacts.map((contact, index) => (

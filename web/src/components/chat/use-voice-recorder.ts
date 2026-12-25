@@ -5,6 +5,20 @@ import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
 export type RecordingStatus = 'idle' | 'requesting' | 'recording' | 'paused' | 'ready'
 const mimeTypes = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4']
 
+/** The recorder translates it, so that the text follows a language change. */
+export type VoiceRecorderError =
+  | 'release'
+  | 'limit'
+  | 'unsupported'
+  | 'format'
+  | 'tooLarge'
+  | 'empty'
+  | 'interrupted'
+  | 'disconnected'
+  | 'permission'
+  | 'noMicrophone'
+  | 'start'
+
 interface RecordingSession {
   recorder: MediaRecorder
   stream: MediaStream
@@ -23,7 +37,7 @@ export function useVoiceRecorder(disabled: boolean) {
   const [seconds, setSeconds] = useState(0)
   const [levels, setLevels] = useState<number[]>([])
   const [preview, setPreview] = useState<Blob | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<VoiceRecorderError | null>(null)
   const session = useRef<RecordingSession | null>(null)
   const generation = useRef(0)
   const pending = useRef<{ stream: MediaStream; context: AudioContext | null } | null>(null)
@@ -41,9 +55,7 @@ export function useVoiceRecorder(disabled: boolean) {
     })
     if (current.context && current.context.state !== 'closed') {
       void current.context.close().catch(() => {
-        setError(
-          'Não foi possível liberar o processador de áudio. Recarregue a página antes de gravar novamente.',
-        )
+        setError('release')
       })
     }
   }
@@ -57,7 +69,7 @@ export function useVoiceRecorder(disabled: boolean) {
       const context = pending.current.context
       if (context && context.state !== 'closed')
         void context.close().catch(() => {
-          setError('Não foi possível liberar o processador de áudio. Recarregue a página.')
+          setError('release')
         })
       pending.current = null
     }
@@ -72,14 +84,17 @@ export function useVoiceRecorder(disabled: boolean) {
   async function start() {
     if (blocked.current || session.current || status === 'requesting') return
     if (maxBytes === null) {
-      setError('Limite de arquivos indisponível. Recarregue a página para tentar novamente.')
+      setError('limit')
       return
     }
     setError(null)
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError(
-        'Este navegador não permite gravar áudio. Use um navegador atualizado com HTTPS ou localhost.',
-      )
+      setError('unsupported')
+      return
+    }
+    const mimeType = mimeTypes.find((type) => MediaRecorder.isTypeSupported(type))
+    if (!mimeType) {
+      setError('format')
       return
     }
     const token = ++generation.current
@@ -87,9 +102,6 @@ export function useVoiceRecorder(disabled: boolean) {
     let stream: MediaStream | null = null
     let context: AudioContext | null = null
     try {
-      const mimeType = mimeTypes.find((type) => MediaRecorder.isTypeSupported(type))
-      if (!mimeType)
-        throw new Error('Nenhum formato de gravação compatível está disponível neste navegador.')
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       if (token !== generation.current || blocked.current) {
         stream.getTracks().forEach((track) => {
@@ -150,7 +162,7 @@ export function useVoiceRecorder(disabled: boolean) {
           cleanup()
           setStatus('idle')
           setPreview(null)
-          setError(`A gravação excedeu ${maxBytes / 1024 / 1024} MiB. Grave um áudio menor.`)
+          setError('tooLarge')
           return
         }
         if (recorder.state === 'paused')
@@ -177,7 +189,7 @@ export function useVoiceRecorder(disabled: boolean) {
         release(current)
         const blob = new Blob(current.chunks, { type: recorder.mimeType })
         if (!blob.size) {
-          setError('A gravação ficou vazia. Grave novamente.')
+          setError('empty')
           setStatus('idle')
           session.current = null
           current.resolve?.(null)
@@ -197,12 +209,12 @@ export function useVoiceRecorder(disabled: boolean) {
         cleanup()
         setStatus('idle')
         setPreview(null)
-        setError('A gravação foi interrompida pelo navegador. Grave novamente.')
+        setError('interrupted')
       }
       stream.getAudioTracks().forEach((track) => {
         track.addEventListener('ended', () => {
           if (session.current === current && recorder.state !== 'inactive') {
-            setError('O microfone foi desconectado. Confira o áudio antes de enviar.')
+            setError('disconnected')
             void finish()
           }
         })
@@ -222,12 +234,10 @@ export function useVoiceRecorder(disabled: boolean) {
       setStatus('idle')
       setError(
         cause instanceof DOMException && cause.name === 'NotAllowedError'
-          ? 'Permita o acesso ao microfone no navegador para gravar áudio.'
+          ? 'permission'
           : cause instanceof DOMException && cause.name === 'NotFoundError'
-            ? 'Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.'
-            : cause instanceof Error
-              ? cause.message
-              : 'Não foi possível iniciar a gravação.',
+            ? 'noMicrophone'
+            : 'start',
       )
     }
   }
@@ -278,5 +288,17 @@ export function useVoiceRecorder(disabled: boolean) {
     }
   }, [])
 
-  return { status, seconds, levels, preview, error, start, pause, resume, finish, discard }
+  return {
+    maxBytes,
+    status,
+    seconds,
+    levels,
+    preview,
+    error,
+    start,
+    pause,
+    resume,
+    finish,
+    discard,
+  }
 }

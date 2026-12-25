@@ -1,13 +1,16 @@
 import { useAtomValue } from 'jotai'
 import { ExternalLink, FileText, Link as LinkIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatAccessDeniedAtom } from '@/atoms/chat-cache'
 import { chatLibraryAtom } from '@/atoms/chat-contact-details'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useFormat } from '@/hooks/use-format'
+import type { Locale } from '@/i18n/locales'
 import { groupLibraryEntries, libraryLinks } from '@/lib/chat/library'
-import { documentSize, documentType } from '@/lib/chat/media-library'
+import { documentType } from '@/lib/chat/media-library'
 import type { LibraryEntry, LibraryKind } from '@/lib/chat/schemas'
 import { contactInitials } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
@@ -15,15 +18,13 @@ import ContactAvatar from './contact-avatar'
 import LibraryMediaTile from './library-media-tile'
 import MessageFormattedText from './messages/message-formatted-text'
 
-const categories: { kind: LibraryKind; label: string; empty: string }[] = [
-  { kind: 'media', label: 'Mídia', empty: 'Nenhuma mídia compartilhada.' },
-  { kind: 'document', label: 'Documentos', empty: 'Nenhum documento compartilhado.' },
-  { kind: 'link', label: 'Links', empty: 'Nenhum link compartilhado.' },
-]
+const kinds: LibraryKind[] = ['media', 'document', 'link']
 
 function Sender({ entry, allChats }: { entry: LibraryEntry; allChats: boolean }) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const sender = entry.message.fromMe
-    ? 'Você'
+    ? t('you')
     : entry.message.sender.name || entry.conversation.displayName
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -41,7 +42,7 @@ function Sender({ entry, allChats }: { entry: LibraryEntry; allChats: boolean })
         <p className="[overflow-wrap:anywhere]">
           {allChats && `${sender} · `}
           <time dateTime={entry.message.orderAt}>
-            {new Date(entry.message.orderAt).toLocaleString('pt-BR', {
+            {format.dateTime(entry.message.orderAt, {
               day: '2-digit',
               month: '2-digit',
               year: 'numeric',
@@ -68,9 +69,12 @@ function LibraryRow({
   disabled: boolean
   onOpen: (entry: LibraryEntry, trigger: HTMLButtonElement, blob: Blob | null) => void
 }) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const links = kind === 'link' ? libraryLinks(entry) : []
   const media = entry.message.media
   const preview = entry.message.linkPreview
+  const type = media && (documentType(media) ?? t('document'))
   return (
     <li
       className={cn(
@@ -85,7 +89,7 @@ function LibraryRow({
             'flex size-14 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-md bg-muted text-muted-foreground',
             kind === 'document' &&
               media &&
-              (documentType(media) === 'PDF'
+              (type === 'PDF'
                 ? 'bg-destructive/10 text-destructive dark:text-foreground'
                 : 'bg-primary/15 text-primary'),
           )}
@@ -102,9 +106,7 @@ function LibraryRow({
             <LinkIcon aria-hidden="true" className="size-6" />
           )}
           {kind === 'document' && media && (
-            <span className="max-w-full truncate px-1 text-xs font-medium">
-              {documentType(media)}
-            </span>
+            <span className="max-w-full truncate px-1 text-xs font-medium">{type}</span>
           )}
         </div>
         <div className="min-w-0 flex-1">
@@ -113,15 +115,15 @@ function LibraryRow({
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`Abrir documento ${media?.fileName ?? 'Documento'}`}
+                aria-label={t('library.openDocument', { name: media?.fileName ?? t('document') })}
                 onClick={(event) => onOpen(entry, event.currentTarget, null)}
                 className="rounded-sm text-left text-sm font-medium outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 [overflow-wrap:anywhere]"
               >
-                {media?.fileName ?? 'Documento'}
+                {media?.fileName ?? t('document')}
               </button>
               <p className="mt-1 text-xs text-muted-foreground">
-                {media &&
-                  [documentSize(media.size), documentType(media)].filter(Boolean).join(' · ')}
+                {media?.size != null && `${format.fileSize(media.size)} · `}
+                {type}
               </p>
             </>
           ) : (
@@ -162,7 +164,7 @@ function LibraryRow({
         {entry.message.text ? (
           <MessageFormattedText text={entry.message.text} links={kind !== 'link'} />
         ) : (
-          'Sem legenda'
+          t('library.noCaption')
         )}
       </div>
       <Sender entry={entry} allChats={allChats} />
@@ -185,9 +187,9 @@ export default function ChatLibrary({
   onOpen: (entry: LibraryEntry, trigger: HTMLButtonElement, blob: Blob | null) => void
   heading?: ReactNode
 }) {
+  const { t, i18n } = useTranslation(['chat', 'common'])
   const library = useAtomValue(chatLibraryAtom({ sessionId, conversationId, kind }))
   const denied = useAtomValue(chatAccessDeniedAtom)
-  const category = categories.find((item) => item.kind === kind) ?? categories[0]
   const entries = [
     ...new Map(
       (library.data?.pages.flatMap((page) => page.data) ?? []).map((entry) => [
@@ -197,7 +199,7 @@ export default function ChatLibrary({
     ).values(),
   ]
   const allChats = conversationId === null
-  const groups = groupLibraryEntries(entries, allChats)
+  const groups = groupLibraryEntries(entries, allChats, t, i18n.language as Locale)
   const scrollRoot = useRef<HTMLDivElement>(null)
   const loadMore = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -238,9 +240,9 @@ export default function ChatLibrary({
     <Tabs
       value={kind}
       onValueChange={(value) => {
-        const next = categories.find((item) => item.kind === value)
+        const next = kinds.find((item) => item === value)
         if (next) {
-          onKindChange(next.kind)
+          onKindChange(next)
         }
       }}
       className="min-h-0 flex-1 gap-0"
@@ -254,19 +256,19 @@ export default function ChatLibrary({
         {heading}
         <TabsList
           variant="line"
-          aria-label="Categorias da biblioteca"
+          aria-label={t('library.categories')}
           className={cn(
             'w-full p-0 group-data-[orientation=horizontal]/tabs:h-14',
             allChats && 'md:mx-auto md:w-96',
           )}
         >
-          {categories.map((item) => (
+          {kinds.map((item) => (
             <TabsTrigger
-              key={item.kind}
-              value={item.kind}
+              key={item}
+              value={item}
               className="h-full rounded-none data-[state=active]:text-foreground after:bg-primary group-data-[orientation=horizontal]/tabs:after:bottom-0"
             >
-              {item.label}
+              {t(`library.kinds.${item}`)}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -294,7 +296,7 @@ export default function ChatLibrary({
                 : 'space-y-3',
             )}
           >
-            <span className="sr-only">Carregando {category.label.toLowerCase()}…</span>
+            <span className="sr-only">{t(`library.loading.${kind}`)}</span>
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <Skeleton
                 key={index}
@@ -310,16 +312,22 @@ export default function ChatLibrary({
         ) : (
           <>
             {!entries.length && !library.isError && (
-              <p className="py-8 text-center text-sm text-muted-foreground">{category.empty}</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {t(`library.empty.${kind}`)}
+              </p>
             )}
             {allChats && kind !== 'media' && !!entries.length && (
               <div
                 aria-hidden="true"
                 className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-6 border-b bg-background py-4 text-xs font-medium md:grid"
               >
-                <span>{kind === 'document' ? 'Documento' : 'Link'}</span>
-                <span>{kind === 'document' ? 'Legenda' : 'Mensagem'}</span>
-                <span>Enviado por</span>
+                <span>{kind === 'document' ? t('document') : t('library.columns.link')}</span>
+                <span>
+                  {kind === 'document'
+                    ? t('library.columns.caption')
+                    : t('library.columns.message')}
+                </span>
+                <span>{t('library.columns.sender')}</span>
               </div>
             )}
             {groups.map((group) => (
@@ -371,7 +379,7 @@ export default function ChatLibrary({
         )}
         {library.isError && (
           <div role="alert" className="space-y-2 py-5 text-xs text-muted-foreground">
-            <p>Não foi possível carregar {category.label.toLowerCase()}.</p>
+            <p>{t(`library.failed.${kind}`)}</p>
             <Button
               type="button"
               variant="outline"
@@ -381,7 +389,7 @@ export default function ChatLibrary({
                 void (library.isFetchNextPageError ? library.fetchNextPage() : library.refetch())
               }}
             >
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         )}
@@ -394,7 +402,7 @@ export default function ChatLibrary({
             aria-busy="true"
             className="p-4 text-center text-xs text-muted-foreground"
           >
-            Carregando mais {category.label.toLowerCase()}…
+            {t(`library.loadingMore.${kind}`)}
           </div>
         )}
       </TabsContent>

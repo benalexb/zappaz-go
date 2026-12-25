@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Check, ChevronsUpDown } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import {
   chatAccessDeniedAtom,
   chatSessionStateAtom,
@@ -44,6 +45,7 @@ function SessionAvatar({ session, connected }: { session: SessionSchema; connect
 }
 
 export default function ChatSessionPicker() {
+  const { t } = useTranslation('chat')
   const [sessionId, setSessionId] = useAtom(chatSessionIdAtom)
   const sessionState = useAtomValue(chatSessionStateAtom)
   const subscribedSessionId = useAtomValue(chatSubscribedSessionIdAtom)
@@ -91,8 +93,10 @@ export default function ChatSessionPicker() {
           disabled={isPending || !sessions.length}
           aria-label={
             selected
-              ? `Sessão do chat: ${selected.displayName}, ${connected ? 'conectada' : 'desconectada'}`
-              : 'Sessão do chat'
+              ? t(connected ? 'session.current.connected' : 'session.current.disconnected', {
+                  name: selected.displayName,
+                })
+              : t('session.label')
           }
           className="h-14 w-full min-w-0 justify-start gap-3 rounded-lg px-2 text-left data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
         >
@@ -109,17 +113,17 @@ export default function ChatSessionPicker() {
                       connected ? 'bg-green-500' : 'bg-red-500',
                     )}
                   />
-                  {connected ? 'Conectada' : 'Desconectada'}
+                  {connected ? t('session.connected') : t('session.disconnected')}
                 </span>
               </span>
             </>
           ) : (
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {isPending
-                ? 'Carregando sessões…'
+                ? t('session.loading')
                 : sessions.length
-                  ? 'Selecione uma sessão'
-                  : 'Nenhuma sessão disponível'}
+                  ? t('session.select')
+                  : t('session.none')}
             </span>
           )}
           <ChevronsUpDown aria-hidden="true" className="ml-auto size-4 shrink-0" />
@@ -131,7 +135,9 @@ export default function ChatSessionPicker() {
         side={isMobile ? 'bottom' : 'right'}
         sideOffset={4}
       >
-        <DropdownMenuLabel className="text-xs text-muted-foreground">Sessões</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs text-muted-foreground">
+          {t('session.title')}
+        </DropdownMenuLabel>
         {sessions.map((session) => {
           const connected = isConnected(session)
           return (
@@ -144,14 +150,14 @@ export default function ChatSessionPicker() {
               <span className="min-w-0 flex-1 truncate">{session.displayName}</span>
               <span
                 role="img"
-                aria-label={connected ? 'Conectada' : 'Desconectada'}
+                aria-label={connected ? t('session.connected') : t('session.disconnected')}
                 className={cn(
                   'size-2 shrink-0 rounded-full',
                   connected ? 'bg-green-500' : 'bg-red-500',
                 )}
               />
               {session.id === sessionId && (
-                <Check aria-label="Sessão selecionada" className="size-4 shrink-0" />
+                <Check aria-label={t('session.selected')} className="size-4 shrink-0" />
               )}
             </DropdownMenuItem>
           )

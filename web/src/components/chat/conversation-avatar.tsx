@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { refreshChatAvatarAtom } from '@/atoms/chat-avatar'
 import { chatSessionStateAtom } from '@/atoms/chat-cache'
 import { isAvatarExpired } from '@/lib/chat/avatar'
@@ -7,6 +8,7 @@ import { type ChatConversation, contactInitials } from '@/lib/chat/types'
 import ContactAvatar from './contact-avatar'
 
 export default function ConversationAvatar({ conversation }: { conversation: ChatConversation }) {
+  const { t } = useTranslation('chat')
   const refresh = useSetAtom(refreshChatAvatarAtom)
   const session = useAtomValue(chatSessionStateAtom)
   const element = useRef<HTMLSpanElement>(null)
@@ -49,7 +51,7 @@ export default function ConversationAvatar({ conversation }: { conversation: Cha
     <span
       ref={element}
       className="inline-flex shrink-0"
-      title={failed ? 'Não foi possível atualizar a foto de perfil' : undefined}
+      title={failed ? t('list.photoFailed') : undefined}
     >
       <ContactAvatar
         initials={contactInitials(conversation.displayName)}

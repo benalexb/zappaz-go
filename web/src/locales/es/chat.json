@@ -422,8 +422,6 @@
     "imageGroup_other": "{{count}} imágenes sin leyenda en secuencia"
   },
   "message": {
-    "deleted": "Mensaje eliminado",
-    "unsupported": "Contenido no compatible",
     "fileUnavailable": "Archivo no disponible",
     "fromYou": "Tú: ",
     "fromContact": "Contacto: ",

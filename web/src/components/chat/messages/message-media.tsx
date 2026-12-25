@@ -1,5 +1,6 @@
 import { Download, File, Image, Loader2, Play, Video } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { useChatMedia } from '@/hooks/use-chat-media'
 import { formatTime } from '@/lib/audio/time'
@@ -50,6 +51,7 @@ function MessageFile({
   fullWidth: boolean
   onOpen?: (blob: Blob | null) => void
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const [requested, setRequested] = useState(false)
   const [playerError, setPlayerError] = useState(false)
   const [failedImages, setFailedImages] = useState<string[]>([])
@@ -87,7 +89,7 @@ function MessageFile({
     setFailedImages([])
     retry()
   }
-  const downloadLabel = state === 'error' ? 'Tentar baixar novamente' : 'Abrir arquivo'
+  const downloadLabel = state === 'error' ? t('file.downloadAgain') : t('file.openFile')
   const downloadButton = !url && !onOpen && (
     <Button
       variant="outline"
@@ -154,7 +156,7 @@ function MessageFile({
             src={imageSource}
             alt={
               media.fileName ??
-              (media.kind === 'sticker' ? 'Figurinha recebida' : 'Imagem recebida')
+              (media.kind === 'sticker' ? t('file.stickerAlt') : t('file.imageAlt'))
             }
             className={cn(
               'block max-w-full',
@@ -182,14 +184,14 @@ function MessageFile({
               tile ? 'size-full object-cover' : 'max-h-80',
             )}
             onError={() => setPlayerError(true)}
-            aria-label="Vídeo recebido"
+            aria-label={t('file.videoAlt')}
           >
             <track kind="captions" />
           </video>
         ) : availablePreview ? (
           <img
             src={availablePreview}
-            alt="Prévia da mídia"
+            alt={t('file.previewAlt')}
             className={cn(
               'block rounded-md',
               tile
@@ -218,18 +220,19 @@ function MessageFile({
             <span className="max-w-full truncate">
               {media.kind === 'image'
                 ? hasError
-                  ? 'Imagem indisponível'
+                  ? t('file.imageUnavailable')
                   : state === 'loading'
-                    ? 'Carregando imagem…'
-                    : 'Imagem'
-                : (media.fileName ?? (media.kind === 'video' ? 'Vídeo' : 'Figurinha'))}
+                    ? t('file.imageLoadingText')
+                    : t('file.image')
+                : (media.fileName ??
+                  (media.kind === 'video' ? t('file.video') : t('file.sticker')))}
             </span>
           </div>
         )}
         {media.kind === 'image' && !hasError && state !== 'ready' && (
           <span
             role="status"
-            aria-label="Carregando imagem"
+            aria-label={t('file.imageLoading')}
             className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
           >
             <span className="rounded-full bg-black/60 p-2 text-white">
@@ -244,7 +247,7 @@ function MessageFile({
         {onOpen && (
           <button
             type="button"
-            aria-label={`Abrir ${media.kind === 'image' ? 'imagem' : media.kind === 'video' ? 'vídeo' : 'documento'} na galeria`}
+            aria-label={media.kind === 'video' ? t('file.openVideo') : t('file.openImage')}
             className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
             onClick={() => onOpen(blob)}
           >
@@ -272,18 +275,14 @@ function MessageFile({
             framed && !tile && '[contain:inline-size]',
           )}
         >
-          <p>
-            {availablePreview
-              ? 'Não foi possível abrir o arquivo. A prévia continua disponível.'
-              : 'Não foi possível carregar o arquivo.'}
-          </p>
+          <p>{availablePreview ? t('file.openFailedWithPreview') : t('file.loadFailed')}</p>
           <Button
             variant="link"
             size="sm"
             className="h-auto max-w-full p-0 text-left text-xs whitespace-normal"
             onClick={retryMedia}
           >
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </div>
       )}

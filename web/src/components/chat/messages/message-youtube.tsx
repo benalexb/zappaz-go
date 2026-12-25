@@ -1,11 +1,15 @@
 import { Link2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { YouTubePlayer } from '@/components/ui/youtube-video-player'
 import MessageFormattedText from './message-formatted-text'
 
+const linkHost = 'youtu.be'
+
 export default function MessageYouTube({ videoId, text }: { videoId: string; text?: string }) {
+  const { t } = useTranslation('chat')
   const lines = text?.split('\n').filter((line) => line.trim()) ?? []
   const hasHeading = lines.length > 1 && !/https?:\/\//i.test(lines[0])
-  const title = hasHeading ? lines[0] : 'Vídeo do YouTube'
+  const title = hasHeading ? lines[0] : t('youtube.title')
   const description = hasHeading ? lines.slice(1).join('\n') : text
   return (
     <div
@@ -26,11 +30,11 @@ export default function MessageYouTube({ videoId, text }: { videoId: string; tex
           href={`https://www.youtube.com/watch?v=${videoId}`}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Abrir no YouTube"
+          aria-label={t('youtube.open')}
           className="flex w-fit items-center gap-2 pt-1 text-sm text-foreground/80 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           <Link2 aria-hidden="true" className="size-4" />
-          youtu.be
+          {linkHost}
         </a>
       </div>
     </div>

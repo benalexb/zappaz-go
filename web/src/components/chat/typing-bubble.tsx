@@ -1,8 +1,10 @@
+import { useTranslation } from 'react-i18next'
 export default function TypingBubble({ displayName }: { displayName: string }) {
+  const { t } = useTranslation('chat')
   return (
     <div
       role="status"
-      aria-label={`${displayName} está digitando`}
+      aria-label={t('conversation.typing', { name: displayName })}
       className="mt-3 flex justify-start"
     >
       <div

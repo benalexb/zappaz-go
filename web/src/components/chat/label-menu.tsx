@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ChevronDown, Plus, Settings2, Tags } from 'lucide-react'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatLabelMutationAtom, chatLabelsAtom, manageChatLabelAtom } from '@/atoms/chat-labels'
 import { chatLabelFilterAtom, chatLabelManagerAtom, chatSessionIdAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ const checkboxClassName =
   'py-3 pl-3 pr-10 [&>span:first-child]:left-auto [&>span:first-child]:right-3 [&>span:first-child]:size-4 [&>span:first-child]:rounded [&>span:first-child]:border [&>span:first-child]:border-muted-foreground/60 data-[state=checked]:[&>span:first-child]:border-primary data-[state=checked]:[&>span:first-child]:bg-primary data-[state=checked]:[&>span:first-child]:text-primary-foreground'
 
 export default function LabelMenu({ conversation }: { conversation?: ChatConversation }) {
+  const { t } = useTranslation('chat')
   const labels = useAtomValue(chatLabelsAtom)
   const [filter, setFilter] = useAtom(chatLabelFilterAtom)
   const setManager = useSetAtom(chatLabelManagerAtom)
@@ -39,9 +41,9 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
   }, [conversation, labels.isSuccess, labels.data, filter, setFilter])
   const title = conversation
     ? selected.length > 1
-      ? `${selected.length} selecionadas`
-      : (selected[0]?.name ?? 'Adicionar etiquetas')
-    : (selected[0]?.name ?? 'Etiquetas')
+      ? t('labels.selected', { count: selected.length })
+      : (selected[0]?.name ?? t('labels.add'))
+    : (selected[0]?.name ?? t('labels.title'))
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -50,7 +52,7 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
           size="sm"
           disabled={!sessionId}
           className="min-w-0 max-w-52"
-          aria-label={conversation ? 'Editar etiquetas da conversa' : 'Filtrar por etiqueta'}
+          aria-label={conversation ? t('labels.editConversation') : t('labels.filterBy')}
         >
           {selected.length ? (
             <span className="flex -space-x-1" aria-hidden="true">
@@ -72,11 +74,11 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
       <DropdownMenuContent
         align="end"
         className="w-72 p-2"
-        aria-label={conversation ? 'Etiquetas da conversa' : 'Filtro de etiquetas'}
+        aria-label={conversation ? t('labels.ofConversation') : t('labels.filter')}
       >
         {labels.isPending ? (
           <p role="status" className="p-3 text-sm text-muted-foreground">
-            Carregando etiquetas…
+            {t('labels.loading')}
           </p>
         ) : labels.error ? (
           <DropdownMenuItem
@@ -85,12 +87,12 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
               void labels.refetch()
             }}
           >
-            Erro ao carregar. Tentar novamente
+            {t('labels.loadFailed')}
           </DropdownMenuItem>
         ) : conversation ? (
           <>
             {!labels.data?.length && (
-              <p className="p-3 text-sm text-muted-foreground">Nenhuma etiqueta criada.</p>
+              <p className="p-3 text-sm text-muted-foreground">{t('labels.none')}</p>
             )}
             {labels.data?.map((label) => (
               <DropdownMenuCheckboxItem
@@ -125,7 +127,7 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
               onCheckedChange={() => setFilter(null)}
               className={checkboxClassName}
             >
-              Todas as etiquetas
+              {t('labels.all')}
             </DropdownMenuCheckboxItem>
             {labels.data?.map((label) => (
               <DropdownMenuCheckboxItem
@@ -147,11 +149,11 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
         <DropdownMenuSeparator />
         <DropdownMenuItem className="py-3" onClick={() => setManager('create')}>
           <Plus aria-hidden="true" />
-          Criar etiqueta
+          {t('labels.create')}
         </DropdownMenuItem>
         <DropdownMenuItem className="py-3" onClick={() => setManager('list')}>
           <Settings2 aria-hidden="true" />
-          Gerenciar etiquetas
+          {t('labels.manage')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from 'jotai'
+import { useTranslation } from 'react-i18next'
 import { chatContactMutationAtom } from '@/atoms/chat-contacts'
 import { chatContactFormAtom } from '@/atoms/ui'
 import {
@@ -11,6 +12,7 @@ import {
 import ContactForm from './contact-form'
 
 export default function ContactFormDialog() {
+  const { t } = useTranslation('chat')
   const [target, setTarget] = useAtom(chatContactFormAtom)
   const { isPending } = useAtomValue(chatContactMutationAtom)
   const open = target?.surface === 'dialog'
@@ -23,10 +25,8 @@ export default function ContactFormDialog() {
     >
       <DialogContent showCloseButton={!isPending}>
         <DialogHeader>
-          <DialogTitle>{target?.saved ? 'Editar contato' : 'Adicionar contato'}</DialogTitle>
-          <DialogDescription>
-            Salvo somente na agenda desta sessão no Zappaz. Nada será alterado no WhatsApp.
-          </DialogDescription>
+          <DialogTitle>{target?.saved ? t('contacts.edit') : t('contacts.add')}</DialogTitle>
+          <DialogDescription>{t('contacts.dialogDescription')}</DialogDescription>
         </DialogHeader>
         {open && <ContactForm key={target.contactId ?? 'new'} />}
       </DialogContent>

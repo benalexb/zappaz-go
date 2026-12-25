@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { sendApiChatTextAtom } from '@/atoms/chat-send'
 import { Button } from '@/components/ui/button'
+import { t as translate } from '@/i18n'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import { errorText } from '@/lib/error-text'
 import MessageList from './message-list'
@@ -20,6 +21,7 @@ export default function MessageInteractive({
   children: ReactNode
   metadata?: ReactNode
 }) {
+  const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
   const send = useSetAtom(sendApiChatTextAtom)
   const [sending, setSending] = useState(false)
@@ -31,9 +33,9 @@ export default function MessageInteractive({
     setSending(true)
     try {
       const sent = await send({ conversationId: message.conversationId, text, replyTo: message })
-      if (!sent) toast.error('Não foi possível enviar a resposta. Verifique a conexão da sessão.')
+      if (!sent) toast.error(translate('chat:interactive.replyFailedConnection'))
     } catch (error) {
-      toast.error(errorText(error, 'Não foi possível enviar a resposta.'))
+      toast.error(errorText(error, translate('chat:interactive.replyFailed')))
     } finally {
       setSending(false)
     }
@@ -44,7 +46,7 @@ export default function MessageInteractive({
       {interactive.buttons.length > 0 && (
         <fieldset
           className="flex flex-col divide-y divide-foreground/10 border-t border-foreground/10"
-          aria-label="Opções da mensagem"
+          aria-label={t('interactive.options')}
         >
           {interactive.buttons.map((button) => {
             const classes =
@@ -76,7 +78,7 @@ export default function MessageInteractive({
                 onClick={() => {
                   if (button.text) void reply(button.text)
                 }}
-                title={button.kind === 'unsupported' ? 'Ação ainda não suportada' : undefined}
+                title={button.kind === 'unsupported' ? t('interactive.unsupported') : undefined}
                 aria-busy={sending}
               >
                 {button.kind === 'reply' && (

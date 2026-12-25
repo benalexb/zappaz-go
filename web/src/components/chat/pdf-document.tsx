@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronUp, Loader2, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Document, Page, pdfjs } from 'react-pdf'
+import { useFormat } from '@/hooks/use-format'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { Button } from '@/components/ui/button'
@@ -23,10 +25,12 @@ const MAX_ZOOM = 3
 const ZOOM_STEP = 0.25
 
 export default function PdfDocument({ blob }: { blob: Blob }) {
+  const { t } = useTranslation(['chat', 'common'])
+  const format = useFormat()
   const viewport = useRef<HTMLElement>(null)
   const activePage = useRef(1)
   const [file, setFile] = useState<{ data: Uint8Array } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'read' | 'open' | 'password' | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [pages, setPages] = useState(0)
   const [page, setPage] = useState(1)
@@ -48,7 +52,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
         if (!cancelled) setFile({ data: new Uint8Array(data) })
       })
       .catch(() => {
-        if (!cancelled) setError('Não foi possível ler o PDF. Tente novamente ou baixe o arquivo.')
+        if (!cancelled) setError('read')
       })
     return () => {
       cancelled = true
@@ -110,7 +114,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
     <>
       <section
         ref={viewport}
-        aria-label="Páginas do PDF"
+        aria-label={t('pdf.pages')}
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 outline-none [scrollbar-color:var(--border)_var(--background)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
@@ -119,9 +123,9 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             role="alert"
             className="flex min-h-full flex-col items-center justify-center gap-4 p-6 text-center text-sm"
           >
-            <p>{error}</p>
+            <p>{t(`pdf.errors.${error}`)}</p>
             <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : file && width ? (
@@ -132,21 +136,11 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             suspense={false}
             className="flex w-max min-w-full flex-col items-center gap-4 p-4 pb-28 md:pb-8"
             loading={<PdfLoading />}
-            error={<p role="alert">Não foi possível abrir o PDF.</p>}
+            error={<p role="alert">{t('pdf.openFailed')}</p>}
             onLoadSuccess={({ numPages }) => setPages(numPages)}
-            onLoadError={() =>
-              setError(
-                'Não foi possível abrir este PDF. O arquivo pode estar danificado. Você ainda pode baixá-lo.',
-              )
-            }
-            onSourceError={() =>
-              setError('Não foi possível ler o PDF. Tente novamente ou baixe o arquivo.')
-            }
-            onPassword={() =>
-              setError(
-                'Este PDF é protegido por senha. Baixe o arquivo para abri-lo em um aplicativo compatível.',
-              )
-            }
+            onLoadError={() => setError('open')}
+            onSourceError={() => setError('read')}
+            onPassword={() => setError('password')}
             externalLinkTarget="_blank"
             externalLinkRel="noopener noreferrer nofollow"
             onItemClick={({ pageNumber }) => {
@@ -168,7 +162,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
       </section>
       {pages > 0 && !error && (
         <nav
-          aria-label="Controles do PDF"
+          aria-label={t('pdf.controls')}
           className="absolute right-3 bottom-3 left-3 flex items-center justify-center gap-1 rounded-xl border bg-background p-2 shadow-md md:right-5 md:bottom-5 md:left-auto md:flex-col"
         >
           <div className="flex items-center gap-1 text-xs md:flex-col">
@@ -178,7 +172,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
               min={1}
               max={pages}
               value={pageInput ?? page}
-              aria-label="Página do PDF"
+              aria-label={t('pdf.page')}
               className="h-8 w-14 text-center tabular-nums"
               onChange={(event) => setPageInput(event.target.value)}
               onBlur={() => {
@@ -191,14 +185,14 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
                 }
               }}
             />
-            <span className="px-1 text-muted-foreground tabular-nums">/ {pages}</span>
+            <span className="px-1 text-muted-foreground tabular-nums">{`/ ${pages}`}</span>
           </div>
           <Button
             variant="ghost"
             size="icon-sm"
             disabled={page <= 1}
-            aria-label="Página anterior"
-            title="Página anterior"
+            aria-label={t('pdf.previousPage')}
+            title={t('pdf.previousPage')}
             onClick={() => goToPage(page - 1)}
           >
             <ChevronUp aria-hidden="true" />
@@ -207,8 +201,8 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             variant="ghost"
             size="icon-sm"
             disabled={page >= pages}
-            aria-label="Próxima página"
-            title="Próxima página"
+            aria-label={t('pdf.nextPage')}
+            title={t('pdf.nextPage')}
             onClick={() => goToPage(page + 1)}
           >
             <ChevronDown aria-hidden="true" />
@@ -221,8 +215,8 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             variant="ghost"
             size="icon-sm"
             disabled={zoom >= MAX_ZOOM}
-            aria-label="Aumentar zoom"
-            title="Aumentar zoom"
+            aria-label={t('pdf.zoomIn')}
+            title={t('pdf.zoomIn')}
             onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value + ZOOM_STEP))}
           >
             <ZoomIn aria-hidden="true" />
@@ -231,8 +225,8 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             variant="ghost"
             size="icon-sm"
             disabled={zoom <= MIN_ZOOM}
-            aria-label="Diminuir zoom"
-            title="Diminuir zoom"
+            aria-label={t('pdf.zoomOut')}
+            title={t('pdf.zoomOut')}
             onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value - ZOOM_STEP))}
           >
             <ZoomOut aria-hidden="true" />
@@ -240,17 +234,17 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Ajustar à largura"
-            title="Ajustar à largura"
+            aria-label={t('pdf.fitWidth')}
+            title={t('pdf.fitWidth')}
             onClick={() => setZoom(1)}
           >
             <Maximize2 aria-hidden="true" />
           </Button>
           <output
-            aria-label="Zoom do PDF"
+            aria-label={t('pdf.zoom')}
             className="hidden text-xs text-muted-foreground tabular-nums md:block"
           >
-            {Math.round(zoom * 100)}%
+            {format.number(zoom, { style: 'percent' })}
           </output>
         </nav>
       )}
@@ -267,6 +261,7 @@ function PdfPage({
   width: number
   viewport: HTMLElement | null
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const ref = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   const [ratio, setRatio] = useState(Math.SQRT2)
@@ -285,16 +280,16 @@ function PdfPage({
     <section
       ref={ref}
       data-pdf-page={number}
-      aria-label={`Página ${number}`}
+      aria-label={t('pdf.pageNumber', { page: number })}
       className="relative shrink-0 scroll-mt-4 bg-white text-black shadow-sm"
       style={{ width, minHeight: width * ratio }}
     >
       {visible &&
         (failed ? (
           <div role="alert" className="flex flex-col items-center gap-3 p-6 text-sm">
-            <p>Não foi possível renderizar a página {number}.</p>
+            <p>{t('pdf.pageFailed', { page: number })}</p>
             <Button variant="outline" onClick={() => setFailed(false)}>
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : (
@@ -303,7 +298,7 @@ function PdfPage({
             width={width}
             devicePixelRatio={Math.min(window.devicePixelRatio || 1, 2)}
             loading={<PdfLoading />}
-            error={<p role="alert">Não foi possível renderizar esta página.</p>}
+            error={<p role="alert">{t('pdf.thisPageFailed')}</p>}
             onLoadSuccess={(page) => {
               const size = page.getViewport({ scale: 1 })
               setRatio(size.height / size.width)
@@ -317,10 +312,11 @@ function PdfPage({
 }
 
 function PdfLoading() {
+  const { t } = useTranslation('chat')
   return (
     <div role="status" className="flex min-h-40 items-center justify-center gap-2 p-6 text-sm">
       <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
-      Carregando PDF…
+      {t('pdf.loading')}
     </div>
   )
 }
@@ -332,10 +328,11 @@ export function PdfFirstPagePreview({
   file: File
   onLoad?: (pages: number) => void
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const container = useRef<HTMLElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [ratio, setRatio] = useState(Math.SQRT2)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'load' | 'read' | 'password' | 'render' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const element = container.current
@@ -350,7 +347,7 @@ export function PdfFirstPagePreview({
   return (
     <section
       ref={container}
-      aria-label={`Primeira página de ${file.name}`}
+      aria-label={t('pdf.preview.firstPage', { name: file.name })}
       data-slot="pdf-first-page-preview"
       className="flex h-full w-full min-w-0 items-center justify-center overflow-hidden p-3"
     >
@@ -359,8 +356,8 @@ export function PdfFirstPagePreview({
           role="alert"
           className="flex max-w-sm flex-col items-center gap-3 p-3 text-center text-sm"
         >
-          <p>{error}</p>
-          <p className="text-xs text-muted-foreground">Você ainda pode enviar o arquivo.</p>
+          <p>{t(`pdf.preview.errors.${error}`)}</p>
+          <p className="text-xs text-muted-foreground">{t('pdf.preview.canSend')}</p>
           <Button
             type="button"
             variant="outline"
@@ -369,7 +366,7 @@ export function PdfFirstPagePreview({
               setAttempt((value) => value + 1)
             }}
           >
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </div>
       ) : width > 0 ? (
@@ -379,13 +376,11 @@ export function PdfFirstPagePreview({
           options={pdfOptions}
           suspense={false}
           loading={<PdfLoading />}
-          error={<p role="alert">Prévia indisponível.</p>}
+          error={<p role="alert">{t('pdf.preview.unavailable')}</p>}
           onLoadSuccess={({ numPages }) => onLoad?.(numPages)}
-          onLoadError={() => setError('Não foi possível carregar a prévia deste PDF.')}
-          onSourceError={() => setError('Não foi possível ler o PDF selecionado.')}
-          onPassword={() =>
-            setError('Este PDF é protegido por senha. A prévia não está disponível.')
-          }
+          onLoadError={() => setError('load')}
+          onSourceError={() => setError('read')}
+          onPassword={() => setError('password')}
         >
           <Page
             pageNumber={1}
@@ -394,13 +389,13 @@ export function PdfFirstPagePreview({
             renderTextLayer={false}
             renderAnnotationLayer={false}
             loading={<PdfLoading />}
-            error={<p role="alert">Prévia indisponível.</p>}
+            error={<p role="alert">{t('pdf.preview.unavailable')}</p>}
             onLoadSuccess={(page) => {
               const viewport = page.getViewport({ scale: 1 })
               setRatio(viewport.height / viewport.width)
             }}
-            onLoadError={() => setError('Não foi possível renderizar a primeira página.')}
-            onRenderError={() => setError('Não foi possível renderizar a primeira página.')}
+            onLoadError={() => setError('render')}
+            onRenderError={() => setError('render')}
           />
         </Document>
       ) : (

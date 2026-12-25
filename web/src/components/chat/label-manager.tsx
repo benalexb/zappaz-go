@@ -23,6 +23,7 @@ import { type ChatLabel, type LabelInput, labelColors, labelFormSchema } from '@
 import { cn } from '@/lib/utils'
 
 function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => void }) {
+  const { t } = useTranslation(['chat', 'common'])
   const mutate = useSetAtom(manageChatLabelAtom)
   const { isPending: pending, error } = useAtomValue(chatLabelMutationAtom)
   const form = useForm<LabelInput>({
@@ -39,7 +40,7 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
       })}
     >
       <div className="space-y-2">
-        <Label htmlFor="label-name">Nome</Label>
+        <Label htmlFor="label-name">{t('labels.name')}</Label>
         <Input
           id="label-name"
           autoFocus
@@ -56,7 +57,8 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
       </div>
       <div className="space-y-2">
         <Label htmlFor="label-description">
-          Descrição <span className="text-muted-foreground">(opcional)</span>
+          {t('labels.descriptionField')}{' '}
+          <span className="text-muted-foreground">{t('optional')}</span>
         </Label>
         <Textarea
           id="label-description"
@@ -71,16 +73,20 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
         )}
       </div>
       <fieldset disabled={pending} className="space-y-3">
-        <legend className="text-sm font-medium">Cor</legend>
+        <legend className="text-sm font-medium">{t('labels.color')}</legend>
         <div className="flex flex-wrap gap-3">
           {labelColors.map((option) => (
-            <label key={option.value} className="relative cursor-pointer" title={option.name}>
+            <label
+              key={option.value}
+              className="relative cursor-pointer"
+              title={t(`labels.colors.${option.key}`)}
+            >
               <input
                 type="radio"
                 value={option.value}
                 {...form.register('color')}
                 className="peer sr-only"
-                aria-label={option.name}
+                aria-label={t(`labels.colors.${option.key}`)}
               />
               <span
                 style={{ backgroundColor: option.value }}
@@ -99,8 +105,8 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
         </div>
         <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div className="space-y-1">
-            <Label htmlFor="label-custom-color">Cor personalizada</Label>
-            <p className="text-xs text-muted-foreground">Escolha outra cor para a etiqueta.</p>
+            <Label htmlFor="label-custom-color">{t('labels.customColor')}</Label>
+            <p className="text-xs text-muted-foreground">{t('labels.customColorHint')}</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground tabular-nums">{color}</span>
@@ -127,10 +133,10 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
       </fieldset>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
-          Voltar
+          {t('back')}
         </Button>
         <Button type="submit" disabled={pending}>
-          {pending ? 'Salvando…' : 'Salvar etiqueta'}
+          {pending ? t('saving') : t('labels.save')}
         </Button>
       </div>
     </form>
@@ -139,7 +145,7 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
 
 function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
   const labels = useAtomValue(chatLabelsAtom)
   const mutate = useSetAtom(manageChatLabelAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
@@ -150,23 +156,23 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
       <DialogHeader>
         <DialogTitle>
           {deleting
-            ? 'Excluir etiqueta?'
+            ? t('labels.deleteTitle')
             : editing
               ? editing === 'new'
-                ? 'Criar etiqueta'
-                : 'Editar etiqueta'
-              : 'Etiquetas'}
+                ? t('labels.create')
+                : t('labels.edit')
+              : t('labels.title')}
         </DialogTitle>
         <DialogDescription>
           {deleting
-            ? `Excluir “${deleting.name}” remove seus vínculos. As conversas e mensagens serão mantidas.`
-            : 'Organize suas conversas somente no Zappaz. Nada será alterado no WhatsApp.'}
+            ? t('labels.deleteDescription', { name: deleting.name })
+            : t('labels.description')}
         </DialogDescription>
       </DialogHeader>
       {deleting ? (
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -175,7 +181,7 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
               if (await mutate({ action: 'delete', labelId: deleting.id })) setDeleting(null)
             }}
           >
-            {pending ? 'Excluindo…' : 'Excluir etiqueta'}
+            {pending ? t('deleting') : t('labels.delete')}
           </Button>
         </div>
       ) : editing ? (
@@ -188,26 +194,26 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
         <>
           {labels.isPending ? (
             <p role="status" className="py-6 text-sm text-muted-foreground">
-              Carregando etiquetas…
+              {t('labels.loading')}
             </p>
           ) : labels.error ? (
             <div role="alert">
-              <p className="text-sm text-destructive">{errorText(labels.error, t('loadFailed'))}</p>
+              <p className="text-sm text-destructive">
+                {errorText(labels.error, t('errors:loadFailed'))}
+              </p>
               <Button
                 variant="outline"
                 onClick={() => {
                   void labels.refetch()
                 }}
               >
-                Tentar novamente
+                {t('common:retry')}
               </Button>
             </div>
           ) : !labels.data?.length ? (
             <div className="flex flex-col items-center gap-3 py-8 text-center">
               <Tags aria-hidden="true" className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">
-                Crie sua primeira etiqueta para organizar as conversas.
-              </p>
+              <p className="text-sm text-muted-foreground">{t('labels.first')}</p>
             </div>
           ) : (
             <ul className="max-h-80 space-y-1 overflow-y-auto">
@@ -231,7 +237,7 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Editar etiqueta ${label.name}`}
+                    aria-label={t('labels.editNamed', { name: label.name })}
                     onClick={() => setEditing(label)}
                   >
                     <Pencil aria-hidden="true" />
@@ -239,7 +245,7 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Excluir etiqueta ${label.name}`}
+                    aria-label={t('labels.deleteNamed', { name: label.name })}
                     onClick={() => setDeleting(label)}
                   >
                     <Trash2 aria-hidden="true" />
@@ -250,7 +256,7 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
           )}
           <Button className="w-full" variant="outline" onClick={() => setEditing('new')}>
             <Plus aria-hidden="true" />
-            Criar etiqueta
+            {t('labels.create')}
           </Button>
         </>
       )}

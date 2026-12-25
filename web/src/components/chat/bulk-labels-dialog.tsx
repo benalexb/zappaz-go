@@ -38,6 +38,7 @@ function BulkLabelsForm({
   conversations: ConversationDTO[]
   labels: ChatLabel[]
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const apply = useSetAtom(applyChatBulkLabelsAtom)
   const setOpen = useSetAtom(chatBulkLabelsOpenAtom)
   const pending = useAtomValue(chatBulkLabelsMutationAtom).isPending
@@ -54,12 +55,10 @@ function BulkLabelsForm({
       })}
     >
       {!labels.length ? (
-        <p className="text-sm text-muted-foreground">
-          Crie uma etiqueta em “Gerenciar etiquetas” antes de alterar as conversas.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('labels.bulk.empty')}</p>
       ) : (
         <fieldset disabled={pending} className="max-h-[min(55vh,28rem)] space-y-1 overflow-y-auto">
-          <legend className="sr-only">Etiquetas disponíveis</legend>
+          <legend className="sr-only">{t('labels.available')}</legend>
           {labels.map((label) => {
             const initial = getBulkLabelState(conversations, label.id)
             const state = Object.hasOwn(changes, label.id) ? changes[label.id] : initial
@@ -95,15 +94,15 @@ function BulkLabelsForm({
       )}
       {form.formState.errors.changes && (
         <p role="alert" className="text-sm text-destructive">
-          Não foi possível validar a seleção de etiquetas.
+          {t('labels.bulk.invalid')}
         </p>
       )}
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
-          Cancelar
+          {t('common:cancel')}
         </Button>
         <Button type="submit" disabled={pending || !Object.keys(changes).length}>
-          {pending ? 'Salvando…' : 'Confirmar'}
+          {pending ? t('saving') : t('labels.confirm')}
         </Button>
       </DialogFooter>
     </form>
@@ -112,17 +111,17 @@ function BulkLabelsForm({
 
 function BulkLabelsContent() {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
   const labels = useAtomValue(chatLabelsAtom)
   const conversations = useAtomValue(chatBulkLabelConversationsAtom)
   const sessionId = useAtomValue(chatSessionIdAtom)
   const selection = useAtomValue(chatConversationSelectionAtom)
   if (labels.isPending || conversations.isPending || conversations.isFetching)
-    return <p role="status">Carregando etiquetas das conversas…</p>
+    return <p role="status">{t('labels.bulk.loading')}</p>
   if (!labels.isSuccess || !conversations.isSuccess)
     return (
       <div role="alert" className="space-y-3">
-        <p>{errorText(labels.error ?? conversations.error, t('loadFailed'))}</p>
+        <p>{errorText(labels.error ?? conversations.error, t('errors:loadFailed'))}</p>
         <Button
           variant="outline"
           onClick={() => {
@@ -130,7 +129,7 @@ function BulkLabelsContent() {
             if (conversations.error) void conversations.refetch()
           }}
         >
-          Tentar novamente
+          {t('common:retry')}
         </Button>
       </div>
     )
@@ -144,6 +143,7 @@ function BulkLabelsContent() {
 }
 
 export default function BulkLabelsDialog() {
+  const { t } = useTranslation(['chat', 'common'])
   const [open, setOpen] = useAtom(chatBulkLabelsOpenAtom)
   const sessionId = useAtomValue(chatSessionIdAtom)
   const selection = useAtomValue(chatConversationSelectionAtom)
@@ -157,10 +157,9 @@ export default function BulkLabelsDialog() {
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Escolher etiquetas</DialogTitle>
+          <DialogTitle>{t('labels.choose')}</DialogTitle>
           <DialogDescription>
-            {selection?.ids.length ?? 0} conversas selecionadas. Um traço indica etiquetas presentes
-            em apenas algumas conversas. Somente as etiquetas alteradas serão aplicadas.
+            {t('labels.bulk.description', { count: selection?.ids.length ?? 0 })}
           </DialogDescription>
         </DialogHeader>
         {open && <BulkLabelsContent />}

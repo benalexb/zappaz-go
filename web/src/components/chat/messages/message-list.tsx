@@ -14,6 +14,7 @@ export default function MessageList({
   disabled: boolean
   onSelect: (text: string) => void
 }) {
+  const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
   return (
     <details data-slot="message-list" className="border-t border-foreground/10">
@@ -23,7 +24,10 @@ export default function MessageList({
       </summary>
       <div className="max-h-80 space-y-2 overflow-y-auto border-t border-foreground/10 p-2">
         {list.sections.map((section) => (
-          <section key={JSON.stringify(section)} aria-label={section.title ?? 'Opções'}>
+          <section
+            key={JSON.stringify(section)}
+            aria-label={section.title ?? t('interactive.listOptions')}
+          >
             {section.title && (
               <h4 className="px-2 py-1 text-xs font-semibold text-muted-foreground">
                 {section.title}
@@ -37,7 +41,7 @@ export default function MessageList({
                 className="h-auto min-h-10 w-full justify-start gap-3 whitespace-normal text-left"
                 disabled={disabled || !row.title.trim()}
                 onClick={() => onSelect(row.title)}
-                title="Enviar esta opção como resposta em texto"
+                title={t('interactive.sendOption')}
               >
                 <span className="min-w-0 flex-1 break-words">
                   <span className="block">{row.title}</span>
@@ -52,9 +56,7 @@ export default function MessageList({
             ))}
           </section>
         ))}
-        <p className="px-2 text-xs text-muted-foreground">
-          A opção será enviada como texto, citando esta mensagem.
-        </p>
+        <p className="px-2 text-xs text-muted-foreground">{t('interactive.listHint')}</p>
       </div>
     </details>
   )

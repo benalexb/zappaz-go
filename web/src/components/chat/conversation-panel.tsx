@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatTypingAtom } from '@/atoms/chat-typing'
 import { chatContactFormAtom, chatContactPanelAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -39,6 +40,7 @@ export default function ConversationPanel({
   onBack,
   onSend,
 }: ConversationPanelProps) {
+  const { t } = useTranslation('chat')
   const headingRef = useRef<HTMLHeadingElement>(null)
   const contactTrigger = useRef<HTMLButtonElement>(null)
   const [contactPanel, setContactPanel] = useAtom(chatContactPanelAtom)
@@ -123,7 +125,7 @@ export default function ConversationPanel({
   }, [conversation, loading, onRead])
   return (
     <section
-      aria-label="Conversa selecionada"
+      aria-label={t('conversation.region')}
       className={cn(
         'min-h-0 min-w-0 flex-1 bg-background',
         conversation ? 'flex' : 'hidden md:flex',
@@ -141,7 +143,7 @@ export default function ConversationPanel({
               <Button
                 variant="ghost"
                 size="icon-lg"
-                aria-label="Voltar para conversas"
+                aria-label={t('contacts.back')}
                 onClick={onBack}
                 className="md:hidden"
               >
@@ -150,7 +152,7 @@ export default function ConversationPanel({
               <button
                 ref={contactTrigger}
                 type="button"
-                aria-label={`Informações de ${conversation.displayName}`}
+                aria-label={t('details.open', { name: conversation.displayName })}
                 aria-expanded={contactPanelOpen}
                 onClick={() =>
                   setContactPanel({
@@ -230,13 +232,11 @@ export default function ConversationPanel({
             aria-hidden="true"
             className="mb-5 size-12 stroke-1 text-muted-foreground"
           />
-          <h2 className="text-xl font-semibold tracking-tight">Suas conversas, em um só lugar</h2>
+          <h2 className="text-xl font-semibold tracking-tight">{t('empty.title')}</h2>
           <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
-            Selecione um contato para ver o histórico.
+            {t('empty.description')}
           </p>
-          <p className="mt-6 text-xs text-muted-foreground">
-            Selecione uma sessão para acessar suas conversas do WhatsApp.
-          </p>
+          <p className="mt-6 text-xs text-muted-foreground">{t('empty.session')}</p>
         </div>
       )}
     </section>

@@ -1,5 +1,6 @@
 import { Download, Loader2, Mic, Pause, Play, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AudioPlayer,
   AudioPlayerPlay,
@@ -32,6 +33,7 @@ function AudioTransport({
   failed: boolean
   onRequest: () => void
 }) {
+  const { t } = useTranslation('chat')
   const player = useAudioPlayerContext()
   if (!available)
     return (
@@ -41,7 +43,7 @@ function AudioTransport({
         size="icon"
         className="size-9 shrink-0"
         aria-label={
-          loading ? 'Carregando áudio' : failed ? 'Tentar baixar áudio novamente' : 'Baixar áudio'
+          loading ? t('audio.loading') : failed ? t('audio.downloadAgain') : t('audio.download')
         }
         disabled={loading}
         onClick={onRequest}
@@ -57,7 +59,7 @@ function AudioTransport({
     )
   return (
     <AudioPlayerPlay
-      aria-label={player.playing ? 'Pausar áudio' : 'Reproduzir áudio'}
+      aria-label={player.playing ? t('audio.pause') : t('audio.play')}
       className="size-9 bg-transparent text-foreground hover:bg-foreground/10"
     >
       {({ playing, loading: buffering }) =>
@@ -75,15 +77,16 @@ function AudioTransport({
 
 function AudioTimeline({ blob, duration }: { blob: Blob | null; duration: number | null }) {
   const player = useAudioPlayerContext()
+  const { t } = useTranslation('chat')
   const waveform = useAudioWaveform(blob)
   const length = player.duration || waveform.duration || duration || 0
   return (
     <div className="min-w-0 flex-1 pt-1">
       {waveform.error ? (
-        <AudioPlayerSeek aria-label="Posição do áudio" className="h-7 min-w-0" />
+        <AudioPlayerSeek aria-label={t('audio.position')} className="h-7 min-w-0" />
       ) : (
         <Waveform
-          aria-label="Posição do áudio"
+          aria-label={t('audio.position')}
           className="h-7 min-w-0 [--waveform:var(--muted-foreground)] [--waveform-progress:var(--primary)] [--waveform-cursor:var(--primary)]"
           peaks={waveform.peaks}
           duration={length}
@@ -100,17 +103,15 @@ function AudioTimeline({ blob, duration }: { blob: Blob | null; duration: number
         </Waveform>
       )}
       <div className="mt-1 flex items-center justify-between gap-2">
-        <AudioPlayerTime className="text-left font-sans" aria-label="Tempo decorrido" />
+        <AudioPlayerTime className="text-left font-sans" aria-label={t('audio.elapsed')} />
         <AudioPlayerTime
           type="duration"
           className="font-sans"
-          aria-label="Duração do áudio"
+          aria-label={t('audio.duration')}
           format={(seconds) => formatTime(seconds || duration || 0)}
         />
       </div>
-      {waveform.error && (
-        <span className="sr-only">Forma de onda indisponível. Use a barra de posição.</span>
-      )}
+      {waveform.error && <span className="sr-only">{t('audio.waveformUnavailable')}</span>}
     </div>
   )
 }
@@ -124,9 +125,10 @@ export default function MessageAudio({
   sender?: AudioSender
   sourceBlob?: Blob | null
 }) {
+  const { t } = useTranslation(['chat', 'common'])
   const [playerError, setPlayerError] = useState(false)
   const { elementRef, url, blob, state, retry } = useChatMedia(media, true, sourceBlob)
-  const name = sender?.name ?? 'Contato'
+  const name = sender?.name ?? t('contactFallback')
   const failed = state === 'error' || playerError
   return (
     <div ref={elementRef} className="w-72 max-w-full" data-slot="message-audio">
@@ -134,7 +136,7 @@ export default function MessageAudio({
         src={url ?? undefined}
         preload="metadata"
         onError={() => setPlayerError(true)}
-        aria-label={media.voice ? 'Mensagem de voz' : (media.fileName ?? 'Mensagem de áudio')}
+        aria-label={media.voice ? t('audio.voice') : (media.fileName ?? t('audio.message'))}
         className="flex-nowrap items-center gap-2"
       >
         <div className="relative shrink-0">
@@ -161,7 +163,7 @@ export default function MessageAudio({
       </AudioPlayer>
       {failed && (
         <div role="alert" className="mt-2 text-xs text-destructive">
-          Não foi possível abrir o áudio.
+          {t('audio.openFailed')}
           <Button
             type="button"
             variant="link"
@@ -171,7 +173,7 @@ export default function MessageAudio({
               retry()
             }}
           >
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </div>
       )}

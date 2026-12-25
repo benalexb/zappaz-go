@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ArrowLeft, Images, Mail, Pencil, Phone, Trash2, UserPlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatAccessDeniedAtom } from '@/atoms/chat-cache'
 import { chatContactMediaMessageAtom } from '@/atoms/chat-contact-details'
 import { chatContactMutationAtom } from '@/atoms/chat-contacts'
@@ -28,6 +29,7 @@ interface ContactDetailsPanelProps {
 }
 
 export default function ContactDetailsPanel({ conversation, onClose }: ContactDetailsPanelProps) {
+  const { t } = useTranslation('chat')
   const [panel, setPanel] = useAtom(chatContactPanelAtom)
   const [form, setForm] = useAtom(chatContactFormAtom)
   const [libraryPanel, setLibraryPanel] = useAtom(chatContactLibraryOpenAtom)
@@ -100,7 +102,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
 
   return (
     <aside
-      aria-label={browsing ? 'Biblioteca da conversa' : 'Informações do contato'}
+      aria-label={browsing ? t('details.library') : t('details.title')}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !panel?.mediaMessageId && !saving && !allChats) {
           event.preventDefault()
@@ -117,11 +119,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={
-            editing || browsing
-              ? 'Voltar para informações do contato'
-              : 'Fechar informações do contato'
-          }
+          aria-label={editing || browsing ? t('details.back') : t('details.close')}
           disabled={saving}
           onClick={() =>
             editing ? setForm(null) : browsing ? setLibraryPanel(null) : closePanel()
@@ -136,18 +134,18 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
         >
           {editing
             ? contact?.isSaved
-              ? 'Editar contato'
-              : 'Salvar contato'
+              ? t('contacts.edit')
+              : t('contacts.save')
             : browsing
-              ? 'Mídia, links e documentos'
-              : 'Informações do contato'}
+              ? t('details.media')
+              : t('details.title')}
         </h2>
         {!editing && !browsing && contact?.isSaved && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Editar contato"
+            aria-label={t('contacts.edit')}
             disabled={denied || saving}
             onClick={edit}
           >
@@ -178,7 +176,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
               onClick={() => setAllChats(true)}
             >
               <Images aria-hidden="true" />
-              Ver mídias de todas as conversas
+              {t('details.allMedia')}
             </Button>
           </div>
         </>
@@ -187,7 +185,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
           {editing ? (
             <div className="space-y-5 p-5">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Dados salvos somente no Zappaz. Nada será alterado no WhatsApp.
+                {t('details.localOnly')}
               </p>
               <ContactForm key={contact?.id} />
             </div>
@@ -204,7 +202,9 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                 </h3>
                 <LabelBadges labelIds={conversation.labelIds} />
                 <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                  {contact?.phoneNumber ? `+${contact.phoneNumber}` : 'Telefone indisponível'}
+                  {contact?.phoneNumber
+                    ? `+${contact.phoneNumber}`
+                    : t('contacts.phoneUnavailable')}
                 </p>
                 {contact && !contact.isSaved && (
                   <Button
@@ -216,7 +216,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                     onClick={edit}
                   >
                     <UserPlus aria-hidden="true" />
-                    Salvar contato
+                    {t('contacts.save')}
                   </Button>
                 )}
               </div>
@@ -224,27 +224,25 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                 <div>
                   <dt className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Phone aria-hidden="true" className="size-3.5" />
-                    Telefone
+                    {t('contacts.phone')}
                   </dt>
                   <dd className="mt-1.5 [overflow-wrap:anywhere]">
-                    {contact?.phoneNumber
-                      ? `+${contact.phoneNumber}`
-                      : 'Não informado pelo WhatsApp'}
+                    {contact?.phoneNumber ? `+${contact.phoneNumber}` : t('details.phoneMissing')}
                   </dd>
                 </div>
                 <div>
                   <dt className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Mail aria-hidden="true" className="size-3.5" />
-                    Email
+                    {t('contacts.email')}
                   </dt>
                   <dd className="mt-1.5 [overflow-wrap:anywhere]">
-                    {contact?.email || 'Não informado'}
+                    {contact?.email || t('details.emailMissing')}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-muted-foreground">Anotações</dt>
+                  <dt className="text-xs text-muted-foreground">{t('contacts.notes')}</dt>
                   <dd className="mt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {contact?.annotations || 'Nenhuma anotação'}
+                    {contact?.annotations || t('details.notesMissing')}
                   </dd>
                 </div>
               </dl>
@@ -256,14 +254,14 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
               <div className="px-5">
                 {panel?.mediaMessageId && selected.isPending && (
                   <p role="status" className="text-xs text-muted-foreground">
-                    Abrindo mídia…
+                    {t('details.openingMedia')}
                   </p>
                 )}
                 {panel?.mediaMessageId && (selected.isError || selectedMessage?.deletedAt) && (
                   <div role="alert" className="space-y-2 text-xs text-destructive">
-                    <p>Não foi possível abrir esta mídia.</p>
+                    <p>{t('details.openMediaFailed')}</p>
                     <Button type="button" variant="outline" size="sm" onClick={closeGallery}>
-                      Fechar prévia
+                      {t('details.closePreview')}
                     </Button>
                   </div>
                 )}
@@ -277,10 +275,10 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                   onClick={() => setDelete([conversation.id])}
                 >
                   <Trash2 aria-hidden="true" />
-                  Excluir conversa
+                  {t('list.actions.delete')}
                 </Button>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  Remove o histórico e as mídias somente do Zappaz. O contato será mantido.
+                  {t('details.deleteHint')}
                 </p>
               </div>
             </>
@@ -289,14 +287,14 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
       )}
       {browsing && panel?.mediaMessageId && selected.isPending && (
         <p role="status" className="px-5 py-2 text-xs text-muted-foreground">
-          Abrindo mídia…
+          {t('details.openingMedia')}
         </p>
       )}
       {browsing && panel?.mediaMessageId && (selected.isError || selectedMessage?.deletedAt) && (
         <div role="alert" className="px-5 py-2 text-xs text-destructive">
-          <p>Não foi possível abrir esta mídia.</p>
+          <p>{t('details.openMediaFailed')}</p>
           <Button variant="outline" size="sm" onClick={closeGallery}>
-            Fechar prévia
+            {t('details.closePreview')}
           </Button>
         </div>
       )}

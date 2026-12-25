@@ -17,7 +17,7 @@ import { useErrorText } from '@/hooks/use-error-text'
 
 function SessionStatusToasts({ sessionId }: { sessionId: string }) {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'errors'])
   const status = useAtomValue(chatConnectionStatusAtom)
   const state = useAtomValue(chatSessionStateAtom)
   const subscribedSessionId = useAtomValue(chatSubscribedSessionIdAtom)
@@ -58,33 +58,35 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
     }
     switch (status) {
       case 'connecting':
-        toast.loading('Conectando ao chat…', options)
+        toast.loading(t('status.connecting'), options)
         break
       case 'open':
-        if (previous !== 'open')
-          toast.success('Conexão com o chat estabelecida', { ...options, duration: 4000 })
+        if (previous !== 'open') toast.success(t('status.open'), { ...options, duration: 4000 })
         break
       case 'closed':
       case 'error':
-        toast.error('Conexão com o chat interrompida', {
+        toast.error(t('status.closed'), {
           ...options,
-          description: 'As atualizações em tempo real estão indisponíveis.',
-          action: { label: 'Reconectar', onClick: () => reconnect((attempt) => attempt + 1) },
+          description: t('status.closedDescription'),
+          action: {
+            label: t('status.reconnect'),
+            onClick: () => reconnect((attempt) => attempt + 1),
+          },
         })
         break
       case 'unauthorized':
-        toast.error('Autenticação expirada', {
+        toast.error(t('status.unauthorized'), {
           ...options,
-          action: { label: 'Entrar', onClick: () => navigate('/sign-in') },
+          action: { label: t('status.signIn'), onClick: () => navigate('/sign-in') },
         })
         break
       case 'forbidden':
-        toast.error('Sem acesso a esta sessão', options)
+        toast.error(t('status.forbidden'), options)
         break
       default:
         toast.dismiss(connectionId)
     }
-  }, [status, connectionId, reconnect, navigate])
+  }, [status, connectionId, reconnect, navigate, t])
 
   const connected = session ? session.connected && session.enabled : null
   useEffect(() => {
@@ -93,15 +95,22 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
     if (connected === null) {
       toast.dismiss(whatsappId)
     } else if (!connected) {
-      toast.warning('WhatsApp desconectado', {
+      toast.warning(t('status.whatsappDisconnected'), {
         id: whatsappId,
         duration: Infinity,
-        action: { label: 'Abrir sessão', onClick: () => navigate(`/sessions/${sessionId}`) },
+        action: {
+          label: t('status.openSession'),
+          onClick: () => navigate(`/sessions/${sessionId}`),
+        },
       })
     } else if (previous === false) {
-      toast.success('WhatsApp conectado', { id: whatsappId, duration: 4000, action: undefined })
+      toast.success(t('status.whatsappConnected'), {
+        id: whatsappId,
+        duration: 4000,
+        action: undefined,
+      })
     }
-  }, [connected, whatsappId, navigate, sessionId])
+  }, [connected, whatsappId, navigate, sessionId, t])
 
   const syncStatus = session?.syncStatus
   const phase = session?.syncProgress?.phase
@@ -117,29 +126,28 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
     }
     if (phase === 'saving') {
       wasSyncing.current = true
-      const progress =
-        count === undefined
-          ? ''
-          : `${count.toLocaleString('pt-BR')} mensagens processadas (inclui reprocessamentos).`
-      toast.loading('Sincronizando histórico…', {
+      const failing = syncStatus === 'error'
+      toast.loading(t('sync.running'), {
         ...options,
         description:
-          syncStatus === 'error'
-            ? `${progress} Houve uma falha parcial; os próximos lotes continuam sendo processados.`.trim()
-            : progress || undefined,
+          count === undefined
+            ? failing
+              ? t('sync.failing')
+              : undefined
+            : t(failing ? 'sync.progressFailing' : 'sync.progress', { count }),
       })
     } else if (syncStatus === 'error' || phase === 'error') {
       wasSyncing.current = false
       const acknowledge = () => {
         if (errorId) void acknowledgeSyncError({ sessionId, errorId })
       }
-      toast.warning('Histórico sincronizado parcialmente', {
+      toast.warning(t('sync.partial'), {
         ...options,
         closeButton: true,
-        description: 'Houve uma falha na importação. Os dados já salvos foram preservados.',
+        description: t('sync.partialDescription'),
         onDismiss: acknowledge,
         action: {
-          label: 'Recarregar histórico',
+          label: t('sync.reload'),
           onClick: () => {
             acknowledge()
             reloadHistory()
@@ -149,28 +157,22 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
     } else if (phase === 'complete') {
       toast.dismiss(syncId)
       if (wasSyncing.current)
-        toast.success('Histórico disponibilizado pelo WhatsApp sincronizado', {
+        toast.success(t('sync.done'), {
           ...options,
           duration: 5000,
         })
       wasSyncing.current = false
     } else if (syncStatus === 'syncing' || phase === 'waiting') {
       wasSyncing.current = true
-      toast.loading(
-        phase === 'waiting' ? 'Aguardando histórico do WhatsApp…' : 'Sincronizando histórico…',
-        {
-          ...options,
-          description:
-            count === undefined
-              ? undefined
-              : `${count.toLocaleString('pt-BR')} mensagens processadas (inclui reprocessamentos).`,
-        },
-      )
+      toast.loading(phase === 'waiting' ? t('sync.waiting') : t('sync.running'), {
+        ...options,
+        description: count === undefined ? undefined : t('sync.progress', { count }),
+      })
     } else {
       wasSyncing.current = false
       toast.dismiss(syncId)
     }
-  }, [syncStatus, phase, count, syncId, errorId, sessionId, acknowledgeSyncError])
+  }, [syncStatus, phase, count, syncId, errorId, sessionId, acknowledgeSyncError, t])
 
   const error = conversations.error ?? messages.error
   useEffect(() => {
@@ -178,11 +180,11 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
       toast.dismiss(historyId)
       return
     }
-    toast.error('Erro ao carregar histórico', {
+    toast.error(t('sync.loadFailed'), {
       id: historyId,
       duration: Infinity,
-      description: errorText(error, t('loadFailed')),
-      action: { label: 'Recarregar histórico', onClick: () => reloadHistory() },
+      description: errorText(error, t('errors:loadFailed')),
+      action: { label: t('sync.reload'), onClick: () => reloadHistory() },
     })
   }, [error, status, historyId, errorText, t])
 

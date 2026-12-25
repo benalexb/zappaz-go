@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import useEmblaCarousel, { type UseEmblaCarouselType } from 'embla-carousel-react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import * as React from 'react'
@@ -84,6 +85,7 @@ function Carousel({
     api?.scrollNext()
   }, [api])
 
+  const { t } = useTranslation('ui')
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (
@@ -126,7 +128,7 @@ function Carousel({
         onKeyDownCapture={handleKeyDown}
         className={cn('relative', className)}
         role="region"
-        aria-roledescription="carousel"
+        aria-roledescription={t('carousel.role')}
         data-slot="carousel"
         {...props}
       >
@@ -151,11 +153,12 @@ function CarouselContent({ className, ...props }: React.ComponentProps<'div'>) {
 
 function CarouselItem({ className, ...props }: React.ComponentProps<'div'>) {
   const { orientation } = useCarousel()
+  const { t } = useTranslation('ui')
 
   return (
     <div
       role="group"
-      aria-roledescription="slide"
+      aria-roledescription={t('carousel.slide')}
       data-slot="carousel-item"
       className={cn(
         'min-w-0 shrink-0 grow-0 basis-full',
@@ -174,6 +177,7 @@ function CarouselPrevious({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const { orientation, scrollPrev, canScrollPrev } = useCarousel()
+  const { t } = useTranslation('ui')
 
   return (
     <Button
@@ -192,7 +196,7 @@ function CarouselPrevious({
       {...props}
     >
       <ArrowLeft />
-      <span className="sr-only">Item anterior</span>
+      <span className="sr-only">{t('carousel.previous')}</span>
     </Button>
   )
 }
@@ -204,6 +208,7 @@ function CarouselNext({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const { orientation, scrollNext, canScrollNext } = useCarousel()
+  const { t } = useTranslation('ui')
 
   return (
     <Button
@@ -222,7 +227,7 @@ function CarouselNext({
       {...props}
     >
       <ArrowRight />
-      <span className="sr-only">Próximo item</span>
+      <span className="sr-only">{t('carousel.next')}</span>
     </Button>
   )
 }

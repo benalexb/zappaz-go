@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 
 export default function MessageFrame({
@@ -18,6 +19,7 @@ export default function MessageFrame({
   highlighted?: boolean
   children: ReactNode
 }) {
+  const { t } = useTranslation('chat')
   return (
     <li
       data-message-id={id}
@@ -38,7 +40,7 @@ export default function MessageFrame({
           ],
         )}
       >
-        <span className="sr-only">{fromMe ? 'Você: ' : 'Contato: '}</span>
+        <span className="sr-only">{fromMe ? t('message.fromYou') : t('message.fromContact')}</span>
         {children}
       </div>
     </li>

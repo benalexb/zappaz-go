@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { ComponentProps, CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import {
   createContext,
@@ -308,6 +309,7 @@ export const WaveformRegion = ({
   ...props
 }: WaveformRegionProps) => {
   const { duration, timeToPosition } = useWaveform('WaveformRegion')
+  const { t } = useTranslation('ui')
   const dragRef = useRef<RegionDrag | null>(null)
   const regionRef = useRef<HTMLDivElement>(null)
 
@@ -408,7 +410,7 @@ export const WaveformRegion = ({
       {resizable ? (
         <>
           <span
-            aria-label="Region start"
+            aria-label={t('waveform.start')}
             aria-valuemax={Math.round(end)}
             aria-valuemin={0}
             aria-valuenow={Math.round(start)}
@@ -421,7 +423,7 @@ export const WaveformRegion = ({
             tabIndex={0}
           />
           <span
-            aria-label="Region end"
+            aria-label={t('waveform.end')}
             aria-valuemax={Math.round(duration)}
             aria-valuemin={Math.round(start)}
             aria-valuenow={Math.round(end)}
@@ -600,6 +602,7 @@ export const Waveform = ({
   children,
   ...props
 }: WaveformProps) => {
+  const { t } = useTranslation('ui')
   const [internalTime, setInternalTime] = useState(defaultCurrentTime)
   const shownTime = currentTime ?? internalTime
   const rootRef = useRef<HTMLDivElement>(null)
@@ -695,7 +698,7 @@ export const Waveform = ({
         'aria-valuemax': Math.round(duration),
         'aria-valuemin': 0,
         'aria-valuenow': Math.round(shownTime),
-        'aria-valuetext': `${formatTime(shownTime)} of ${formatTime(duration)}`,
+        'aria-valuetext': t('player.position', { time: formatTime(shownTime), duration: formatTime(duration) }),
         onKeyDown: handleKeyDown,
         ...pointer.handlers,
         role: 'slider',

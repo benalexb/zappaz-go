@@ -1,5 +1,6 @@
 import { Headphones, Images, Loader2, RotateCcw, Video } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChatMedia } from '@/hooks/use-chat-media'
@@ -45,6 +46,7 @@ function MediaTileContent({
   disabled,
   onOpen,
 }: LibraryMediaTileProps & { media: MediaDTO }) {
+  const { t } = useTranslation('chat')
   const visual = media.kind === 'image' || media.kind === 'video'
   const { elementRef, url, blob, state, retry } = useChatMedia(
     media,
@@ -61,14 +63,13 @@ function MediaTileContent({
   const error = !!loadFullMedia && (state === 'error' || (!!url && failedSources.includes(url)))
   const loading = !!loadFullMedia && visual && !disabled && !ready && !error
   const Icon = media.kind === 'audio' ? Headphones : media.kind === 'video' ? Video : Images
-  const label =
-    media.kind === 'audio' ? 'Ouvir áudio' : media.kind === 'video' ? 'Abrir vídeo' : 'Abrir imagem'
+  const kind = media.kind === 'audio' || media.kind === 'video' ? media.kind : 'image'
   return (
     <div ref={elementRef} data-slot="library-media-tile" className="relative aspect-square min-w-0">
       <button
         type="button"
         disabled={disabled}
-        aria-label={`${label}: ${media.fileName ?? entry.message.id}`}
+        aria-label={t(`library.open.${kind}`, { name: media.fileName ?? entry.message.id })}
         aria-busy={loading}
         onClick={(event) => onOpen(entry, event.currentTarget, ready ? blob : null)}
         className="group relative flex size-full min-w-0 items-center justify-center overflow-hidden rounded-sm bg-muted outline-offset-2 hover:ring-2 hover:ring-primary/40 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
@@ -125,7 +126,7 @@ function MediaTileContent({
                 className="size-4 animate-spin motion-reduce:animate-none"
               />
             </span>
-            <span className="sr-only">Carregando mídia…</span>
+            <span className="sr-only">{t('media.loading')}</span>
           </span>
         )}
         {(showSender || media.kind === 'audio' || media.kind === 'video') && (
@@ -145,14 +146,14 @@ function MediaTileContent({
       {error && (
         <>
           <span role="alert" className="sr-only">
-            Não foi possível carregar a mídia. {preview ? 'A miniatura continua disponível.' : ''}
+            {preview ? t('media.loadFailedWithThumbnail') : t('media.loadFailed')}
           </span>
           <Button
             type="button"
             variant="outline"
             size="icon"
             disabled={disabled}
-            aria-label="Tentar carregar mídia novamente"
+            aria-label={t('media.retry')}
             className="absolute top-1 right-1 size-8 bg-background/90"
             onClick={() => {
               setFailedSources([])

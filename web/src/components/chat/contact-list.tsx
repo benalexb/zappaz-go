@@ -20,6 +20,7 @@ import {
 } from '@/atoms/chat-contacts'
 import {
   chatContactFormAtom,
+  chatContactQueryAtom,
   chatContactSearchAtom,
   chatDeleteContactAtom,
   chatSessionIdAtom,
@@ -40,12 +41,15 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useErrorText } from '@/hooks/use-error-text'
+import { useFormat } from '@/hooks/use-format'
+import { t as translate } from '@/i18n'
 import { contactInitials } from '@/lib/chat/types'
 import ContactAvatar from './contact-avatar'
 
 export default function ContactList() {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['chat', 'common', 'errors'])
+  const format = useFormat()
   const [search, setSearch] = useAtom(chatContactSearchAtom)
   const setForm = useSetAtom(chatContactFormAtom)
   const setDelete = useSetAtom(chatDeleteContactAtom)
@@ -53,12 +57,20 @@ export default function ContactList() {
   const sessionId = useAtomValue(chatSessionIdAtom)
   const denied = useAtomValue(chatAccessDeniedAtom)
   const pages = useAtomValue(chatContactPagesAtom)
+  const query = useAtomValue(chatContactQueryAtom)
   const contacts = useAtomValue(chatSavedContactsAtom)
+    .filter((contact) =>
+      format.matches(
+        `${contact.displayName} ${contact.phoneNumber ?? ''} ${contact.jid} ${contact.lid ?? ''}`,
+        query,
+      ),
+    )
+    .sort((a, b) => format.compare(a.displayName, b.displayName) || a.id.localeCompare(b.id))
   const select = useSetAtom(openChatContactAtom)
   const { isPending: opening } = useAtomValue(openChatConversationMutationAtom)
   const open = (contactId: string) => {
     void select(contactId).catch((error) =>
-      toast.error(errorText(error, 'Não foi possível abrir a conversa')),
+      toast.error(errorText(error, translate('chat:contacts.openFailed'))),
     )
   }
 
@@ -72,17 +84,17 @@ export default function ContactList() {
               variant="ghost"
               size="icon-sm"
               autoFocus
-              aria-label="Voltar para conversas"
+              aria-label={t('contacts.back')}
               onClick={() => setTab('conversations')}
             >
               <ArrowLeft aria-hidden="true" />
             </Button>
-            <h2 className="font-semibold">Contatos</h2>
+            <h2 className="font-semibold">{t('contacts.title')}</h2>
           </div>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Adicionar contato"
+            aria-label={t('contacts.add')}
             disabled={!sessionId || denied}
             onClick={() => setForm({ surface: 'dialog', name: '', phoneNumber: '', saved: false })}
           >
@@ -95,8 +107,8 @@ export default function ContactList() {
             className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"
           />
           <Input
-            aria-label="Buscar contatos"
-            placeholder="Buscar nome, telefone ou JID"
+            aria-label={t('contacts.search')}
+            placeholder={t('list.searchPlaceholder')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             className="h-10 bg-muted/40 pr-10 pl-9 text-sm"
@@ -105,7 +117,7 @@ export default function ContactList() {
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Limpar busca de contatos"
+              aria-label={t('contacts.clearSearch')}
               onClick={() => setSearch('')}
               className="absolute top-1 right-1"
             >
@@ -117,11 +129,11 @@ export default function ContactList() {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {!sessionId ? (
           <p role="status" className="p-6 text-center text-sm text-muted-foreground">
-            Selecione uma sessão para gerenciar sua agenda do Zappaz.
+            {t('contacts.noSession')}
           </p>
         ) : denied ? (
           <p role="alert" className="p-6 text-sm text-destructive">
-            Sem permissão para acessar os contatos desta sessão.
+            {t('contacts.denied')}
           </p>
         ) : pages.isPending ? (
           <p
@@ -129,11 +141,11 @@ export default function ContactList() {
             className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground"
           >
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-            Carregando contatos…
+            {t('contacts.loading')}
           </p>
         ) : pages.error ? (
           <div role="alert" className="space-y-3 p-6 text-sm">
-            <p>{errorText(pages.error, t('loadFailed'))}</p>
+            <p>{errorText(pages.error, t('errors:loadFailed'))}</p>
             <Button
               variant="outline"
               size="sm"
@@ -141,19 +153,17 @@ export default function ContactList() {
                 void pages.refetch()
               }}
             >
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : !contacts.length ? (
           <div role="status" className="flex flex-col items-center gap-3 px-6 py-12 text-center">
             <Users aria-hidden="true" className="size-7 text-muted-foreground" />
             <p className="text-sm font-medium">
-              {search ? 'Nenhum contato encontrado' : 'Sua agenda está vazia'}
+              {search ? t('contacts.notFound') : t('contacts.empty')}
             </p>
             <p className="text-xs leading-5 text-muted-foreground">
-              {search
-                ? 'Tente outro nome, telefone ou JID.'
-                : 'Adicione contatos ou salve os números das suas conversas. Sua agenda fica somente no Zappaz.'}
+              {search ? t('list.emptyHint') : t('contacts.emptyHint')}
             </p>
           </div>
         ) : (
@@ -190,7 +200,7 @@ export default function ContactList() {
                           variant="ghost"
                           size="icon-sm"
                           className="mr-1 shrink-0"
-                          aria-label={`Ações de ${contact.displayName}`}
+                          aria-label={t('contacts.buttonActions', { name: contact.displayName })}
                         >
                           <MoreHorizontal aria-hidden="true" />
                         </Button>
@@ -198,15 +208,17 @@ export default function ContactList() {
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem variant="destructive" onClick={() => setDelete(contact)}>
                           <Trash2 aria-hidden="true" />
-                          Excluir contato
+                          {t('contacts.delete')}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </ContextMenuTrigger>
-                  <ContextMenuContent aria-label={`Ações do contato ${contact.displayName}`}>
+                  <ContextMenuContent
+                    aria-label={t('contacts.menuActions', { name: contact.displayName })}
+                  >
                     <ContextMenuItem variant="destructive" onClick={() => setDelete(contact)}>
                       <Trash2 aria-hidden="true" />
-                      Excluir contato
+                      {t('contacts.delete')}
                     </ContextMenuItem>
                   </ContextMenuContent>
                 </ContextMenu>
@@ -223,7 +235,7 @@ export default function ContactList() {
               void pages.fetchNextPage()
             }}
           >
-            {pages.isFetchingNextPage ? 'Carregando…' : 'Carregar mais contatos'}
+            {pages.isFetchingNextPage ? t('loading') : t('contacts.loadMore')}
           </Button>
         )}
       </div>

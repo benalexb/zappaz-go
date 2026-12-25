@@ -1,5 +1,6 @@
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatAccessDeniedAtom } from '@/atoms/chat-cache'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { LibraryEntry, LibraryKind } from '@/lib/chat/schemas'
@@ -15,6 +16,7 @@ export default function ChatLibraryDialog({
   initialKind: LibraryKind
   onClose: () => void
 }) {
+  const { t } = useTranslation('chat')
   const [kind, setKind] = useState(initialKind)
   const [selected, setSelected] = useState<{ entry: LibraryEntry; blob: Blob | null } | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -47,11 +49,10 @@ export default function ChatLibraryDialog({
             heading={
               <div className="py-4">
                 <DialogTitle ref={heading} tabIndex={-1}>
-                  Biblioteca
+                  {t('library.title')}
                 </DialogTitle>
                 <DialogDescription id="session-library-description" className="mt-1 text-xs">
-                  {kind === 'media' ? 'Mídias' : kind === 'document' ? 'Documentos' : 'Links'} de
-                  todas as conversas desta sessão
+                  {t(`library.description.${kind}`)}
                 </DialogDescription>
               </div>
             }

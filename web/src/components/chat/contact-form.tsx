@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Loader2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { chatContactMutationAtom, submitChatContactAtom } from '@/atoms/chat-contacts'
 import { chatContactFormAtom } from '@/atoms/ui'
@@ -24,6 +25,7 @@ import { contactNameSchema, saveChatContactSchema } from '@/services/chat'
 const existingContactSchema = contactNameSchema.extend({ phoneNumber: z.string() })
 
 export default function ContactForm() {
+  const { t } = useTranslation(['chat', 'common'])
   const [target, setTarget] = useAtom(chatContactFormAtom)
   const submit = useSetAtom(submitChatContactAtom)
   const { isPending, error } = useAtomValue(chatContactMutationAtom)
@@ -50,7 +52,7 @@ export default function ContactForm() {
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Nome</FormLabel>
+              <FormLabel>{t('contacts.name')}</FormLabel>
               <FormControl>
                 <Input
                   autoComplete="name"
@@ -69,13 +71,13 @@ export default function ContactForm() {
           name="phoneNumber"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Telefone</FormLabel>
+              <FormLabel>{t('contacts.phone')}</FormLabel>
               <FormControl>
                 <PhoneInput
                   autoComplete="tel"
                   placeholder={
                     target?.contactId && !target.phoneNumber
-                      ? 'Telefone indisponível'
+                      ? t('contacts.phoneUnavailable')
                       : '00 00000-0000'
                   }
                   disabled={isPending || !!target?.contactId}
@@ -86,9 +88,9 @@ export default function ContactForm() {
               <FormDescription>
                 {target?.contactId
                   ? target.phoneNumber
-                    ? 'O telefone identifica a conversa e não pode ser alterado.'
-                    : 'Este contato possui apenas um identificador do WhatsApp, sem telefone disponível.'
-                  : 'Inclua o código do país e o DDD.'}
+                    ? t('contacts.phoneFixed')
+                    : t('contacts.phoneMissing')
+                  : t('contacts.phoneHint')}
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -100,13 +102,14 @@ export default function ContactForm() {
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                Email <span className="font-normal text-muted-foreground">(opcional)</span>
+                {t('contacts.email')}{' '}
+                <span className="font-normal text-muted-foreground">{t('optional')}</span>
               </FormLabel>
               <FormControl>
                 <Input
                   type="email"
                   autoComplete="email"
-                  placeholder="contato@exemplo.com"
+                  placeholder={t('contacts.emailPlaceholder')}
                   maxLength={254}
                   disabled={isPending}
                   {...field}
@@ -123,22 +126,21 @@ export default function ContactForm() {
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                Anotações <span className="font-normal text-muted-foreground">(opcional)</span>
+                {t('contacts.notes')}{' '}
+                <span className="font-normal text-muted-foreground">{t('optional')}</span>
               </FormLabel>
               <FormControl>
                 <Textarea
                   rows={4}
                   maxLength={5000}
-                  placeholder="Escreva uma anotação sobre este contato…"
+                  placeholder={t('contacts.notesPlaceholder')}
                   className="max-h-48 min-h-24 resize-y field-sizing-fixed"
                   disabled={isPending}
                   {...field}
                   value={field.value ?? ''}
                 />
               </FormControl>
-              <FormDescription>
-                Até 5.000 caracteres. Essas informações ficam somente no Zappaz.
-              </FormDescription>
+              <FormDescription>{t('contacts.notesHint')}</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -150,11 +152,11 @@ export default function ContactForm() {
             disabled={isPending}
             onClick={() => setTarget(null)}
           >
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button type="submit" disabled={isPending}>
             {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {isPending ? 'Salvando…' : 'Salvar contato'}
+            {isPending ? t('saving') : t('contacts.save')}
           </Button>
         </div>
       </form>

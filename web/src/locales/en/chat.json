@@ -422,8 +422,6 @@
     "imageGroup_other": "{{count}} images without captions in a row"
   },
   "message": {
-    "deleted": "Message deleted",
-    "unsupported": "Unsupported content",
     "fileUnavailable": "File unavailable",
     "fromYou": "You: ",
     "fromContact": "Contact: ",

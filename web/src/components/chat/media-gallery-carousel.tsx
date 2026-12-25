@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Carousel,
   type CarouselApi,
@@ -21,6 +22,7 @@ export default function MediaGalleryCarousel({
   onSelect: (id: string) => void
   children: ReactNode
 }) {
+  const { t } = useTranslation('chat')
   const [api, setApi] = useState<CarouselApi>()
   const syncingSelection = useRef(false)
   const [opts] = useState(() => ({
@@ -73,7 +75,7 @@ export default function MediaGalleryCarousel({
     <Carousel
       setApi={setApi}
       opts={opts}
-      aria-label="Mídia ampliada"
+      aria-label={t('gallery.carousel')}
       className="min-h-0 flex-1 [&>[data-slot=carousel-content]]:h-full"
     >
       <CarouselContent className="ml-0 h-full">
@@ -93,18 +95,18 @@ export default function MediaGalleryCarousel({
               />
             ) : (
               <span className="text-sm text-muted-foreground">
-                {message.media.fileName ?? 'Arquivo'}
+                {message.media.fileName ?? t('gallery.file')}
               </span>
             )}
           </CarouselItem>
         ))}
       </CarouselContent>
       <CarouselPrevious
-        aria-label="Mídia anterior"
+        aria-label={t('gallery.previous')}
         className="left-2 z-10 size-10 bg-background/90 md:left-5"
       />
       <CarouselNext
-        aria-label="Próxima mídia"
+        aria-label={t('gallery.next')}
         className="right-2 z-10 size-10 bg-background/90 md:right-5"
       />
     </Carousel>

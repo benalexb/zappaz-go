@@ -1,6 +1,7 @@
 import { type ExtractAtomValue, useAtomValue } from 'jotai'
 import { Download, History, Loader2, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatMediaGalleryAtom } from '@/atoms/chat-media-gallery'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,11 +14,12 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useChatMedia } from '@/hooks/use-chat-media'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useFormat } from '@/hooks/use-format'
 import { type ChatMediaMessage, getChatMediaMessages, isPdfMedia } from '@/lib/chat/media-library'
 import { mergeMessages } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
 import { contactInitials } from '@/lib/chat/types'
-import { errorText } from '@/lib/error-text'
 import ContactAvatar from './contact-avatar'
 import MediaGalleryCarousel from './media-gallery-carousel'
 import MediaGalleryPreview from './media-gallery-preview'
@@ -102,7 +104,10 @@ function SelectedGalleryContent({
   message: ChatMediaMessage
   onSelect: (id: string) => void
 }) {
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const { t } = useTranslation(['chat', 'common'])
+  const format = useFormat()
+  const errorText = useErrorText()
+  const [loadError, setLoadError] = useState<{ error: unknown } | null>(null)
   const [openedPdfId, setOpenedPdfId] = useState<string | null>(null)
   const pdfTrigger = useRef<HTMLButtonElement>(null)
   const index = messages.indexOf(message)
@@ -112,10 +117,11 @@ function SelectedGalleryContent({
     message.id === initialMessageId ? initialBlob : null,
     'immediate',
   )
-  const sender = message.fromMe ? 'Você' : (message.sender.name ?? displayName)
-  const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(
-    new Date(message.sentAt ?? message.orderAt),
-  )
+  const sender = message.fromMe ? t('you') : (message.sender.name ?? displayName)
+  const date = format.dateTime(message.sentAt ?? message.orderAt, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
 
   return (
     <>
@@ -151,11 +157,8 @@ function SelectedGalleryContent({
           className="fixed inset-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
           data-slot="media-gallery"
         >
-          <DialogTitle className="sr-only">Mídias de {displayName}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Navegue pelos áudios, imagens, vídeos e documentos desta conversa. Use as setas para
-            navegar e Escape para fechar.
-          </DialogDescription>
+          <DialogTitle className="sr-only">{t('gallery.title', { name: displayName })}</DialogTitle>
+          <DialogDescription className="sr-only">{t('gallery.description')}</DialogDescription>
           <header className="flex shrink-0 items-center gap-3 border-b px-3 py-3 md:px-6">
             <ContactAvatar
               initials={contactInitials(sender)}
@@ -164,30 +167,28 @@ function SelectedGalleryContent({
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{sender}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {date} · {displayName}
-              </p>
+              <p className="truncate text-xs text-muted-foreground">{`${date} · ${displayName}`}</p>
             </div>
             <span role="status" className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {media.data
-                ? `${media.data.pages[0].count} mídias`
+                ? t('gallery.count', { count: media.data.pages[0].count })
                 : media.isError
-                  ? 'Total indisponível'
-                  : 'Carregando total…'}
+                  ? t('gallery.totalUnavailable')
+                  : t('gallery.totalLoading')}
             </span>
             {url ? (
               <Button variant="ghost" size="icon" asChild>
                 <a
                   href={url}
-                  download={message.media.fileName ?? `arquivo-${message.id}`}
-                  aria-label="Baixar arquivo"
-                  title="Baixar arquivo"
+                  download={message.media.fileName ?? t('gallery.downloadName', { id: message.id })}
+                  aria-label={t('gallery.download')}
+                  title={t('gallery.download')}
                 >
                   <Download aria-hidden="true" />
                 </a>
               </Button>
             ) : (
-              <Button variant="ghost" size="icon" disabled aria-label="Baixar arquivo">
+              <Button variant="ghost" size="icon" disabled aria-label={t('gallery.download')}>
                 <Download aria-hidden="true" />
               </Button>
             )}
@@ -195,8 +196,8 @@ function SelectedGalleryContent({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Fechar galeria"
-                title="Fechar galeria"
+                aria-label={t('gallery.close')}
+                title={t('gallery.close')}
               >
                 <X aria-hidden="true" />
               </Button>
@@ -223,14 +224,14 @@ function SelectedGalleryContent({
           </div>
           {loadError && (
             <p role="alert" className="px-4 py-1 text-center text-xs text-destructive">
-              {loadError}
+              {errorText(loadError.error, t('gallery.olderFailed'))}
             </p>
           )}
           {media.isError && !loadError && (
             <div role="alert" className="px-4 py-1 text-center text-xs text-destructive">
-              Não foi possível carregar as mídias.
+              {t('details.mediaFailed')}
               <Button variant="ghost" size="sm" onClick={() => void media.refetch()}>
-                Tentar novamente
+                {t('common:retry')}
               </Button>
             </div>
           )}
@@ -247,17 +248,15 @@ function SelectedGalleryContent({
                       aria-busy={media.isFetchingNextPage}
                       aria-label={
                         media.isFetchingNextPage
-                          ? 'Carregando mídias anteriores'
-                          : 'Carregar mídias anteriores'
+                          ? t('gallery.loadingOlder')
+                          : t('gallery.loadOlder')
                       }
                       onClick={async () => {
                         setLoadError(null)
                         try {
                           await media.fetchNextPage({ throwOnError: true, cancelRefetch: false })
                         } catch (error) {
-                          setLoadError(
-                            errorText(error, 'Não foi possível carregar mídias anteriores.'),
-                          )
+                          setLoadError({ error })
                         }
                       }}
                     >
@@ -273,7 +272,7 @@ function SelectedGalleryContent({
                     sideOffset={8}
                     className="bg-foreground [&_svg]:bg-foreground [&_svg]:fill-foreground"
                   >
-                    Carregar mídias anteriores
+                    {t('gallery.loadOlder')}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -285,7 +284,7 @@ function SelectedGalleryContent({
             />
             {media.isPending && (
               <div role="status" aria-busy="true" className="flex min-w-0 gap-2 overflow-hidden">
-                <span className="sr-only">Carregando miniaturas…</span>
+                <span className="sr-only">{t('gallery.thumbnailsLoading')}</span>
                 {[0, 1, 2, 3].map((index) => (
                   <Skeleton
                     key={index}

@@ -1,5 +1,6 @@
 import { Download, Loader2, X } from 'lucide-react'
 import { lazy, Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useChatMedia } from '@/hooks/use-chat-media'
+import { useFormat } from '@/hooks/use-format'
 import type { ChatMediaMessage } from '@/lib/chat/media-library'
 import { contactInitials } from '@/lib/chat/types'
 import ContactAvatar from './contact-avatar'
@@ -30,12 +32,15 @@ export default function PdfViewer({
   onClose: () => void
   onRestoreFocus: () => void
 }) {
+  const { t } = useTranslation(['chat', 'common'])
+  const format = useFormat()
   const { blob, url, state, retry } = useChatMedia(message.media, true, initialBlob, 'immediate')
-  const name = message.media.fileName ?? 'Documento.pdf'
-  const sender = message.fromMe ? 'Você' : (message.sender.name ?? displayName)
-  const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(
-    new Date(message.sentAt ?? message.orderAt),
-  )
+  const name = message.media.fileName ?? t('pdf.fileName')
+  const sender = message.fromMe ? t('you') : (message.sender.name ?? displayName)
+  const date = format.dateTime(message.sentAt ?? message.orderAt, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
   return (
     <Dialog
       open
@@ -52,10 +57,8 @@ export default function PdfViewer({
         className="dark fixed inset-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 text-foreground shadow-none scheme-dark sm:max-w-none data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
         data-slot="pdf-viewer"
       >
-        <DialogTitle className="sr-only">Visualizador de PDF: {name}</DialogTitle>
-        <DialogDescription className="sr-only">
-          Leia o documento, navegue pelas páginas e ajuste o zoom. Pressione Escape para fechar.
-        </DialogDescription>
+        <DialogTitle className="sr-only">{t('pdf.title', { name })}</DialogTitle>
+        <DialogDescription className="sr-only">{t('pdf.description')}</DialogDescription>
         <header className="flex shrink-0 items-center gap-3 border-b px-3 py-3 md:px-6">
           <ContactAvatar
             initials={contactInitials(sender)}
@@ -64,23 +67,28 @@ export default function PdfViewer({
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold" title={`${sender} · ${name}`}>
-              {sender} · {name}
+              {`${sender} · ${name}`}
             </p>
             <p className="truncate text-xs text-muted-foreground">{date}</p>
           </div>
           {url ? (
             <Button variant="ghost" size="icon" asChild>
-              <a href={url} download={name} aria-label="Baixar PDF" title="Baixar PDF">
+              <a
+                href={url}
+                download={name}
+                aria-label={t('pdf.download')}
+                title={t('pdf.download')}
+              >
                 <Download aria-hidden="true" />
               </a>
             </Button>
           ) : (
-            <Button variant="ghost" size="icon" disabled aria-label="Baixar PDF">
+            <Button variant="ghost" size="icon" disabled aria-label={t('pdf.download')}>
               <Download aria-hidden="true" />
             </Button>
           )}
           <DialogClose asChild>
-            <Button variant="ghost" size="icon" aria-label="Fechar PDF" title="Fechar PDF">
+            <Button variant="ghost" size="icon" aria-label={t('pdf.close')} title={t('pdf.close')}>
               <X aria-hidden="true" />
             </Button>
           </DialogClose>
@@ -91,9 +99,9 @@ export default function PdfViewer({
               role="alert"
               className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center text-sm"
             >
-              <p>Não foi possível baixar o PDF.</p>
+              <p>{t('pdf.downloadFailed')}</p>
               <Button variant="outline" onClick={retry}>
-                Tentar novamente
+                {t('common:retry')}
               </Button>
             </div>
           ) : blob ? (
@@ -110,13 +118,14 @@ export default function PdfViewer({
 }
 
 function PdfLoading() {
+  const { t } = useTranslation('chat')
   return (
     <div
       role="status"
       className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
     >
       <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
-      Carregando PDF…
+      {t('pdf.loading')}
     </div>
   )
 }

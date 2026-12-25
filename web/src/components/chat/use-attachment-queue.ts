@@ -1,7 +1,6 @@
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
-import { errorText } from '@/lib/error-text'
 
 export interface PendingAttachment {
   id: string
@@ -10,6 +9,11 @@ export interface PendingAttachment {
   caption: string
   uncertain: boolean
 }
+
+/** The workspace translates it, so that the text follows a language change. */
+export type AttachmentQueueError =
+  | { key: 'limitUnavailable' | 'files' | 'unconfirmed' }
+  | { key: 'unconfirmedReason'; cause: unknown }
 
 export function useAttachmentQueue(
   onSend: (text: string, file?: File) => boolean | Promise<boolean>,
@@ -20,7 +24,7 @@ export function useAttachmentQueue(
   const [items, setItems] = useState<PendingAttachment[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<AttachmentQueueError | null>(null)
   const busy = useRef(false)
   const active = useRef(true)
   const unavailable = useRef(disabled)
@@ -37,15 +41,11 @@ export function useAttachmentQueue(
   function add(files: File[], caption = '') {
     if (busy.current) return
     if (maxFileSizeBytes === null) {
-      setError('Limite de arquivos indisponível. Recarregue a página para tentar novamente.')
+      setError({ key: 'limitUnavailable' })
       return false
     }
     const valid = files.filter((file) => file.size > 0 && file.size <= maxFileSizeBytes)
-    setError(
-      valid.length !== files.length
-        ? `Alguns arquivos estão vazios ou excedem ${maxFileSizeMb} MiB e não foram adicionados.`
-        : null,
-    )
+    setError(valid.length !== files.length ? { key: 'files' } : null)
     const added = valid.map((file, index) => ({
       id: crypto.randomUUID(),
       original: file,
@@ -90,11 +90,11 @@ export function useAttachmentQueue(
       for (const item of items) {
         if (!active.current || unavailable.current) break
         let confirmed = false
-        let failureMessage = ''
+        let failure: AttachmentQueueError = { key: 'unconfirmed' }
         try {
           confirmed = await onSend(item.caption, item.file)
         } catch (cause) {
-          failureMessage = errorText(cause, 'Não foi possível confirmar o envio.')
+          failure = { key: 'unconfirmedReason', cause }
         }
         if (!active.current) break
         if (!confirmed) {
@@ -103,9 +103,7 @@ export function useAttachmentQueue(
               current.id === item.id ? { ...current, uncertain: true } : current,
             ),
           )
-          setError(
-            `${failureMessage ? `${failureMessage} ` : ''}Envio não confirmado. Confira o histórico antes de remover este arquivo da fila; ele não será reenviado automaticamente.`,
-          )
+          setError(failure)
           setSelectedId(item.id)
           break
         }

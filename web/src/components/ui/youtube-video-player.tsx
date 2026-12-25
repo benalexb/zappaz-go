@@ -1,5 +1,6 @@
+import { useTranslation } from 'react-i18next'
 import { Maximize2, Minimize2, Play } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -26,7 +27,7 @@ interface YouTubePlayerProps {
 // conflicts and escapes the history's clipping/stacking contexts.
 export function YouTubePlayer({
   videoId,
-  title = 'Vídeo do YouTube',
+  title: customTitle,
   defaultExpanded = false,
   customThumbnail,
   className,
@@ -41,10 +42,12 @@ export function YouTubePlayer({
   backdropClassName,
   playerClassName,
 }: YouTubePlayerProps) {
+  const { t } = useTranslation('ui')
+  const title = customTitle ?? t('youtube.title')
   const [expanded, setExpanded] = useState(defaultExpanded)
   const [playing, setPlaying] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const expandButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -75,7 +78,7 @@ export function YouTubePlayer({
           <button
             type="button"
             onClick={() => setPlaying(true)}
-            aria-label="Reproduzir vídeo do YouTube"
+            aria-label={t('youtube.play')}
             className={cn(
               'absolute inset-0 grid size-full cursor-pointer place-items-center bg-transparent focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white',
               playButtonClassName,
@@ -94,6 +97,7 @@ export function YouTubePlayer({
         </div>
       )}
       <YouTubePlayerControls
+        buttonRef={inDialog ? undefined : expandButtonRef}
         expanded={inDialog}
         onToggleExpand={() => setExpanded((value) => !value)}
         controlsClassName={controlsClassName}
@@ -103,17 +107,15 @@ export function YouTubePlayer({
   )
 
   return (
-    <div ref={containerRef} className={cn('relative', className)}>
+    <div className={cn('relative', className)}>
       <div className={cn('overflow-hidden rounded-t-xl', containerClassName)}>{surface(false)}</div>
       <dialog
         ref={dialogRef}
-        aria-label={`${title} expandido`}
+        aria-label={t('youtube.expanded', { title })}
         onCancel={() => setExpanded(false)}
         onClose={() => {
           setExpanded(false)
-          containerRef.current
-            ?.querySelector<HTMLButtonElement>('[aria-label="Expandir vídeo"]')
-            ?.focus()
+          expandButtonRef.current?.focus()
         }}
         onClick={(event) => {
           if (event.target === event.currentTarget) setExpanded(false)
@@ -131,6 +133,7 @@ export function YouTubePlayer({
 }
 
 interface YouTubePlayerControlsProps {
+  buttonRef?: RefObject<HTMLButtonElement | null>
   videoId?: string
   expanded: boolean
   playing?: boolean
@@ -141,19 +144,22 @@ interface YouTubePlayerControlsProps {
 }
 
 export function YouTubePlayerControls({
+  buttonRef,
   expanded,
   onToggleExpand,
   controlsClassName,
   expandButtonClassName,
 }: YouTubePlayerControlsProps) {
+  const { t } = useTranslation('ui')
   return (
     <div className={cn('absolute right-2 top-2 z-10', controlsClassName)}>
       <Button
+        ref={buttonRef}
         type="button"
         variant="ghost"
         size="icon"
         onClick={onToggleExpand}
-        aria-label={expanded ? 'Minimizar vídeo' : 'Expandir vídeo'}
+        aria-label={expanded ? t('youtube.minimize') : t('youtube.expand')}
         className={cn(
           'size-8 rounded-full bg-black/45 text-white hover:bg-black/65 hover:text-white',
           expandButtonClassName,

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { mergeProps } from '@base-ui/react/merge-props'
 import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import { useRender } from '@base-ui/react/use-render'
@@ -73,7 +74,8 @@ export const VolumeControlMute = ({
   ...props
 }: VolumeControlMuteProps) => {
   const { disabled, level, muted, toggleMuted } = useVolumeControl('VolumeControlMute')
-  const label = muted ? 'Unmute' : 'Mute'
+  const { t } = useTranslation('ui')
+  const label = muted ? t('volume.unmute') : t('volume.mute')
 
   return useRender({
     defaultTagName: 'button',
@@ -113,6 +115,7 @@ export type VolumeControlSliderProps = Omit<
 export const VolumeControlSlider = ({ className, ...props }: VolumeControlSliderProps) => {
   const { commit, disabled, muted, orientation, position, setPosition, step, volume } =
     useVolumeControl('VolumeControlSlider')
+  const { t } = useTranslation('ui')
   const horizontal = orientation === 'horizontal'
   const shown = muted ? 0 : position
 
@@ -154,10 +157,10 @@ export const VolumeControlSlider = ({ className, ...props }: VolumeControlSlider
             data-slot="volume-control-range"
           />
           <SliderPrimitive.Thumb
-            aria-label="Volume"
+            aria-label={t('volume.label')}
             className="bg-background ring-foreground/15 hover:ring-ring/30 focus-visible:ring-ring/40 block size-(--volume-thumb-size) shrink-0 rounded-full shadow-sm ring-1 outline-hidden transition-[box-shadow] hover:ring-4 focus-visible:ring-4"
             data-slot="volume-control-thumb"
-            getAriaValueText={() => (muted ? 'Muted' : `${Math.round(volume * PERCENT)}%`)}
+            getAriaValueText={() => (muted ? t('volume.muted') : `${Math.round(volume * PERCENT)}%`)}
           />
         </SliderPrimitive.Track>
       </SliderPrimitive.Control>
@@ -222,6 +225,7 @@ export const VolumeControl = ({
   const size = sizeProp ?? config.size ?? 'default'
   const disabled = disabledProp ?? config.disabled ?? false
   const [uncontrolledVolume, setUncontrolledVolume] = useState(() => clamp(defaultValue, 0, 1))
+  const { t } = useTranslation('ui')
   const [uncontrolledMuted, setUncontrolledMuted] = useState(defaultMuted)
   const volume = valueProp ?? uncontrolledVolume
   const muted = mutedProp ?? uncontrolledMuted
@@ -295,7 +299,7 @@ export const VolumeControl = ({
         data-orientation={orientation}
         data-slot="volume-control"
         role="group"
-        aria-label="Volume"
+        aria-label={t('volume.label')}
         {...props}
       >
         {children ?? (

@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Loader2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { chatContactMutationAtom, removeChatContactAtom } from '@/atoms/chat-contacts'
 import { chatDeleteContactAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 
 export default function DeleteContactDialog() {
+  const { t } = useTranslation(['chat', 'common'])
   const [target, setTarget] = useAtom(chatDeleteContactAtom)
   const remove = useSetAtom(removeChatContactAtom)
   const { isPending } = useAtomValue(chatContactMutationAtom)
@@ -25,16 +27,14 @@ export default function DeleteContactDialog() {
     >
       <DialogContent showCloseButton={!isPending}>
         <DialogHeader>
-          <DialogTitle>Excluir contato?</DialogTitle>
+          <DialogTitle>{t('contacts.deleteTitle')}</DialogTitle>
           <DialogDescription>
-            {target?.displayName} será removido da agenda do Zappaz, incluindo o nome local, email e
-            anotações. A conversa, as mensagens e as mídias serão mantidas. Nada será alterado no
-            WhatsApp.
+            {t('contacts.deleteDescription', { name: target?.displayName })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" disabled={isPending} onClick={() => setTarget(null)}>
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -44,7 +44,7 @@ export default function DeleteContactDialog() {
             }}
           >
             {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {isPending ? 'Excluindo…' : 'Excluir contato'}
+            {isPending ? t('deleting') : t('contacts.delete')}
           </Button>
         </DialogFooter>
       </DialogContent>

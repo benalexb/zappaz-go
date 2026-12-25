@@ -1,5 +1,6 @@
 import { Loader2, Pencil, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -11,6 +12,8 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useFormat } from '@/hooks/use-format'
 import { insertEmoji } from '@/lib/chat/emoji'
 import { cn } from '@/lib/utils'
 import AttachmentPreview from './attachment-preview'
@@ -32,15 +35,19 @@ export default function AttachmentWorkspace({
   disabled?: boolean
   onSend: (text: string, file?: File, voice?: boolean) => boolean | Promise<boolean>
 }) {
+  const { t } = useTranslation('chat')
+  const errorText = useErrorText()
+  const format = useFormat()
   const queue = useAttachmentQueue(onSend, disabled)
   const [editing, setEditing] = useState(false)
   const [discard, setDiscard] = useState<'all' | 'edit' | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const captionRef = useRef<HTMLTextAreaElement>(null)
-  const [captionError, setCaptionError] = useState<{ itemId: string; message: string } | null>(null)
+  const [captionErrorItem, setCaptionErrorItem] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const composeRef = useRef<HTMLDivElement>(null)
   const previousOpen = useRef(false)
+  const max = queue.maxFileSizeMb === null ? '…' : format.number(queue.maxFileSizeMb)
   const open = queue.items.length > 0
   const selected = queue.selected
   const selectedFile = selected?.file
@@ -61,9 +68,7 @@ export default function AttachmentWorkspace({
   useEffect(() => {
     if (open && !previousOpen.current) headingRef.current?.focus()
     if (!open && previousOpen.current)
-      composeRef.current
-        ?.querySelector<HTMLButtonElement>('button[aria-label="Selecionar anexo"]')
-        ?.focus()
+      composeRef.current?.querySelector<HTMLButtonElement>('[data-slot="composer-attach"]')?.focus()
     previousOpen.current = open
   }, [open])
   return (
@@ -83,7 +88,7 @@ export default function AttachmentWorkspace({
       </div>
       {open && selected && (
         <section
-          aria-label="Preparar envio de arquivos"
+          aria-label={t('attachments.region')}
           className="flex min-h-0 flex-1 flex-col bg-background"
           aria-busy={queue.sending}
           onKeyDown={(event) => {
@@ -98,7 +103,7 @@ export default function AttachmentWorkspace({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Cancelar envio de arquivos"
+                aria-label={t('attachments.cancel')}
                 disabled={queue.sending}
                 onClick={() => setDiscard('all')}
               >
@@ -111,13 +116,13 @@ export default function AttachmentWorkspace({
                   className="truncate text-sm font-medium outline-none"
                   title={isPdf ? selected.file.name : undefined}
                 >
-                  {isPdf ? selected.file.name : 'Preparar envio'}
+                  {isPdf ? selected.file.name : t('attachments.title')}
                 </h3>
                 <p className="truncate text-xs text-muted-foreground">
                   {isPdf
                     ? pdfPages
-                      ? `${pdfPages} ${pdfPages === 1 ? 'página' : 'páginas'}`
-                      : 'PDF'
+                      ? t('attachments.pages', { count: pdfPages })
+                      : t('attachments.pdf')
                     : selected.file.name}
                 </p>
               </div>
@@ -125,7 +130,7 @@ export default function AttachmentWorkspace({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Restaurar imagem original"
+                  aria-label={t('attachments.restore')}
                   disabled={queue.sending || selected.uncertain}
                   onClick={() => queue.update(selected.id, { file: selected.original })}
                 >
@@ -140,13 +145,13 @@ export default function AttachmentWorkspace({
                   onClick={() => setEditing(true)}
                 >
                   <Pencil aria-hidden="true" />
-                  Editar
+                  {t('attachments.edit')}
                 </Button>
               )}
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Remover arquivo selecionado"
+                aria-label={t('attachments.remove')}
                 disabled={queue.sending}
                 onClick={() => queue.remove(selected.id)}
               >
@@ -156,14 +161,20 @@ export default function AttachmentWorkspace({
           )}
           {queue.error && (
             <p role="alert" className="shrink-0 px-4 py-2 text-xs text-destructive">
-              {queue.error}
+              {queue.error.key === 'limitUnavailable'
+                ? t('sizeLimitUnavailable')
+                : queue.error.key === 'unconfirmedReason'
+                  ? t('attachments.errors.unconfirmedReason', {
+                      reason: errorText(queue.error.cause, t('attachments.errors.confirm')),
+                    })
+                  : t(`attachments.errors.${queue.error.key}`, { max })}
             </p>
           )}
           {editing ? (
             <Suspense
               fallback={
                 <p role="status" className="p-6 text-sm text-muted-foreground">
-                  Carregando editor…
+                  {t('attachments.editorLoading')}
                 </p>
               }
             >
@@ -187,14 +198,14 @@ export default function AttachmentWorkspace({
                   <Textarea
                     key={selected.id}
                     ref={captionRef}
-                    aria-label="Legenda do arquivo"
-                    placeholder="Adicione uma legenda…"
+                    aria-label={t('attachments.caption')}
+                    placeholder={t('attachments.captionPlaceholder')}
                     rows={1}
                     maxLength={4096}
                     value={selected.caption}
                     disabled={queue.sending || selected.uncertain}
                     onChange={(event) => {
-                      setCaptionError(null)
+                      setCaptionErrorItem(null)
                       queue.update(selected.id, { caption: event.target.value })
                     }}
                     className="max-h-24 min-h-11 resize-none bg-muted/30 pr-12 shadow-none"
@@ -214,13 +225,10 @@ export default function AttachmentWorkspace({
                             input.selectionEnd,
                           )
                           if (!result) {
-                            setCaptionError({
-                              itemId: selected.id,
-                              message: 'O emoji excede o limite de 4.096 caracteres da legenda.',
-                            })
+                            setCaptionErrorItem(selected.id)
                             return
                           }
-                          setCaptionError(null)
+                          setCaptionErrorItem(null)
                           queue.update(selected.id, { caption: result.value })
                           requestAnimationFrame(() => {
                             input.setSelectionRange(result.cursor, result.cursor)
@@ -230,21 +238,24 @@ export default function AttachmentWorkspace({
                     </TooltipProvider>
                   </div>
                 </div>
-                {captionError?.itemId === selected.id && (
+                {captionErrorItem === selected.id && (
                   <p role="alert" className="text-xs text-destructive">
-                    {captionError.message}
+                    {t('attachments.captionEmoji')}
                   </p>
                 )}
                 <div className="flex items-center gap-3">
                   <fieldset
-                    aria-label="Arquivos para enviar"
+                    aria-label={t('attachments.files')}
                     className="flex min-w-0 flex-1 gap-2 overflow-x-auto py-1"
                   >
                     {queue.items.map((item, index) => (
                       <button
                         key={item.id}
                         type="button"
-                        aria-label={`Selecionar arquivo ${index + 1}: ${item.file.name}`}
+                        aria-label={t('attachments.select', {
+                          index: index + 1,
+                          name: item.file.name,
+                        })}
                         aria-pressed={item.id === selected.id}
                         disabled={queue.sending}
                         onClick={() => queue.setSelectedId(item.id)}
@@ -255,13 +266,15 @@ export default function AttachmentWorkspace({
                         )}
                       >
                         <AttachmentPreview file={item.file} thumbnail />
-                        {item.uncertain && <span className="sr-only">Envio não confirmado</span>}
+                        {item.uncertain && (
+                          <span className="sr-only">{t('attachments.unconfirmed')}</span>
+                        )}
                       </button>
                     ))}
                     <Button
                       variant="outline"
                       className="size-14 shrink-0"
-                      aria-label="Adicionar arquivos"
+                      aria-label={t('attachments.add')}
                       disabled={queue.sending}
                       onClick={() => inputRef.current?.click()}
                     >
@@ -271,7 +284,7 @@ export default function AttachmentWorkspace({
                   <Button
                     size="icon-lg"
                     className="size-12 shrink-0 rounded-full"
-                    aria-label={`Enviar ${queue.items.length} arquivo${queue.items.length > 1 ? 's' : ''}`}
+                    aria-label={t('attachments.send', { count: queue.items.length })}
                     disabled={
                       disabled ||
                       queue.sending ||
@@ -290,10 +303,10 @@ export default function AttachmentWorkspace({
                 </div>
                 <p role="status" className="text-xs text-muted-foreground">
                   {queue.sending
-                    ? `Enviando… ${queue.items.length} arquivo(s) restante(s)`
+                    ? t('attachments.sending', { count: queue.items.length })
                     : disabled
-                      ? 'Envio indisponível · arquivos preservados enquanto esta conversa estiver aberta'
-                      : `${queue.items.length} arquivo(s) · até ${queue.maxFileSizeMb ?? '…'} MiB por arquivo · legenda individual`}
+                      ? t('attachments.unavailable')
+                      : t('attachments.summary', { count: queue.items.length, max })}
                 </p>
               </div>
             </>
@@ -303,7 +316,7 @@ export default function AttachmentWorkspace({
             type="file"
             multiple
             className="hidden"
-            aria-label="Adicionar mais arquivos"
+            aria-label={t('attachments.addMore')}
             onChange={(event) => {
               queue.add(Array.from(event.target.files ?? []))
               event.target.value = ''
@@ -320,17 +333,19 @@ export default function AttachmentWorkspace({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {discard === 'edit' ? 'Descartar esta edição?' : 'Descartar arquivos?'}
+              {discard === 'edit'
+                ? t('attachments.discardEditTitle')
+                : t('attachments.discardTitle')}
             </DialogTitle>
             <DialogDescription>
               {discard === 'edit'
-                ? 'As alterações não aplicadas serão perdidas. O arquivo anterior será mantido.'
-                : 'Os arquivos e as legendas desta fila serão removidos. Mensagens já enviadas não serão apagadas.'}
+                ? t('attachments.discardEditDescription')
+                : t('attachments.discardDescription')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDiscard(null)}>
-              Continuar preparando
+              {t('attachments.keep')}
             </Button>
             <Button
               variant="destructive"
@@ -340,7 +355,7 @@ export default function AttachmentWorkspace({
                 setDiscard(null)
               }}
             >
-              Descartar
+              {t('attachments.discard')}
             </Button>
           </DialogFooter>
         </DialogContent>

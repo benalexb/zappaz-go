@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 
 export default function ConversationListSkeleton({
@@ -5,13 +6,11 @@ export default function ConversationListSkeleton({
 }: {
   loadingMore?: boolean
 }) {
+  const { t } = useTranslation('chat')
   return (
-    <div
-      role="status"
-      aria-label={loadingMore ? 'Carregando mais conversas' : 'Carregando conversas'}
-    >
+    <div role="status" aria-label={loadingMore ? t('list.loadingMore') : t('list.loading')}>
       <span className="sr-only">
-        {loadingMore ? 'Carregando mais conversas…' : 'Carregando conversas…'}
+        {loadingMore ? t('list.loadingMoreText') : t('list.loadingText')}
       </span>
       <ul aria-hidden="true" className="p-2">
         {(loadingMore

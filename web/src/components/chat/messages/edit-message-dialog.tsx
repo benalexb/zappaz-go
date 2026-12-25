@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Check, Loader2 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import { applyChatMessagesAtom } from '@/atoms/chat-cache'
 import { editChatMessageMutationAtom } from '@/atoms/chat-message-actions'
@@ -55,6 +56,7 @@ export default function EditMessageDialog({
 }
 
 function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: () => void }) {
+  const { t } = useTranslation('chat')
   const original = useRef(message).current
   const mutation = useAtomValue(editChatMessageMutationAtom)
   const applyMessages = useSetAtom(applyChatMessagesAtom)
@@ -93,14 +95,12 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
         }}
       >
         <DialogHeader className="px-6 py-5 text-left">
-          <DialogTitle>Editar mensagem</DialogTitle>
-          <DialogDescription className="sr-only">
-            Altere o texto da mensagem. A citação original será preservada.
-          </DialogDescription>
+          <DialogTitle>{t('edit.title')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('edit.description')}</DialogDescription>
         </DialogHeader>
         <section
           className="flex min-h-48 items-center bg-muted/30 px-6 py-8 sm:min-h-64"
-          aria-label="Prévia da mensagem original"
+          aria-label={t('edit.preview')}
         >
           <ul className="max-h-64 w-full overflow-y-auto">
             <MessageFrame id={`edit-preview-${original.id}`} fromMe>
@@ -116,7 +116,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
               <label htmlFor={`edit-text-${original.id}`} className="sr-only">
-                Texto da mensagem
+                {t('edit.text')}
               </label>
               <Textarea
                 {...form.register('text')}
@@ -144,7 +144,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
               disabled={
                 submitting || unavailable || !form.formState.isValid || text === original.text
               }
-              aria-label={submitting ? 'Salvando edição' : 'Salvar edição'}
+              aria-label={submitting ? t('edit.saving') : t('edit.save')}
             >
               {submitting ? (
                 <Loader2 className="size-5 animate-spin" aria-hidden="true" />
@@ -160,12 +160,12 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
           )}
           {unavailable && (
             <p role="alert" className="text-sm text-destructive">
-              Esta mensagem foi removida e não pode mais ser editada.
+              {t('edit.unavailable')}
             </p>
           )}
           {submitting && (
             <p role="status" className="sr-only">
-              Salvando edição…
+              {t('edit.savingStatus')}
             </p>
           )}
         </form>

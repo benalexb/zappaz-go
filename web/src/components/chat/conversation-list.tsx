@@ -48,8 +48,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { useFormat } from '@/hooks/use-format'
 import { messagePreview } from '@/lib/chat/message-text'
-import { type ChatConversation, formatMessageTime } from '@/lib/chat/types'
+import type { ChatConversation } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 import BulkLabelsDialog from './bulk-labels-dialog'
 import ChatSessionPicker from './chat-session-picker'
@@ -83,6 +84,8 @@ export default function ConversationList({
   loading = false,
   onLoadMore,
 }: ConversationListProps) {
+  const { t } = useTranslation('chat')
+  const format = useFormat()
   const { t: tMessage } = useTranslation('message')
   const [search, setSearch] = useAtom(chatConversationSearchAtom)
   const [deleteIds, setDeleteIds] = useAtom(chatDeleteConversationIdsAtom)
@@ -125,16 +128,16 @@ export default function ConversationList({
   }, [tab])
   const setContactForm = useSetAtom(chatContactFormAtom)
   const setContactPanel = useSetAtom(chatContactPanelAtom)
-  const query = useAtomValue(chatConversationQueryAtom).trim().toLocaleLowerCase('pt-BR')
+  const query = useAtomValue(chatConversationQueryAtom).trim()
   const filtered = conversations
     .filter(
       (conversation) =>
         (!onlyUnread || conversation.unreadCount > 0) &&
         (!labelFilter || conversation.labelIds.includes(labelFilter)) &&
-        (!query ||
-          `${conversation.displayName} ${conversation.contact?.phoneNumber ?? ''} ${conversation.jid}`
-            .toLocaleLowerCase('pt-BR')
-            .includes(query)),
+        format.matches(
+          `${conversation.displayName} ${conversation.contact?.phoneNumber ?? ''} ${conversation.jid}`,
+          query,
+        ),
     )
     .toSorted(
       (a, b) =>
@@ -147,7 +150,7 @@ export default function ConversationList({
 
   return (
     <aside
-      aria-label="Conversas e contatos"
+      aria-label={t('list.region')}
       className={cn(
         'flex min-h-0 w-full shrink-0 flex-col bg-background md:w-80 md:border-r lg:w-90',
         selectedId && 'hidden md:flex',
@@ -165,17 +168,17 @@ export default function ConversationList({
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="space-y-4 border-b p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold">Conversas</h2>
+                <h2 className="font-semibold">{t('list.title')}</h2>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {conversations.length} conversas
+                    {t('list.count', { count: conversations.length })}
                   </span>
                   <Button
                     ref={newConversationButton}
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Nova conversa"
+                    aria-label={t('list.new')}
                     onClick={() => {
                       setSelection(null)
                       setTab('contacts')
@@ -191,8 +194,8 @@ export default function ConversationList({
                   className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"
                 />
                 <Input
-                  aria-label="Buscar conversas"
-                  placeholder="Buscar nome, telefone ou JID"
+                  aria-label={t('list.search')}
+                  placeholder={t('list.searchPlaceholder')}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   className="h-10 bg-muted/40 pr-10 pl-9 text-sm"
@@ -201,7 +204,7 @@ export default function ConversationList({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Limpar busca"
+                    aria-label={t('list.clearSearch')}
                     onClick={() => setSearch('')}
                     className="absolute top-1 right-1"
                   >
@@ -210,60 +213,63 @@ export default function ConversationList({
                 )}
               </div>
               {selecting ? (
-                <fieldset className="flex h-8 items-center gap-2" aria-label="Seleção de conversas">
+                <fieldset
+                  className="flex h-8 items-center gap-2"
+                  aria-label={t('list.selection.region')}
+                >
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Fechar seleção de conversas"
+                    aria-label={t('list.selection.close')}
                     disabled={busy}
                     onClick={() => setSelection(null)}
                   >
                     <X aria-hidden="true" />
                   </Button>
                   <span role="status" className="min-w-0 flex-1 text-sm font-medium tabular-nums">
-                    {selectedIds.length} {selectedIds.length === 1 ? 'selecionada' : 'selecionadas'}
+                    {t('list.selection.count', { count: selectedIds.length })}
                   </span>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Ações das conversas selecionadas"
+                        aria-label={t('list.selection.actions')}
                         disabled={!selectedIds.length || busy}
                       >
                         <MoreVertical aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" aria-label="Ações das conversas selecionadas">
+                    <DropdownMenuContent align="end" aria-label={t('list.selection.actions')}>
                       <DropdownMenuItem onClick={() => setBulkLabelsOpen(true)}>
                         <Tags aria-hidden="true" />
-                        Alterar etiquetas
+                        {t('list.selection.labels')}
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         variant="destructive"
                         onClick={() => setDeleteIds([...selectedIds])}
                       >
-                        <Trash2 aria-hidden="true" /> Excluir selecionadas
+                        <Trash2 aria-hidden="true" /> {t('list.selection.delete')}
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => {
                           void markReadState({ conversationIds: selectedIds, read: false })
                         }}
                       >
-                        <Mail aria-hidden="true" /> Marcar como não lidas
+                        <Mail aria-hidden="true" /> {t('list.selection.markUnread')}
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => {
                           void markReadState({ conversationIds: selectedIds, read: true })
                         }}
                       >
-                        <MailOpen aria-hidden="true" /> Marcar como lidas
+                        <MailOpen aria-hidden="true" /> {t('list.selection.markRead')}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </fieldset>
               ) : (
-                <fieldset className="flex flex-wrap gap-2" aria-label="Filtrar conversas">
+                <fieldset className="flex flex-wrap gap-2" aria-label={t('list.filter')}>
                   <Button
                     size="sm"
                     variant={onlyUnread ? 'ghost' : 'default'}
@@ -273,7 +279,7 @@ export default function ConversationList({
                       setLabelFilter(null)
                     }}
                   >
-                    Todas
+                    {t('list.all')}
                   </Button>
                   <Button
                     size="sm"
@@ -281,7 +287,7 @@ export default function ConversationList({
                     aria-pressed={onlyUnread}
                     onClick={() => setOnlyUnread(true)}
                   >
-                    Não lidas <span className="tabular-nums">{unreadConversations}</span>
+                    {t('list.unread')} <span className="tabular-nums">{unreadConversations}</span>
                   </Button>
                   <LabelMenu />
                 </fieldset>
@@ -301,15 +307,15 @@ export default function ConversationList({
                     const contact = conversation.contact
                     const actions = [
                       {
-                        label: 'Etiquetas',
+                        label: t('list.actions.labels'),
                         Icon: Tags,
                         variant: 'default' as const,
                         onClick: () => setLabelTarget(conversation.id),
                       },
                       {
                         label: selectedIds.includes(conversation.id)
-                          ? 'Desmarcar conversa'
-                          : 'Selecionar conversa',
+                          ? t('list.actions.deselect')
+                          : t('list.actions.select'),
                         Icon: CheckSquare,
                         variant: 'default' as const,
                         onClick: () => toggleSelection(conversation.id),
@@ -317,8 +323,8 @@ export default function ConversationList({
                       {
                         label:
                           conversation.unreadCount > 0
-                            ? 'Marcar como lida'
-                            : 'Marcar como não lida',
+                            ? t('list.actions.markRead')
+                            : t('list.actions.markUnread'),
                         Icon: conversation.unreadCount > 0 ? MailOpen : Mail,
                         variant: 'default' as const,
                         onClick: () => {
@@ -331,7 +337,7 @@ export default function ConversationList({
                       ...(contact
                         ? [
                             {
-                              label: contact.isSaved ? 'Editar contato' : 'Salvar contato',
+                              label: contact.isSaved ? t('contacts.edit') : t('contacts.save'),
                               Icon: contact.isSaved ? Pencil : UserPlus,
                               variant: 'default' as const,
                               onClick: () => {
@@ -355,7 +361,7 @@ export default function ConversationList({
                           ]
                         : []),
                       {
-                        label: 'Excluir conversa',
+                        label: t('list.actions.delete'),
                         Icon: Trash2,
                         variant: 'destructive' as const,
                         onClick: () => setDeleteIds([conversation.id]),
@@ -381,7 +387,7 @@ export default function ConversationList({
                               }
                               aria-label={
                                 selecting
-                                  ? `Selecionar conversa com ${conversation.displayName}`
+                                  ? t('list.selectNamed', { name: conversation.displayName })
                                   : undefined
                               }
                               aria-current={
@@ -425,7 +431,7 @@ export default function ConversationList({
                                       dateTime={lastMessage.orderAt}
                                       className="shrink-0 text-xs text-muted-foreground tabular-nums"
                                     >
-                                      {formatMessageTime(lastMessage.orderAt)}
+                                      {format.time(lastMessage.orderAt, { timeStyle: 'short' })}
                                     </time>
                                   )}
                                 </div>
@@ -434,7 +440,7 @@ export default function ConversationList({
                                     {selectedId !== conversation.id && draft?.trim() ? (
                                       <>
                                         <span className="font-semibold text-foreground">
-                                          Rascunho:
+                                          {t('list.draft')}
                                         </span>{' '}
                                         <span>{draft.replace(/\s+/g, ' ').trim()}</span>
                                       </>
@@ -445,7 +451,9 @@ export default function ConversationList({
                                   {conversation.unreadCount > 0 && (
                                     <span
                                       role="status"
-                                      aria-label={`${conversation.unreadCount} mensagens não lidas`}
+                                      aria-label={t('list.unreadCount', {
+                                        count: conversation.unreadCount,
+                                      })}
                                       className="ml-auto flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
                                     >
                                       {conversation.unreadCount}
@@ -461,7 +469,9 @@ export default function ConversationList({
                                   type="button"
                                   variant="ghost"
                                   size="icon-sm"
-                                  aria-label={`Ações da conversa com ${conversation.displayName}`}
+                                  aria-label={t('list.actionsFor', {
+                                    name: conversation.displayName,
+                                  })}
                                   disabled={busy}
                                   className="absolute right-2 top-3 size-7 text-muted-foreground transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0"
                                 >
@@ -470,7 +480,9 @@ export default function ConversationList({
                               </DropdownMenuTrigger>
                               <DropdownMenuContent
                                 align="end"
-                                aria-label={`Ações da conversa com ${conversation.displayName}`}
+                                aria-label={t('list.actionsFor', {
+                                  name: conversation.displayName,
+                                })}
                               >
                                 {actions.map(({ label, Icon, variant, onClick }) => (
                                   <DropdownMenuItem
@@ -487,7 +499,7 @@ export default function ConversationList({
                             </DropdownMenu>
                           </ContextMenuTrigger>
                           <ContextMenuContent
-                            aria-label={`Ações da conversa com ${conversation.displayName}`}
+                            aria-label={t('list.actionsFor', { name: conversation.displayName })}
                           >
                             {actions.map(({ label, Icon, variant, onClick }) => (
                               <ContextMenuItem
@@ -513,12 +525,10 @@ export default function ConversationList({
                 >
                   <SearchX aria-hidden="true" className="size-7 text-muted-foreground" />
                   <p className="text-sm font-medium">
-                    {onlyUnread && !query ? 'Tudo em dia' : 'Nenhuma conversa encontrada'}
+                    {onlyUnread && !query ? t('list.upToDate') : t('list.empty')}
                   </p>
                   <p className="text-xs leading-5 text-muted-foreground">
-                    {onlyUnread && !query
-                      ? 'Você não tem conversas não lidas.'
-                      : 'Tente outro nome, telefone ou JID.'}
+                    {onlyUnread && !query ? t('list.upToDateHint') : t('list.emptyHint')}
                   </p>
                   <Button
                     variant="outline"
@@ -529,14 +539,14 @@ export default function ConversationList({
                       setLabelFilter(null)
                     }}
                   >
-                    Ver todas as conversas
+                    {t('list.showAll')}
                   </Button>
                 </div>
               )}
               {!initialLoading && loadingMore && <ConversationListSkeleton loadingMore />}
               {!initialLoading && hasMore && !loadingMore && (
                 <Button className="w-full" variant="ghost" onClick={onLoadMore}>
-                  Carregar mais conversas
+                  {t('list.loadMore')}
                 </Button>
               )}
             </div>
