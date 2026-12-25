@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strconv"
 	"time"
@@ -189,7 +190,7 @@ func (s *Service) Get(ctx context.Context, sessionID, webhookID string) (Webhook
 		WHERE id = $1 AND wa_session_id = $2
 	`, webhookID, sessionID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WebhookDTO{}, apperr.NotFound(msgWebhookMissing)
+		return WebhookDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgWebhookMissing)
 	}
 	if err != nil {
 		return WebhookDTO{}, fmt.Errorf("load webhook %s: %w", webhookID, err)
@@ -217,7 +218,7 @@ func (s *Service) Create(ctx context.Context, sessionID string, in CreateInput) 
 		var userID *string
 		scanErr := tx.QueryRow(ctx, `SELECT user_id, enabled FROM wa_sessions WHERE id = $1`, sessionID).Scan(&userID, &sessionEnabled)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
-			return apperr.NotFound(msgSessionMissing)
+			return apperr.New(http.StatusNotFound, apperr.CodeSessionNotFound, msgSessionMissing)
 		}
 		if scanErr != nil {
 			return fmt.Errorf("load session %s: %w", sessionID, scanErr)
@@ -244,7 +245,7 @@ func (s *Service) Create(ctx context.Context, sessionID string, in CreateInput) 
 			return fmt.Errorf("count webhooks: %w", countErr)
 		}
 		if userCount >= userWebhookQuota || sessionCount >= sessionWebhookQuota {
-			return apperr.RateLimited(msgWebhookQuota)
+			return apperr.New(http.StatusTooManyRequests, apperr.CodeWebhookLimitReached, msgWebhookQuota)
 		}
 		row, insertErr := scanWebhook(tx.QueryRow(ctx, `
 			INSERT INTO webhooks (id, wa_session_id, url, display_name, enabled, events, headers, created_at)
@@ -276,7 +277,7 @@ func (s *Service) Create(ctx context.Context, sessionID string, in CreateInput) 
 func (s *Service) Update(ctx context.Context, sessionID, webhookID string, in UpdateInput) (WebhookDTO, error) {
 	current, owner, err := s.loadSession(ctx, sessionID, webhookID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WebhookDTO{}, apperr.NotFound(msgWebhookMissing)
+		return WebhookDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgWebhookMissing)
 	}
 	if err != nil {
 		return WebhookDTO{}, fmt.Errorf("load webhook %s: %w", webhookID, err)
@@ -296,7 +297,7 @@ func (s *Service) Update(ctx context.Context, sessionID, webhookID string, in Up
 		RETURNING id, url, display_name, enabled, events, headers, created_at, wa_session_id
 	`, next.URL, current.DisplayName, next.Enabled, next.Events, next.Headers, webhookID, sessionID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WebhookDTO{}, apperr.NotFound(msgWebhookMissing)
+		return WebhookDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgWebhookMissing)
 	}
 	if err != nil {
 		return WebhookDTO{}, fmt.Errorf("update webhook %s: %w", webhookID, err)
@@ -324,7 +325,7 @@ func (s *Service) Delete(ctx context.Context, sessionID, webhookID string) error
 		JOIN wa_sessions s ON s.id = d.wa_session_id
 	`, webhookID, sessionID).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.NotFound(msgWebhookMissing)
+		return apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgWebhookMissing)
 	}
 	if err != nil {
 		return fmt.Errorf("delete webhook %s: %w", webhookID, err)
@@ -402,7 +403,7 @@ func (s *Service) Log(ctx context.Context, sessionID, webhookID, logID string) (
 		WHERE id = $1 AND webhook_id = $2 AND session_id = $3
 	`, logID, webhookID, sessionID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return LogDTO{}, apperr.NotFound(msgLogMissing)
+		return LogDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookLogNotFound, msgLogMissing)
 	}
 	if err != nil {
 		return LogDTO{}, fmt.Errorf("load webhook log %s: %w", logID, err)
@@ -461,7 +462,7 @@ func (s *Service) CreateGlobal(ctx context.Context, in CreateInput) (GlobalDTO, 
 			return fmt.Errorf("count global webhooks: %w", countErr)
 		}
 		if n >= globalWebhookQuota {
-			return apperr.RateLimited(msgGlobalQuota)
+			return apperr.New(http.StatusTooManyRequests, apperr.CodeWebhookLimitReached, msgGlobalQuota)
 		}
 		row, insertErr := scanGlobal(tx.QueryRow(ctx, `
 			INSERT INTO global_webhooks (id, url, enabled, events, headers, created_at)
@@ -493,7 +494,7 @@ func (s *Service) UpdateGlobal(ctx context.Context, webhookID string, in UpdateI
 		WHERE id = $1
 	`, webhookID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return GlobalDTO{}, apperr.NotFound(msgGlobalMissing)
+		return GlobalDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgGlobalMissing)
 	}
 	if err != nil {
 		return GlobalDTO{}, fmt.Errorf("load global webhook %s: %w", webhookID, err)
@@ -509,7 +510,7 @@ func (s *Service) UpdateGlobal(ctx context.Context, webhookID string, in UpdateI
 		RETURNING id, url, enabled, events, headers, created_at
 	`, next.URL, next.Enabled, next.Events, next.Headers, webhookID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return GlobalDTO{}, apperr.NotFound(msgGlobalMissing)
+		return GlobalDTO{}, apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgGlobalMissing)
 	}
 	if err != nil {
 		return GlobalDTO{}, fmt.Errorf("update global webhook %s: %w", webhookID, err)
@@ -529,7 +530,7 @@ func (s *Service) DeleteGlobal(ctx context.Context, webhookID string) error {
 		return fmt.Errorf("delete global webhook %s: %w", webhookID, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return apperr.NotFound(msgGlobalMissing)
+		return apperr.New(http.StatusNotFound, apperr.CodeWebhookNotFound, msgGlobalMissing)
 	}
 	s.afterGlobal(ctx)
 	return nil

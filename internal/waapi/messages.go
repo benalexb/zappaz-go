@@ -208,7 +208,7 @@ func EditMessage(ctx context.Context, sessionID, messageID string, body map[stri
 		return chat.MessageDTO{}, err
 	}
 	if raw == nil {
-		return chat.MessageDTO{}, apperr.NotFound("Message not found")
+		return chat.MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	return store.EditMessage(ctx, sessionID, raw.ConversationID, raw.ID, text, editor)
 }

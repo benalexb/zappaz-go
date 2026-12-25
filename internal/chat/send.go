@@ -251,7 +251,7 @@ func (s *Store) quotedWAID(ctx context.Context, sessionID, conversationID, recor
 		WHERE session_id = $1 AND conversation_id = $2 AND id = $3 AND deleted_at IS NULL`,
 		sessionID, conversationID, recordID).Scan(&waID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", apperr.NotFound("Quoted message not found")
+		return "", apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Quoted message not found")
 	}
 	if err != nil {
 		return "", fmt.Errorf("quoted message: %w", err)

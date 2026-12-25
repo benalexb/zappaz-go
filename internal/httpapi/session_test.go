@@ -44,7 +44,7 @@ func TestSessionRoutes(t *testing.T) {
 		t.Fatalf("disable %d %s", disabled.Code, disabled.Body)
 	}
 	blank := sessionCall(t, srv, http.MethodPost, "/api/v1/session", `{"config":{"signatureEnabled":true,"signatureName":"  "}}`, user, "")
-	if blank.Code != http.StatusBadRequest || !strings.Contains(blank.Body.String(), "Informe um nome para ativar a assinatura") {
+	if blank.Code != http.StatusBadRequest || !strings.Contains(blank.Body.String(), `"code":"SIGNATURE_NAME_REQUIRED","message":"Enter a name to turn on the signature"`) {
 		t.Fatalf("signature %d %s", blank.Code, blank.Body)
 	}
 	badJSON := sessionCall(t, srv, http.MethodPost, "/api/v1/session", `{`, user, "")

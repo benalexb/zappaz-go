@@ -375,7 +375,7 @@ func openFrame(id string) []byte {
 func deniedFrame() []byte {
 	frame, _ := encode(map[string]any{
 		"t":    "connect_error",
-		"data": map[string]string{"code": "UNAUTHORIZED", "message": "Access denied"},
+		"data": map[string]string{"code": string(apperr.CodeUnauthorized), "message": "Access denied"},
 	})
 	return frame
 }
@@ -384,7 +384,7 @@ func limitedFrame() []byte {
 	frame, _ := encode(map[string]any{
 		"t": "connect_error",
 		"data": map[string]any{
-			"code":         "RATE_LIMITED",
+			"code":         apperr.CodeRateLimited,
 			"message":      "Too many realtime requests",
 			"retryAfterMs": 10000,
 		},

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const lastAdminMessage = "Não é possível remover o último administrador."
+const lastAdminMessage = "The last administrator cannot be removed."
 
 func (a *Auth) listUsers(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.adminUser(w, r); !ok {
@@ -76,7 +76,7 @@ func (a *Auth) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in, ok := parseCreateUser(body)
 	if !ok {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	if a.emailExists(w, r, in.email, "") {
@@ -98,7 +98,7 @@ func (a *Auth) createUser(w http.ResponseWriter, r *http.Request) {
 		PasswordHash: hashed, Role: in.role, Now: now,
 	})
 	if emailTaken(err) {
-		writeMsg(w, http.StatusBadRequest, "User already exists. Use another email.", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeUserAlreadyExists, "User already exists. Use another email.")
 		return
 	}
 	if err != nil {
@@ -125,12 +125,12 @@ func (a *Auth) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, data, ok := parseAdminUpdate(body)
 	if !ok {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	user, err := a.q().GetUserByID(r.Context(), userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeMsg(w, http.StatusNotFound, "User not found", "USER_NOT_FOUND")
+		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
 	}
 	if err != nil {
@@ -158,7 +158,7 @@ func (a *Auth) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		Email: user.Email, Now: now, ID: user.ID,
 	})
 	if emailTaken(err) {
-		writeMsg(w, http.StatusBadRequest, "User already exists. Use another email.", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeUserAlreadyExists, "User already exists. Use another email.")
 		return
 	}
 	if err != nil {
@@ -178,13 +178,13 @@ func (a *Auth) setRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "userId", "role") {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	userID, idOK := strField(body, "userId")
 	role, roleOK := strField(body, "role")
 	if !idOK || userID == "" || !roleOK || (role != "USER" && role != "ADMIN") {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	var updated dbq.User
@@ -215,11 +215,11 @@ func (a *Auth) setRole(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeMsg(w, http.StatusNotFound, "User not found", "")
+		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
 	}
 	if errors.Is(err, errLastAdmin) || lastAdminDB(err) {
-		writeMsg(w, http.StatusConflict, lastAdminMessage, "")
+		writeMsg(w, http.StatusConflict, apperr.CodeLastAdmin, lastAdminMessage)
 		return
 	}
 	if err != nil {
@@ -240,17 +240,17 @@ func (a *Auth) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "userId", "newPassword") {
-		writeMsg(w, http.StatusBadRequest, "Invalid password input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid password input")
 		return
 	}
 	userID, idOK := strField(body, "userId")
 	password, pwOK := strField(body, "newPassword")
 	if !idOK || userID == "" || !pwOK || !passwordLenOK(password) {
-		writeMsg(w, http.StatusBadRequest, "Invalid password input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid password input")
 		return
 	}
 	if _, err := a.q().GetUserByID(r.Context(), userID); errors.Is(err, pgx.ErrNoRows) {
-		writeMsg(w, http.StatusNotFound, "User not found", "USER_NOT_FOUND")
+		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
 	} else if err != nil {
 		a.writeErr(w, r, err)
@@ -274,7 +274,7 @@ func (a *Auth) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		return q.DeleteUserAPIKeys(r.Context(), userID)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeMsg(w, http.StatusNotFound, "User not found", "USER_NOT_FOUND")
+		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
 	}
 	if err != nil {
@@ -296,12 +296,12 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strict(body, "userId") {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	userID, idOK := strField(body, "userId")
 	if !idOK || userID == "" {
-		writeMsg(w, http.StatusBadRequest, "Invalid user input", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid user input")
 		return
 	}
 	err := db.InTx(r.Context(), a.pool, func(q *dbq.Queries, tx pgx.Tx) error {
@@ -339,7 +339,7 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 			if a.remover != nil {
 				if err := a.remover.Remove(r.Context(), id); err != nil {
 					var app *apperr.Error
-					if errors.As(err, &app) && app.Message == "Session not found" {
+					if errors.As(err, &app) && app.Code == apperr.CodeSessionNotFound {
 						continue
 					}
 					return err
@@ -353,15 +353,15 @@ func (a *Auth) removeUser(w http.ResponseWriter, r *http.Request) {
 		return q.DeleteUser(r.Context(), user.ID)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeMsg(w, http.StatusNotFound, "User not found", "")
+		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
 		return
 	}
 	if errors.Is(err, errLastAdmin) || lastAdminDB(err) {
-		writeMsg(w, http.StatusConflict, lastAdminMessage, "")
+		writeMsg(w, http.StatusConflict, apperr.CodeLastAdmin, lastAdminMessage)
 		return
 	}
 	if errors.Is(err, errSelfDelete) {
-		writeMsg(w, http.StatusBadRequest, "Não é possível excluir sua própria conta.", "")
+		writeMsg(w, http.StatusBadRequest, apperr.CodeSelfDelete, "You cannot delete your own account.")
 		return
 	}
 	if err != nil {
@@ -380,11 +380,11 @@ func (a *Auth) adminUser(w http.ResponseWriter, r *http.Request) (dbq.User, bool
 		return dbq.User{}, false
 	}
 	if !ok {
-		writeEmpty(w, http.StatusUnauthorized)
+		writeMsg(w, http.StatusUnauthorized, apperr.CodeUnauthorized, "Unauthorized")
 		return dbq.User{}, false
 	}
 	if user.Banned || user.Role != "ADMIN" {
-		writeEmpty(w, http.StatusForbidden)
+		writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Forbidden")
 		return dbq.User{}, false
 	}
 	return user, true
@@ -402,7 +402,7 @@ func (a *Auth) emailExists(w http.ResponseWriter, r *http.Request, email, except
 	if other.ID == exceptID {
 		return false
 	}
-	writeMsg(w, http.StatusBadRequest, "User already exists. Use another email.", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+	writeMsg(w, http.StatusBadRequest, apperr.CodeUserAlreadyExists, "User already exists. Use another email.")
 	return true
 }
 
@@ -500,8 +500,8 @@ func queryInt(s string) (int32, bool) {
 }
 
 var (
-	errLastAdmin  = errors.New(lastAdminMessage)                            //nolint:staticcheck // ST1005: the period is part of the captured HTTP sentence.
-	errSelfDelete = errors.New("Não é possível excluir sua própria conta.") //nolint:staticcheck // ST1005: captured HTTP sentence.
+	errLastAdmin  = errors.New("last administrator")
+	errSelfDelete = errors.New("own account")
 )
 
 func emailTaken(err error) bool {

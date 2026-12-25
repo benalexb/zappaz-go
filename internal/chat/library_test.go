@@ -166,16 +166,16 @@ func TestListLibrary(t *testing.T) {
 	if err != nil || empty.Count != 0 || len(empty.Data) != 0 || empty.Data == nil || empty.HasMore || empty.NextCursor != nil {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
-	if _, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{ConversationID: libID(999)}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{ConversationID: libID(999)}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{ConversationID: convG, Kind: "all"}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{ConversationID: convG, Kind: "all"}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{ConversationID: "nope"}); !isInvalidID(err) {
 		t.Fatal(err)
 	}
-	if _, err := store.ListLibrary(t.Context(), other.ID, secret, LibraryQuery{ConversationID: convA}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListLibrary(t.Context(), other.ID, secret, LibraryQuery{ConversationID: convA}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	foreign, err := store.ListLibrary(t.Context(), other.ID, secret, LibraryQuery{Limit: 10, Kind: "all"})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -230,7 +231,7 @@ func (e *Engine) WaitForQR(ctx context.Context, id string, max time.Duration) *s
 func (e *Engine) Logout(ctx context.Context, id string) error {
 	rt := e.runtime(id)
 	if rt == nil {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	return rt.beginLogout(ctx, false)
 }

@@ -2,11 +2,7 @@ package archtest
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,40 +31,13 @@ func TestArchitecture(t *testing.T) {
 			t.Fatalf("allow entry missing a field: %+v", item)
 		}
 	}
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("caller")
-	}
-	root := filepath.Dir(filepath.Dir(filepath.Dir(file)))
-	for _, dir := range []string{"internal", "cmd"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			checkFile(t, root, path)
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	walkSource(t, func(rel string, file *ast.File, _ *token.FileSet) {
+		checkFile(t, rel, file)
+	})
 }
 
-func checkFile(t *testing.T, root, path string) {
+func checkFile(t *testing.T, rel string, file *ast.File) {
 	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel = filepath.ToSlash(rel)
 	names := importNames(file)
 	for _, imp := range file.Imports {
 		pathValue, err := strconv.Unquote(imp.Path.Value)

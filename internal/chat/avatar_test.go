@@ -25,7 +25,7 @@ func TestRefreshAvatar(t *testing.T) {
 		VALUES ($1, $2, $3, $4, now(), now())`, conversationID, sessionID, contactID, phone+"@s.whatsapp.net"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, &avatarFake{}); !isNotFound(err, "Contato com conversa não encontrado") {
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, &avatarFake{}); !isNotFound(err, apperr.CodeContactNotFound, "Contact with a conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `
@@ -78,7 +78,7 @@ func TestRefreshAvatar(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_contacts SET avatar_checked_at = $2 WHERE id = $1`, contactID, checked); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake); !isStatus(err, 503, "Não foi possível atualizar a foto de perfil") {
+	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake); !isStatus(err, 503, "Could not update the profile picture") {
 		t.Fatal(err)
 	}
 }

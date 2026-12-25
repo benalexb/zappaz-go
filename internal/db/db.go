@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -86,7 +87,7 @@ func MapError(err error) error {
 	case pgErr.Code == "23505":
 		mapped = apperr.Conflict("A resource with the same unique fields already exists")
 	case pgErr.Code == "23514" && pgErr.ConstraintName == "users_last_admin":
-		mapped = apperr.Conflict("Não é possível remover o último administrador.")
+		mapped = apperr.New(http.StatusConflict, apperr.CodeLastAdmin, "The last administrator cannot be removed.")
 	default:
 		return err
 	}

@@ -130,7 +130,7 @@ func TestListMediaPages(t *testing.T) {
 	if err != nil || empty.Count != 0 || len(empty.Data) != 0 || empty.HasMore || empty.NextCursor != nil {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
-	if _, err := store.ListMedia(t.Context(), sessionID, "00000000-0000-4000-8000-000000000993", secret, MediaQuery{}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListMedia(t.Context(), sessionID, "00000000-0000-4000-8000-000000000993", secret, MediaQuery{}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	value := "2025-01-01T00:00:00.000Z"
@@ -152,7 +152,7 @@ func TestListMediaPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := fixtures.Session(t, pool, fixtures.SessionOpts{})
-	if _, err := store.ListMedia(t.Context(), other.ID, conversationID, secret, MediaQuery{}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListMedia(t.Context(), other.ID, conversationID, secret, MediaQuery{}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 }

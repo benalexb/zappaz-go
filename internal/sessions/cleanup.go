@@ -158,7 +158,7 @@ func sessionPrefix(sessionID string) (string, error) {
 }
 
 func storageUnavailable(err error) error {
-	app := apperr.New(http.StatusServiceUnavailable, apperr.CodeStorageUnavailable, "Não foi possível remover todas as mídias da sessão. Tente novamente.")
+	app := apperr.New(http.StatusServiceUnavailable, apperr.CodeStorageUnavailable, "Could not remove all the media of the session. Try again.")
 	app.Cause = err
 	return app
 }

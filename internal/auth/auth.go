@@ -114,15 +114,15 @@ func (a *Auth) q() *dbq.Queries { return dbq.New(a.pool) }
 func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/auth")
 	if _, ok := authRoutes[r.Method+" "+path]; !ok {
-		writeMsg(w, http.StatusNotFound, "Not found", "")
+		writeMsg(w, http.StatusNotFound, apperr.CodeRouteNotFound, "Not found")
 		return
 	}
 	if hasHeader(r, "X-Api-Key") {
-		writeMsg(w, http.StatusForbidden, "Login session required", "")
+		writeMsg(w, http.StatusForbidden, apperr.CodeForbidden, "Login session required")
 		return
 	}
 	if r.Method == http.MethodPost && untrustedAuthOrigin(r, a.cfg) {
-		writeMsg(w, http.StatusForbidden, "Untrusted request origin", "")
+		writeMsg(w, http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin")
 		return
 	}
 	if a.cfg.IsProduction && a.authLimited(w, r, path) {
@@ -160,7 +160,7 @@ func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /admin/remove-user":
 		a.removeUser(w, r)
 	default:
-		writeMsg(w, http.StatusNotFound, "Not found", "")
+		writeMsg(w, http.StatusNotFound, apperr.CodeRouteNotFound, "Not found")
 	}
 }
 
@@ -203,7 +203,7 @@ func (a *Auth) authLimited(w http.ResponseWriter, r *http.Request, path string) 
 	}
 	secs := limits.ResetSeconds(clock.Now(), hit.Reset)
 	w.Header().Set("X-Retry-After", itoa(secs))
-	writeMsg(w, http.StatusTooManyRequests, "Too many requests. Please try again later.", "")
+	writeMsg(w, http.StatusTooManyRequests, apperr.CodeRateLimited, "Too many requests. Please try again later.")
 	return true
 }
 

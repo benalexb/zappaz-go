@@ -89,7 +89,7 @@ func allowUser(cfg *config.Config, gate Gate, sessionID string, w http.ResponseW
 		return
 	}
 	if !cookieOriginOK(cfg, r) {
-		writeAppError(w, r, apperr.Forbidden("Untrusted request origin"))
+		writeAppError(w, r, apperr.New(http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin"))
 		return
 	}
 	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{user: user})))
@@ -123,7 +123,7 @@ func allowSession(cfg *config.Config, gate Gate, sessionID string, w http.Respon
 		return
 	}
 	if !cookieOriginOK(cfg, r) {
-		writeAppError(w, r, apperr.Forbidden("Untrusted request origin"))
+		writeAppError(w, r, apperr.New(http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin"))
 		return
 	}
 	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))

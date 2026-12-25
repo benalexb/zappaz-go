@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"errors"
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"log/slog"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
@@ -42,7 +43,7 @@ func (c *conn) limited(frame inbound) {
 	case "chat.presence.subscribe", "chat.sync.acknowledge":
 		c.ack(*frame.Ack, map[string]bool{"ok": false})
 	default:
-		c.ack(*frame.Ack, ackErr("RATE_LIMITED", "Too many subscription requests"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeRateLimited, "Too many subscription requests"))
 	}
 }
 
@@ -70,7 +71,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 	}
 	obj, sessionID, ok := oneID(frame.Data, "sessionId")
 	if !ok || len(obj) != 1 {
-		c.ack(*frame.Ack, ackErr("VALIDATION_ERROR", "Invalid session subscription"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeValidationError, "Invalid session subscription"))
 		return
 	}
 	if !subscribe {
@@ -90,7 +91,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 	_, already := c.sessions[sessionID]
 	if !already && len(c.sessions) >= maxSubscriptions {
 		c.mu.Unlock()
-		c.ack(*frame.Ack, ackErr("RATE_LIMITED", "Subscription limit reached"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeRateLimited, "Subscription limit reached"))
 		return
 	}
 	c.pendingSeq++
@@ -111,10 +112,10 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 		}
 		if !isNoRows(err) {
 			slog.Error("Socket subscription failed", "err", err)
-			c.ack(*frame.Ack, ackErr("INTERNAL_SERVER_ERROR", "Subscription failed"))
+			c.ack(*frame.Ack, ackErr(apperr.CodeInternalServerError, "Subscription failed"))
 			return
 		}
-		c.ack(*frame.Ack, ackErr("FORBIDDEN", "Access denied"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
 	allowed, err := c.hub.auth.AuthorizeSession(c.request(), waSession(row))
@@ -123,11 +124,11 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 			return
 		}
 		slog.Error("Socket subscription failed", "err", err)
-		c.ack(*frame.Ack, ackErr("INTERNAL_SERVER_ERROR", "Subscription failed"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeInternalServerError, "Subscription failed"))
 		return
 	}
 	if !allowed {
-		c.ack(*frame.Ack, ackErr("FORBIDDEN", "Access denied"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
 	c.mu.Lock()
@@ -137,7 +138,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 	}
 	if _, exists := c.sessions[sessionID]; !exists && len(c.sessions) >= maxSubscriptions {
 		c.mu.Unlock()
-		c.ack(*frame.Ack, ackErr("RATE_LIMITED", "Subscription limit reached"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeRateLimited, "Subscription limit reached"))
 		return
 	}
 	c.sessions[sessionID] = struct{}{}
@@ -208,7 +209,7 @@ func (c *conn) logsSub(frame inbound) {
 	}
 	sessionID, webhookID, ok := sessionAnd(frame.Data, "webhookId", false)
 	if !ok {
-		c.ack(*frame.Ack, ackErr("VALIDATION_ERROR", "Invalid log subscription"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeValidationError, "Invalid log subscription"))
 		return
 	}
 	c.clearLog()
@@ -217,7 +218,7 @@ func (c *conn) logsSub(frame inbound) {
 		if c.ctx.Err() != nil {
 			return
 		}
-		c.ack(*frame.Ack, ackErr("FORBIDDEN", "Access denied"))
+		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
 	c.mu.Lock()
@@ -376,8 +377,8 @@ func exactFields(raw json.RawMessage, keys ...string) (map[string]json.RawMessag
 	return obj, true
 }
 
-func ackErr(code, message string) map[string]any {
-	return map[string]any{"ok": false, "error": map[string]string{"code": code, "message": message}}
+func ackErr(code apperr.Code, message string) map[string]any {
+	return map[string]any{"ok": false, "error": map[string]string{"code": string(code), "message": message}}
 }
 
 func ackSub(sessionID string, subscribed bool) map[string]any {

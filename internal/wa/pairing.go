@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -217,12 +218,12 @@ func (e *Engine) Connect(ctx context.Context, id string) error {
 		case "connecting":
 			return nil
 		case "open":
-			return apperr.BadRequest("Session is already connected")
+			return apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
 		}
 	}
 	row, err := e.store.Get(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return err
@@ -232,7 +233,7 @@ func (e *Engine) Connect(ctx context.Context, id string) error {
 	case "connecting":
 		return nil
 	case "open":
-		return apperr.BadRequest("Session is already connected")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
 	}
 	return rt.beginConnect(ctx)
 }

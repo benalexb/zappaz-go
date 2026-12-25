@@ -59,7 +59,7 @@ func TestContactRoutes(t *testing.T) {
 		t.Fatalf("json %d %s", badJSON.Code, badJSON.Body)
 	}
 	badPhone := contactCall(t, router, http.MethodPost, base, `{"name":"Ana","phoneNumber":"0123"}`, cookie)
-	if badPhone.Code != http.StatusBadRequest || !strings.Contains(badPhone.Body.String(), "Informe o telefone com código do país e DDD") {
+	if badPhone.Code != http.StatusBadRequest || !strings.Contains(badPhone.Body.String(), "Enter the phone number with country code and area code") {
 		t.Fatalf("phone %d %s", badPhone.Code, badPhone.Body)
 	}
 
@@ -72,7 +72,7 @@ func TestContactRoutes(t *testing.T) {
 		t.Fatalf("%+v", body.Data)
 	}
 	again := contactCall(t, router, http.MethodPost, base, `{"name":"Ana","phoneNumber":"5511988887777"}`, cookie)
-	if again.Code != http.StatusConflict || !strings.Contains(again.Body.String(), "Este telefone já está salvo nos contatos desta sessão") {
+	if again.Code != http.StatusConflict || !strings.Contains(again.Body.String(), `"code":"CONTACT_PHONE_TAKEN"`) {
 		t.Fatalf("conflict %d %s", again.Code, again.Body)
 	}
 
@@ -100,7 +100,7 @@ func TestContactRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	miss := contactCall(t, router, http.MethodPatch, base+"/"+unsaved, `{"name":"Nope"}`, cookie)
-	if miss.Code != http.StatusNotFound || !strings.Contains(miss.Body.String(), "Contato não encontrado") {
+	if miss.Code != http.StatusNotFound || !strings.Contains(miss.Body.String(), `"code":"CONTACT_NOT_FOUND"`) {
 		t.Fatalf("unsaved patch %d %s", miss.Code, miss.Body)
 	}
 	put := contactCall(t, router, http.MethodPut, base+"/"+unsaved, `{"name":"Local"}`, cookie)
@@ -120,7 +120,7 @@ func TestContactRoutes(t *testing.T) {
 		t.Fatalf("%+v", removedBody.Data)
 	}
 	gone := contactCall(t, router, http.MethodDelete, base+"/"+body.Data.ID, "", cookie)
-	if gone.Code != http.StatusNotFound || !strings.Contains(gone.Body.String(), "Contato não encontrado") {
+	if gone.Code != http.StatusNotFound || !strings.Contains(gone.Body.String(), `"code":"CONTACT_NOT_FOUND"`) {
 		t.Fatalf("gone %d %s", gone.Code, gone.Body)
 	}
 	listed := contactCall(t, router, http.MethodGet, base+"?q=", "", cookie)

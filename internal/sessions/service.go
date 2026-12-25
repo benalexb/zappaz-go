@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -94,7 +95,7 @@ func (s *Service) List(ctx context.Context, caller Caller, query listQuery) (any
 func (s *Service) Get(ctx context.Context, id string) (detailDTO, error) {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return detailDTO{}, apperr.NotFound("Session not found")
+		return detailDTO{}, apperr.New(http.StatusNotFound, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return detailDTO{}, err
@@ -128,7 +129,7 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 			return err
 		}
 		if count >= 20 {
-			return apperr.RateLimited("Maximum 20 sessions per user")
+			return apperr.New(http.StatusTooManyRequests, apperr.CodeSessionLimitReached, "Maximum 20 sessions per user")
 		}
 		name := in.DisplayName
 		if !in.HasDisplayName {
@@ -181,14 +182,14 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 	}
 	current, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return detailDTO{}, apperr.BadRequest("Session not found")
+		return detailDTO{}, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return detailDTO{}, err
 	}
 	merged := mergeConfig(current, in)
 	if blankSignature(merged.SignatureEnabled, merged.SignatureName) {
-		return detailDTO{}, apperr.BadRequest("Informe um nome para ativar a assinatura")
+		return detailDTO{}, apperr.New(http.StatusBadRequest, apperr.CodeSignatureNameRequired, "Enter a name to turn on the signature")
 	}
 	now := clock.Now()
 	err = db.InTx(ctx, s.pool, func(q *dbq.Queries, _ pgx.Tx) error {
@@ -265,7 +266,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 // Connect starts the socket and waits up to 30s for a QR.
 func (s *Service) Connect(ctx context.Context, id string) (any, error) {
 	if s.engine == nil {
-		return nil, apperr.BadRequest("Session not found")
+		return nil, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err := s.engine.Connect(ctx, id); err != nil {
 		return nil, err
@@ -276,7 +277,7 @@ func (s *Service) Connect(ctx context.Context, id string) (any, error) {
 // Logout unlinks the device.
 func (s *Service) Logout(ctx context.Context, id string) error {
 	if s.engine == nil {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	return s.engine.Logout(ctx, id)
 }
@@ -285,7 +286,7 @@ func (s *Service) Logout(ctx context.Context, id string) error {
 func (s *Service) Archive(ctx context.Context, id string) error {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return err
@@ -312,7 +313,7 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 func (s *Service) Unarchive(ctx context.Context, id string) error {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return err
@@ -334,7 +335,7 @@ func (s *Service) Unarchive(ctx context.Context, id string) error {
 func (s *Service) Remove(ctx context.Context, id string) error {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.BadRequest("Session not found")
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
 	if err != nil {
 		return err

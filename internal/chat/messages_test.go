@@ -74,7 +74,7 @@ func TestListMessagesPages(t *testing.T) {
 	if _, err := store.ListMessages(t.Context(), sessionID, conversationID, secret, MessageQuery{Limit: 2, Before: foreign}); !isInvalidCursor(err) {
 		t.Fatal(err)
 	}
-	if _, err := store.ListMessages(t.Context(), sessionID, groupID, secret, MessageQuery{Limit: 2}); !isNotFound(err, "Conversation not found") {
+	if _, err := store.ListMessages(t.Context(), sessionID, groupID, secret, MessageQuery{Limit: 2}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.ListMessages(t.Context(), sessionID, "nope", secret, MessageQuery{Limit: 2}); !isInvalidID(err) {
@@ -160,9 +160,9 @@ func idsOfMessages(rows []MessageDTO) []string {
 	return out
 }
 
-func isNotFound(err error, message string) bool {
+func isNotFound(err error, code apperr.Code, message string) bool {
 	var app *apperr.Error
-	return errors.As(err, &app) && app.Status == 404 && app.Message == message
+	return errors.As(err, &app) && app.Status == 404 && app.Code == code && app.Message == message
 }
 
 func isInvalidID(err error) bool {

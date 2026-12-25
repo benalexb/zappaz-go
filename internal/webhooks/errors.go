@@ -3,8 +3,8 @@ package webhooks
 import "errors"
 
 var (
-	// The next two strings are the TypeScript messages, including the capital letter.
-	errSecret      = errors.New("Use caracteres ASCII visíveis, sem espaços")                                    //nolint:staticcheck // ST1005
+	// API clients read the next two sentences in the validation issues, so they start with a capital.
+	errSecret      = errors.New("Use visible ASCII characters, without spaces")                                  //nolint:staticcheck // ST1005
 	errHeaderLimit = errors.New("At most 20 headers; transport and webhook secret headers cannot be overridden") //nolint:staticcheck // ST1005
 	errHeaderName  = errors.New("invalid webhook header name")
 	errHeaderValue = errors.New("invalid webhook header value")

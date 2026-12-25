@@ -23,7 +23,7 @@ func TestParseLabelQuickAndCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := ParseLabelIDs(map[string]any{"labelIds": []any{"00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000001"}})
-	if err == nil || !issue(err, "labelIds", "Etiquetas repetidas") || ids != nil {
+	if err == nil || !issue(err, "labelIds", "Duplicate labels") || ids != nil {
 		t.Fatal(ids, err)
 	}
 	_, err = ParseLabelIDs(map[string]any{"labelIds": []any{"nope"}})
@@ -41,7 +41,7 @@ func TestParseLabelQuickAndCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = ParseQuickMessage(map[string]any{"name": "a", "command": "oi", "message": " "})
-	if !issue(err, "message", "Informe a mensagem.") {
+	if !issue(err, "message", "Enter the message.") {
 		t.Fatal(err)
 	}
 
@@ -50,7 +50,7 @@ func TestParseLabelQuickAndCreate(t *testing.T) {
 		t.Fatal(created, err)
 	}
 	_, err = ParseCreateConversation(map[string]any{"phoneNumber": "123"})
-	if !issue(err, "phoneNumber", "Informe o telefone com código do país e DDD") {
+	if !issue(err, "phoneNumber", "Enter the phone number with country code and area code") {
 		t.Fatal(err)
 	}
 	_, err = ParseCreateConversation(map[string]any{"contactId": "00000000-0000-4000-8000-000000000001", "phoneNumber": "5511999990000"})
@@ -96,7 +96,7 @@ func TestLabelsQuickMessagesAndCreate(t *testing.T) {
 		t.Fatal(quick, err)
 	}
 	_, err = store.SaveQuickMessage(t.Context(), sessionID, QuickInput{Name: "Outro", Command: "oi", Message: "x"}, "")
-	if !errors.As(err, &app) || app.Message != "Já existe uma mensagem rápida com este comando nesta sessão." { //nolint:misspell // pt-BR product copy
+	if !isConflict(err, apperr.CodeQuickCommandTaken, "A quick message with this command already exists in this session") {
 		t.Fatal(err)
 	}
 
@@ -110,13 +110,13 @@ func TestLabelsQuickMessagesAndCreate(t *testing.T) {
 	if err != nil || len(dto.LabelIDs) != 2 {
 		t.Fatalf("%+v %v", dto, err)
 	}
-	if _, err := store.SetConversationLabels(t.Context(), sessionID, conversationID, []string{"01900000-0000-7000-8000-000000000099"}); !isNotFound(err, "Etiqueta não encontrada nesta sessão") {
+	if _, err := store.SetConversationLabels(t.Context(), sessionID, conversationID, []string{"01900000-0000-7000-8000-000000000099"}); !isNotFound(err, apperr.CodeLabelNotFound, "Label not found in this session") {
 		t.Fatal(err)
 	}
 	if err := store.DeleteLabel(t.Context(), sessionID, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DeleteLabel(t.Context(), sessionID, first.ID); !isNotFound(err, "Etiqueta não encontrada") {
+	if err := store.DeleteLabel(t.Context(), sessionID, first.ID); !isNotFound(err, apperr.CodeLabelNotFound, "Label not found") {
 		t.Fatal(err)
 	}
 	var revision int
@@ -138,7 +138,7 @@ func TestLabelsQuickMessagesAndCreate(t *testing.T) {
 	if err != nil || wasNew || again.ID != created.ID {
 		t.Fatalf("%+v %v %v", again, wasNew, err)
 	}
-	if _, _, err := store.CreateConversation(t.Context(), sessionID, CreateInput{ContactID: "01900000-0000-7000-8000-000000000098"}); !isNotFound(err, "Contact not found") {
+	if _, _, err := store.CreateConversation(t.Context(), sessionID, CreateInput{ContactID: "01900000-0000-7000-8000-000000000098"}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
 	groupContact := "01900000-0000-7000-8000-000000000097"
@@ -146,13 +146,13 @@ func TestLabelsQuickMessagesAndCreate(t *testing.T) {
 		INSERT INTO wa_contacts (id, session_id, jid) VALUES ($1, $2, '120363000000097@g.us')`, groupContact, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.CreateConversation(t.Context(), sessionID, CreateInput{ContactID: groupContact}); !isNotFound(err, "Contact not found") {
+	if _, _, err := store.CreateConversation(t.Context(), sessionID, CreateInput{ContactID: groupContact}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
 	if err := store.DeleteQuickMessage(t.Context(), sessionID, quick.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DeleteQuickMessage(t.Context(), sessionID, quick.ID); !isNotFound(err, "Mensagem rápida não encontrada") {
+	if err := store.DeleteQuickMessage(t.Context(), sessionID, quick.ID); !isNotFound(err, apperr.CodeQuickMessageNotFound, "Quick message not found") {
 		t.Fatal(err)
 	}
 }

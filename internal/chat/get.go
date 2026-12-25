@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
@@ -23,7 +24,7 @@ func (s *Store) GetConversation(ctx context.Context, sessionID, conversationID s
 		return ConversationDTO{}, fmt.Errorf("get conversation: %w", err)
 	}
 	if len(found) == 0 {
-		return ConversationDTO{}, apperr.NotFound("Conversation not found")
+		return ConversationDTO{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
 	data, err := s.conversationDTOs(ctx, sessionID, found)
 	if err != nil {
@@ -61,7 +62,7 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 		return MessageDTO{}, fmt.Errorf("get message: %w", err)
 	}
 	if len(found) == 0 {
-		return MessageDTO{}, apperr.NotFound("Message not found")
+		return MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	media, err := loadMedia(ctx, s.pool, sessionID, []string{found[0].ID})
 	if err != nil {

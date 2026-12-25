@@ -66,14 +66,14 @@ func TestWhatsAppActions(t *testing.T) {
 	}
 	connected = false
 	disabled := sessionCall(t, srv, http.MethodGet, base+"/privacy", "", cookie, "")
-	if disabled.Code != http.StatusBadRequest || !strings.Contains(disabled.Body.String(), "Session not enabled") || strings.Contains(disabled.Body.String(), "SESSION_NOT_CONNECTED") {
+	if disabled.Code != http.StatusBadRequest || !strings.Contains(disabled.Body.String(), `"code":"SESSION_NOT_ENABLED","message":"Session not enabled"`) {
 		t.Fatalf("disabled %d %s", disabled.Code, disabled.Body)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true WHERE id = $1`, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	offline := sessionCall(t, srv, http.MethodGet, base+"/privacy", "", cookie, "")
-	if offline.Code != http.StatusBadRequest || !strings.Contains(offline.Body.String(), `"code":"BAD_REQUEST"`) || !strings.Contains(offline.Body.String(), "Session not connected") || strings.Contains(offline.Body.String(), "SESSION_NOT_CONNECTED") {
+	if offline.Code != http.StatusBadRequest || !strings.Contains(offline.Body.String(), `"code":"SESSION_NOT_CONNECTED","message":"Session not connected"`) {
 		t.Fatalf("offline %d %s", offline.Code, offline.Body)
 	}
 	if len(fake.calls) != 0 {

@@ -81,7 +81,7 @@ func TestSendTextBlankSignatureName(t *testing.T) {
 	_, err := SendText(context.Background(), "sess", map[string]any{
 		"number": "5511999999999", "message": "oi",
 	}, sender, chat.SignatureConfig{Enabled: true, Name: "  "}, testLimits)
-	requireApp(t, err, 400, apperr.CodeBadRequest, "Informe um nome para assinar a mensagem")
+	requireApp(t, err, 400, apperr.CodeSignatureNameRequired, "Enter a name to sign the message")
 	if sender.called {
 		t.Fatal("sent")
 	}
@@ -281,7 +281,7 @@ func TestEditUnknownKeyAndDeleteNil(t *testing.T) {
 	}
 	store.raw = nil
 	_, err = EditMessage(context.Background(), "sess", "missing", map[string]any{"text": "novo"}, sender, store)
-	requireApp(t, err, 404, apperr.CodeNotFound, "Message not found")
+	requireApp(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
 
 	h := Handler{Sender: sender, Store: &fakeStore{}}
 	rec := serve(h, http.MethodDelete, "/api/v1/session/sess/message/wamid", "")
@@ -327,7 +327,7 @@ func TestValidationIssueOrder(t *testing.T) {
 	_, err = SendText(context.Background(), "sess", map[string]any{
 		"number": "5511999999999", "message": "oi", "signatureName": "a\nb",
 	}, nil, chat.SignatureConfig{}, testLimits)
-	requireIssues(t, err, []apperr.Issue{{Path: "signatureName", Code: "invalid_string", Message: "Use uma única linha para a assinatura"}})
+	requireIssues(t, err, []apperr.Issue{{Path: "signatureName", Code: "invalid_string", Message: "Use a single line for the signature"}})
 
 	_, err = SendText(context.Background(), "sess", map[string]any{
 		"number": "5511999999999", "message": "oi",
@@ -407,9 +407,9 @@ func TestValidationIssueOrder(t *testing.T) {
 
 func TestSenderErrorMapping(t *testing.T) {
 	body := map[string]any{"number": "5511999999999", "message": "oi"}
-	sender := &captureSender{err: apperr.NotFound("Session not found")}
+	sender := &captureSender{err: apperr.New(404, apperr.CodeSessionNotFound, "Session not found")}
 	_, err := SendText(context.Background(), "sess", body, sender, chat.SignatureConfig{}, testLimits)
-	requireApp(t, err, 404, apperr.CodeNotFound, "Session not found")
+	requireApp(t, err, 404, apperr.CodeSessionNotFound, "Session not found")
 
 	sender.err = errors.New("socket failed")
 	_, err = SendText(context.Background(), "sess", body, sender, chat.SignatureConfig{}, testLimits)

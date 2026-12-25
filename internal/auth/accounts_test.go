@@ -252,7 +252,7 @@ func TestProfileUpdateLastNameAndPhone(t *testing.T) {
 		"empty body":      `{}`,
 	} {
 		res := post(t, srv, "/api/auth/update-user", body, cookie)
-		if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "Invalid profile input") {
+		if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), `"message":"Invalid profile input","code":"VALIDATION_ERROR"`) {
 			t.Fatalf("%s: %d %s", name, res.Code, res.Body)
 		}
 	}
@@ -295,7 +295,7 @@ func TestAdminSetRoleAndSetPassword(t *testing.T) {
 		t.Fatalf("demoted admin still has access: %d", res.Code)
 	}
 	last := post(t, srv, "/api/auth/admin/set-role", `{"userId":"`+mariaID+`","role":"USER"}`, maria)
-	if last.Code != http.StatusConflict || !strings.Contains(last.Body.String(), "Não é possível remover o último administrador.") {
+	if last.Code != http.StatusConflict || !strings.Contains(last.Body.String(), `"code":"LAST_ADMIN"`) {
 		t.Fatalf("last admin %d %s", last.Code, last.Body)
 	}
 	if res := post(t, srv, "/api/auth/admin/set-role", `{"userId":"`+adminID+`","role":"ADMIN"}`, maria); res.Code != http.StatusOK {

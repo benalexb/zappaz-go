@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/media"
@@ -104,10 +105,10 @@ func TestDeleteConversationLeavesAReceipt(t *testing.T) {
 	if err != nil || group == nil {
 		t.Fatal(err, group)
 	}
-	if _, err := store.DeleteConversation(t.Context(), sessionID, group.ConversationID, disk); !notFound(err, "Conversation not found") {
+	if _, err := store.DeleteConversation(t.Context(), sessionID, group.ConversationID, disk); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteConversation(t.Context(), sessionID, "missing", disk); !notFound(err, "Conversation not found") {
+	if _, err := store.DeleteConversation(t.Context(), sessionID, "missing", disk); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 }

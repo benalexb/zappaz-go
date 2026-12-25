@@ -75,7 +75,7 @@ func TestParseSaveContact(t *testing.T) {
 	}
 	_, err = ParseSaveContact(map[string]any{"name": "Ana", "phoneNumber": "0123456789"})
 	issues = issuesOf(t, err)
-	if len(issues) != 1 || issues[0].Message != "Informe o telefone com código do país e DDD" {
+	if len(issues) != 1 || issues[0].Message != "Enter the phone number with country code and area code" {
 		t.Fatal(issues)
 	}
 	_, err = ParseSaveContact(map[string]any{"phoneNumber": "1234567"})
@@ -96,7 +96,7 @@ func TestParseSaveContact(t *testing.T) {
 		"name Too small: expected string to have >=1 characters",
 		"email Invalid email address",
 		"annotations Too big: expected string to have <=5000 characters",
-		"phoneNumber Informe o telefone com código do país e DDD",
+		"phoneNumber Enter the phone number with country code and area code",
 		` Unrecognized key: "extra"`,
 	}
 	if len(issues) != len(want) {
@@ -326,7 +326,7 @@ func TestSaveUpdateUnsaveContact(t *testing.T) {
 	if len(got) != 2 || got[0].ContactID != id || got[0].ConversationID != "" || got[1].ConversationID != conv || got[1].ContactID != "" {
 		t.Fatalf("%+v", got)
 	}
-	if _, err := store.SaveContact(t.Context(), sessionID, SaveContactInput{Name: "Outra", PhoneNumber: phone}); !isConflict(err, "Este telefone já está salvo nos contatos desta sessão") {
+	if _, err := store.SaveContact(t.Context(), sessionID, SaveContactInput{Name: "Outra", PhoneNumber: phone}); !isConflict(err, apperr.CodeContactPhoneTaken, "This phone number is already saved in the contacts of this session") {
 		t.Fatal(err)
 	}
 	assertContactFields(t, pool, id, "Ana", "", "", true)
@@ -349,10 +349,10 @@ func TestSaveUpdateUnsaveContact(t *testing.T) {
 	if err != nil || cleared.Email != nil || cleared.Annotations != nil || !cleared.IsSaved || cleared.Revision != 5 {
 		t.Fatalf("%+v %v", cleared, err)
 	}
-	if _, err := store.UpdateContact(t.Context(), sessionID, unsaved, UpdateContactInput{Name: "Nope"}); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.UpdateContact(t.Context(), sessionID, unsaved, UpdateContactInput{Name: "Nope"}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.UpdateContact(t.Context(), sessionID, "01900000-0000-7000-8000-000000000099", UpdateContactInput{Name: "Nope"}); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.UpdateContact(t.Context(), sessionID, "01900000-0000-7000-8000-000000000099", UpdateContactInput{Name: "Nope"}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
 
@@ -366,7 +366,7 @@ func TestSaveUpdateUnsaveContact(t *testing.T) {
 	if count(t, pool, `SELECT revision FROM wa_conversations WHERE id = $1`, otherConv) != 2 {
 		t.Fatal("put revision")
 	}
-	if _, err := store.SaveExistingContact(t.Context(), sessionID, "01900000-0000-7000-8000-000000000098", UpdateContactInput{Name: "Missing"}); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.SaveExistingContact(t.Context(), sessionID, "01900000-0000-7000-8000-000000000098", UpdateContactInput{Name: "Missing"}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
 
@@ -381,13 +381,13 @@ func TestSaveUpdateUnsaveContact(t *testing.T) {
 	if count(t, pool, `SELECT revision FROM wa_conversations WHERE id = $1`, conv) != 6 || count(t, pool, `SELECT revision FROM wa_conversations WHERE id = $1`, group) != 6 {
 		t.Fatal("delete revision")
 	}
-	if _, err := store.DeleteContact(t.Context(), sessionID, id); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.DeleteContact(t.Context(), sessionID, id); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteContact(t.Context(), sessionID, unsaved); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.DeleteContact(t.Context(), sessionID, unsaved); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
-	if _, err := store.UpdateContact(t.Context(), sessionID, id, UpdateContactInput{Name: "Again"}); !isNotFound(err, "Contato não encontrado") {
+	if _, err := store.UpdateContact(t.Context(), sessionID, id, UpdateContactInput{Name: "Again"}); !isNotFound(err, apperr.CodeContactNotFound, "Contact not found") {
 		t.Fatal(err)
 	}
 	for _, change := range changes() {
@@ -461,7 +461,7 @@ func issuesOf(t *testing.T, err error) []apperr.Issue {
 	return app.Issues
 }
 
-func isConflict(err error, message string) bool {
+func isConflict(err error, code apperr.Code, message string) bool {
 	var app *apperr.Error
-	return errors.As(err, &app) && app.Status == 409 && app.Code == apperr.CodeConflict && app.Message == message
+	return errors.As(err, &app) && app.Status == 409 && app.Code == code && app.Message == message
 }

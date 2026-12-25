@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -235,7 +236,7 @@ func (s *Store) GetAPIMessage(ctx context.Context, sessionID, messageID string, 
 		return MessageDTO{}, fmt.Errorf("get api message: %w", err)
 	}
 	if len(found) == 0 {
-		return MessageDTO{}, apperr.NotFound("Message not found")
+		return MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	data, err := messageDTOs(ctx, s.pool, sessionID, found)
 	if err != nil {

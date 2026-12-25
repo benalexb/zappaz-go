@@ -113,7 +113,7 @@ func TestLastAdminTrigger(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := db.MapError(tc.run())
 			var app *apperr.Error
-			if !errors.As(err, &app) || app.Status != 409 || app.Message != "Não é possível remover o último administrador." {
+			if !errors.As(err, &app) || app.Status != 409 || app.Code != apperr.CodeLastAdmin || app.Message != "The last administrator cannot be removed." {
 				t.Fatalf("%#v", err)
 			}
 		})

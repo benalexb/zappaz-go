@@ -701,7 +701,7 @@ FOR EACH ROW EXECUTE FUNCTION protect_last_admin();
 - `db.InTx(ctx, pool, func(q *dbq.Queries, tx pgx.Tx) error) error` runs a `READ COMMITTED` transaction, commits on nil, rolls back on error or panic, and re-panics. Pass a context with a deadline: TS used 90 s timeouts for the media and deletion transactions; use `context.WithTimeout(ctx, 90*time.Second)` for those and 30 s elsewhere.
 - `db.MapError(err) error` translates `*pgconn.PgError`:
   - `23505` (unique violation) → `apperr.Conflict("A resource with the same unique fields already exists")` unless the caller handles it first (quick messages, labels and contacts map specific constraints to Portuguese messages; see §14).
-  - `23514` with constraint `users_last_admin` → `apperr.Conflict("Não é possível remover o último administrador.")`.
+  - `23514` with constraint `users_last_admin` → `apperr.Conflict("The last administrator cannot be removed.")`.
   - `pgx.ErrNoRows` → `apperr.NotFound("Resource not found")` only where TS relied on Prisma P2025 (`update`/`delete` of a missing row). Prefer explicit existence checks with the TS message instead.
 
 ### 7.4 Advisory locks (exact keys)
@@ -828,7 +828,7 @@ Log every error once here: error level for ≥500, warn otherwise, with `{msg:"H
 | number out of range | `too_small` / `too_big` | `Too small: expected number to be >=N` / `Too big: expected number to be <=N` |
 | array too small / big | `too_small` / `too_big` | `Too small: expected array to have >=N items` / `Too big: expected array to have <=N items` |
 | enum mismatch | `invalid_value` | `Invalid option: expected one of "a"\|"b"` |
-| regex mismatch | `invalid_format` | `Invalid string: must match pattern /…/` (or the custom message TS defines, e.g. `Use uma única linha para a assinatura`) |
+| regex mismatch | `invalid_format` | `Invalid string: must match pattern /…/` (or the custom message TS defines, e.g. `Use a single line for the signature`) |
 | unknown key in a strict object | `unrecognized_keys` | `Unrecognized key: "x"` (several: `Unrecognized keys: "x", "y"`) |
 | refine/superRefine failures | `custom` | the TS message |
 
@@ -1001,9 +1001,9 @@ Error bodies on this router are Better Auth style, **not** the app's `{ok:false}
 | `GET /admin/list-users` | admin | `limit`, `offset` (non-negative ints; ignore invalid values), `filterField=role` + `filterValue` + `filterOperator=eq` (ignore other filters) | `{"users":[User],"total":N}` plus `"limit":n` when a valid limit was given and `"offset":n` when a valid offset > 0 was given. Order: `created_at, id` | 401 empty; 403 empty |
 | `POST /admin/create-user` | admin | strict `{email, password, name, role?, data:{lastName, phone?: string\|null}}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 400 `{"message":"User already exists. Use another email.","code":"USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"}` |
 | `POST /admin/update-user` | admin | strict `{userId, data:{name?, lastName?, email?, phone?: string\|null}}`, `data` non-empty | the **bare** User object (not wrapped) | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 400 duplicate email as above |
-| `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 `{"message":"Não é possível remover o último administrador."}` |
+| `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 `{"message":"The last administrator cannot be removed."}` |
 | `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions and API keys | 400 `{"message":"Invalid password input"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
-| `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 last admin (checked **before** the self check); 400 `{"message":"Não é possível excluir sua própria conta."}` |
+| `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input"}`; 404 `{"message":"User not found"}`; 409 last admin (checked **before** the self check); 400 `{"message":"You cannot delete your own account."}` |
 
 "admin" means: valid cookie session (else 401 empty), and the actor exists, is not banned and has role `ADMIN` (else 403 empty).
 
@@ -2005,11 +2005,11 @@ Write these as hand-written SQL in `chat/queries.go` with a test per branch (the
 | create conversation (`createConversation`) | body is exactly one of `{contactId: uuid}` (strict) or `{phoneNumber}` (cleaned like `SaveContactSchema`). Under the session lock: load the contact or `ensureContact(<phone>@s.whatsapp.net)`; non-private → 404 `Contact not found`; an existing conversation by identity → `created: false`; else insert. Publish; respond **201** when created, **200** otherwise, body `{status, data: ConversationDTO}`. |
 | read (`readConversation`), read-state (`setConversationReadState`) | §14.3; respond the conversation DTO. |
 | delete conversation | §14.4. |
-| conversation labels (`setConversationLabels`) | strict `{labelIds: uuid[] ≤ 100, unique ("Etiquetas repetidas")}`; 404 `Conversa não encontrada`; every id must belong to the session (404 `Etiqueta não encontrada nesta sessão`); replace links; bump revision; respond the conversation DTO. |
-| labels CRUD | `name` trimmed 1–60, `description` trimmed ≤ 500, `color` `^#[0-9a-fA-F]{6}$` lower-cased; order `name, id`; update/delete 404 `Etiqueta não encontrada`; delete bumps the revision of linked conversations and publishes them; every change publishes `AppInvalidation{conversation-labels}` with the session owner; delete responds `{status, data:{labelId}}`. Duplicate names fall through to the generic 409 (TS had no special message). |
-| quick messages CRUD | `name` trimmed 1–60; `command` trimmed, lower-cased, 1–40, `^[a-z0-9][a-z0-9_-]*$` ("Use letras sem acentos, números, hífen ou sublinhado, sem /."); `message` 1–4096 and not blank ("Informe a mensagem."); order `name, id`; duplicate command → 409 "Já existe uma mensagem rápida com este comando nesta sessão."; missing → 404 "Mensagem rápida não encontrada"; publishes `AppInvalidation{quick-messages}`; delete responds `{status, data:{quickMessageId}}`. |
-| contacts | `save` (POST): strict `{name trimmed 1–200, email? (trimmed ≤ 254, valid or ""), annotations? (trimmed ≤ 5000), phoneNumber (≤ 40; remove `+`, spaces, `(`, `)`, `-`; then `^[1-9]\d{6,14}$` "Informe o telefone com código do país e DDD")}`; `ensureContact`; already saved → 409 "Este telefone já está salvo nos contatos desta sessão"; set `is_saved`, `local_name`, `email` (`""` → NULL), `annotations`. `PUT` = `saveExistingContact` (any contact, sets `is_saved`), `PATCH` = `updateContact` (saved only), `DELETE` = unsave (clears `local_name`, `email`, `annotations`); missing → 404 "Contato não encontrado". Every change bumps revisions and publishes the contact and its non-group conversations. |
-| contact avatar refresh (`refreshContactAvatar`) | de-duplicate concurrent refreshes per `(session, contact)` with `golang.org/x/sync/singleflight` (§5); the contact must have a non-group conversation with messages (404 "Contato com conversa não encontrado"); `avatar_checked_at` younger than 1 hour → return as is; the session must be enabled and connected (409 codes); fetch via `GetProfilePictureInfo` for `<phone>@s.whatsapp.net` or the stored JID; failure → 503 `PROFILE_PICTURE_UNAVAILABLE` "Não foi possível atualizar a foto de perfil"; store `avatar_url` and `avatar_checked_at` after re-checking the contact under the lock. |
+| conversation labels (`setConversationLabels`) | strict `{labelIds: uuid[] ≤ 100, unique ("Duplicate labels")}`; 404 `Conversation not found`; every id must belong to the session (404 `Label not found in this session`); replace links; bump revision; respond the conversation DTO. |
+| labels CRUD | `name` trimmed 1–60, `description` trimmed ≤ 500, `color` `^#[0-9a-fA-F]{6}$` lower-cased; order `name, id`; update/delete 404 `Label not found`; delete bumps the revision of linked conversations and publishes them; every change publishes `AppInvalidation{conversation-labels}` with the session owner; delete responds `{status, data:{labelId}}`. Duplicate names fall through to the generic 409 (TS had no special message). |
+| quick messages CRUD | `name` trimmed 1–60; `command` trimmed, lower-cased, 1–40, `^[a-z0-9][a-z0-9_-]*$` ("Use unaccented letters, numbers, hyphens or underscores, without /."); `message` 1–4096 and not blank ("Enter the message."); order `name, id`; duplicate command → 409 "A quick message with this command already exists in this session"; missing → 404 "Quick message not found"; publishes `AppInvalidation{quick-messages}`; delete responds `{status, data:{quickMessageId}}`. |
+| contacts | `save` (POST): strict `{name trimmed 1–200, email? (trimmed ≤ 254, valid or ""), annotations? (trimmed ≤ 5000), phoneNumber (≤ 40; remove `+`, spaces, `(`, `)`, `-`; then `^[1-9]\d{6,14}$` "Enter the phone number with country code and area code")}`; `ensureContact`; already saved → 409 "This phone number is already saved in the contacts of this session"; set `is_saved`, `local_name`, `email` (`""` → NULL), `annotations`. `PUT` = `saveExistingContact` (any contact, sets `is_saved`), `PATCH` = `updateContact` (saved only), `DELETE` = unsave (clears `local_name`, `email`, `annotations`); missing → 404 "Contact not found". Every change bumps revisions and publishes the contact and its non-group conversations. |
+| contact avatar refresh (`refreshContactAvatar`) | de-duplicate concurrent refreshes per `(session, contact)` with `golang.org/x/sync/singleflight` (§5); the contact must have a non-group conversation with messages (404 "Contact with a conversation not found"); `avatar_checked_at` younger than 1 hour → return as is; the session must be enabled and connected (409 codes); fetch via `GetProfilePictureInfo` for `<phone>@s.whatsapp.net` or the stored JID; failure → 503 `PROFILE_PICTURE_UNAVAILABLE` "Could not update the profile picture"; store `avatar_url` and `avatar_checked_at` after re-checking the contact under the lock. |
 
 Sending, editing and deleting messages from the chat UI are in §15.
 
@@ -2023,13 +2023,13 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 
 **Public session DTO** (TS `publicSession`, an explicit allow-list): `{id, status (null when unknown), disconnectedAt, connectedAt, jid, enabled, userId, profilePictureUrl, displayName, archived, config: {syncFullHistory, markOnlineOnConnect, ignoreGroups, clientConnectionName, rejectCalls, messageOnCall, signatureEnabled, signatureName} | null}`. Never add `device_jid`.
 
-**Validation** (`modules/sessions/schema.ts`): create `{enabled? (default true), displayName? (≤ 100), config: {signatureEnabled (default false), signatureName (trimmed ≤ 100, single line "Use uma única linha para a assinatura", default ""), messageOnCall? (≤ 4096), rejectCalls, ignoreGroups, syncFullHistory, markOnlineOnConnect (all default false), clientConnectionName (≤ 100, default "ZappaZ")}}` (non-strict); update is **strict** `{enabled?, displayName?, config?: partial}`; list query `archived` `true|false` (default false), `page`, `pageSize` (strings, §8.4).
+**Validation** (`modules/sessions/schema.ts`): create `{enabled? (default true), displayName? (≤ 100), config: {signatureEnabled (default false), signatureName (trimmed ≤ 100, single line "Use a single line for the signature", default ""), messageOnCall? (≤ 4096), rejectCalls, ignoreGroups, syncFullHistory, markOnlineOnConnect (all default false), clientConnectionName (≤ 100, default "ZappaZ")}}` (non-strict); update is **strict** `{enabled?, displayName?, config?: partial}`; list query `archived` `true|false` (default false), `page`, `pageSize` (strings, §8.4).
 
 | Operation | Rules |
 |---|---|
 | list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
-| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Informe um nome para ativar a assinatura"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `RATE_LIMITED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
+| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `RATE_LIMITED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
@@ -2040,7 +2040,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 **`cleanupSessionData(sessionID, deleteSession bool)`** (TS `session-deletion.ts`), used by `DeleteSessionData` (true) and `ClearSessionMessages` (false, on logout):
 
 1. Transaction (90 s timeout) taking `media-session:<sessionId>` **exclusively**.
-2. Storage names = the configured driver's name, every distinct `wa_message_media.storage`, every receipt's `storages`. For each: unknown name → error; otherwise delete everything under the prefix `<encoded sessionId>/` (§16.2; the trailing slash matters for S3 prefixes). Any storage failure → 503 `STORAGE_UNAVAILABLE` "Não foi possível remover todas as mídias da sessão. Tente novamente." and **nothing** is deleted from the database, so a retry is possible.
+2. Storage names = the configured driver's name, every distinct `wa_message_media.storage`, every receipt's `storages`. For each: unknown name → error; otherwise delete everything under the prefix `<encoded sessionId>/` (§16.2; the trailing slash matters for S3 prefixes). Any storage failure → 503 `STORAGE_UNAVAILABLE` "Could not remove all the media of the session. Try again." and **nothing** is deleted from the database, so a retry is possible.
 3. Take the session lock.
 4. `deleteSession`: delete `webhook_logs` with that `session_id`, the session row (cascades config, contacts, conversations, messages, media, labels, quick messages, webhooks, send history) and its deletion receipts. The whatsmeow device was already deleted by `engine.Unload(Delete)`.
 5. Otherwise: delete all messages; reset every conversation (`last_message_id`, `last_activity_at`, `last_read_*` NULL, `unread_count 0`, `revision + 1`); delete receipts; after commit publish `{ConversationID, MessagesPruned: true}` for each conversation.
@@ -2102,7 +2102,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 | Schema | Fields |
 |---|---|
 | Base (all) | `number` string 1..128 (required); `mentions?` array ≤ 100 of strings ≤ 128; `quoted?` string ≤ 128; `delay?` integer 0..10000 |
-| Text | Base + `signMessage?` bool; `signatureName?` (trim, then 1..100, single line: regex `^[^\r\n]*$`, message `Use uma única linha para a assinatura`); `message` string 1..65536; `linkPreview` bool, default `true` |
+| Text | Base + `signMessage?` bool; `signatureName?` (trim, then 1..100, single line: regex `^[^\r\n]*$`, message `Use a single line for the signature`); `message` string 1..65536; `linkPreview` bool, default `true` |
 | Image, Document | Base + `source` (MediaSource, §18.4); `fileName?` ≤ 255; `caption?` ≤ 4096 |
 | Video | Image + `gifPlayback` bool, default `false` |
 | Audio | Base + `source`; `caption?` ≤ 4096 (accepted and ignored: `AudioMessage` has no caption); `asVoiceNote` bool, default `false` |
@@ -2121,7 +2121,7 @@ These schemas are **not strict** (unknown keys are ignored), unlike the chat sch
 enabled := signMessage ?? cfg.SignatureEnabled          // pointer nil → session default
 if !enabled { return text }
 name := jsutil.Trim(signatureName ?? cfg.SignatureName)   // JS trim(), §13.1
-if name == "" { 400 BAD_REQUEST "Informe um nome para assinar a mensagem" }
+if name == "" { 400 BAD_REQUEST "Enter a name to sign the message" }
 return "*" + name + ":*\n" + text
 ```
 
@@ -2176,7 +2176,7 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 ### 15.6 Editing and deleting
 
-**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Informe o texto da mensagem`), max 65536 (`Use até 65.536 caracteres`), and not blank after trim (`Informe o texto da mensagem`). Route body limit: 512 KiB.
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`). Route body limit: 512 KiB.
 
 1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
@@ -2600,7 +2600,7 @@ References: TS `modules/webhooks/*`, `modules/global-webhooks/*`, `common/webhoo
 ### 17.2 Validation and DTOs
 
 Port `common/webhook-headers.ts`:
-- `secret`: string 1..2048 of visible ASCII only (`[\x21-\x7e]`, message `Use caracteres ASCII visíveis, sem espaços`); nullable.
+- `secret`: string 1..2048 of visible ASCII only (`[\x21-\x7e]`, message `Use visible ASCII characters, without spaces`); nullable.
 - `headers`: an object whose keys match ``^[!#$%&'*+.^_`|~0-9A-Za-z-]+$`` and are ≤ 100 long, and whose values are strings ≤ 2048 without `\r` or `\n`. At most 20 keys, and none of `host`, `connection`, `content-length`, `transfer-encoding`, `proxy-authorization`, `upgrade` or `x-zappaz-webhook-secret` (case-insensitive). Refinement message: `At most 20 headers; transport and webhook secret headers cannot be overridden`.
 - `url`: `OutboundUrlSchema` (§18.4).
 - `events`: an object with the 26 optional booleans, each defaulting to `false`. Unknown keys are stripped: the TS schema is not strict. Store all 26 keys.
@@ -4225,12 +4225,12 @@ Paths on the left are relative to zappaz-lite `server/src/` unless they start wi
 | Code | Status | Typical messages | Defined in |
 |---|---|---|---|
 | `VALIDATION_ERROR` | 400 | `Invalid request data` (with `issues`), `Invalid JSON in request body`, `Invalid data` (default), `Start and end date must be valid ISO 8601 dates`, `Failed to create group`, `Failed to send group invite`, `Failed to retrieve group invite code` | §8.4, §12.15, §14.10, §17.5 |
-| `BAD_REQUEST` | 400 | `Invalid request` (default), `Session not enabled`, `Session not connected`, `Session is already connected`, `Session not found`, `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, `Informe um nome para assinar a mensagem`, `Informe um nome para ativar a assinatura`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
+| `BAD_REQUEST` | 400 | `Invalid request` (default), `Session not enabled`, `Session not connected`, `Session is already connected`, `Session not found`, `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, `Enter a name to sign the message`, `Enter a name to turn on the signature`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
 | `UNAUTHORIZED` | 401 | `Unauthorized` (default), `Access denied`, `Unknown session`, `Invalid user`, `Invalid or expired API key`, `Invalid API key`, `Invalid API key scope` | §9.3, §9.6, §20.2 |
 | `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Untrusted request origin`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
-| `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Session not found`, `Message not found`, `Quoted message not found`, `Media not found`, `Media unavailable or expired`, `Conversation not found`, `Conversa não encontrada`, `Contact not found`, `Contato não encontrado`, `Contato com conversa não encontrado`, `Etiqueta não encontrada`, `Etiqueta não encontrada nesta sessão`, `Mensagem rápida não encontrada`, `Group not found`, `Display picture not found`, `Webhook not found`, `Webhook log not found`, `Webhook log not found or has no payload to retry`, `Global webhook not found` | §14, §16, §17, §12.15 |
+| `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Session not found`, `Message not found`, `Quoted message not found`, `Media not found`, `Media unavailable or expired`, `Conversation not found`, `Conversation not found`, `Contact not found`, `Contact not found`, `Contact with a conversation not found`, `Label not found`, `Label not found in this session`, `Quick message not found`, `Group not found`, `Display picture not found`, `Webhook not found`, `Webhook log not found`, `Webhook log not found or has no payload to retry`, `Global webhook not found` | §14, §16, §17, §12.15 |
 | `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
-| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `Já existe uma mensagem rápida com este comando nesta sessão.`, `Este telefone já está salvo nos contatos desta sessão` | §8.4, §14.8 |
+| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `A quick message with this command already exists in this session`, `This phone number is already saved in the contacts of this session` | §8.4, §14.8 |
 | `SESSION_NOT_ENABLED` | 409 | `Session is disabled` | §12.2, §15, §16.5 |
 | `SESSION_NOT_CONNECTED` | 409 (503 in one TS path; keep each call site's status) | `Session is disconnected` | §12.2, §15, §16.5 |
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
@@ -4238,8 +4238,8 @@ Paths on the left are relative to zappaz-lite `server/src/` unless they start wi
 | `MESSAGE_NOT_EDITABLE` | 409 | `Only existing text messages and text replies can be edited` | §15.6 |
 | `MESSAGE_EDIT_FAILED` | 502 | `WhatsApp edit could not be confirmed; do not retry automatically` | §15.6 |
 | `MEDIA_UNAVAILABLE` | 404 | `Media is no longer available` | §16.5 |
-| `PROFILE_PICTURE_UNAVAILABLE` | 502 | `Não foi possível atualizar a foto de perfil` | §14.8 (contact avatar refresh) |
-| `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Não foi possível remover todas as mídias da sessão. Tente novamente.` | §16.5, §14.10 |
+| `PROFILE_PICTURE_UNAVAILABLE` | 502 | `Could not update the profile picture` | §14.8 (contact avatar refresh) |
+| `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Could not remove all the media of the session. Try again.` | §16.5, §14.10 |
 | `PAYLOAD_TOO_LARGE` | 413 | `Request body exceeds the configured request limit`, `Request body is too large`, `Upload body is too large`, `File exceeds N MiB`, `Media exceeds N MiB`, `Encoded voice note exceeds N MiB` | §8.5, §15.7, §15.8, §16.5 |
 | `REQUEST_TIMEOUT` | 408 | `Request body read timed out` | §8.5 |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | `File is empty`, `File bytes do not match media kind`, `Could not decode the audio recording`, `Audio encoding timed out` | §15.8 |
