@@ -37,7 +37,7 @@ func TestOpenAPIAndDocsRoutes(t *testing.T) {
 	if page.Code != http.StatusOK || page.Header().Get("Content-Type") != "text/html; charset=UTF-8" || page.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("docs %d %v", page.Code, page.Header())
 	}
-	if !strings.Contains(page.Body.String(), "Zappaz API — Documentação") {
+	if !strings.Contains(page.Body.String(), "Zappaz API Documentation") {
 		t.Fatal("title")
 	}
 	_, after, ok := strings.Cut(page.Header().Get("Content-Security-Policy"), "'nonce-")

@@ -17,13 +17,14 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/testutil/capture"
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
-	assertFileEqual(t, userToolsJSON, "mcp-tools-user.json")
-	assertFileEqual(t, sessionToolsJSON, "mcp-tools-session.json")
+	assertCatalog(t, userToolsJSON, "mcp-tools-user.json")
+	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json")
 }
 
 func TestLogDateFormat(t *testing.T) {
@@ -39,8 +40,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, presetUser, user, "mcp-tools-user.json", 41)
-	assertPresetList(t, presetSession, session, "mcp-tools-session.json", 34)
+	assertPresetList(t, presetUser, user, userToolsJSON, 41)
+	assertPresetList(t, presetSession, session, sessionToolsJSON, 34)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -474,18 +475,30 @@ func TestToolCalls(t *testing.T) {
 	})
 }
 
-func assertFileEqual(t *testing.T, got []byte, name string) {
+// assertCatalog allows only the prose to differ from the capture: names, schemas and annotations are the contract.
+func assertCatalog(t *testing.T, catalog []byte, name string) {
 	t.Helper()
-	want, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
+	captured, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("%s differs from the reference (%d vs %d bytes)", name, len(got), len(want))
+	found, err := capture.Compare(captured, catalog)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	for _, d := range found {
+		_, wasString := d.Captured.(string)
+		_, nowString := d.Document.(string)
+		if !wasString || !nowString || !capture.IsText(d.Pointer) {
+			t.Errorf("%s %s: captured %v, embedded %v", name, d.Pointer, d.Captured, d.Document)
+		}
+	}
+	if got := capture.Portuguese(catalog); got != "" {
+		t.Errorf("%s has Portuguese text: %s", name, got)
 	}
 }
 
-func assertPresetList(t *testing.T, preset string, state *accessState, file string, count int) {
+func assertPresetList(t *testing.T, preset string, state *accessState, catalog []byte, count int) {
 	t.Helper()
 	log := &bodyLog{}
 	cs := openMCP(t, newFake(), preset, state, log)
@@ -508,9 +521,9 @@ func assertPresetList(t *testing.T, preset string, state *accessState, file stri
 	if len(got) != count {
 		t.Fatalf("%s wire tools %d", preset, len(got))
 	}
-	ref := referenceTools(t, file)
+	ref := catalogTools(t, catalog)
 	if len(ref) != count {
-		t.Fatalf("%s reference tools %d", preset, len(ref))
+		t.Fatalf("%s embedded tools %d", preset, len(ref))
 	}
 	byName := make(map[string]wireTool, len(ref))
 	for _, tool := range ref {
@@ -554,12 +567,8 @@ type wireTool struct {
 	Annotations json.RawMessage `json:"annotations"`
 }
 
-func referenceTools(t *testing.T, name string) []wireTool {
+func catalogTools(t *testing.T, raw []byte) []wireTool {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var tools []wireTool
 	if err := json.Unmarshal(raw, &tools); err != nil {
 		t.Fatal(err)

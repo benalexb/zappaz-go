@@ -126,7 +126,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 asChild
               >
                 <Link
-                  to={`${API_URL}/docs#description/como-configurar-o-mcp`}
+                  to={`${API_URL}/docs#description/how-to-configure-mcp`}
                   aria-label="MCP"
                   className="w-full flex items-center gap-2"
                   target="_blank"
