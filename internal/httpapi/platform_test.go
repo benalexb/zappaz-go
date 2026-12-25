@@ -97,7 +97,7 @@ func TestBodyLimits(t *testing.T) {
 	cfg.MediaRequestBodyBytes = 100 << 10
 	store := chat.New(pool)
 	srv := New(cfg, pool,
-		WithSessions(sessions.New(pool, cfg.MediaStorage, newRouteEngine(), nil)),
+		WithSessions(sessions.New(pool, cfg.MediaStorage, 20, newRouteEngine(), nil)),
 		WithChat(store),
 		WithSender(&chatSendFake{store: store}),
 	)

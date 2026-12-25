@@ -70,6 +70,10 @@ Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a
 
 Issue [#51](https://github.com/benalexb/zappaz-go/issues/51): `GET /api/v1/session/{sessionId}/group/{jid}/messages` and the MCP tool `list_group_messages`, ported from the fork `benalexb/zappaz-lite@3eaffca`, which is now the pinned reference.
 
+### After M12: configurable session limit
+
+Issue [#52](https://github.com/benalexb/zappaz-go/issues/52): `SESSION_QUOTA_PER_USER`, default 20, as in the same fork. The web app now shows more than 100 sessions.
+
 ## Known gaps
 
 - [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 47 of 48 (PR #13). The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.

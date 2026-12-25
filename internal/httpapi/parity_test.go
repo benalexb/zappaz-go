@@ -90,7 +90,7 @@ func TestRouteParity(t *testing.T) {
 func parityServer(t *testing.T) *Server {
 	t.Helper()
 	store := chat.New(nil)
-	svc := sessions.New(nil, config.MediaStorage{}, newRouteEngine(), nil)
+	svc := sessions.New(nil, config.MediaStorage{}, 20, newRouteEngine(), nil)
 	return New(sessionTestConfig(), nil,
 		WithSessions(svc),
 		WithChat(store),

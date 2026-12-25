@@ -25,6 +25,7 @@ const (
 	msgPostgres          = "Must be a PostgreSQL URL"
 	msgMediaSize         = "Must be a positive integer of MiB within the supported request buffer size"
 	msgRetention         = "Must be a positive integer of days within the supported date range or off"
+	msgSessionQuota      = "Must be a positive integer"
 	msgRetentionFormat   = "Invalid input"
 	msgClientPlaceholder = "Use a random production secret of at least 32 characters, not a placeholder"
 	msgAppURLRequired    = "APP_URL is required in production"
@@ -42,6 +43,7 @@ const (
 
 	defaultAppURL = "http://localhost:5173"
 	mediaCapMiB   = 1024
+	maxSafeInt    = 9007199254740991 // Number.MAX_SAFE_INTEGER, the bound of the TypeScript checks
 	jsDateLimit   = 8640000000000000.0
 )
 
@@ -82,6 +84,7 @@ type Config struct {
 	MediaMaxBase64Chars     int64
 	MediaMultipartBodyBytes int64
 	MediaRequestBodyBytes   int64
+	SessionQuotaPerUser     int64
 	MessageRetentionDays    *int
 	WebhookLogRetentionDays *int
 	LogLevel                slog.Level
@@ -158,6 +161,7 @@ func parse(env map[string]string) (*Config, error) {
 		TrustProxy:              p.boolean("TRUST_PROXY", false),
 		MediaMaxFileSizeMB:      p.mediaMB(),
 		MessageRetentionDays:    p.retention("MESSAGE_RETENTION_DAYS", 90),
+		SessionQuotaPerUser:     p.sessionQuota(),
 		WebhookLogRetentionDays: p.retention("WEBHOOK_LOG_RETENTION_DAYS", 1),
 		AdminResetPassword:      p.boolean("ADMIN_RESET_PASSWORD", false),
 	}
@@ -377,6 +381,24 @@ func mediaBudgets(mb int) (bytes, b64, multipart, request int64) {
 	return bytes, b64, multipart, request
 }
 
+func (p *parser) sessionQuota() int64 {
+	const key = "SESSION_QUOTA_PER_USER"
+	v, ok := p.env[key]
+	if !ok {
+		return 20
+	}
+	if !positiveInt.MatchString(v) {
+		p.add(key, msgPositivePattern)
+		return 0
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n > maxSafeInt {
+		p.add(key, msgSessionQuota)
+		return 0
+	}
+	return n
+}
+
 func (p *parser) retention(key string, def int) *int {
 	v, ok := p.env[key]
 	if !ok {
@@ -390,7 +412,7 @@ func (p *parser) retention(key string, def int) *int {
 		return nil
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n > 9007199254740991 || !retentionInRange(n) {
+	if err != nil || n > maxSafeInt || !retentionInRange(n) {
 		p.add(key, msgRetention)
 		return nil
 	}

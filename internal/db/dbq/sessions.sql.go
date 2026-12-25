@@ -507,7 +507,7 @@ LEFT JOIN wa_configs c ON c.session_id = s.id
 WHERE s.archived = $1
   AND (NOT $2::boolean OR s.user_id = $3)
   AND (NOT $4::boolean OR s.id = $5)
-ORDER BY s.display_name ASC
+ORDER BY s.display_name ASC, s.id ASC
 LIMIT $7 OFFSET $6
 `
 

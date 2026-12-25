@@ -102,6 +102,18 @@ The process scheduler runs the cleanup at the top of every hour. The cutoff is c
 
 Message retention also removes thumbnails and the matching media through the existing cleanup flow. `off` does not stop manual deletions, cleanup on logout or session deletion, or retries of file removal. Orphan media reconciliation stays active while media storage is on and keeps the files of existing messages. The session's own picture still refreshes every hour. Contact pictures are looked up only on demand, with a one-hour cache, and need no environment variable.
 
+### Sessions per user
+
+```env
+SESSION_QUOTA_PER_USER=20
+```
+
+The most WhatsApp sessions one user can have, administrators included. The default is **20**. An integration that creates one session per customer with a single global key needs a higher value. It accepts a positive integer up to 9007199254740991; an empty, zero, negative, fractional or non-numeric value stops the startup. Restart or redeploy after changing it. Production Compose forwards it at runtime.
+
+Archived sessions count too. At the limit, creating a session returns 429 `SESSION_LIMIT_REACHED`. Lowering the value removes no sessions: a user above the new limit keeps them and cannot create more.
+
+The other limits do not grow with this one. A user can have 100 webhooks in total, and a WebSocket holds up to 100 session subscriptions. See [the limits of the API](api.md#external-url-safety) and [realtime](realtime.md).
+
 ### HTTP, MCP and WebSocket origins
 
 In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. This built-in configuration does not allow browser MCP clients on another origin.

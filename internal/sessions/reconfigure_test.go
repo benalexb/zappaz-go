@@ -17,7 +17,7 @@ func TestUpdateReconfiguresRunningSession(t *testing.T) {
 	pool := testdb.New(t)
 	user := fixtures.User(t, pool, fixtures.UserOpts{})
 	engine := &liveEngine{}
-	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, engine, nil)
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 20, engine, nil)
 	caller := Caller{UserID: user.ID, Role: "USER"}
 	created, err := svc.Create(context.Background(), caller, map[string]any{"config": map[string]any{}})
 	if err != nil {

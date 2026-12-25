@@ -291,7 +291,7 @@ func TestRemoveUserFailureKeepsLaterSessions(t *testing.T) {
 // removalServer uses the real session cleanup. onUnload runs when it stops a session's socket.
 func removalServer(t *testing.T, pool *pgxpool.Pool, onUnload func(context.Context, string) error) (*httpapi.Server, *sessions.Service) {
 	t.Helper()
-	svc := sessions.New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, removalEngine{onUnload: onUnload}, nil)
+	svc := sessions.New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, 20, removalEngine{onUnload: onUnload}, nil)
 	srv := httpapi.New(testConfig(false), pool, httpapi.WithSessions(svc))
 	t.Cleanup(srv.Close)
 	return srv, svc

@@ -313,7 +313,7 @@ Webhooks, retries, media URLs to send and pictures use the protected transport: 
 HTTP and MCP bodies have a global cap derived from `MEDIA_MAX_FILE_SIZE_MB`: `4 × ceil(limitInBytes / 3) + 1 MiB`, for base64 expansion and metadata. Authentication and chat routes can have lower limits. Other limits:
 
 - Pagination: 1–100 items and up to 10,000 pages.
-- Quotas: 20 sessions per user, 100 webhooks per user, 20 webhooks per session and 50 global webhooks.
+- Quotas: 20 sessions per user (set by [`SESSION_QUOTA_PER_USER`](environment.md#sessions-per-user)), 100 webhooks per user, 20 webhooks per session and 50 global webhooks.
 - Outbound capacity: 16 simultaneous requests per process, without a queue; more than that returns a limit error. Webhook deliveries use a separate pool of 16, and wait for a free slot. Each webhook has an ordered queue of up to 1,000 events; events beyond that are dropped with a warning in the log.
 - Webhook responses are capped at 64 KiB, and the logs do not store the response body.
 - Mentions: 100. Delay: 0–10,000 ms. Text: 65,536 characters (4,096 when sending through the chat routes). Caption: 4,096.

@@ -61,6 +61,13 @@ func TestErrorMessages(t *testing.T) {
 		{"media size text", baseEnv("MEDIA_MAX_FILE_SIZE_MB=1x"), `Invalid environment configuration: MEDIA_MAX_FILE_SIZE_MB: Invalid string: must match pattern /^[1-9]\d*$/`},
 		{"media size cap", baseEnv("MEDIA_MAX_FILE_SIZE_MB=1025"), `Invalid environment configuration: MEDIA_MAX_FILE_SIZE_MB: Must be a positive integer of MiB within the supported request buffer size`},
 		{"media size overflow", baseEnv("MEDIA_MAX_FILE_SIZE_MB=999999999999999999999999"), `Invalid environment configuration: MEDIA_MAX_FILE_SIZE_MB: Must be a positive integer of MiB within the supported request buffer size`},
+		{"session quota empty", baseEnv("SESSION_QUOTA_PER_USER="), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Invalid string: must match pattern /^[1-9]\d*$/`},
+		{"session quota zero", baseEnv("SESSION_QUOTA_PER_USER=0"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Invalid string: must match pattern /^[1-9]\d*$/`},
+		{"session quota negative", baseEnv("SESSION_QUOTA_PER_USER=-1"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Invalid string: must match pattern /^[1-9]\d*$/`},
+		{"session quota fraction", baseEnv("SESSION_QUOTA_PER_USER=1.5"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Invalid string: must match pattern /^[1-9]\d*$/`},
+		{"session quota text", baseEnv("SESSION_QUOTA_PER_USER=many"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Invalid string: must match pattern /^[1-9]\d*$/`},
+		{"session quota unsafe integer", baseEnv("SESSION_QUOTA_PER_USER=9007199254740992"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Must be a positive integer`},
+		{"session quota overflow", baseEnv("SESSION_QUOTA_PER_USER=999999999999999999999999"), `Invalid environment configuration: SESSION_QUOTA_PER_USER: Must be a positive integer`},
 		{"retention empty", baseEnv("MESSAGE_RETENTION_DAYS="), `Invalid environment configuration: MESSAGE_RETENTION_DAYS: Invalid input`},
 		{"retention zero", baseEnv("MESSAGE_RETENTION_DAYS=0"), `Invalid environment configuration: MESSAGE_RETENTION_DAYS: Invalid input`},
 		{"retention huge", baseEnv("MESSAGE_RETENTION_DAYS=1000000000000"), `Invalid environment configuration: MESSAGE_RETENTION_DAYS: Must be a positive integer of days within the supported date range or off`},
@@ -119,6 +126,7 @@ func TestParsesTypedSettings(t *testing.T) {
 		"APP_URL=https://app.example/",
 		"PORT=8080",
 		"TRUST_PROXY=true",
+		"SESSION_QUOTA_PER_USER=500",
 		"MESSAGE_RETENTION_DAYS=off",
 		"WEBHOOK_LOG_RETENTION_DAYS=7",
 		"ADMIN_EMAIL=ADMIN@example.com",
@@ -152,6 +160,7 @@ func TestParsesTypedSettings(t *testing.T) {
 		MediaMaxBase64Chars:     b64,
 		MediaMultipartBodyBytes: multipart,
 		MediaRequestBodyBytes:   request,
+		SessionQuotaPerUser:     500,
 		MessageRetentionDays:    nil,
 		WebhookLogRetentionDays: intPtr(7),
 		LogLevel:                slog.LevelInfo,
@@ -179,6 +188,9 @@ func TestDefaultsAndOrigins(t *testing.T) {
 	}
 	if cfg.AppURL != "http://localhost:5173" || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("url %s level %s", cfg.AppURL, cfg.LogLevel)
+	}
+	if cfg.SessionQuotaPerUser != 20 {
+		t.Fatalf("session quota %d", cfg.SessionQuotaPerUser)
 	}
 	if cfg.MessageRetentionDays == nil || *cfg.MessageRetentionDays != 90 {
 		t.Fatalf("message retention %#v", cfg.MessageRetentionDays)
@@ -248,6 +260,16 @@ func TestMediaBudgets(t *testing.T) {
 		if cfg.MediaMaxFileSizeMB != mb || cfg.MediaMaxFileSizeBytes != bytes || cfg.MediaMaxBase64Chars != b64 || cfg.MediaMultipartBodyBytes != multipart || cfg.MediaRequestBodyBytes != request {
 			t.Fatalf("%d: %+v", mb, cfg)
 		}
+	}
+}
+
+func TestSessionQuotaUpperBound(t *testing.T) {
+	cfg, err := load(baseEnv("SESSION_QUOTA_PER_USER=9007199254740991"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SessionQuotaPerUser != 9007199254740991 {
+		t.Fatalf("session quota %d", cfg.SessionQuotaPerUser)
 	}
 }
 

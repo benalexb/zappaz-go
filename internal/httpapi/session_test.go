@@ -26,7 +26,7 @@ func TestSessionRoutes(t *testing.T) {
 	pool := testdb.New(t)
 	store := config.MediaStorage{Driver: "fs", Path: t.TempDir()}
 	engine := newRouteEngine()
-	svc := sessions.New(pool, store, engine, sessions.NewCleaner(pool, store))
+	svc := sessions.New(pool, store, 20, engine, sessions.NewCleaner(pool, store))
 	cfg := sessionTestConfig()
 	srv := New(cfg, pool, WithSessions(svc))
 	t.Cleanup(srv.Close)

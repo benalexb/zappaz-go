@@ -8,7 +8,7 @@
 
 | Reference | Pin | Notes |
 |---|---|---|
-| zappaz-lite (behaviour reference) | `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a` | MIT licence. A fork of `viiniolliveira/zappaz-lite`. Until 2026-12-25 the pin was `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`; the fork adds two features to it: stored group messages (§14.7) and a configurable session limit per user (`SESSION_QUOTA_PER_USER`, not in Go yet: [#52](https://github.com/benalexb/zappaz-go/issues/52)). 960 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
+| zappaz-lite (behaviour reference) | `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a` | MIT licence. A fork of `viiniolliveira/zappaz-lite`. Until 2026-12-25 the pin was `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`; the fork adds two features to it: stored group messages (§14.7) and a configurable session limit per user (`SESSION_QUOTA_PER_USER`, §6.2). 960 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
 | whatsmeow | `go.mau.fi/whatsmeow v0.0.0-20261130232652-189ca997a8a8` (commit `189ca997a8a8`, 2026-11-30) | `go.mod` needs `go 1.26.0`, toolchain `go1.27.4`. |
 | Go toolchain | `go1.27.5` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
 
@@ -315,6 +315,7 @@ Reference: `server/src/config-schema.ts`, `server/src/config.ts`, `server/src/li
 | `PORT` | `3001` | `^[1-9]\d*$`, 1–65535 | |
 | `TRUST_PROXY` | `false` | boolean | Enables `X-Real-IP` (§8.6) |
 | `MEDIA_MAX_FILE_SIZE_MB` | `25` | `^[1-9]\d*$` and ≤ 1024: `Must be a positive integer of MiB within the supported request buffer size` | TS bound was a Node buffer limit; Go uses 1024 (§29) |
+| `SESSION_QUOTA_PER_USER` | `20` | `^[1-9]\d*$` and ≤ 9007199254740991: `Must be a positive integer` | Sessions one user can have, administrators included (§14.10) |
 | `MESSAGE_RETENTION_DAYS` | `90` | `off` or `^[1-9]\d*$` such that `now - days` is a valid date (≤ 2,932,896 days is safe; reject larger): `Must be a positive integer of days within the supported date range or off` | `off` → nil (no pruning) |
 | `WEBHOOK_LOG_RETENTION_DAYS` | `1` | same as above | |
 | `ADMIN_EMAIL` | unset | valid email, lower-cased | Used only by admin bootstrap (§9.7) |
@@ -713,7 +714,7 @@ All locks are **transaction-scoped** (`pg_advisory_xact_lock` / `pg_advisory_xac
 | `<sessionId>` (the bare id) | exclusive | every chat-store write (§14.2), conversation delete, session data cleanup | Serializes ingestion per session |
 | `media-session:<sessionId>` | shared for media writers; exclusive for whole-session cleanup | §16.4, `cleanupSessionData` | Media writers vs. session wipe |
 | `media:<sessionId>:<conversationId>` | exclusive | media writers and per-conversation cleanup | One media writer per conversation |
-| `session-quota:<userId>` | exclusive | session create, user removal | Max 20 sessions per user; no new session once the user is blocked |
+| `session-quota:<userId>` | exclusive | session create, user removal | Max `SESSION_QUOTA_PER_USER` sessions per user (§6.2, default 20); no new session once the user is blocked |
 | `webhook-quota:<userId>` | exclusive | webhook create | Max 100 per user, 20 per session |
 | `global-webhook-quota` | exclusive | global webhook create | Max 50 global webhooks (`Maximum 50 global webhooks`, 429) |
 | `zappaz:admin-setup` | exclusive | admin bootstrap | Concurrent startups |
@@ -2031,9 +2032,9 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 
 | Operation | Rules |
 |---|---|
-| list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
+| list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`, `id`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
-| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: caller blocked or gone → 401 "Access denied"; ≥ 20 sessions → 429 `SESSION_LIMIT_REACHED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
+| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: caller blocked or gone → 401 "Access denied"; ≥ `SESSION_QUOTA_PER_USER` sessions (§6.2) → 429 `SESSION_LIMIT_REACHED` "Maximum <n> sessions per user", with the configured number; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
@@ -3835,7 +3836,7 @@ Scope: §10, §11, §24 (all), the app-invalidation publishers for users and API
 Scope: §12.1–§12.7, §12.11, §12.14, §12.16, §14.10, §19.2, the session parts of §11 (`chat.session.state`) and §17's `connection.update` forwarding (log-only until M9).
 
 - [x] Engine unit tests of §12.17 for lifecycle, QR and stale generations pass with the fake client. `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose` and the logout-during-dial tests in `internal/wa`.
-- [x] Session REST routes of §19.2 match the OpenAPI document and the TS response bodies (create quota of 20 per user under concurrency, `waitUntil` ceiling, archive/un-archive, remove). `TestSessionRoutes`, `TestCreateQuotaUnderConcurrency` and `TestOpenAPIResponseSchema`.
+- [x] Session REST routes of §19.2 match the OpenAPI document and the TS response bodies (create quota per user under concurrency, `waitUntil` ceiling, archive/un-archive, remove). `TestSessionRoutes`, `TestCreateQuotaUnderConcurrency` and `TestOpenAPIResponseSchema`.
 - [ ] Manual with a test phone: create a session in the UI, the QR appears, scan it, the status becomes `open` and the profile picture shows; restart the server and the session reconnects **without** a QR; disable and enable; log out from the app (device row deleted); log out from the phone (status `close`, `reason` logged out); let a QR expire (closed, QR cleared); delete the session (device and data gone). Partial: create, QR, scan, `open`, the profile picture, and reconnect after restart without a QR are recorded (`595d780`). Disable and enable, logout from each side, QR expiry and delete are still open: run them on a throwaway session (`docs/DECISIONS.md`, "manual run of §26.6").
 
 ### M5: Normalization and ingestion
@@ -4093,6 +4094,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 62 | Archiving a disconnected session kept its login, messages and media, and a cleanup failure while archiving was ignored | archiving always deletes them; a cleanup failure is returned and the session is not archived ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §12.7, §14.10 |
 | 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
 | 64 | Message lists: an empty `before` next to an `after` cursor returned the oldest messages and ignored the cursor | an empty cursor counts as not sent, so `after` applies | Fix | §14.7 |
+| 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4266,7 +4268,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `UNTRUSTED_ORIGIN` | 403 | `Untrusted request origin` | §9.4, §9.6, §20.2 |
 | `SESSION_NOT_FOUND` | 404; 401 in the route guards; 400 in session updates and actions | `Session not found`, `Unknown session` | §9.6, §14.10, §15, §17 |
 | `SESSION_ALREADY_CONNECTED` | 400 | `Session is already connected` | §12.7 |
-| `SESSION_LIMIT_REACHED` | 429 | `Maximum 20 sessions per user` | §14.10 |
+| `SESSION_LIMIT_REACHED` | 429 | `Maximum N sessions per user` (`SESSION_QUOTA_PER_USER`) | §14.10 |
 | `CONVERSATION_NOT_FOUND` | 404 | `Conversation not found` | §14 |
 | `CONVERSATION_EMPTY` | 404 | `The conversation has no messages` (marking it read or unread) | §14 |
 | `MESSAGE_NOT_FOUND` | 404 | `Message not found`, `Quoted message not found` | §14, §15 |

@@ -3,6 +3,7 @@ import type {
   ConfigSessionSchema,
   ConnectSession,
   CreateSessionRequest,
+  PaginatedResponse,
   SendMessageHistoryResponse,
   SessionSchema,
   UpdateSessionRequest,
@@ -28,8 +29,24 @@ export function createSession(req: CreateSessionRequest) {
   })
 }
 
-export function getSessions() {
-  return request<{ data: SessionSchema[] }>('/api/v1/session')
+/** Reads every page: a user can have more sessions than the 100 of the largest page. */
+export async function getAllSessions(archived: boolean, signal?: AbortSignal) {
+  const sessions: SessionSchema[] = []
+  let page = 1
+  let result: PaginatedResponse<SessionSchema>
+  do {
+    result = await request<PaginatedResponse<SessionSchema>>(
+      `/api/v1/session?archived=${archived}&page=${page}&pageSize=100`,
+      { signal },
+    )
+    sessions.push(...result.data)
+    page++
+  } while ((page - 1) * 100 < Number(result.total))
+  return sessions
+}
+
+export async function getSessions(signal?: AbortSignal) {
+  return { data: await getAllSessions(false, signal) }
 }
 
 export function getSessionById(sessionId: string) {
