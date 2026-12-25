@@ -3351,7 +3351,7 @@ Copy (do not symlink) from the pinned zappaz-lite checkout into `web/`:
 
 Do **not** copy `server/`, `docker/`, `test/` wholesale, `.env*`, `node_modules/`, `dist/`, `storage/`, or the TS root `AGENTS.md` (zappaz-go has its own, §2.3). Keep the `AGENTS.md` files inside `src/**` (guidance for the frontend) and update them as §24.7 says.
 
-`shared/edit-message.ts` and `shared/whatsapp-format.ts` stay in `web/shared/` for the frontend. Their server-side uses are ported to Go: the edit-message schema in §15.6 and `hasWhatsAppLink` in §13.10.
+`shared/whatsapp-format.ts` stays in `web/shared/` for the frontend, and the edit-message schema moves into `web/src/services/chat.ts`, its only frontend user. Their server-side uses are ported to Go: the edit-message schema in §15.6 and `hasWhatsAppLink` in §13.10.
 
 Remove the one server import in the frontend: `src/lib/auth-client.ts` imported `type { auth } from '../../server/src/lib/auth'` (gone with §24.4). After the move, `grep -rn "server/" web/src web/shared` must print nothing.
 

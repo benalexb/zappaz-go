@@ -173,3 +173,11 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **The event picker still has a hidden "Dismiss" button for screen readers.** `@base-ui/react` hard-codes that label.
 - **Webhook event names are never translated.** `eventLabel()` makes the readable form from the identifier in every language, so what a person selects matches what the payload carries. Header names and JSON are shown as they are.
 - **Totals in the paginated tables and the usage chart are formatted**, so 1234 now shows as 1.234 in Portuguese.
+
+## 2026-12-25 — Chat translation (§5)
+
+- **`pt-BR` wording that changed.** Counts of one now use the singular ("1 conversa", "1 mídia", "1 arquivo") where the old text wrote the plural or "(s)". Counts have thousands separators, and sizes have a decimal comma ("1,5 MiB"). Labels that were in English for every user are now translated: the seek and volume sliders, the carousel, the close button of a dialog footer, and the filter and sticker names of the image editor.
+- **An edited image is saved as `photo-edited.png` in every language**, instead of `-editada`. The recipient sees the file name, and their language is unknown.
+- **The contact list sorts and filters in the component**, not in `chatSavedContactsAtom`. Both follow the rules of the language, and an atom would not run again when the language changes.
+- **Emoji search loads the data of the active language** in its own chunk, so Spanish and English users search in their own words.
+- **The image editor's labels are TypeScript files next to the catalogs** (`locales/<locale>/image-editor.ts`). The package brings the English ones and reads single braces (`{name}`), so they do not go through i18next. They load with the editor, not with the page.

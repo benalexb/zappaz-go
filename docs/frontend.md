@@ -36,9 +36,9 @@ bun run preview
 
 The interface supports `en`, `pt-BR` and `es`. The first visit uses the first supported language in the browser's list, and English when there is none. Any `pt-*` gives `pt-BR` and any `es-*` gives `es`. The picker is on the sign-in page and on the account page. It changes the text without a reload and saves the choice under the `zappaz-locale` key in `localStorage`. Like the theme, the choice belongs to the browser, not to the account, and it survives signing out.
 
-`i18next` and `react-i18next` do the translation. The code is in `web/src/i18n/`, and the text is in `web/src/locales/<locale>/`, with one JSON file per area of the interface. Each locale is its own chunk, and the page downloads only the active one before the first render. The chunk also has the country names for the phone field. Zod's own messages change with the language.
+`i18next` and `react-i18next` do the translation. The code is in `web/src/i18n/`, and the text is in `web/src/locales/<locale>/`, with one JSON file per area of the interface, plus the labels that the image editor library takes. Each locale is its own chunk, and the page downloads only the active one before the first render. The chunk also has the country names for the phone field. Zod's own messages change with the language.
 
-Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)). `/docs` is in English only.
+The API reference at `/docs` is in English only.
 
 When an action fails, the message depends on the `code` that the API answered. A failure without a known code, such as a lost connection, shows the text of the action that failed. The API's own message is in English and never appears on the screen. When the server rejects a field, the form marks it.
 
