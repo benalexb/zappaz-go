@@ -51,14 +51,14 @@ The server publishes `app.invalidate` after it commits changes made by the servi
 | `webhooks` | Session webhook create, update and delete | The session's webhook list and settings |
 | `usage` | Stored send record | The session's usage history and charts |
 | `logs` | Stored webhook delivery record | The webhook's paginated table (`webhookId` filled in) |
-| `conversation-labels` | Create, edit and delete of local labels | Nothing yet: the interface receives the event but does not refresh the labels |
+| `conversation-labels` | Create, edit and delete of local labels | The session's label catalog, conversation lists and conversation details |
 | `quick-messages` | Create, edit and delete of quick messages | The session's quick message catalog |
 
 The query keys belong to the frontend: the server sends typed resources, not arbitrary cache commands. Delivery checks the user and the scope, so only the owner or an authorized admin receives an event. Restricted keys receive only the events of their session, never global events or those of other sessions. A successful check is reused for up to 5 seconds on the same socket.
 
 Mutations keep their local update. While connected, the HTTP client sends `X-Realtime-Socket-Id` on writes. The server links that origin to the authenticated user and leaves only that connection out of the redundant invalidations. The origin grants no access. Other tabs receive the events. Independent WhatsApp updates and log notices go to all authorized users.
 
-Sessions, webhooks, labels and quick messages are grouped over 100 ms; usage and logs in 1-second windows. In the log table, pages become stale, but only the active first page is refetched automatically. Later pages keep their rows and show a **New logs available** notice, whose action goes back to the first page. A running query is not restarted at each event.
+Sessions, webhooks and quick messages are grouped over 100 ms; labels, usage and logs in 1-second windows. In the log table, pages become stale, but only the active first page is refetched automatically. Later pages keep their rows and show a **New logs available** notice, whose action goes back to the first page. A running label, usage or log query is not restarted at each event: one more follows when it ends.
 
 On reconnection, the application revalidates the data it can query; later log pages are still kept, with an offer to refresh. Events have no durable replay, so HTTP queries are the source for reconciliation.
 

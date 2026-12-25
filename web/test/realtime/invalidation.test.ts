@@ -24,4 +24,4 @@ test('validates and scopes application invalidations and revalidates on reconnec
     stdout: '',
     stderr: '',
   })
-})
+}, 20000)

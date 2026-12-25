@@ -104,9 +104,7 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
                   void mutate({
                     action: 'link',
                     conversationId: conversation.id,
-                    labelIds: checked
-                      ? [...conversation.labelIds, label.id]
-                      : conversation.labelIds.filter((id) => id !== label.id),
+                    changes: { [label.id]: checked },
                   })
                 }}
                 className={checkboxClassName}

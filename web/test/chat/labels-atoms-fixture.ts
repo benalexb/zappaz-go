@@ -151,13 +151,13 @@ assert.equal(
   await store.set(atoms.manageChatLabelAtom, {
     action: 'link',
     conversationId: ids[0],
-    labelIds: [secondLabel],
+    changes: { [firstLabel]: false, [secondLabel]: true },
   }),
   true,
 )
 assert.deepEqual(
   store.get(cache.chatLiveCacheAtom).conversations.find((item) => item.id === ids[0])?.labelIds,
-  [secondLabel],
+  [thirdLabel, secondLabel],
 )
 store.set(ui.chatLabelFilterAtom, firstLabel)
 assert.equal(
@@ -197,7 +197,7 @@ assert.equal(
   await store.set(atoms.manageChatLabelAtom, {
     action: 'link',
     conversationId: ids[0],
-    labelIds: [],
+    changes: { [firstLabel]: true },
   }),
   false,
 )

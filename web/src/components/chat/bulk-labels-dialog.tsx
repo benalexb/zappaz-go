@@ -24,10 +24,10 @@ import {
 } from '@/components/ui/dialog'
 import { useErrorText } from '@/hooks/use-error-text'
 import {
-  type BulkLabelsInput,
-  bulkLabelsFormSchema,
   type ChatLabel,
   getBulkLabelState,
+  type LabelChangesInput,
+  labelChangesFormSchema,
 } from '@/lib/chat/labels'
 import type { ConversationDTO } from '@/lib/chat/schemas'
 
@@ -42,16 +42,19 @@ function BulkLabelsForm({
   const apply = useSetAtom(applyChatBulkLabelsAtom)
   const setOpen = useSetAtom(chatBulkLabelsOpenAtom)
   const pending = useAtomValue(chatBulkLabelsMutationAtom).isPending
-  const form = useForm<BulkLabelsInput>({
-    resolver: zodResolver(bulkLabelsFormSchema),
+  const form = useForm<LabelChangesInput>({
+    resolver: zodResolver(labelChangesFormSchema),
     defaultValues: { changes: {} },
   })
-  const changes = form.watch('changes')
+  // A label deleted elsewhere loses its checkbox but stays in the form.
+  const changes = Object.fromEntries(
+    Object.entries(form.watch('changes')).filter(([id]) => labels.some((label) => label.id === id)),
+  )
   return (
     <form
       className="space-y-4"
-      onSubmit={form.handleSubmit(async (input) => {
-        await apply(input)
+      onSubmit={form.handleSubmit(async () => {
+        await apply({ changes })
       })}
     >
       {!labels.length ? (
@@ -118,27 +121,32 @@ function BulkLabelsContent() {
   const selection = useAtomValue(chatConversationSelectionAtom)
   if (labels.isPending || conversations.isPending || conversations.isFetching)
     return <p role="status">{t('labels.bulk.loading')}</p>
-  if (!labels.isSuccess || !conversations.isSuccess)
-    return (
-      <div role="alert" className="space-y-3">
-        <p>{errorText(labels.error ?? conversations.error, t('errors:loadFailed'))}</p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (labels.error) void labels.refetch()
-            if (conversations.error) void conversations.refetch()
-          }}
-        >
-          {t('common:retry')}
-        </Button>
-      </div>
-    )
+  const error = labels.error ?? conversations.error
+  // A failed refresh keeps the form, so the choices that are not saved yet survive it.
   return (
-    <BulkLabelsForm
-      key={`${sessionId}/${selection?.ids.join(',')}`}
-      conversations={conversations.data}
-      labels={labels.data}
-    />
+    <>
+      {error && (
+        <div role="alert" className="space-y-3">
+          <p>{errorText(error, t('errors:loadFailed'))}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (labels.error) void labels.refetch()
+              if (conversations.error) void conversations.refetch()
+            }}
+          >
+            {t('common:retry')}
+          </Button>
+        </div>
+      )}
+      {labels.data && conversations.isSuccess && (
+        <BulkLabelsForm
+          key={`${sessionId}/${selection?.ids.join(',')}`}
+          conversations={conversations.data}
+          labels={labels.data}
+        />
+      )}
+    </>
   )
 }
 

@@ -4,7 +4,7 @@ import { mock } from 'bun:test'
 mock.module('sonner', () => ({ toast: { success() {}, error() {} } }))
 
 import assert from 'node:assert/strict'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { createStore } from 'jotai/vanilla'
 import { queryClientAtom } from 'jotai-tanstack-query'
 
@@ -70,12 +70,21 @@ const keys = {
   quickA: ['chat', a, 'quick-messages'],
   quickB: ['chat', b, 'quick-messages'],
   labelsA: ['chat', a, 'labels'],
+  labelsB: ['chat', b, 'labels'],
+  conversationsA: ['chat', a, 'conversations', '', null],
+  filteredA: ['chat', a, 'conversations', 'ana', 'label-1'],
+  conversationsB: ['chat', b, 'conversations', '', null],
+  openA: ['chat', a, 'conversation', 'conversation-1'],
+  openB: ['chat', b, 'conversation', 'conversation-1'],
+  messagesA: ['chat', a, 'messages', 'conversation-1'],
+  contactsA: ['chat', a, 'contacts', ''],
 }
 const reset = () => {
   for (const key of Object.values(keys)) client.setQueryData(key, { value: true })
 }
 const invalid = (key: string[]) => client.getQueryState(key)?.isInvalidated
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
+const activity = () => new Promise((resolve) => setTimeout(resolve, 1100))
 const event = (resource: string, sessionId: string, eventId: string) => ({
   version: 1,
   eventId,
@@ -113,6 +122,68 @@ assert.equal(invalid(keys.quickB), false)
 assert.equal(invalid(keys.labelsA), false)
 assert.equal(invalid(keys.hookA), false)
 assert.equal(invalid(keys.list), false)
+// Every key, so that an event that also reaches an unrelated query fails here.
+const invalidated = () =>
+  Object.entries(keys)
+    .filter(([, key]) => invalid(key))
+    .map(([name]) => name)
+reset()
+for (let i = 0; i < 5; i++)
+  fire('app.invalidate', event('conversation-labels', a, crypto.randomUUID()))
+await settle()
+assert.deepEqual(invalidated(), [], 'label changes are grouped in 1-second windows')
+await activity()
+assert.deepEqual(invalidated(), ['labelsA', 'conversationsA', 'filteredA', 'openA'])
+reset()
+fire('app.invalidate', event('conversation-labels', a, crypto.randomUUID()))
+fire('app.invalidate', event('webhooks', b, crypto.randomUUID()))
+fire('app.invalidate', event('quick-messages', b, crypto.randomUUID()))
+await activity()
+assert.deepEqual(invalidated(), [
+  'hookB',
+  'quickB',
+  'labelsA',
+  'conversationsA',
+  'filteredA',
+  'openA',
+])
+
+// Labels that change while the list loads or refetches: the request is not canceled, and one more follows.
+let labelRequests = 0
+let aborted = 0
+let finish = () => {}
+const observer = new QueryObserver(client, {
+  queryKey: ['chat', a, 'labels'],
+  queryFn: ({ signal }) => {
+    signal.addEventListener('abort', () => aborted++)
+    labelRequests++
+    return new Promise<number>((resolve) => {
+      const value = labelRequests
+      finish = () => resolve(value)
+    })
+  },
+})
+client.removeQueries({ queryKey: keys.labelsA })
+const stopLabels = observer.subscribe(() => {})
+fire('app.invalidate', event('conversation-labels', a, crypto.randomUUID()))
+await activity()
+assert.equal(labelRequests, 1)
+finish()
+await activity()
+assert.equal(labelRequests, 2, 'the change during the first load was lost')
+fire('app.invalidate', event('conversation-labels', a, crypto.randomUUID()))
+await activity()
+assert.equal(labelRequests, 2)
+finish()
+await activity()
+assert.equal(labelRequests, 3)
+finish()
+await activity()
+assert.equal(labelRequests, 3)
+assert.equal(aborted, 0)
+assert.equal(client.getQueryData(keys.labelsA), 3)
+stopLabels()
+
 reset()
 socket.connected = false
 fire('disconnect', 'transport close')

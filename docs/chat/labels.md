@@ -28,6 +28,8 @@ The selector in the header allows several labels, keeps the menu open and saves 
 
 The card's menu opens a dialog to choose labels (**Escolher etiquetas**): a list with colors, checkboxes on the right, creation at the top, and cancel and confirm in the footer. Changes are saved only on confirm; cancel discards the temporary selection.
 
+The header selector and this dialog save only what you changed: the interface reads the conversation again and applies the changes to its current links, so a link made elsewhere is kept.
+
 The selectors offer creation and management. The form uses React Hook Form and Zod, with a name, an optional description, 16 ready-made colors and a custom color input. Label selectors use checkboxes. Deleting asks for confirmation and keeps the conversations. Buttons, modal and dropdown follow the global corner radius of the shadcn components, with no local override.
 
 ## Filter and display
@@ -48,6 +50,6 @@ On confirm, the interface reads each conversation again and applies the changes 
 
 ## Realtime and isolation
 
-Catalog changes publish `app.invalidate` with `resource:'conversation-labels'` after the commit. Links raise the revision and publish `chat.conversation.upserted` with `labelIds`; deleting a label also publishes the conversations that lost it. The interface invalidates the local caches.
+Catalog changes publish `app.invalidate` with `resource:'conversation-labels'` after the commit. Links raise the revision and publish `chat.conversation.upserted` with `labelIds`; deleting a label also publishes the conversations that lost it. The interface then refreshes the session's catalog, conversation lists and conversation details. The two dialogs that choose labels, for one conversation and for a batch, keep the choices you have not saved, except for a label that was deleted elsewhere, which leaves the list and is not sent.
 
 Changing the session, losing access and leaving the chat clear the filters and editing surfaces. Catalog and links use the [shared WebSocket](realtime.md). Labels are not synced with WhatsApp.

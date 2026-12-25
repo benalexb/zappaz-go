@@ -3,8 +3,12 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Plus } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { apiChatConversationsAtom } from '@/atoms/chat-cache'
-import { chatLabelMutationAtom, chatLabelsAtom, manageChatLabelAtom } from '@/atoms/chat-labels'
+import {
+  chatLabelMutationAtom,
+  chatLabelsAtom,
+  chatLabelTargetConversationAtom,
+  manageChatLabelAtom,
+} from '@/atoms/chat-labels'
 import { chatLabelManagerAtom, chatLabelTargetAtom, chatSessionIdAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,10 +20,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useErrorText } from '@/hooks/use-error-text'
-import { type ConversationLabelsInput, conversationLabelsFormSchema } from '@/lib/chat/labels'
-import type { ChatConversation } from '@/lib/chat/types'
+import {
+  type LabelChangesInput,
+  labelChangesFormSchema,
+  maxConversationLabels,
+} from '@/lib/chat/labels'
+import type { ConversationDTO } from '@/lib/chat/schemas'
 
-function EditorForm({ conversation }: { conversation: ChatConversation }) {
+function EditorForm({ conversation }: { conversation: ConversationDTO }) {
   const errorText = useErrorText()
   const { t } = useTranslation(['chat', 'common', 'errors'])
   const labels = useAtomValue(chatLabelsAtom)
@@ -28,19 +36,26 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
   const setManager = useSetAtom(chatLabelManagerAtom)
   const [target, setTarget] = useAtom(chatLabelTargetAtom)
   const sessionId = useAtomValue(chatSessionIdAtom)
-  const form = useForm<ConversationLabelsInput>({
-    resolver: zodResolver(conversationLabelsFormSchema),
-    defaultValues: { labelIds: conversation.labelIds },
+  const form = useForm<LabelChangesInput>({
+    resolver: zodResolver(labelChangesFormSchema),
+    defaultValues: { changes: {} },
   })
-  const ids = form.watch('labelIds')
-  const changed =
-    ids.length !== conversation.labelIds.length ||
-    ids.some((id) => !conversation.labelIds.includes(id))
+  // Only what the user changed, so links made elsewhere survive. A label deleted elsewhere loses
+  // its checkbox but stays in the form.
+  const changes = Object.fromEntries(
+    Object.entries(form.watch('changes')).filter(
+      ([id, on]) =>
+        labels.data?.some((label) => label.id === id) && on !== conversation.labelIds.includes(id),
+    ),
+  )
+  const isChecked = (id: string) => changes[id] ?? conversation.labelIds.includes(id)
+  const tooMany =
+    (labels.data ?? []).filter((label) => isChecked(label.id)).length > maxConversationLabels
   return (
     <form
       className="space-y-4"
-      onSubmit={form.handleSubmit(async ({ labelIds }) => {
-        const saved = await mutate({ action: 'link', conversationId: conversation.id, labelIds })
+      onSubmit={form.handleSubmit(async () => {
+        const saved = await mutate({ action: 'link', conversationId: conversation.id, changes })
         if (saved && sessionId === conversation.sessionId && target === conversation.id)
           setTarget((current) => (current === conversation.id ? null : current))
       })}
@@ -58,11 +73,7 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
           </span>
           {t('labels.create')}
         </Button>
-        {labels.isPending ? (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
-            {t('labels.loading')}
-          </p>
-        ) : labels.error ? (
+        {labels.error && (
           <div role="alert" className="p-3 text-sm">
             <p>{errorText(labels.error, t('errors:loadFailed'))}</p>
             <Button
@@ -75,7 +86,12 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
               {t('common:retry')}
             </Button>
           </div>
-        ) : !labels.data?.length ? (
+        )}
+        {labels.isPending ? (
+          <p role="status" className="p-4 text-sm text-muted-foreground">
+            {t('labels.loading')}
+          </p>
+        ) : !labels.data ? null : !labels.data.length ? (
           <p className="p-4 text-sm text-muted-foreground">{t('labels.firstForConversation')}</p>
         ) : (
           <fieldset disabled={pending} className="space-y-1">
@@ -92,8 +108,10 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
                 <span className="min-w-0 flex-1 truncate text-sm">{label.name}</span>
                 <input
                   type="checkbox"
-                  value={label.id}
-                  {...form.register('labelIds')}
+                  checked={isChecked(label.id)}
+                  onChange={(event) =>
+                    form.setValue('changes', { ...changes, [label.id]: event.target.checked })
+                  }
                   className="size-4 shrink-0 accent-primary"
                 />
               </label>
@@ -101,7 +119,7 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
           </fieldset>
         )}
       </div>
-      {form.formState.errors.labelIds && (
+      {tooMany && (
         <p role="alert" className="text-sm text-destructive">
           {t('labels.limit')}
         </p>
@@ -110,7 +128,7 @@ function EditorForm({ conversation }: { conversation: ChatConversation }) {
         <Button type="button" variant="ghost" disabled={pending} onClick={() => setTarget(null)}>
           {t('common:cancel')}
         </Button>
-        <Button type="submit" disabled={pending || !changed || !labels.isSuccess}>
+        <Button type="submit" disabled={pending || tooMany || !Object.keys(changes).length}>
           {pending ? t('saving') : t('labels.confirm')}
         </Button>
       </DialogFooter>
@@ -122,7 +140,7 @@ export default function LabelEditorDialog() {
   const { t } = useTranslation(['chat', 'common'])
   const [target, setTarget] = useAtom(chatLabelTargetAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
-  const conversation = useAtomValue(apiChatConversationsAtom).find((item) => item.id === target)
+  const conversation = useAtomValue(chatLabelTargetConversationAtom)
   return (
     <Dialog
       open={!!target}
