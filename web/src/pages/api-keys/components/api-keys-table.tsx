@@ -30,29 +30,26 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useErrorText } from '@/hooks/use-error-text'
-
-function dateLabel(value: string | Date | null | undefined, empty: string) {
-  if (!value) return empty
-  return new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
-}
+import { useFormat } from '@/hooks/use-format'
 
 export default function ApiKeysTable() {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['apiKeys', 'common'])
+  const format = useFormat()
   const keys = useAtomValue(apiKeysAtom)
   const sessions = useAtomValue(apiKeySessionsAtom)
   const revoke = useAtomValue(revokeApiKeyAtom)
   const [search, setSearch] = useState('')
   const [target, setTarget] = useState<{ id: string; name: string } | null>(null)
-  const query = search.trim().toLocaleLowerCase('pt-BR')
-  const filtered = keys.data?.apiKeys.filter((key) =>
-    (key.name ?? '').toLocaleLowerCase('pt-BR').includes(query),
-  )
+  const query = search.trim()
+  const filtered = keys.data?.apiKeys.filter((key) => format.matches(key.name ?? '', query))
+  const dateLabel = (value: string | Date | null | undefined, empty: string) =>
+    value ? format.dateTime(value, { dateStyle: 'short', timeStyle: 'short' }) : empty
 
   return (
     <>
       <section
-        aria-label="Chaves de API cadastradas"
+        aria-label={t('list.label')}
         className="min-w-0 overflow-hidden rounded-lg border bg-background"
       >
         <div className="border-b p-4">
@@ -62,8 +59,8 @@ export default function ApiKeysTable() {
               aria-hidden="true"
             />
             <Input
-              aria-label="Buscar chaves por nome"
-              placeholder="Buscar por nome…"
+              aria-label={t('list.search')}
+              placeholder={t('list.searchPlaceholder')}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="pl-9"
@@ -71,31 +68,31 @@ export default function ApiKeysTable() {
           </div>
         </div>
         {keys.isPending ? (
-          <div role="status" aria-label="Carregando chaves" className="space-y-4 p-5">
+          <div role="status" aria-label={t('list.loading')} className="space-y-4 p-5">
             {[0, 1, 2].map((row) => (
               <Skeleton key={row} className="h-12 w-full" />
             ))}
           </div>
         ) : keys.isError ? (
           <div role="alert" className="space-y-3 p-6">
-            <p className="text-sm">{errorText(keys.error, t('loadFailed'))}</p>
+            <p className="text-sm">{errorText(keys.error, t('list.loadFailed'))}</p>
             <Button variant="outline" onClick={() => void keys.refetch()}>
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : (
           <>
-            <Table aria-label="Chaves de API">
+            <Table aria-label={t('title')}>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-5">Nome</TableHead>
-                  <TableHead>Acesso</TableHead>
-                  <TableHead>Criada em</TableHead>
-                  <TableHead>Expira em</TableHead>
-                  <TableHead>Último uso</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead className="pl-5">{t('table.name')}</TableHead>
+                  <TableHead>{t('table.access')}</TableHead>
+                  <TableHead>{t('table.created')}</TableHead>
+                  <TableHead>{t('table.expires')}</TableHead>
+                  <TableHead>{t('table.lastUsed')}</TableHead>
+                  <TableHead>{t('table.status')}</TableHead>
                   <TableHead className="w-14 pr-4">
-                    <span className="sr-only">Ações</span>
+                    <span className="sr-only">{t('table.actions')}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -107,13 +104,9 @@ export default function ApiKeysTable() {
                         className="mx-auto mb-3 size-6 text-muted-foreground"
                         aria-hidden="true"
                       />
-                      <p className="font-medium">
-                        {query ? 'Nenhuma chave encontrada' : 'Nenhuma chave criada'}
-                      </p>
+                      <p className="font-medium">{query ? t('list.notFound') : t('list.empty')}</p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {query
-                          ? 'Tente buscar por outro nome.'
-                          : 'Clique em “Nova chave” para conectar sua primeira integração.'}
+                        {query ? t('list.notFoundDescription') : t('list.emptyDescription')}
                       </p>
                     </TableCell>
                   </TableRow>
@@ -129,30 +122,34 @@ export default function ApiKeysTable() {
                             {key.name}
                           </p>
                           <code className="mt-1 block text-xs text-muted-foreground">
-                            {key.start}…
+                            {`${key.start}…`}
                           </code>
                         </TableCell>
                         <TableCell>
                           {key.permissions?.global?.includes('sessions')
-                            ? 'Global'
+                            ? t('global')
                             : key.permissions?.sessions?.[0]
                               ? (sessions.data?.find(
                                   (session) => session.id === key.permissions?.sessions?.[0],
-                                )?.displayName ?? 'Sessão indisponível')
-                              : 'Sem acesso'}
+                                )?.displayName ?? t('table.sessionUnavailable'))
+                              : t('table.noAccess')}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {dateLabel(key.createdAt, '—')}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {dateLabel(key.expiresAt, 'Sem expiração')}
+                          {dateLabel(key.expiresAt, t('noExpiration'))}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {dateLabel(key.lastRequest, 'Nunca utilizada')}
+                          {dateLabel(key.lastRequest, t('table.neverUsed'))}
                         </TableCell>
                         <TableCell>
                           <Badge variant={inactive ? 'secondary' : 'outline'}>
-                            {expired ? 'Expirada' : key.enabled ? 'Ativa' : 'Desativada'}
+                            {expired
+                              ? t('status.expired')
+                              : key.enabled
+                                ? t('status.active')
+                                : t('status.disabled')}
                           </Badge>
                         </TableCell>
                         <TableCell className="pr-4 text-right">
@@ -161,7 +158,7 @@ export default function ApiKeysTable() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                aria-label={`Ações da chave ${key.name}`}
+                                aria-label={t('table.actionsFor', { name: key.name })}
                                 disabled={revoke.isPending}
                               >
                                 <MoreHorizontal aria-hidden="true" />
@@ -171,11 +168,11 @@ export default function ApiKeysTable() {
                               <DropdownMenuItem
                                 variant="destructive"
                                 onSelect={() =>
-                                  setTarget({ id: key.id, name: key.name ?? 'Chave de API' })
+                                  setTarget({ id: key.id, name: key.name ?? t('table.unnamed') })
                                 }
                               >
                                 <Trash2 aria-hidden="true" />
-                                Revogar chave
+                                {t('revoke.action')}
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -188,8 +185,11 @@ export default function ApiKeysTable() {
             </Table>
             <div className="border-t px-5 py-3 text-xs text-muted-foreground" role="status">
               {query
-                ? `${filtered?.length} de ${keys.data.apiKeys.length} chaves`
-                : `${keys.data.apiKeys.length} ${keys.data.apiKeys.length === 1 ? 'chave' : 'chaves'}`}
+                ? t('list.countFound', {
+                    shown: filtered?.length,
+                    count: keys.data.apiKeys.length,
+                  })
+                : t('list.count', { count: keys.data.apiKeys.length })}
             </div>
           </>
         )}
@@ -202,15 +202,12 @@ export default function ApiKeysTable() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Revogar chave?</DialogTitle>
-            <DialogDescription>
-              A integração “{target?.name}” perderá o acesso imediatamente. Esta ação não pode ser
-              desfeita.
-            </DialogDescription>
+            <DialogTitle>{t('revoke.title')}</DialogTitle>
+            <DialogDescription>{t('revoke.confirm', { name: target?.name })}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" disabled={revoke.isPending} onClick={() => setTarget(null)}>
-              Cancelar
+              {t('common:cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -225,7 +222,7 @@ export default function ApiKeysTable() {
                 }
               }}
             >
-              {revoke.isPending ? 'Revogando…' : 'Revogar chave'}
+              {revoke.isPending ? t('revoke.busy') : t('revoke.action')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,6 @@
 import { useAtom, useSetAtom, type WritableAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { connectSessionAtom, logoutSessionAtom } from '@/atoms/session'
 
 import {
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import type { ConnectSession, SessionSchema } from '@/services/types'
 
 export function LogOutButton({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation('sessions')
   const [{ isPending, variables, mutate: logoutSession }] = useAtom(logoutSessionAtom)
 
   const isMutatingThis = isPending && variables === sessionId
@@ -27,12 +29,13 @@ export function LogOutButton({ sessionId }: { sessionId: string }) {
       variant="destructive"
       className="w-32"
     >
-      {isMutatingThis ? <Loader2Icon className="animate-spin mr-2" /> : 'Desconectar'}
+      {isMutatingThis ? <Loader2Icon className="animate-spin mr-2" /> : t('disconnectButton')}
     </Button>
   )
 }
 
 export default function SessionCardButtons({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation('sessions')
   const [{ isPending, variables, mutate: connectSession }] = useAtom(connectSessionAtom)
   const setConnectSessionId = useSetAtom(
     connectSessionIdAtom as WritableAtom<string | null, [string | null], void>,
@@ -68,7 +71,7 @@ export default function SessionCardButtons({ session }: { session: SessionSchema
         className="w-32 border-primary text-foreground"
         disabled={isMutatingThis}
       >
-        {isMutatingThis ? <Loader2Icon className="animate-spin" /> : 'Conectar'}
+        {isMutatingThis ? <Loader2Icon className="animate-spin" /> : t('connectButton')}
       </Button>
     )
   }

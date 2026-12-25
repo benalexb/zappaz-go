@@ -2,6 +2,7 @@
 
 import { useAtom } from 'jotai'
 import { SquarePen, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import {
   deleteWebhookModalOpenAtom,
   editWebhookModalOpenAtom,
@@ -19,6 +20,7 @@ export default function WebhookCard({
   webhook: Webhook
   sessionId: string
 }) {
+  const { t } = useTranslation('webhooks')
   const [{ isPending: loading, mutate: updateWebhook }] = useAtom(updateWebhookAtom)
   const [, setEditWebhookModalOpen] = useAtom(editWebhookModalOpenAtom)
   const [, setDeleteWebhookModalOpen] = useAtom(deleteWebhookModalOpenAtom)
@@ -63,7 +65,7 @@ export default function WebhookCard({
       <div className="flex min-w-0 flex-1 gap-3 items-center">
         <span
           role="img"
-          aria-label={webhook.enabled ? 'Ativo' : 'Inativo'}
+          aria-label={webhook.enabled ? t('card.active') : t('card.inactive')}
           className="flex shrink-0 justify-center text-center items-center h-5 w-5 relative"
         >
           <span
@@ -83,14 +85,14 @@ export default function WebhookCard({
       </div>
       <div className="flex gap-2 items-center">
         <Switch
-          aria-label={`Ativar ${webhook.displayName}`}
+          aria-label={t('card.enable', { name: webhook.displayName })}
           className="cursor-pointer"
           onCheckedChange={handleToggleEnabled}
           disabled={loading}
           checked={webhook?.enabled}
         />
         <Button
-          aria-label={`Excluir ${webhook.displayName}`}
+          aria-label={t('card.delete', { name: webhook.displayName })}
           onClick={handleOpenDeleteModal}
           variant="ghost"
           size={'icon'}
@@ -99,7 +101,7 @@ export default function WebhookCard({
           <Trash2 className="size-4" />
         </Button>
         <Button
-          aria-label={`Editar ${webhook.displayName}`}
+          aria-label={t('card.edit', { name: webhook.displayName })}
           onClick={handleOpenEditModal}
           variant="ghost"
           size={'icon'}

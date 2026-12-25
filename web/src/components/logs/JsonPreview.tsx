@@ -4,6 +4,7 @@ import { vscodeTheme } from '@uiw/react-json-view/vscode'
 import { useTheme } from 'next-themes'
 
 import type { CSSProperties } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type JsonPreviewProps = {
   data: unknown
@@ -22,6 +23,7 @@ function parseResponse(value: unknown): unknown {
 }
 
 export function JsonPreview({ data }: JsonPreviewProps) {
+  const { t } = useTranslation('logs')
   const { theme } = useTheme()
   const jsonViewTheme = theme === 'dark' ? vscodeTheme : githubLightTheme
 
@@ -48,6 +50,12 @@ export function JsonPreview({ data }: JsonPreviewProps) {
       displayDataTypes={false}
       enableClipboard
       shortenTextAfterLength={50}
-    />
+    >
+      <JsonView.CountInfo
+        render={({ children, ...props }, { value }) => (
+          <span {...props}>{t('detail.items', { count: Object.keys(value ?? {}).length })}</span>
+        )}
+      />
+    </JsonView>
   )
 }

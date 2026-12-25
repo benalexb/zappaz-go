@@ -1,0 +1,69 @@
+{
+  "title": "Webhooks",
+  "description": "Envía los eventos de esta sesión a tu aplicación.",
+  "loadFailed": "No se pudieron cargar los webhooks.",
+  "empty": {
+    "title": "Conecta tu aplicación a los eventos",
+    "description": "No hay webhooks configurados. Recibe mensajes, cambios de conexión y otros eventos en una URL de tu aplicación.",
+    "create": "Crear el primer webhook"
+  },
+  "card": {
+    "active": "Activo",
+    "inactive": "Inactivo",
+    "enable": "Activar {{name}}",
+    "delete": "Eliminar {{name}}",
+    "edit": "Editar {{name}}"
+  },
+  "create": {
+    "title": "Crear webhook",
+    "description": "Crea un webhook para empezar a enviar eventos a tu aplicación.",
+    "done": "Webhook creado correctamente",
+    "failed": "Error al crear el webhook"
+  },
+  "edit": {
+    "title": "Editar webhook",
+    "description": "Edita un webhook existente para actualizar los eventos",
+    "done": "Webhook actualizado correctamente",
+    "failed": "Error al actualizar el webhook"
+  },
+  "delete": {
+    "title": "¿Estás seguro?",
+    "confirm": "Esta acción no se puede deshacer. Se eliminará permanentemente el webhook \"{{name}}\".",
+    "submit": "Eliminar",
+    "done": "Webhook eliminado correctamente",
+    "failed": "Error al eliminar el webhook"
+  },
+  "form": {
+    "name": "Nombre",
+    "namePlaceholder": "Nombre del webhook",
+    "nameRequired": "El nombre del webhook es obligatorio",
+    "url": "URL del webhook",
+    "urlRequired": "La URL del webhook es obligatoria",
+    "urlInvalid": "URL no válida",
+    "events": "Selecciona los eventos",
+    "eventsPlaceholder": "Selecciona los eventos del webhook",
+    "eventsEmpty": "No se encontraron resultados",
+    "eventsRequired": "Selecciona al menos un evento"
+  },
+  "secret": {
+    "label": "Secreto del webhook (opcional)",
+    "placeholder": "Ingresa un secreto",
+    "show": "Mostrar secreto",
+    "hide": "Ocultar secreto",
+    "generate": "Generar nuevo secreto",
+    "help": "Se envía en el encabezado X-Zappaz-Webhook-Secret.",
+    "invalid": "Usa caracteres ASCII visibles, sin espacios"
+  },
+  "headers": {
+    "title": "Encabezado personalizado {{number}}",
+    "remove": "Quitar encabezado {{number}}",
+    "name": "Nombre del encabezado {{number}}",
+    "namePlaceholder": "Nombre del encabezado",
+    "value": "Valor del encabezado {{number}}",
+    "valuePlaceholder": "Valor del encabezado",
+    "add": "Agregar encabezado personalizado",
+    "nameInvalid": "Nombre de encabezado no válido",
+    "valueInvalid": "Valor de encabezado no válido",
+    "namesInvalid": "Usa nombres únicos y no reservados"
+  }
+}

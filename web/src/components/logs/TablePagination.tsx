@@ -1,5 +1,6 @@
 'use client'
 
+import { Trans, useTranslation } from 'react-i18next'
 import {
   Pagination,
   PaginationContent,
@@ -25,6 +26,24 @@ interface TablePaginationProps {
   onPageSizeChange: (pageSize: number) => void
 }
 
+function PageSizeSelect({ value, onChange }: { value: number; onChange: (value: string) => void }) {
+  const { t } = useTranslation('common')
+  return (
+    <Select value={String(value)} onValueChange={onChange}>
+      <SelectTrigger className="w-20" aria-label={t('pagination.pageSize')}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {[25, 50, 100].map((size) => (
+          <SelectItem key={size} value={String(size)}>
+            {size}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function TablePagination({
   page,
   pageSize,
@@ -33,6 +52,7 @@ export function TablePagination({
   onPageChange,
   onPageSizeChange,
 }: TablePaginationProps) {
+  const { t } = useTranslation('common')
   const handleSelectPageSize = (val: string) => {
     onPageSizeChange(Number(val))
     onPageChange(1)
@@ -41,19 +61,16 @@ export function TablePagination({
   return (
     <Pagination className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        <p className="hidden sm:flex text-sm text-muted-foreground">Exibindo</p>
-        <Select value={String(pageSize)} onValueChange={handleSelectPageSize}>
-          <SelectTrigger className="w-20" aria-label="Itens por página">
-            <SelectValue placeholder="Exibir" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="25">25</SelectItem>
-            <SelectItem value="50">50</SelectItem>
-            <SelectItem value="100">100</SelectItem>
-          </SelectContent>
-        </Select>
-        <p className="text-sm text-muted-foreground">de</p>
-        <p className="text-sm text-muted-foreground">{total}</p>
+        <Trans
+          t={t}
+          i18nKey="pagination.summary"
+          values={{ total }}
+          components={{
+            label: <p className="hidden sm:flex text-sm text-muted-foreground" />,
+            size: <PageSizeSelect value={pageSize} onChange={handleSelectPageSize} />,
+            total: <p className="text-sm text-muted-foreground" />,
+          }}
+        />
       </div>
       <PaginationContent>
         {page > 1 && (
@@ -65,7 +82,7 @@ export function TablePagination({
         {/* First Page */}
         <PaginationItem>
           <PaginationLink isActive={page === 1} onClick={() => onPageChange(1)}>
-            1
+            {1}
           </PaginationLink>
         </PaginationItem>
 
@@ -95,7 +112,7 @@ export function TablePagination({
         {/* ... and last page */}
         {page < totalPages - 2 && (
           <PaginationItem>
-            <span className="px-2 text-muted-foreground">...</span>
+            <span className="px-2 text-muted-foreground">{'...'}</span>
           </PaginationItem>
         )}
 

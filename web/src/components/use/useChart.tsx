@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 import { ChartNoAxesCombined, MessageSquare } from 'lucide-react'
 import { Suspense } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { Area, AreaChart, CartesianGrid, XAxis } from 'recharts'
 import { getSessionHistoryAtom } from '@/atoms/session'
 import { EmptyState } from '@/components/empty-state'
@@ -16,16 +17,17 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useFormat } from '@/hooks/use-format'
 import { getDateRangeFromFilter } from '@/lib/utils/date-filter'
 
-const chartConfig = {
-  desktop: {
-    label: 'Mensagens',
-    color: 'var(--chart-1)',
-  },
-} satisfies ChartConfig
+const dayAndMonth = { day: '2-digit', month: '2-digit' } as const
 
 export function Chart() {
+  const { t } = useTranslation(['usage', 'common'])
+  const format = useFormat()
+  const chartConfig = {
+    desktop: { label: t('chart.messages'), color: 'var(--chart-1)' },
+  } satisfies ChartConfig
   const { control } = useFormContext()
   const [sessionId, dateFilter = 'last-30-days'] = useWatch({
     control,
@@ -48,8 +50,8 @@ export function Chart() {
     return (
       <EmptyState
         icon={ChartNoAxesCombined}
-        title="Descubra o ritmo das suas mensagens"
-        description="Selecione uma sessão acima para acompanhar o volume de mensagens enviadas e sua evolução no período escolhido."
+        title={t('start.title')}
+        description={t('start.description')}
       />
     )
   }
@@ -60,14 +62,12 @@ export function Chart() {
     return (
       <Card role="alert">
         <CardHeader>
-          <CardTitle>Não foi possível carregar o uso</CardTitle>
-          <CardDescription>
-            Tente carregar novamente para consultar as mensagens desta sessão.
-          </CardDescription>
+          <CardTitle>{t('failed.title')}</CardTitle>
+          <CardDescription>{t('failed.description')}</CardDescription>
         </CardHeader>
         <CardContent>
           <Button type="button" variant="outline" onClick={() => void refetch()}>
-            Tentar novamente
+            {t('common:retry')}
           </Button>
         </CardContent>
       </Card>
@@ -80,15 +80,15 @@ export function Chart() {
   return (
     <Card className="bg-background">
       <CardHeader>
-        <CardTitle>Total de mensagens: {total.toLocaleString('pt-BR')}</CardTitle>
-        <CardDescription>Mostrando o total de mensagens enviadas por período</CardDescription>
+        <CardTitle>{t('chart.total', { total })}</CardTitle>
+        <CardDescription>{t('chart.description')}</CardDescription>
       </CardHeader>
       <CardContent>
         {total === 0 ? (
           <EmptyState
             icon={MessageSquare}
-            title="Nenhuma mensagem neste período"
-            description="Não há mensagens enviadas no intervalo selecionado. Experimente outro período ou selecione uma sessão diferente nos filtros acima."
+            title={t('empty.title')}
+            description={t('empty.description')}
             className="min-h-64 border-0 sm:min-h-72"
           />
         ) : (
@@ -109,22 +109,12 @@ export function Chart() {
                 tickLine={false}
                 axisLine={false}
                 tickMargin={8}
-                tickFormatter={(value) =>
-                  new Date(value).toLocaleDateString('pt-BR', {
-                    day: '2-digit',
-                    month: '2-digit',
-                  })
-                }
+                tickFormatter={(value) => format.date(value, dayAndMonth)}
               />
               <ChartTooltip
                 cursor={false}
                 content={<ChartTooltipContent indicator="line" />}
-                labelFormatter={(label) =>
-                  new Date(label as string).toLocaleDateString('pt-BR', {
-                    day: '2-digit',
-                    month: '2-digit',
-                  })
-                }
+                labelFormatter={(label) => format.date(label as string, dayAndMonth)}
               />
               <Area
                 dataKey="desktop"

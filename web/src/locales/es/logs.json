@@ -1,0 +1,74 @@
+{
+  "title": "Registros",
+  "filters": {
+    "webhook": "Webhook",
+    "selectWebhook": "Selecciona un webhook",
+    "loadingWebhooks": "Cargando webhooks...",
+    "webhooksFailed": "Error al cargar los webhooks",
+    "noWebhooks": "Ningún webhook"
+  },
+  "refresh": {
+    "title": "Actualizar",
+    "label": "Actualizar registros",
+    "busy": "Actualizando registros"
+  },
+  "table": {
+    "status": "Estado",
+    "webhook": "Webhook",
+    "event": "Evento",
+    "date": "Fecha",
+    "view": "Ver",
+    "viewDetails": "Ver detalles de {{event}}",
+    "failed": "No se pudieron cargar los registros de este webhook.",
+    "noResponse": "Sin respuesta"
+  },
+  "start": {
+    "title": "Sigue los eventos de tus webhooks",
+    "description": "Selecciona una sesión y un webhook en los filtros de arriba para consultar eventos, respuestas y detalles de cada envío."
+  },
+  "empty": {
+    "title": "Todavía no hay registros",
+    "description": "No se encontraron registros para los filtros seleccionados. Aparecerán aquí cuando haya eventos para este webhook."
+  },
+  "updates": {
+    "available": "Nuevos registros disponibles",
+    "show": "Actualizar y volver a la primera página"
+  },
+  "detail": {
+    "title": "Detalles del registro",
+    "webhook": "Webhook:",
+    "event": "Evento:",
+    "date": "Fecha:",
+    "webhookId": "ID del webhook:",
+    "url": "URL de destino:",
+    "payload": "Payload",
+    "response": "Respuesta",
+    "copyPayload": "Copiar payload",
+    "copyResponse": "Copiar respuesta",
+    "items_zero": "{{count}} elementos",
+    "items_one": "{{count}} elemento",
+    "items_other": "{{count}} elementos"
+  },
+  "resend": {
+    "submit": "Reenviar",
+    "busy": "Enviando...",
+    "done": "Evento del webhook reenviado correctamente",
+    "failed": "Error al reenviar el evento del webhook"
+  },
+  "live": {
+    "open": "Ver registros en tiempo real",
+    "openTitle": "Registros en tiempo real",
+    "title": "Registros en tiempo real",
+    "waiting": "Esperando un evento",
+    "waitingDescription": "Cuando un webhook reciba un nuevo evento, el registro aparecerá aquí en tiempo real.",
+    "recentFailed": "No se pudieron recuperar los registros recientes",
+    "historyFailed": "Error al cargar el historial",
+    "status": {
+      "idle": "En espera",
+      "connecting": "Conectando",
+      "open": "Conectado",
+      "closed": "Cerrado",
+      "error": "Error"
+    }
+  }
+}

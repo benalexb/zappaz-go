@@ -1,0 +1,74 @@
+{
+  "title": "Logs",
+  "filters": {
+    "webhook": "Webhook",
+    "selectWebhook": "Selecione um Webhook",
+    "loadingWebhooks": "Carregando webhooks...",
+    "webhooksFailed": "Erro ao carregar webhooks",
+    "noWebhooks": "Nenhum Webhook"
+  },
+  "refresh": {
+    "title": "Atualizar",
+    "label": "Atualizar logs",
+    "busy": "Atualizando logs"
+  },
+  "table": {
+    "status": "Status",
+    "webhook": "Webhook",
+    "event": "Evento",
+    "date": "Data",
+    "view": "Visualizar",
+    "viewDetails": "Visualizar detalhes de {{event}}",
+    "failed": "Não foi possível carregar os logs deste webhook.",
+    "noResponse": "Sem resposta"
+  },
+  "start": {
+    "title": "Acompanhe os eventos dos seus webhooks",
+    "description": "Selecione uma sessão e um webhook nos filtros acima para consultar eventos, respostas e detalhes de cada envio."
+  },
+  "empty": {
+    "title": "Nenhum log por aqui ainda",
+    "description": "Nenhum log encontrado para os filtros selecionados. Os registros aparecerão aqui quando houver eventos para este webhook."
+  },
+  "updates": {
+    "available": "Novos logs disponíveis",
+    "show": "Atualizar e voltar à primeira página"
+  },
+  "detail": {
+    "title": "Detalhes do Log",
+    "webhook": "Webhook:",
+    "event": "Evento:",
+    "date": "Data:",
+    "webhookId": "Webhook ID:",
+    "url": "URL destino:",
+    "payload": "Payload",
+    "response": "Resposta",
+    "copyPayload": "Copiar payload",
+    "copyResponse": "Copiar resposta",
+    "items_zero": "{{count}} itens",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} itens"
+  },
+  "resend": {
+    "submit": "Reenviar",
+    "busy": "Enviando...",
+    "done": "Webhook evento reenviado com sucesso",
+    "failed": "Erro ao retentar webhook evento"
+  },
+  "live": {
+    "open": "Ver logs em tempo real",
+    "openTitle": "Logs Em Tempo Real",
+    "title": "Logs em tempo real",
+    "waiting": "Aguardando evento",
+    "waitingDescription": "Assim que um webhook receber um novo evento, o log será exibido aqui em tempo real.",
+    "recentFailed": "Não foi possível recuperar os logs recentes",
+    "historyFailed": "Falha ao carregar histórico",
+    "status": {
+      "idle": "Aguardando",
+      "connecting": "Conectando",
+      "open": "Conectado",
+      "closed": "Fechado",
+      "error": "Erro"
+    }
+  }
+}

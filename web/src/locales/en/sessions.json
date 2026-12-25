@@ -1,0 +1,165 @@
+{
+  "title": "Sessions",
+  "loading": "Loading sessions",
+  "status": {
+    "connected": "Connected",
+    "disconnected": "Disconnected"
+  },
+  "connectButton": "Connect",
+  "disconnectButton": "Disconnect",
+  "configure": "Configure {{name}}",
+  "select": {
+    "label": "Session",
+    "placeholder": "Select a session",
+    "connected": "{{label}}: {{name}}, connected",
+    "disconnected": "{{label}}: {{name}}, disconnected"
+  },
+  "add": {
+    "title": "Add session",
+    "description": "Click to add a new session"
+  },
+  "create": {
+    "title": "Create session",
+    "description": "Create a new session to connect your WhatsApp and start using Zappaz.",
+    "image": "New session",
+    "name": "Session name",
+    "namePlaceholder": "Session name",
+    "sync": "Sync WhatsApp history",
+    "syncDescription": "Imports the history that WhatsApp provides, in the background, after connecting. Does not add people to the contact list automatically.",
+    "submit": "Create session",
+    "created": "Session created",
+    "failed": "Could not create the session"
+  },
+  "connect": {
+    "title": "Steps to connect",
+    "failed": "Could not connect the session.",
+    "scanCode": "Scan the QR code with WhatsApp",
+    "waitingCode": "Waiting for the QR code",
+    "requestFailed": "Could not connect the session",
+    "steps": {
+      "open": "Open WhatsApp on your phone",
+      "menu": "Tap More options on Android, or Settings on iPhone",
+      "devices": "Tap Linked devices, then Link device",
+      "scan": "Scan the QR code to confirm"
+    }
+  },
+  "disconnect": {
+    "done": "Session disconnected",
+    "failed": "Could not disconnect the session"
+  },
+  "detail": {
+    "title": "Session details",
+    "loadFailed": "Could not load the session details.",
+    "back": "Back to sessions",
+    "id": "ID: {{id}}"
+  },
+  "update": {
+    "done": "Session updated",
+    "failed": "Could not update the session"
+  },
+  "rename": {
+    "open": "Edit session name",
+    "title": "Edit session name",
+    "description": "Choose a name to identify this session.",
+    "name": "Session name",
+    "placeholder": "My session"
+  },
+  "settings": {
+    "title": "Session settings",
+    "description": "Customize sending and WhatsApp behavior.",
+    "tooLong": "Use up to {{max}} characters",
+    "signature": {
+      "title": "Message signature",
+      "description": "Show who is talking. Applies only to text messages, never to media or captions.",
+      "enabled": "Sign messages by default",
+      "name": "Signature name",
+      "placeholder": "E.g. Lucas - Finance",
+      "help": "The same name is used in every conversation of this session.",
+      "preview": "Signature preview",
+      "previewText": "Hello, how can I help you?",
+      "singleLine": "Use a single line",
+      "required": "Enter a name to turn on the signature"
+    },
+    "connection": {
+      "title": "Connection and receiving",
+      "description": "Presence and sync preferences for the session.",
+      "sync": "Sync history",
+      "syncDescription": "Imports the available history on the next connection, without saving contacts to the contact list.",
+      "groups": "Ignore groups",
+      "groupsDescription": "Does not process events received from groups.",
+      "online": "Show as online",
+      "onlineDescription": "Shows the session as online when it connects to WhatsApp."
+    },
+    "calls": {
+      "title": "Incoming calls",
+      "description": "Choose how to respond to people who call this session.",
+      "reject": "Reject calls",
+      "message": "Automatic message <optional>(optional)</optional>",
+      "placeholder": "E.g. We do not take calls. Send us a message.",
+      "help": "Sent when a call comes in. Leave blank to send no reply."
+    },
+    "dirty": "Unsaved changes",
+    "clean": "No pending changes",
+    "discard": "Discard",
+    "save": "Save changes",
+    "saving": "Saving…"
+  },
+  "testMessage": {
+    "title": "Test message",
+    "description": "Send a test message to the number you enter.",
+    "type": "Message type",
+    "types": {
+      "text": "Text",
+      "audio": "Audio",
+      "image": "Image",
+      "video": "Video",
+      "document": "Document",
+      "contact": "Contact",
+      "location": "Location"
+    },
+    "send": "Send",
+    "sendLabel": "Send test message",
+    "sending": "Sending message",
+    "content": {
+      "text": "This is a test message sent by Zappaz.",
+      "imageText": "Zappaz Test",
+      "image": "Test image sent by Zappaz.",
+      "video": "Test video sent by Zappaz.",
+      "document": "Test document sent by Zappaz.",
+      "documentName": "zappaz-test.txt",
+      "contactFirstName": "Test",
+      "contactLastName": "Zappaz contact",
+      "place": "Google São Paulo",
+      "address": "Av. Brigadeiro Faria Lima 3477, São Paulo, SP, Brazil"
+    }
+  },
+  "sent": {
+    "text": "Text message sent",
+    "audio": "Audio message sent",
+    "image": "Image message sent",
+    "video": "Video message sent",
+    "document": "Document message sent",
+    "contact": "Contact message sent",
+    "location": "Location message sent",
+    "test": "Test message sent"
+  },
+  "sendFailed": {
+    "text": "Could not send the text message",
+    "audio": "Could not send the audio message",
+    "image": "Could not send the image message",
+    "video": "Could not send the video message",
+    "document": "Could not send the document message",
+    "contact": "Could not send the contact message",
+    "location": "Could not send the location message",
+    "test": "Could not send the test message"
+  },
+  "delete": {
+    "title": "Delete session",
+    "warning": "This permanently deletes the session and its stored conversations, messages, contacts and media. It cannot be undone.",
+    "confirmTitle": "Are you absolutely sure?",
+    "confirm": "This action cannot be undone. It will permanently delete the session \"{{name}}\" and remove all its data.",
+    "submit": "Delete session",
+    "done": "Session permanently deleted",
+    "failed": "Could not delete the session"
+  }
+}

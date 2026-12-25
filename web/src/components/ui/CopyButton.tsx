@@ -3,6 +3,7 @@
 import type { VariantProps } from 'class-variance-authority'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -15,6 +16,7 @@ export default function CopyButton({
   copyValue: string
   variant?: VariantProps<typeof Button>['variant']
 }) {
+  const { t } = useTranslation('ui')
   const [copied, setCopied] = useState<boolean>(false)
 
   const handleCopy = async (e: React.MouseEvent) => {
@@ -25,7 +27,7 @@ export default function CopyButton({
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      toast.error('Não foi possível copiar. Tente novamente.')
+      toast.error(t('copy.failed'))
     }
   }
 
@@ -38,7 +40,7 @@ export default function CopyButton({
             size="icon"
             className="disabled:opacity-100 relative"
             onClick={handleCopy}
-            aria-label={copied ? 'Copiado' : 'Copiar para área de transferência'}
+            aria-label={copied ? t('copy.done') : t('copy.action')}
             disabled={copied}
           >
             <div
@@ -59,7 +61,7 @@ export default function CopyButton({
             </div>
           </Button>
         </TooltipTrigger>
-        <TooltipContent className="px-2 py-1 text-xs">Clique para copiar</TooltipContent>
+        <TooltipContent className="px-2 py-1 text-xs">{t('copy.hint')}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   )

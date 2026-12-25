@@ -7,14 +7,15 @@ import { hardCodedText } from '../support/ui-text'
 // which Biome skips.
 const converted = biome.overrides.find((override) => 'style' in override.linter.rules)?.includes ?? []
 const convertedModules = [
-  'src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/start.ts', 'src/lib/auth-client.ts',
+  ...['api-keys', 'appearance', 'auth', 'locale', 'message', 'realtime-logs', 'session', 'users', 'webhook'].map((name) => `src/atoms/${name}.ts`),
+  'src/i18n/start.ts', 'src/lib/api-client.ts', 'src/lib/auth-client.ts', 'src/services/message.ts',
   'src/hooks/use-error-text.ts', 'src/hooks/use-server-issues.ts', 'src/lib/error-text.ts',
   'src/lib/chat/message-text.ts', 'src/components/chat/messages/message-notice.tsx', 'src/components/chat/messages/message-group-invite.tsx',
 ]
 // Primitives that still wait for their screens. Remove a file from here when you convert it.
 const pending = [
-  'CopyButton.tsx', 'audio-player.tsx', 'carousel.tsx', 'dialog.tsx', 'inputPhone.tsx',
-  'multiselect.tsx', 'pagination.tsx', 'volume-control.tsx', 'waveform.tsx', 'youtube-video-player.tsx',
+  'audio-player.tsx', 'carousel.tsx', 'dialog.tsx', 'volume-control.tsx', 'waveform.tsx',
+  'youtube-video-player.tsx',
 ].map((name) => `src/components/ui/${name}`)
 
 const files = (patterns: string[]) => {
@@ -54,12 +55,12 @@ test('the scan finds text in every place a screen can put it', () => {
 test('the scan finds text that is held in a constant or a schema', () => {
   const source = `
     import { t as translate } from '@/i18n'
-    const nav = [{ title: 'Uso', url: '/use' }, { label: 'nav.usage', id: 'usage' }]
+    const nav = [{ title: 'Uso', url: '/use' }, { label: 'nav.usage', id: 'usage', name: 'webhookId' }, { name: 'Sem nome' }]
     const docsLabel = translate('layout:nav.docs')
     const schema = z.object({ kind: z.literal('text'), name: z.string().min(1, 'Informe seu nome.').max(9, { error: () => translate('tooLong') }) })
       .refine(check, { path: ['name'], message: 'Não coincidem.' })
     function Toggle() { const label = dark ? 'Claro' : translate('theme.dark'); return errorText(error, 'Erro') }`
   expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
-    'Uso', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
+    'Uso', 'Sem nome', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
   ])
 })

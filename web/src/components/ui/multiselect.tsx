@@ -4,6 +4,7 @@ import { Command as CommandPrimitive, useCommandState } from 'cmdk'
 import { XIcon } from 'lucide-react'
 import * as React from 'react'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Command, CommandGroup, CommandItem, CommandList } from '@/components/ui/command'
 import { useDebounce } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
@@ -170,6 +171,7 @@ const MultipleSelector = ({
   hideClearAllButton = false,
 }: MultipleSelectorProps) => {
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const { t } = useTranslation('ui')
   const [open, setOpen] = React.useState(false)
   const [onScrollbar, setOnScrollbar] = React.useState(false)
   const [isLoading, setIsLoading] = React.useState(false)
@@ -335,7 +337,7 @@ const MultipleSelector = ({
           onChange?.(newOptions)
         }}
       >
-        {`Create "${inputValue}"`}
+        {t('multiselect.create', { value: inputValue })}
       </CommandItem>
     )
 
@@ -441,7 +443,7 @@ const MultipleSelector = ({
                     e.stopPropagation()
                   }}
                   onClick={() => handleUnselect(option)}
-                  aria-label="Remove"
+                  aria-label={t('multiselect.remove', { name: option.label })}
                 >
                   <XIcon size={14} aria-hidden="true" />
                 </button>
@@ -496,7 +498,7 @@ const MultipleSelector = ({
                 selected.filter((s) => s.fixed).length === selected.length) &&
                 'hidden',
             )}
-            aria-label="Clear all"
+            aria-label={t('multiselect.clear')}
           >
             <XIcon size={16} aria-hidden="true" />
           </button>

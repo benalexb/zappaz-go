@@ -76,7 +76,7 @@ Chat text has a body of up to 32 KiB and 1–4096 characters that are not all bl
 
 ## Signature
 
-In the session's settings (**Configurações da sessão**), set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
+Under **Session settings** on the session's page, set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
 
 The server adds `*Signature name:*`, with the colon added automatically, and a line break before the text, without changing the draft. It also works with quick messages and quoted replies sent as text. Audio, media and captions are not signed.
 

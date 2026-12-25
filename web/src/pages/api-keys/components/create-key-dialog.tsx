@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { apiKeySessionsAtom, createApiKeyAtom } from '@/atoms/api-keys'
 import { Button } from '@/components/ui/button'
@@ -31,20 +32,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { t } from '@/i18n'
 
 const expirations = [
-  { value: '3600', label: '1 hora' },
-  { value: '86400', label: '1 dia' },
-  { value: '604800', label: '7 dias' },
-  { value: '2592000', label: '30 dias' },
-  { value: '7776000', label: '90 dias' },
-  { value: '15552000', label: '180 dias' },
-  { value: '31536000', label: '1 ano' },
-  { value: 'never', label: 'Sem expiração' },
+  { value: '3600', label: 'create.hours', count: 1 },
+  { value: '86400', label: 'create.days', count: 1 },
+  { value: '604800', label: 'create.days', count: 7 },
+  { value: '2592000', label: 'create.days', count: 30 },
+  { value: '7776000', label: 'create.days', count: 90 },
+  { value: '15552000', label: 'create.days', count: 180 },
+  { value: '31536000', label: 'create.years', count: 1 },
 ] as const
 const schema = z.object({
-  scope: z.string().min(1, 'Selecione o acesso da chave'),
-  name: z.string().trim().min(1, 'Informe um nome').max(100, 'Use até 100 caracteres'),
+  scope: z.string().min(1, { error: () => t('apiKeys:create.accessRequired') }),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: () => t('apiKeys:create.nameRequired') })
+    .max(100, { error: () => t('apiKeys:create.nameTooLong', { max: 100 }) }),
   expiration: z.enum([
     '3600',
     '86400',
@@ -58,6 +63,7 @@ const schema = z.object({
 })
 
 function CreateKeyForm({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation(['apiKeys', 'common'])
   const create = useAtomValue(createApiKeyAtom)
   const sessions = useAtomValue(apiKeySessionsAtom)
   const [secret, setSecret] = useState<string | null>(null)
@@ -70,15 +76,12 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Guarde sua chave</DialogTitle>
-          <DialogDescription>
-            Esta é a única vez que o segredo será exibido. Copie e guarde em um local seguro antes
-            de fechar.
-          </DialogDescription>
+          <DialogTitle>{t('secret.title')}</DialogTitle>
+          <DialogDescription>{t('secret.description')}</DialogDescription>
         </DialogHeader>
         <div className="flex gap-2">
           <Input
-            aria-label="Chave de API criada"
+            aria-label={t('secret.label')}
             readOnly
             value={secret}
             onFocus={(event) => event.currentTarget.select()}
@@ -87,7 +90,7 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
           <CopyButton copyValue={secret} />
         </div>
         <DialogFooter>
-          <Button onClick={onClose}>Já guardei a chave</Button>
+          <Button onClick={onClose}>{t('secret.close')}</Button>
         </DialogFooter>
       </>
     )
@@ -95,10 +98,8 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Nova chave de API</DialogTitle>
-        <DialogDescription>
-          Dê um nome à integração e escolha por quanto tempo ela poderá acessar sua conta.
-        </DialogDescription>
+        <DialogTitle>{t('create.title')}</DialogTitle>
+        <DialogDescription>{t('create.description')}</DialogDescription>
       </DialogHeader>
       <Form {...form}>
         <form
@@ -118,15 +119,19 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
           })}
         >
           <fieldset disabled={create.isPending} className="min-w-0 space-y-5">
-            <legend className="sr-only">Dados da chave</legend>
+            <legend className="sr-only">{t('create.legend')}</legend>
             <FormField
               control={form.control}
               name="name"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Nome</FormLabel>
+                  <FormLabel>{t('create.name')}</FormLabel>
                   <FormControl>
-                    <Input placeholder="Ex.: Integração CRM" autoComplete="off" {...field} />
+                    <Input
+                      placeholder={t('create.namePlaceholder')}
+                      autoComplete="off"
+                      {...field}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -137,7 +142,7 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
               name="scope"
               render={({ field }) => (
                 <FormItem className="min-w-0">
-                  <FormLabel>Acesso</FormLabel>
+                  <FormLabel>{t('create.access')}</FormLabel>
                   <Select value={field.value} onValueChange={field.onChange}>
                     <FormControl>
                       <SelectTrigger
@@ -145,14 +150,14 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
                         onBlur={field.onBlur}
                         ref={field.ref}
                       >
-                        <SelectValue placeholder="Selecione o acesso" />
+                        <SelectValue placeholder={t('create.accessPlaceholder')} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent
                       position="popper"
                       className="max-w-[var(--radix-select-trigger-width)]"
                     >
-                      <SelectItem value="global">Global — todas as sessões permitidas</SelectItem>
+                      <SelectItem value="global">{t('create.accessGlobal')}</SelectItem>
                       {sessions.data?.map((session) => (
                         <SelectItem
                           key={session.id}
@@ -166,20 +171,17 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
                       ))}
                     </SelectContent>
                   </Select>
-                  <FormDescription>
-                    Global inclui sessões futuras, conforme suas permissões. Uma sessão limita a
-                    chave somente a ela.
-                  </FormDescription>
+                  <FormDescription>{t('create.accessHelp')}</FormDescription>
                   {sessions.isPending && (
                     <p role="status" className="text-sm">
-                      Carregando sessões…
+                      {t('create.sessionsLoading')}
                     </p>
                   )}
                   {sessions.isError && (
                     <div role="alert" className="text-sm">
-                      Não foi possível carregar as sessões.
+                      {t('create.sessionsFailed')}
                       <Button type="button" variant="link" onClick={() => void sessions.refetch()}>
-                        Tentar novamente
+                        {t('common:retry')}
                       </Button>
                     </div>
                   )}
@@ -192,7 +194,7 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
               name="expiration"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Validade</FormLabel>
+                  <FormLabel>{t('create.expiration')}</FormLabel>
                   <Select
                     value={field.value}
                     onValueChange={field.onChange}
@@ -200,22 +202,20 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
                   >
                     <FormControl>
                       <SelectTrigger className="w-full" onBlur={field.onBlur} ref={field.ref}>
-                        <SelectValue placeholder="Selecione a validade" />
+                        <SelectValue placeholder={t('create.expirationPlaceholder')} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent position="popper">
                       {expirations.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
-                          {option.label}
+                          {t(option.label, { count: option.count })}
                         </SelectItem>
                       ))}
+                      <SelectItem value="never">{t('noExpiration')}</SelectItem>
                     </SelectContent>
                   </Select>
                   {field.value === 'never' && (
-                    <FormDescription>
-                      Esta chave permanecerá válida até ser revogada. Use somente em integrações de
-                      confiança.
-                    </FormDescription>
+                    <FormDescription>{t('create.neverHelp')}</FormDescription>
                   )}
                   <FormMessage />
                 </FormItem>
@@ -224,10 +224,10 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
           </fieldset>
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={create.isPending} onClick={onClose}>
-              Cancelar
+              {t('common:cancel')}
             </Button>
             <Button type="submit" disabled={create.isPending}>
-              {create.isPending ? 'Criando…' : 'Criar chave'}
+              {create.isPending ? t('create.busy') : t('create.submit')}
             </Button>
           </DialogFooter>
         </form>

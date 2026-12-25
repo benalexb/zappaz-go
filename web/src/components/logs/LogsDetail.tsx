@@ -2,6 +2,7 @@
 
 import { useAtom } from 'jotai'
 import { RotateCcw } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { retryWebhookEventAtom } from '@/atoms/webhook'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { cn } from '@/lib/utils'
@@ -18,6 +19,7 @@ interface LogsDetailProps {
 }
 
 export default function LogsDetail({ log, open, onOpenChange }: LogsDetailProps) {
+  const { t } = useTranslation('logs')
   const [{ mutate: retryWebhookEvent, isPending }] = useAtom(retryWebhookEventAtom)
   const { height, onResizeStart } = useResizableDrawer()
 
@@ -41,7 +43,7 @@ export default function LogsDetail({ log, open, onOpenChange }: LogsDetailProps)
         <DrawerHeader className="cursor-row-resize px-4 py-0" onMouseDown={onResizeStart}>
           <div className="flex items-center justify-between gap-3 px-2 h-10 rounded-md">
             <div className="flex items-center gap-3">
-              <p>Detalhes do Log</p>
+              <p>{t('detail.title')}</p>
             </div>
             <Button
               onMouseDown={(event) => event.stopPropagation()}
@@ -51,12 +53,12 @@ export default function LogsDetail({ log, open, onOpenChange }: LogsDetailProps)
               disabled={isPending || !log?.sessionId}
             >
               <RotateCcw className="h-4 w-4" />
-              {isPending ? 'Enviando...' : 'Reenviar'}
+              {isPending ? t('resend.busy') : t('resend.submit')}
             </Button>
           </div>
         </DrawerHeader>
         <DrawerTitle className="hidden justify-between items-center">
-          <span>Detalhes do Log</span>
+          <span>{t('detail.title')}</span>
         </DrawerTitle>
 
         <div className="p-4 flex-1 min-h-0 flex gap-2">

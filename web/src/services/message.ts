@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { request } from '@/lib/api-client'
 import type {
   SendAudioMessageRequest,
@@ -45,11 +46,13 @@ export const sendLocation = (sessionId: string, req: SendLocationMessageRequest)
     },
   })
 
+const toBase64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+
 const testMessageSenders = {
   text: (sessionId: string, number: string) =>
     sendText(sessionId, {
       number,
-      message: 'Esta é uma mensagem de teste enviada pela Zappaz.',
+      message: t('sessions:testMessage.content.text'),
     }),
   audio: (sessionId: string, number: string) =>
     sendAudio(sessionId, {
@@ -59,34 +62,34 @@ const testMessageSenders = {
   image: (sessionId: string, number: string) =>
     sendImage(sessionId, {
       number,
-      source: 'https://placehold.co/800x600/png?text=Zappaz+Teste',
-      caption: 'Imagem de teste enviada pela Zappaz.',
+      source: `https://placehold.co/800x600/png?${new URLSearchParams({ text: t('sessions:testMessage.content.imageText') })}`,
+      caption: t('sessions:testMessage.content.image'),
     }),
   video: (sessionId: string, number: string) =>
     sendVideo(sessionId, {
       number,
       source: 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4',
-      caption: 'Vídeo de teste enviado pela Zappaz.',
+      caption: t('sessions:testMessage.content.video'),
     }),
   document: (sessionId: string, number: string) =>
     sendDocument(sessionId, {
       number,
-      source: 'aGVsbG8gZnJvbSB6YXBwYXo=',
-      fileName: 'zappaz-teste.txt',
-      caption: 'Documento de teste enviado pela Zappaz.',
+      source: toBase64(t('sessions:testMessage.content.text')),
+      fileName: t('sessions:testMessage.content.documentName'),
+      caption: t('sessions:testMessage.content.document'),
     }),
   contact: (sessionId: string, number: string) =>
     sendContact(sessionId, {
       number,
-      firstName: 'Contato',
-      lastName: 'de teste Zappaz',
+      firstName: t('sessions:testMessage.content.contactFirstName'),
+      lastName: t('sessions:testMessage.content.contactLastName'),
       phoneNumber: '5511999999999',
     }),
   location: (sessionId: string, number: string) =>
     sendLocation(sessionId, {
       number,
-      name: 'Google São Paulo',
-      address: 'Av. Brigadeiro Faria Lima 3477, São Paulo, SP, Brasil',
+      name: t('sessions:testMessage.content.place'),
+      address: t('sessions:testMessage.content.address'),
       url: 'www.google.com',
     }),
 } satisfies Record<

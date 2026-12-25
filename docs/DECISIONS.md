@@ -165,3 +165,10 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **Migration `00003` looks in the original message.** "Ver opções" or "Ligar" can be a real label, and the saved value alone does not tell. A value is cleared only when its text is not in `raw_content`. A message that has the same words in another field keeps them. So does the quote in an edited message, because the edit replaces the original.
 - **The placeholders in older rows stay in Portuguese** for albums, notices and unavailable messages. The UI ignores them, and the API documents `type`, `system` and `unavailable` as the way to tell these messages apart.
 - **A quote of an unavailable message that is not loaded** reads "Message unavailable", without the reason, because the quote in the API has only the type and the text.
+
+## 2026-12-25 — sessions, webhooks, keys, users, logs and usage in three languages (§29.7)
+
+- **The test message is written in the sender's language**, captions, contact name and file name included. The person who receives it has no language in Zappaz, and the one who presses the button is the one who has to recognise it.
+- **More English text that `pt-BR` users saw is now Portuguese:** the toasts after sending each type of message, "Response" and "Event:" in the log details, the item counts in the JSON viewer, and Zod's own message for a value that is too long.
+- **Webhook event names are never translated.** `eventLabel()` makes the readable form from the identifier in every language, so what a person selects matches what the payload carries. Header names and JSON are shown as they are.
+- **Totals in the paginated tables and the usage chart are formatted**, so 1234 now shows as 1.234 in Portuguese.

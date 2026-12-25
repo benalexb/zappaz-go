@@ -2,9 +2,11 @@
 
 import { useSetAtom } from 'jotai'
 import { CirclePlus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { isCreateSessionModalOpenAtom } from '@/atoms/ui'
 
 export default function CreateSessionCard() {
+  const { t } = useTranslation('sessions')
   const setOpen = useSetAtom(isCreateSessionModalOpenAtom)
 
   return (
@@ -16,8 +18,8 @@ export default function CreateSessionCard() {
       <div className="w-full h-full flex items-start gap-2">
         <div className="w-full flex h-full flex-col items-center gap-1 justify-center">
           <CirclePlus size={40} aria-hidden="true" className="mb-1 text-muted-foreground" />
-          <p className="text-lg font-medium">Adicionar Sessão</p>
-          <p className="text-sm text-muted-foreground">Clique para adicionar uma nova sessão</p>
+          <p className="text-lg font-medium">{t('add.title')}</p>
+          <p className="text-sm text-muted-foreground">{t('add.description')}</p>
         </div>
       </div>
     </button>

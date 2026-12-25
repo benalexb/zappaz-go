@@ -16,7 +16,7 @@ import ConnectSteps from './connect-steps'
 
 function ConnectSessionContent({ sessionId }: { sessionId: string }) {
   const errorText = useErrorText()
-  const { t } = useTranslation('errors')
+  const { t } = useTranslation(['sessions', 'common', 'errors'])
   const [{ data, error: queryError }] = useAtom(connectSessionQueryAtom)
   const [{ isPending, error, variables, mutate: connectSession }] = useAtom(connectSessionAtom)
   const [, setConnectModalOpen] = useAtom(isConnectSessionModalOpenAtom)
@@ -41,16 +41,16 @@ function ConnectSessionContent({ sessionId }: { sessionId: string }) {
     <div className="flex items-center sm:justify-between justify-center my-2 flex-wrap-reverse">
       <div className="flex flex-col space-y-6 mt-6">
         <DialogHeader>
-          <DialogTitle className="hidden sm:flex">Etapas para conectar</DialogTitle>
+          <DialogTitle className="hidden sm:flex">{t('connect.title')}</DialogTitle>
         </DialogHeader>
         <ConnectSteps />
       </div>
       <div className="flex flex-col items-center overflow-hidden rounded-lg">
         {connectionError && !isPending ? (
           <div role="alert" className="flex max-w-70 flex-col items-center gap-3 p-4 text-center">
-            <p className="text-sm">Não foi possível conectar a sessão.</p>
+            <p className="text-sm">{t('connect.failed')}</p>
             <p className="text-xs text-muted-foreground">
-              {errorText(connectionError, t('actionFailed'))}
+              {errorText(connectionError, t('errors:actionFailed'))}
             </p>
             <Button
               onClick={() => {
@@ -60,13 +60,13 @@ function ConnectSessionContent({ sessionId }: { sessionId: string }) {
                 })
               }}
             >
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : (
           <img
             src={showQr ? `data:image/png;base64,${qr}` : '/assets/qr-code-animation.svg'}
-            alt={showQr ? 'Escaneie o QR Code com o WhatsApp' : 'Aguardando QR Code'}
+            alt={showQr ? t('connect.scanCode') : t('connect.waitingCode')}
             className={showQr ? 'scale-100 size-70' : 'scale-120 size-70'}
           />
         )}

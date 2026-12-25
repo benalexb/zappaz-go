@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { getUsersAtom } from '@/atoms/users'
 import { TablePagination } from '@/components/logs/TablePagination'
@@ -24,6 +25,7 @@ import UserFormDrawer from './UserFormDrawer'
 type DrawerMode = 'create' | 'edit'
 
 export default function UsersTable() {
+  const { t } = useTranslation(['users', 'common'])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [drawerMode, setDrawerMode] = useState<DrawerMode>('create')
@@ -64,7 +66,7 @@ export default function UsersTable() {
       <div className="flex justify-end">
         <Button onClick={openCreateDrawer}>
           <PlusIcon className="mr-2 size-4" />
-          Adicionar usuário
+          {t('create.title')}
         </Button>
       </div>
 
@@ -72,10 +74,10 @@ export default function UsersTable() {
         <Table aria-busy={isPending || isFetching}>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>Nome</TableHead>
-              <TableHead>E-mail</TableHead>
-              <TableHead>Perfil</TableHead>
-              <TableHead className="text-right">Ações</TableHead>
+              <TableHead>{t('table.name')}</TableHead>
+              <TableHead>{t('table.email')}</TableHead>
+              <TableHead>{t('table.role')}</TableHead>
+              <TableHead className="text-right">{t('table.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -100,16 +102,16 @@ export default function UsersTable() {
             ) : isError ? (
               <TableRow>
                 <TableCell colSpan={4} className="h-24 text-center">
-                  Não foi possível carregar os usuários.
+                  {t('loadFailed')}
                   <Button className="ml-3" variant="outline" onClick={() => void refetch()}>
-                    Tentar novamente
+                    {t('common:retry')}
                   </Button>
                 </TableCell>
               </TableRow>
             ) : users.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="h-24 text-center">
-                  Nenhum usuário encontrado.
+                  {t('empty')}
                 </TableCell>
               </TableRow>
             ) : (
@@ -121,7 +123,7 @@ export default function UsersTable() {
                   <TableCell>{user.email}</TableCell>
                   <TableCell>
                     <Badge variant={user.role === 'ADMIN' ? 'default' : 'secondary'}>
-                      {user.role === 'ADMIN' ? 'Administrador' : 'Usuário'}
+                      {user.role === 'ADMIN' ? t('role.admin') : t('role.user')}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
@@ -131,7 +133,9 @@ export default function UsersTable() {
                         variant="outline"
                         size="icon"
                         onClick={() => openEditDrawer(user)}
-                        aria-label={`Editar ${user.firstName} ${user.lastName}`}
+                        aria-label={t('table.edit', {
+                          name: `${user.firstName} ${user.lastName}`,
+                        })}
                       >
                         <PencilIcon className="size-4" />
                       </Button>
@@ -140,7 +144,9 @@ export default function UsersTable() {
                         variant="outline"
                         size="icon"
                         onClick={() => openDeleteDialog(user)}
-                        aria-label={`Excluir ${user.firstName} ${user.lastName}`}
+                        aria-label={t('table.delete', {
+                          name: `${user.firstName} ${user.lastName}`,
+                        })}
                       >
                         <Trash2Icon className="size-4 text-destructive" />
                       </Button>
@@ -167,12 +173,8 @@ export default function UsersTable() {
       <UserFormDrawer
         open={isDrawerOpen}
         onOpenChange={handleDrawerChange}
-        title={drawerMode === 'create' ? 'Adicionar usuário' : 'Editar usuário'}
-        description={
-          drawerMode === 'create'
-            ? 'Preencha os dados para criar um novo acesso.'
-            : 'Atualize os dados e as credenciais deste usuário.'
-        }
+        title={drawerMode === 'create' ? t('create.title') : t('edit.title')}
+        description={drawerMode === 'create' ? t('create.description') : t('edit.description')}
       >
         <ManagedUserForm
           mode={drawerMode}

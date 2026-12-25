@@ -2,6 +2,7 @@
 
 import { useAtomValue } from 'jotai'
 import { useFormContext, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { getWebhooksAtom } from '@/atoms/webhook'
 
 import { FormControl, FormField, FormItem, FormLabel } from '@/components/ui/form'
@@ -38,6 +39,7 @@ interface LogsFilterValues {
 }
 
 export default function SelectWebhookLogs() {
+  const { t } = useTranslation(['logs', 'sessions'])
   const { control, setValue } = useFormContext<LogsFilterValues>()
   const sessionId = useWatch({ control, name: 'sessionId' })
 
@@ -57,7 +59,7 @@ export default function SelectWebhookLogs() {
       name="webhookId"
       render={({ field }) => (
         <FormItem>
-          <FormLabel>Webhook</FormLabel>
+          <FormLabel>{t('filters.webhook')}</FormLabel>
           <Select
             onValueChange={(val) => {
               field.onChange(val)
@@ -71,14 +73,14 @@ export default function SelectWebhookLogs() {
                 <SelectValue
                   placeholder={
                     !sessionId
-                      ? 'Selecione uma sessão'
+                      ? t('sessions:select.placeholder')
                       : isLoading
-                        ? 'Carregando webhooks...'
+                        ? t('filters.loadingWebhooks')
                         : isError
-                          ? 'Erro ao carregar webhooks'
+                          ? t('filters.webhooksFailed')
                           : webhooks.length === 0
-                            ? 'Nenhum Webhook'
-                            : 'Selecione um Webhook'
+                            ? t('filters.noWebhooks')
+                            : t('filters.selectWebhook')
                   }
                 />
               </SelectTrigger>

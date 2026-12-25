@@ -3,6 +3,7 @@
 import { Check, ClipboardList } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { JsonPreview } from '../JsonPreview'
 
@@ -15,7 +16,7 @@ interface ResizableLogsBodyProps {
   response: unknown
 }
 
-export function CopyButton({ data }: { data: unknown }) {
+export function CopyButton({ data, label }: { data: unknown; label: string }) {
   const [copied, setCopied] = useState(false)
   const handleCopy = () => {
     navigator.clipboard.writeText(JSON.stringify(data))
@@ -24,7 +25,7 @@ export function CopyButton({ data }: { data: unknown }) {
   }
 
   return (
-    <button type="button" onClick={handleCopy}>
+    <button type="button" onClick={handleCopy} aria-label={label}>
       {copied ? (
         <Check className="size-4 text-ring" />
       ) : (
@@ -50,6 +51,7 @@ export function RealtimeLogData({ data }: RealtimeLogDataProps) {
 }
 
 export default function ResizableLogsBody({ payload, response }: ResizableLogsBodyProps) {
+  const { t } = useTranslation('logs')
   return (
     <ResizablePanelGroup
       orientation="horizontal"
@@ -60,8 +62,8 @@ export default function ResizableLogsBody({ payload, response }: ResizableLogsBo
         className="flex h-full min-h-0 flex-col overflow-hidden rounded-md"
       >
         <div className="sticky top-0 z-10 shrink-0 p-2 bg-card border flex justify-between w-full rounded-t-md">
-          <p className="text-sm">Payload</p>
-          <CopyButton data={payload} />
+          <p className="text-sm">{t('detail.payload')}</p>
+          <CopyButton data={payload} label={t('detail.copyPayload')} />
         </div>
         <RealtimeLogData data={payload} />
       </ResizablePanel>
@@ -75,8 +77,8 @@ export default function ResizableLogsBody({ payload, response }: ResizableLogsBo
         className="flex h-full min-h-0 flex-col overflow-hidden rounded-md"
       >
         <div className="sticky top-0 z-10 shrink-0 p-2 bg-card border flex justify-between w-full rounded-t-md">
-          <p className="text-sm">Response</p>
-          <CopyButton data={response} />
+          <p className="text-sm">{t('detail.response')}</p>
+          <CopyButton data={response} label={t('detail.copyResponse')} />
         </div>
         <RealtimeLogData data={response} />
       </ResizablePanel>

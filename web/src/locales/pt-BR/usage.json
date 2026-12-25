@@ -1,0 +1,32 @@
+{
+  "title": "Uso",
+  "filters": {
+    "date": "Data",
+    "placeholder": "Selecione um período",
+    "period": "Período"
+  },
+  "range": {
+    "today": "Hoje",
+    "yesterday": "Ontem",
+    "lastDays": "Últimos {{days}} dias",
+    "currentMonth": "Mês atual",
+    "currentYear": "Ano atual"
+  },
+  "start": {
+    "title": "Descubra o ritmo das suas mensagens",
+    "description": "Selecione uma sessão acima para acompanhar o volume de mensagens enviadas e sua evolução no período escolhido."
+  },
+  "failed": {
+    "title": "Não foi possível carregar o uso",
+    "description": "Tente carregar novamente para consultar as mensagens desta sessão."
+  },
+  "chart": {
+    "total": "Total de mensagens: {{total, number}}",
+    "description": "Mostrando o total de mensagens enviadas por período",
+    "messages": "Mensagens"
+  },
+  "empty": {
+    "title": "Nenhuma mensagem neste período",
+    "description": "Não há mensagens enviadas no intervalo selecionado. Experimente outro período ou selecione uma sessão diferente nos filtros acima."
+  }
+}

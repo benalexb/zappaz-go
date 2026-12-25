@@ -8,7 +8,7 @@ The REST contracts used by the chat are split by domain: [contacts](chat/contact
 
 Send **`x-api-key: YOUR_API_KEY` on every request**. The integration API needs no login and no session cookies.
 
-1. In the app, open the API keys page (**Chaves de API**) and create a key, either global or restricted to one session.
+1. In the app, open **API keys** and create a key, either global or restricted to one session.
 2. Save the secret shown at creation and use it only on the integration's server.
 3. Send the value directly in the `x-api-key` header, without the `Bearer` prefix. Do not use `Authorization: Bearer`.
 
@@ -139,7 +139,7 @@ The cookie authenticates the user and admin APIs; send a trusted `Origin` on wri
 
 ### User API keys
 
-On the API keys page (**Chaves de API**, `/api-keys`), reached from the side menu, the new key button (**Nova chave**) creates as many independent keys as you need. The dialog offers 1 hour, 1, 7, 30, 90 or 180 days, 1 year and no expiration (**Sem expiração**); 90 days is selected by default. The no-expiration option is explicit and warns that the key stays valid until it is revoked.
+On the **API keys** page (`/api-keys`), reached from the side menu, **New key** creates as many independent keys as you need. The dialog offers 1 hour, 1, 7, 30, 90 or 180 days, 1 year and **No expiration**; 90 days is selected by default. The no-expiration option is explicit and warns that the key stays valid until it is revoked.
 
 Creation goes through name, access and validity. Select global access or pick a session by name. The table shows the scope, the start of the key, creation, expiration, last use and status. Each key is revoked separately, after a confirmation, and the others are not affected. The secret appears only at creation; store it safely.
 
@@ -268,11 +268,11 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 
 ## History sync
 
-The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under settings (**Sincronizar histórico**). Explicit values are respected; a change affects the next connection and does not guarantee that WhatsApp sends the history again. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync).
+The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under **Session settings** (**Sync history**). Explicit values are respected; a change affects the next connection and does not guarantee that WhatsApp sends the history again. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync).
 
 ## Permanent session deletion
 
-`DELETE /api/v1/session/:sessionId/remove` ends and deletes the session with its related data, whatsmeow credentials, logs and media. The owner can call it, whether `USER` or `ADMIN`, and the delete button in the app (**Deletar Sessão**) uses it. `DELETE /admin/session/:sessionId/remove` does the same for administrators.
+`DELETE /api/v1/session/:sessionId/remove` ends and deletes the session with its related data, whatsmeow credentials, logs and media. The owner can call it, whether `USER` or `ADMIN`, and **Delete session** in the app uses it. `DELETE /admin/session/:sessionId/remove` does the same for administrators.
 
 Deletion removes the session's whole media folder or prefix, an empty local root, orphans and media from conversations deleted earlier, even with media persistence turned off. A storage failure returns `STORAGE_UNAVAILABLE` (503) and keeps the session disabled, with its metadata, so that you can repeat the call; files already removed are not restored. Success also removes the cleanup records. It does not delete conversations in WhatsApp.
 

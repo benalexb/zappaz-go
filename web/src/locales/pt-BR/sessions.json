@@ -1,0 +1,165 @@
+{
+  "title": "Sessões",
+  "loading": "Carregando sessões",
+  "status": {
+    "connected": "Conectada",
+    "disconnected": "Desconectada"
+  },
+  "connectButton": "Conectar",
+  "disconnectButton": "Desconectar",
+  "configure": "Configurar {{name}}",
+  "select": {
+    "label": "Sessão",
+    "placeholder": "Selecione uma sessão",
+    "connected": "{{label}}: {{name}}, conectada",
+    "disconnected": "{{label}}: {{name}}, desconectada"
+  },
+  "add": {
+    "title": "Adicionar Sessão",
+    "description": "Clique para adicionar uma nova sessão"
+  },
+  "create": {
+    "title": "Criar Sessão",
+    "description": "Crie uma nova sessão para conectar seu WhatsApp e começar as usar os serviços da Zappaz.",
+    "image": "Nova sessão",
+    "name": "Nome da Sessão",
+    "namePlaceholder": "Nome da sessão",
+    "sync": "Sincronizar histórico do WhatsApp",
+    "syncDescription": "Importa o histórico disponibilizado pelo WhatsApp em segundo plano após conectar. Não adiciona pessoas à agenda automaticamente.",
+    "submit": "Criar Sessão",
+    "created": "Sessão criada com sucesso",
+    "failed": "Erro ao criar sessão"
+  },
+  "connect": {
+    "title": "Etapas para conectar",
+    "failed": "Não foi possível conectar a sessão.",
+    "scanCode": "Escaneie o QR Code com o WhatsApp",
+    "waitingCode": "Aguardando QR Code",
+    "requestFailed": "Falha ao conectar sessão",
+    "steps": {
+      "open": "Abra o Whatsapp no seu celular",
+      "menu": "Toque em Mais opções no Android ou Configurações no iPhone",
+      "devices": "Toque em Dispositivos conectados, em seguida em Conectar dispositivo",
+      "scan": "Escaneie o QR Code para confirmar"
+    }
+  },
+  "disconnect": {
+    "done": "Sessão desconectada com sucesso",
+    "failed": "Falha ao desconectar sessão"
+  },
+  "detail": {
+    "title": "Detalhes da sessão",
+    "loadFailed": "Falha ao carregar os detalhes da sessão.",
+    "back": "Voltar para sessões",
+    "id": "ID: {{id}}"
+  },
+  "update": {
+    "done": "Sessão atualizada com sucesso",
+    "failed": "Falha ao atualizar sessão"
+  },
+  "rename": {
+    "open": "Editar nome da sessão",
+    "title": "Editar Nome da Sessão",
+    "description": "Escolha um nome para identificar esta sessão.",
+    "name": "Nome da Sessão",
+    "placeholder": "Minha Sessão"
+  },
+  "settings": {
+    "title": "Configurações da sessão",
+    "description": "Personalize os envios e o comportamento do WhatsApp.",
+    "tooLong": "Use até {{max}} caracteres",
+    "signature": {
+      "title": "Assinatura de mensagens",
+      "description": "Identifique quem está falando. Aplicada somente a mensagens de texto, nunca a mídias ou legendas.",
+      "enabled": "Assinar mensagens por padrão",
+      "name": "Nome da assinatura",
+      "placeholder": "Ex.: Lucas - Financeiro",
+      "help": "O mesmo nome será usado em todas as conversas desta sessão.",
+      "preview": "Prévia da assinatura",
+      "previewText": "Olá, como posso te ajudar?",
+      "singleLine": "Use uma única linha",
+      "required": "Informe um nome para ativar a assinatura"
+    },
+    "connection": {
+      "title": "Conexão e recebimento",
+      "description": "Preferências de presença e sincronização da sessão.",
+      "sync": "Sincronizar histórico",
+      "syncDescription": "Importa o histórico disponível na próxima conexão, sem salvar contatos na agenda.",
+      "groups": "Ignorar grupos",
+      "groupsDescription": "Não processa os eventos recebidos de grupos.",
+      "online": "Marcar como online",
+      "onlineDescription": "Mostra a sessão como online ao conectar ao WhatsApp."
+    },
+    "calls": {
+      "title": "Chamadas recebidas",
+      "description": "Defina como responder a quem ligar para esta sessão.",
+      "reject": "Rejeitar chamadas",
+      "message": "Mensagem automática <optional>(opcional)</optional>",
+      "placeholder": "Ex.: Não atendemos chamadas. Envie uma mensagem.",
+      "help": "Enviada ao receber uma chamada. Deixe em branco para não responder."
+    },
+    "dirty": "Alterações não salvas",
+    "clean": "Nenhuma alteração pendente",
+    "discard": "Descartar",
+    "save": "Salvar alterações",
+    "saving": "Salvando…"
+  },
+  "testMessage": {
+    "title": "Mensagem de teste",
+    "description": "Envie uma mensagem de teste para o número informado.",
+    "type": "Tipo de mensagem",
+    "types": {
+      "text": "Texto",
+      "audio": "Áudio",
+      "image": "Imagem",
+      "video": "Vídeo",
+      "document": "Documento",
+      "contact": "Contato",
+      "location": "Localização"
+    },
+    "send": "Enviar",
+    "sendLabel": "Enviar mensagem de teste",
+    "sending": "Enviando mensagem",
+    "content": {
+      "text": "Esta é uma mensagem de teste enviada pela Zappaz.",
+      "imageText": "Zappaz Teste",
+      "image": "Imagem de teste enviada pela Zappaz.",
+      "video": "Vídeo de teste enviado pela Zappaz.",
+      "document": "Documento de teste enviado pela Zappaz.",
+      "documentName": "zappaz-teste.txt",
+      "contactFirstName": "Contato",
+      "contactLastName": "de teste Zappaz",
+      "place": "Google São Paulo",
+      "address": "Av. Brigadeiro Faria Lima 3477, São Paulo, SP, Brasil"
+    }
+  },
+  "sent": {
+    "text": "Mensagem de texto enviada com sucesso",
+    "audio": "Mensagem de áudio enviada com sucesso",
+    "image": "Mensagem de imagem enviada com sucesso",
+    "video": "Mensagem de vídeo enviada com sucesso",
+    "document": "Mensagem de documento enviada com sucesso",
+    "contact": "Mensagem de contato enviada com sucesso",
+    "location": "Mensagem de localização enviada com sucesso",
+    "test": "Mensagem de teste enviada com sucesso"
+  },
+  "sendFailed": {
+    "text": "Erro ao enviar mensagem de texto",
+    "audio": "Erro ao enviar mensagem de áudio",
+    "image": "Erro ao enviar mensagem de imagem",
+    "video": "Erro ao enviar mensagem de vídeo",
+    "document": "Erro ao enviar mensagem de documento",
+    "contact": "Erro ao enviar mensagem de contato",
+    "location": "Erro ao enviar mensagem de localização",
+    "test": "Erro ao enviar mensagem de teste"
+  },
+  "delete": {
+    "title": "Deletar Sessão",
+    "warning": "Esta ação exclui permanentemente a sessão, conversas, mensagens, contatos e mídias armazenadas. Não pode ser desfeita.",
+    "confirmTitle": "Você tem certeza absoluta?",
+    "confirm": "Esta ação não pode ser desfeita. Isso irá deletar permanentemente a sessão \"{{name}}\" e remover todos os dados associados.",
+    "submit": "Deletar Sessão",
+    "done": "Sessão excluída permanentemente",
+    "failed": "Falha ao excluir sessão"
+  }
+}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useAtom } from 'jotai'
+import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { getSessionByIdAtom } from '@/atoms/session'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ import TestMessage from './session-detail/components/test-message'
 import LoadingSession from './session-detail/loading'
 
 export default function SessionPage() {
+  const { t } = useTranslation(['sessions', 'common'])
   const params = useParams<{ sessionId: string }>()
   const sessionId = params?.sessionId
 
@@ -22,11 +24,11 @@ export default function SessionPage() {
   if (isError || !data)
     return (
       <div role="alert" className="flex flex-col items-start gap-4 rounded-lg border p-6">
-        <h1 className="text-xl font-semibold">Falha ao carregar os detalhes da sessão.</h1>
+        <h1 className="text-xl font-semibold">{t('detail.loadFailed')}</h1>
         <div className="flex flex-wrap gap-3">
-          <Button onClick={() => void refetch()}>Tentar novamente</Button>
+          <Button onClick={() => void refetch()}>{t('common:retry')}</Button>
           <Button asChild variant="outline">
-            <Link to="/sessions">Voltar para sessões</Link>
+            <Link to="/sessions">{t('detail.back')}</Link>
           </Button>
         </div>
       </div>
@@ -37,9 +39,9 @@ export default function SessionPage() {
   return (
     <div className="flex flex-col gap-6 items-start justify-center h-full w-full max-w-5xl ">
       <div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Detalhes da sessão</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t('detail.title')}</h1>
         <Button asChild variant="ghost">
-          <Link to="/sessions">Voltar para sessões</Link>
+          <Link to="/sessions">{t('detail.back')}</Link>
         </Button>
       </div>
       <div className="w-full">

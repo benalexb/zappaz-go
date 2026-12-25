@@ -1,5 +1,6 @@
 import { useAtomValue } from 'jotai'
 import type { ComponentProps, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { sessionsAtom } from '@/atoms/session'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -22,6 +23,7 @@ type SessionSelectProps = Omit<ComponentProps<typeof SelectTrigger>, 'value' | '
 }
 
 function SessionLabel({ session, connected }: { session: SessionSchema; connected: boolean }) {
+  const { t } = useTranslation('sessions')
   return (
     <>
       <Avatar className="size-5 shrink-0">
@@ -33,7 +35,7 @@ function SessionLabel({ session, connected }: { session: SessionSchema; connecte
       <span className="min-w-0 max-w-40 truncate">{session.displayName}</span>
       <span
         role="img"
-        aria-label={connected ? 'Conectada' : 'Desconectada'}
+        aria-label={connected ? t('status.connected') : t('status.disconnected')}
         className={cn('size-2.5 shrink-0 rounded-full', connected ? 'bg-green-500' : 'bg-red-500')}
       />
     </>
@@ -48,6 +50,7 @@ export default function SessionSelect({
   selectedConnected,
   ...triggerProps
 }: SessionSelectProps) {
+  const { t } = useTranslation('sessions')
   const { data: response } = useAtomValue(sessionsAtom)
   const sessions = response?.data ?? []
   const selected = sessions.find((session) => session.enabled && session.id === value)
@@ -59,7 +62,10 @@ export default function SessionSelect({
         {...triggerProps}
         aria-label={
           selected && triggerLabel
-            ? `${triggerLabel}: ${selected.displayName}, ${connected ? 'conectada' : 'desconectada'}`
+            ? t(connected ? 'select.connected' : 'select.disconnected', {
+                label: triggerLabel,
+                name: selected.displayName,
+              })
             : triggerLabel
         }
         className={cn(
@@ -67,14 +73,14 @@ export default function SessionSelect({
           className,
         )}
       >
-        <SelectValue placeholder="Selecione uma sessão">
+        <SelectValue placeholder={t('select.placeholder')}>
           {selected ? <SessionLabel session={selected} connected={!!connected} /> : undefined}
         </SelectValue>
       </SelectTrigger>
       <SelectContent className="[&_*[role=option]]:ps-2 [&_*[role=option]]:pe-8 [&_*[role=option]>span]:inset-s-auto [&_*[role=option]>span]:inset-e-2 [&_*[role=option]>span]:flex [&_*[role=option]>span]:items-center [&_*[role=option]>span]:gap-2">
         {children}
         <SelectGroup>
-          <SelectLabel className="ps-2">Sessões</SelectLabel>
+          <SelectLabel className="ps-2">{t('title')}</SelectLabel>
           {sessions
             .filter((session) => session.enabled)
             .map((session) => (

@@ -22,16 +22,16 @@ export const createApiKeyAtom = atomWithMutation((get) => ({
   gcTime: 0,
   onSuccess: () => {
     void get(queryClientAtom).invalidateQueries({ queryKey: apiKeyKeys.all })
-    toast.success('Chave criada. Copie e guarde em um local seguro.')
+    toast.success(t('apiKeys:create.done'))
   },
-  onError: (error: Error) => toast.error(errorText(error, t('errors:actionFailed'))),
+  onError: (error: Error) => toast.error(errorText(error, t('apiKeys:create.failed'))),
 }))
 
 export const revokeApiKeyAtom = atomWithMutation((get) => ({
   mutationFn: revokeApiKey,
   onSuccess: () => {
     void get(queryClientAtom).invalidateQueries({ queryKey: apiKeyKeys.all })
-    toast.success('Chave revogada.')
+    toast.success(t('apiKeys:revoke.done'))
   },
-  onError: (error: Error) => toast.error(errorText(error, t('errors:actionFailed'))),
+  onError: (error: Error) => toast.error(errorText(error, t('apiKeys:revoke.failed'))),
 }))

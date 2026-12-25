@@ -1,6 +1,7 @@
 import { atomFamily } from 'jotai-family'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import type { CreateUserRequest, GetUsersParams, UpdateUserRequest } from '@/services/types'
 import { createUser, deleteManagedUser, getUsers, updateManagedUser } from '@/services/users'
@@ -26,10 +27,10 @@ export const createManagedUserAtom = atomWithMutation((get) => ({
   onSuccess: () => {
     const queryClient = get(queryClientAtom)
     queryClient.invalidateQueries({ queryKey: userManagementKeys.all })
-    toast.success('Usuário criado com sucesso.')
+    toast.success(t('users:create.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao criar usuário.'))
+    toast.error(errorText(error, t('users:create.failed')))
   },
 }))
 
@@ -42,9 +43,9 @@ export const updateManagedUserAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: userManagementKeys.all })
     queryClient.invalidateQueries({ queryKey: authKeys.user() })
   },
-  onSuccess: () => toast.success('Usuário atualizado com sucesso.'),
+  onSuccess: () => toast.success(t('users:edit.done')),
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao atualizar usuário.'))
+    toast.error(errorText(error, t('users:edit.failed')))
   },
 }))
 
@@ -55,9 +56,9 @@ export const deleteManagedUserAtom = atomWithMutation((get) => ({
     const queryClient = get(queryClientAtom)
     queryClient.invalidateQueries({ queryKey: userManagementKeys.all })
     queryClient.invalidateQueries({ queryKey: authKeys.user() })
-    toast.success('Usuário excluído com sucesso.')
+    toast.success(t('users:delete.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao excluir usuário.'))
+    toast.error(errorText(error, t('users:delete.failed')))
   },
 }))

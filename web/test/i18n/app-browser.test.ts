@@ -1,26 +1,21 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { buildApp, csp } from '../support/app'
 import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
-import { tempDir } from '../support/tmp'
 
-// Uses the production build, because the React Compiler memoizes there and Bun.build skips it.
 let output = ''
 let server: ReturnType<typeof Bun.serve>
 let signedIn = false
 // Paths of locale chunks that the server delays or refuses.
 let slow: string | undefined
 let broken: string | undefined
-const csp = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'"
 const user = { id: 'u1', email: 'maria@example.com', name: 'Maria', lastName: 'Silva', phone: '5511999999999', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z' }
 
 beforeAll(async () => {
   if (!chrome) return
-  output = await tempDir('i18n-build')
-  const build = Bun.spawn([process.execPath, './node_modules/vite/bin/vite.js', 'build', '--outDir', output, '--emptyOutDir'], { stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr, code] = await Promise.all([new Response(build.stdout).text(), new Response(build.stderr).text(), build.exited])
-  if (code) throw new Error(`Build failed: ${stdout}\n${stderr}`)
+  output = await buildApp()
   server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',

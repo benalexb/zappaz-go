@@ -1,5 +1,6 @@
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import {
   sendAudio,
@@ -35,10 +36,10 @@ export const sendTextAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Mensagem de texto enviada com sucesso')
+    toast.success(t('sessions:sent.text'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao enviar mensagem de texto'))
+    toast.error(errorText(error, t('sessions:sendFailed.text')))
   },
 }))
 
@@ -52,10 +53,10 @@ export const sendAudioAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Audio message sent successfully')
+    toast.success(t('sessions:sent.audio'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send audio message'))
+    toast.error(errorText(error, t('sessions:sendFailed.audio')))
   },
 }))
 
@@ -69,10 +70,10 @@ export const sendImageAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Image message sent successfully')
+    toast.success(t('sessions:sent.image'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send image message'))
+    toast.error(errorText(error, t('sessions:sendFailed.image')))
   },
 }))
 
@@ -86,10 +87,10 @@ export const sendVideoAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Video message sent successfully')
+    toast.success(t('sessions:sent.video'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send video message'))
+    toast.error(errorText(error, t('sessions:sendFailed.video')))
   },
 }))
 
@@ -109,10 +110,10 @@ export const sendDocumentAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Document message sent successfully')
+    toast.success(t('sessions:sent.document'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send document message'))
+    toast.error(errorText(error, t('sessions:sendFailed.document')))
   },
 }))
 
@@ -126,10 +127,10 @@ export const sendContactAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Contact message sent successfully')
+    toast.success(t('sessions:sent.contact'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send contact message'))
+    toast.error(errorText(error, t('sessions:sendFailed.contact')))
   },
 }))
 
@@ -149,10 +150,10 @@ export const sendLocationAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Location message sent successfully')
+    toast.success(t('sessions:sent.location'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Failed to send location message'))
+    toast.error(errorText(error, t('sessions:sendFailed.location')))
   },
 }))
 
@@ -165,9 +166,9 @@ export const sendTestMessageAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: sessionKeys.history(variables.sessionId),
     })
-    toast.success('Mensagem de teste enviada com sucesso')
+    toast.success(t('sessions:sent.test'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao enviar mensagem de teste'))
+    toast.error(errorText(error, t('sessions:sendFailed.test')))
   },
 }))

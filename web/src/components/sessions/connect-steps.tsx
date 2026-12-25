@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Stepper,
   StepperIndicator,
@@ -13,23 +14,24 @@ import {
 const steps = [
   {
     step: 1,
-    title: 'Abra o Whatsapp no seu celular',
+    title: 'connect.steps.open',
   },
   {
     step: 2,
-    title: 'Toque em Mais opções no Android ou Configurações no iPhone',
+    title: 'connect.steps.menu',
   },
   {
     step: 3,
-    title: 'Toque em Dispositivos conectados, em seguida em Conectar dispositivo',
+    title: 'connect.steps.devices',
   },
   {
     step: 4,
-    title: 'Escaneie o QR Code para confirmar',
+    title: 'connect.steps.scan',
   },
-]
+] as const
 
 export default function ConnectSteps() {
+  const { t } = useTranslation('sessions')
   const [step, setStep] = useState(0)
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export default function ConnectSteps() {
             <StepperTrigger className="items-start rounded pb-12 last:pb-0 pointer-events-none">
               <StepperIndicator />
               <div className="mt-0.5 space-y-0.5 px-2 text-left">
-                <StepperTitle>{title}</StepperTitle>
+                <StepperTitle>{t(title)}</StepperTitle>
               </div>
             </StepperTrigger>
             {currentStep < steps.length && (
