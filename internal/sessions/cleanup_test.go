@@ -9,6 +9,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/benalexb/zappaz-go/internal/wa"
@@ -113,6 +114,85 @@ func TestScopedCreateIsRejectedBeforeInsert(t *testing.T) {
 	var app *apperr.Error
 	if !asApp(err, &app) || app.Message != "Scoped API keys cannot create sessions" {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A caller that was blocked or removed after authentication cannot create a session (§9.4).
+func TestCreateRejectsBlockedOrRemovedCaller(t *testing.T) {
+	pool := testdb.New(t)
+	blocked := fixtures.User(t, pool, fixtures.UserOpts{Banned: true})
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
+	for name, id := range map[string]string{"blocked": blocked.ID, "removed": "missing"} {
+		_, err := svc.Create(context.Background(), Caller{UserID: id, Role: "USER"}, map[string]any{"config": map[string]any{}})
+		var app *apperr.Error
+		if !asApp(err, &app) || app.Status != 401 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM wa_sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("session rows %d", n)
+	}
+}
+
+// TestCreateSeesBlockCommittedWhileItWaited: the caller is checked under the lock, not before it.
+func TestCreateSeesBlockCommittedWhileItWaited(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	svc := New(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}, &quotaEngine{}, nil)
+	ctx := t.Context()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := db.LockXact(ctx, tx, db.SessionQuotaLockKey(user.ID)); err != nil {
+		t.Fatal(err)
+	}
+	created := make(chan error, 1)
+	go func() {
+		_, err := svc.Create(ctx, Caller{UserID: user.ID, Role: "USER"}, map[string]any{"config": map[string]any{}})
+		created <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the create did not wait for the lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET banned = true WHERE id = $1`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-created:
+		var app *apperr.Error
+		if !asApp(err, &app) || app.Status != 401 {
+			t.Fatalf("create after the block: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the create did not finish")
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM wa_sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("session rows %d", n)
 	}
 }
 

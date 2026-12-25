@@ -122,7 +122,7 @@ In MCP, the same operation is [`edit_message`](mcp.md#editing-messages), in the 
 - Administration: GET `/api/auth/admin/list-users`; POST `/create-user`, `/update-user`, `/set-role`, `/set-user-password` and `/remove-user` under `/api/auth/admin`. The roles are `ADMIN` and `USER`. An administrator's password reset revokes the target's logins and API keys.
 - The listing uses `limit`, `offset` and role filters. Create takes `{email,password,name,role,data:{lastName,phone}}`; edit takes `{userId,data:{name,lastName,email,phone}}`; role takes `{userId,role}`; password takes `{userId,newPassword}`; removal takes `{userId}`.
 - `phone` is optional and accepts `null` when an administrator creates or edits a user; when set, it needs 7–15 digits. Omitting it on an edit keeps the value; `null` removes it. The forms can be saved without a phone number.
-- Removal ends the user's access, disconnects WhatsApp and clears media and whatsmeow state before it deletes the user. If it fails, the user is kept and is not blocked; sessions already removed stay removed, and you can repeat the call to finish. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
+- Removal first blocks the user, which stops their logins and API keys from the next request and closes an open WebSocket within 15 seconds. It then disconnects WhatsApp, clears media and whatsmeow state, and deletes the user. If it fails after the block, the user stays blocked and the listing shows them with `banned: true`. Sessions already removed stay removed. The one that failed is already disconnected and disabled, and the ones after it stay as they are, connected or not. Repeat the call to finish. If the same session keeps failing, `DELETE /admin/session/:sessionId/remove` removes the others one by one. No route unblocks a user. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
 - Recovery uses `ADMIN_RESET_PASSWORD=true`, as described in [deployment](deployment.md#administrator-recovery); there is no temporary token endpoint.
 - Only these authentication endpoints are exposed. Public sign-up, manual bans, impersonation, password recovery and separate management of login sessions are disabled.
 
@@ -242,7 +242,7 @@ In both, `messageId` is the WhatsApp ID, not the internal UUID `messageRecordId`
 
 - The chat uses a [binary download scoped by conversation](chat/media.md#persistence-thumbnails-and-downloads).
 - Live logs use `logs.subscribe`/`logs.entry` on the `/api/ws` WebSocket. See [realtime](realtime.md#live-logs).
-- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer their own errors differently: `{ "message": "...", "code": "..." }`. Only 408, 413, 500 and a 429 for capacity keep the first shape there.
+- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer their own errors differently: `{ "message": "...", "code": "..." }`. Only 408, 413, 500, a 429 for capacity and the 503 of a failed user removal keep the first shape there.
 
 ## Error codes
 

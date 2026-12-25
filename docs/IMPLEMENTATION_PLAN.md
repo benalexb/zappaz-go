@@ -713,13 +713,13 @@ All locks are **transaction-scoped** (`pg_advisory_xact_lock` / `pg_advisory_xac
 | `<sessionId>` (the bare id) | exclusive | every chat-store write (§14.2), conversation delete, session data cleanup | Serializes ingestion per session |
 | `media-session:<sessionId>` | shared for media writers; exclusive for whole-session cleanup | §16.4, `cleanupSessionData` | Media writers vs. session wipe |
 | `media:<sessionId>:<conversationId>` | exclusive | media writers and per-conversation cleanup | One media writer per conversation |
-| `session-quota:<userId>` | exclusive | session create | Max 20 sessions per user |
+| `session-quota:<userId>` | exclusive | session create, user removal | Max 20 sessions per user; no new session once the user is blocked |
 | `webhook-quota:<userId>` | exclusive | webhook create | Max 100 per user, 20 per session |
 | `global-webhook-quota` | exclusive | global webhook create | Max 50 global webhooks (`Maximum 50 global webhooks`, 429) |
 | `zappaz:admin-setup` | exclusive | admin bootstrap | Concurrent startups |
-| `zappaz:last-admin` | exclusive | trigger | Last-admin guard |
+| `zappaz:last-admin` | exclusive | trigger, set-role, user removal | Last-admin guard |
 
-**Lock ordering rule** (prevents deadlocks): `media-session:*` → `media:*` → `<sessionId>`. Never take a media lock while holding the session ingestion lock. Never do storage or network I/O while holding the `<sessionId>` lock.
+**Lock ordering rule** (prevents deadlocks): `media-session:*` → `media:*` → `<sessionId>`. User removal takes `zappaz:last-admin` → `session-quota:<userId>`. Never take a media lock while holding the session ingestion lock. Never do storage or network I/O while holding the `<sessionId>` lock.
 
 ### 7.5 Migrations at startup
 
@@ -1019,7 +1019,7 @@ Error bodies on this router are Better Auth style, **not** the app's `{ok:false}
  "permissions":{"global":["sessions"]},"metadata":{"scope":"global"},"id":"…"}
 ```
 
-**Remove-user sequence** (TS `authPolicy`): validate → load target (404) → if the target is a non-banned admin and there is at most one non-banned admin → 409 → if target is the actor → 400 → `UPDATE users SET banned = true` (blocks new access first; the trigger allows banning a non-last admin) → delete the target's auth sessions → for each of the target's WhatsApp sessions call `sessions.Remove` (full cleanup, §14.10) → delete the user (cascades API keys). If a step fails, return the error; a retry finishes the job because each step is idempotent.
+**Remove-user sequence** (TS `authPolicy`): validate → load target (404) → if the target is a non-banned admin and there is at most one non-banned admin → 409 → if target is the actor → 400 → `UPDATE users SET banned = true` (blocks new access first; the trigger allows banning a non-last admin) → delete the target's auth sessions → for each of the target's WhatsApp sessions call `sessions.Remove` (full cleanup, §14.10) → delete the user (cascades API keys). If a step fails, return the error; a retry finishes the job because each step is idempotent. The checks, the block, the end of the logins and the list of sessions are one transaction, committed before the first `sessions.Remove`, so a later failure leaves the account blocked. That transaction also takes `session-quota:<userId>`, so no session can be created after the list is read (§14.10).
 
 **Last-admin protection** has two layers, like TS: the explicit count check above gives the friendly 409, and the DB trigger (§7.2) closes the race. Map the trigger error (`23514`, constraint `users_last_admin`) to the same 409 message.
 
@@ -2031,7 +2031,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 |---|---|
 | list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
-| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: ≥ 20 sessions → 429 `SESSION_LIMIT_REACHED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
+| create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: caller blocked or gone → 401 "Access denied"; ≥ 20 sessions → 429 `SESSION_LIMIT_REACHED` "Maximum 20 sessions per user"; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
