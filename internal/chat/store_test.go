@@ -284,13 +284,14 @@ func TestUpdateEditRevokeReceiptPollAndLiveLocation(t *testing.T) {
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
-	var kind, liveText string
-	var hasLink bool
-	if err := pool.QueryRow(t.Context(), `SELECT type, text, has_link FROM wa_messages WHERE message_id = 'poll'`).Scan(&kind, &liveText, &hasLink); err != nil {
+	var kind string
+	var liveText *string
+	var ended, hasLink bool
+	if err := pool.QueryRow(t.Context(), `SELECT type, text, (content->'location'->>'ended')::bool, has_link FROM wa_messages WHERE message_id = 'poll'`).Scan(&kind, &liveText, &ended, &hasLink); err != nil {
 		t.Fatal(err)
 	}
-	if kind != "location" || liveText != "Localização em tempo real encerrada" || hasLink {
-		t.Fatalf("%s %s %v", kind, liveText, hasLink)
+	if kind != "location" || liveText != nil || !ended || hasLink {
+		t.Fatalf("%s %v %v %v", kind, liveText, ended, hasLink)
 	}
 }
 

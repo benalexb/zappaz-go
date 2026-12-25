@@ -47,14 +47,14 @@ func Normalize(sessionID string, env *Envelope, ownJID string) (*NormalizedMessa
 	if info.Message == nil && !stubPresent(info) && info.FinalLiveLocation == nil {
 		out.Type = "unavailable"
 		out.Unavailable = &Unavailable{Reason: "missing_content"}
-		text := "Mensagem sem conteúdo disponível"
+		text := "Message content unavailable"
 		out.Text = &text
 	}
 	if info.FinalLiveLocation != nil {
 		out.Type = "location"
-		text := "Localização em tempo real encerrada"
-		out.Text = &text
+		out.Text = nil
 		out.Location = pinLocation(info.FinalLiveLocation.DegreesLatitude, info.FinalLiveLocation.DegreesLongitude, nil, nil, nil)
+		out.Location.Ended = true
 	}
 	applyStub(out, info)
 	out.Reactions = historyReactions(info, ownJID)
@@ -170,25 +170,25 @@ func applyStub(out *NormalizedMessage, info *waWeb.WebMessageInfo) {
 		if ok {
 			out.System.Duration = &duration
 		}
-		text := "Configuração de mensagens temporárias alterada"
+		text := "Disappearing messages setting changed"
 		if ok && duration == 0 {
-			text = "Mensagens temporárias desativadas"
+			text = "Disappearing messages turned off"
 		}
 		out.Text = &text
 	case waWeb.WebMessageInfo_BLOCK_CONTACT:
 		out.Type = "system"
 		out.System = &System{Kind: "block_contact"}
-		text := "Configuração de bloqueio alterada"
+		text := "Block setting changed"
 		if len(info.MessageStubParameters) > 0 {
 			switch info.MessageStubParameters[0] {
 			case "true":
 				blocked := true
 				out.System.Blocked = &blocked
-				text = "Contato bloqueado"
+				text = "Contact blocked"
 			case "false":
 				blocked := false
 				out.System.Blocked = &blocked
-				text = "Contato desbloqueado"
+				text = "Contact unblocked"
 			}
 		}
 		out.Text = &text

@@ -13,7 +13,7 @@
     "name": "Ada"
   },
   "type": "group_invite",
-  "text": "Convite para grupo",
+  "text": null,
   "linkPreview": null,
   "hasLink": false,
   "interactive": null,
@@ -21,7 +21,7 @@
   "album": null,
   "groupInvite": {
     "groupJid": "120363000000000000@g.us",
-    "name": "Grupo do WhatsApp",
+    "name": null,
     "expiresAt": "2006-01-02T15:04:05.000Z",
     "url": "https://chat.whatsapp.com/AbCdEf123",
     "thumbnail": {

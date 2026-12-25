@@ -15,31 +15,6 @@ export function contactInitials(name: string): string {
   )
 }
 
-export function messagePreview(
-  message: Pick<MessageDTO, 'deletedAt' | 'text' | 'type'> | null,
-): string {
-  if (!message) return 'Nenhuma mensagem ainda'
-  if (message.deletedAt) return 'Mensagem removida'
-  if (message.text) return message.text
-  const labels = {
-    text: 'Mensagem',
-    image: 'Imagem',
-    video: 'Vídeo',
-    audio: 'Áudio',
-    document: 'Documento',
-    sticker: 'Figurinha',
-    location: 'Localização',
-    contact: 'Contato',
-    poll: 'Enquete',
-    album: 'Álbum de mídia',
-    group_invite: 'Convite para grupo',
-    system: 'Aviso da conversa',
-    unavailable: 'Mensagem indisponível',
-    unknown: 'Conteúdo não suportado',
-  }
-  return labels[message.type]
-}
-
 export function formatMessageTime(date: string) {
   return new Intl.DateTimeFormat('pt-BR', {
     hour: '2-digit',

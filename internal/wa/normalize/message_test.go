@@ -105,7 +105,7 @@ func TestNormalizeMediaLocationAndContact(t *testing.T) {
 		t.Fatalf("%+v", place.Location)
 	}
 	live, err := Normalize("s", groupEnv(&waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{DegreesLatitude: proto.Float64(0)}}, nil), "")
-	if err != nil || live.Location.Latitude == nil || *live.Location.Latitude != 0 || live.Location.Name != nil {
+	if err != nil || live.Location.Latitude == nil || *live.Location.Latitude != 0 || live.Location.Name != nil || live.Location.Ended {
 		t.Fatalf("%+v", live.Location)
 	}
 	contact, err := Normalize("s", groupEnv(&waE2E.Message{ContactMessage: &waE2E.ContactMessage{Vcard: proto.String(sentVCard)}}, nil), "")
@@ -167,35 +167,98 @@ func TestNormalizeInteractiveAndStubs(t *testing.T) {
 		t.Fatalf("%+v", native.Interactive.Buttons)
 	}
 	missing, err := Normalize("s", groupEnv(nil, nil), "")
-	if err != nil || missing.Type != "unavailable" || missing.Unavailable.Reason != "missing_content" || deref(missing.Text) != "Mensagem sem conteúdo disponível" {
+	if err != nil || missing.Type != "unavailable" || missing.Unavailable.Reason != "missing_content" || deref(missing.Text) != "Message content unavailable" {
 		t.Fatalf("%+v %s", missing.Unavailable, deref(missing.Text))
 	}
 	closed := groupEnv(nil, nil)
 	closed.Info.FinalLiveLocation = &waE2E.LiveLocationMessage{DegreesLongitude: proto.Float64(1)}
 	got, err := Normalize("s", closed, "")
-	if err != nil || got.Type != "location" || deref(got.Text) != "Localização em tempo real encerrada" || got.Location.Longitude == nil {
-		t.Fatal(got.Text)
+	if err != nil || got.Type != "location" || got.Text != nil || !got.Location.Ended || got.Location.Longitude == nil {
+		t.Fatal(got.Text, got.Location)
 	}
 	off := groupEnv(nil, nil)
 	off.Info.MessageStubType = stubPtr(waWeb.WebMessageInfo_DISAPPEARING_MODE)
 	off.Info.MessageStubParameters = []string{"0"}
 	got, err = Normalize("s", off, "")
-	if err != nil || deref(got.Text) != "Mensagens temporárias desativadas" || got.System.Duration == nil || *got.System.Duration != 0 {
+	if err != nil || deref(got.Text) != "Disappearing messages turned off" || got.System.Duration == nil || *got.System.Duration != 0 {
 		t.Fatal(deref(got.Text))
 	}
 	changed := groupEnv(nil, nil)
 	changed.Info.MessageStubType = stubPtr(waWeb.WebMessageInfo_DISAPPEARING_MODE)
 	changed.Info.MessageStubParameters = []string{"86400"}
 	got, err = Normalize("s", changed, "")
-	if err != nil || deref(got.Text) != "Configuração de mensagens temporárias alterada" || *got.System.Duration != 86400 {
+	if err != nil || deref(got.Text) != "Disappearing messages setting changed" || *got.System.Duration != 86400 {
 		t.Fatal(deref(got.Text), got.System)
 	}
 	blocked := groupEnv(nil, nil)
 	blocked.Info.MessageStubType = stubPtr(waWeb.WebMessageInfo_BLOCK_CONTACT)
 	blocked.Info.MessageStubParameters = []string{"true"}
 	got, err = Normalize("s", blocked, "")
-	if err != nil || deref(got.Text) != "Contato bloqueado" || got.System.Blocked == nil || !*got.System.Blocked {
+	if err != nil || deref(got.Text) != "Contact blocked" || got.System.Blocked == nil || !*got.System.Blocked {
 		t.Fatal(deref(got.Text))
+	}
+	blocked.Info.MessageStubParameters = []string{"false"}
+	got, err = Normalize("s", blocked, "")
+	if err != nil || deref(got.Text) != "Contact unblocked" || got.System.Blocked == nil || *got.System.Blocked {
+		t.Fatal(deref(got.Text))
+	}
+	blocked.Info.MessageStubParameters = nil
+	got, err = Normalize("s", blocked, "")
+	if err != nil || deref(got.Text) != "Block setting changed" || got.System.Blocked != nil {
+		t.Fatal(deref(got.Text))
+	}
+}
+
+// A label that WhatsApp did not send stays null, so it never looks like one the sender wrote.
+func TestNormalizeInteractiveLabels(t *testing.T) {
+	hydrated := func(buttons ...*waE2E.HydratedTemplateButton) *waE2E.Message {
+		return &waE2E.Message{TemplateMessage: &waE2E.TemplateMessage{HydratedTemplate: &waE2E.TemplateMessage_HydratedFourRowTemplate{
+			HydratedContentText: proto.String("Oi"), HydratedButtons: buttons,
+		}}}
+	}
+	urlButton := func(text *string, link string) *waE2E.HydratedTemplateButton {
+		return &waE2E.HydratedTemplateButton{HydratedButton: &waE2E.HydratedTemplateButton_UrlButton{
+			UrlButton: &waE2E.HydratedTemplateButton_HydratedURLButton{DisplayText: text, URL: &link},
+		}}
+	}
+	call := func(text *string) *waE2E.HydratedTemplateButton {
+		return &waE2E.HydratedTemplateButton{HydratedButton: &waE2E.HydratedTemplateButton_CallButton{
+			CallButton: &waE2E.HydratedTemplateButton_HydratedCallButton{DisplayText: text},
+		}}
+	}
+	quick := func(text *string) *waE2E.HydratedTemplateButton {
+		return &waE2E.HydratedTemplateButton{HydratedButton: &waE2E.HydratedTemplateButton_QuickReplyButton{
+			QuickReplyButton: &waE2E.HydratedTemplateButton_HydratedQuickReplyButton{DisplayText: text},
+		}}
+	}
+	legacy := &waE2E.Message{ButtonsMessage: &waE2E.ButtonsMessage{ContentText: proto.String("Oi"), Buttons: []*waE2E.ButtonsMessage_Button{
+		{}, {ButtonText: &waE2E.ButtonsMessage_Button_ButtonText{}},
+		{ButtonText: &waE2E.ButtonsMessage_Button_ButtonText{DisplayText: proto.String("Sim")}},
+	}}}
+	link := "https://example.com/"
+	for _, tc := range []struct {
+		name    string
+		message *waE2E.Message
+		want    []InteractiveButton
+	}{
+		{"without labels", hydrated(urlButton(nil, link), urlButton(nil, "x"), call(nil), quick(nil)), []InteractiveButton{
+			{Kind: "url", URL: &link}, {Kind: "unsupported"}, {Kind: "unsupported"}, {Kind: "reply"},
+		}},
+		{"with labels", hydrated(urlButton(proto.String("Abrir link"), "x"), call(proto.String("Ligar")), quick(proto.String("Sim"))), []InteractiveButton{
+			{Kind: "unsupported", Text: proto.String("Abrir link")}, {Kind: "unsupported", Text: proto.String("Ligar")}, {Kind: "reply", Text: proto.String("Sim")},
+		}},
+		{"legacy", legacy, []InteractiveButton{{Kind: "unsupported"}, {Kind: "reply"}, {Kind: "reply", Text: proto.String("Sim")}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := NormalizeInteractive(tc.message)
+			if diff := cmp.Diff(tc.want, got.Buttons); diff != "" {
+				t.Fatal(diff)
+			}
+		})
+	}
+	list, _ := NormalizeInteractive(&waE2E.Message{ListMessage: &waE2E.ListMessage{Title: proto.String("Menu"), ButtonText: proto.String("Ver opções")}})
+	if deref(list.List.ButtonText) != "Ver opções" {
+		t.Fatal(list.List.ButtonText)
 	}
 }
 
@@ -236,21 +299,21 @@ func TestNormalizeIdentityAndRevoke(t *testing.T) {
 
 func TestNormalizeRemainingContentKinds(t *testing.T) {
 	album, err := Normalize("s", groupEnv(&waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{}}, nil), "")
-	if err != nil || album.Type != "album" || deref(album.Text) != "Álbum de mídia" || album.Album.ExpectedImageCount != 0 {
+	if err != nil || album.Type != "album" || deref(album.Text) != "Media album" || album.Album.ExpectedImageCount != 0 {
 		t.Fatal(album.Type, deref(album.Text))
 	}
 	invite, err := Normalize("s", groupEnv(&waE2E.Message{GroupInviteMessage: &waE2E.GroupInviteMessage{InviteCode: proto.String("bad code")}}, nil), "")
-	if err != nil || invite.Type != "group_invite" || invite.GroupInvite.URL != nil || invite.GroupInvite.Name != "Grupo do WhatsApp" {
+	if err != nil || invite.Type != "group_invite" || invite.GroupInvite.URL != nil || invite.GroupInvite.Name != nil || invite.Text != nil {
 		t.Fatal(invite.GroupInvite)
 	}
-	valid := groupEnv(&waE2E.Message{GroupInviteMessage: &waE2E.GroupInviteMessage{InviteCode: proto.String("Ab_1"), GroupName: proto.String("Time")}}, nil)
+	valid := groupEnv(&waE2E.Message{GroupInviteMessage: &waE2E.GroupInviteMessage{InviteCode: proto.String("Ab_1"), GroupName: proto.String("Time"), Caption: proto.String("Convite para grupo")}}, nil)
 	got, err := Normalize("s", valid, "")
-	if err != nil || deref(got.GroupInvite.URL) != "https://chat.whatsapp.com/Ab_1" || got.GroupInvite.Name != "Time" {
+	if err != nil || deref(got.GroupInvite.URL) != "https://chat.whatsapp.com/Ab_1" || deref(got.GroupInvite.Name) != "Time" || deref(got.Text) != "Convite para grupo" {
 		t.Fatal(got.GroupInvite)
 	}
 	kind := waE2E.PlaceholderMessage_MASK_LINKED_DEVICES
 	linked, err := Normalize("s", groupEnv(&waE2E.Message{PlaceholderMessage: &waE2E.PlaceholderMessage{Type: &kind}}, nil), "")
-	if err != nil || linked.Type != "unavailable" || linked.Unavailable.Reason != "linked_device" {
+	if err != nil || linked.Type != "unavailable" || linked.Unavailable.Reason != "linked_device" || deref(linked.Text) != "Message unavailable on this linked device" {
 		t.Fatal(linked.Type)
 	}
 	index := uint32(0)

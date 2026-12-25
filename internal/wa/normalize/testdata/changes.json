@@ -1,0 +1,22 @@
+{
+  "album": { "/text": { "ts": "Álbum de mídia", "go": "Media album" } },
+  "block": { "/text": { "ts": "Contato bloqueado", "go": "Contact blocked" } },
+  "disappearing-off": { "/text": { "ts": "Mensagens temporárias desativadas", "go": "Disappearing messages turned off" } },
+  "disappearing-on": { "/text": { "ts": "Configuração de mensagens temporárias alterada", "go": "Disappearing messages setting changed" } },
+  "final-live-location": {
+    "/text": { "ts": "Localização em tempo real encerrada" },
+    "/location/ended": { "go": true }
+  },
+  "group-invite": { "/text": { "ts": "Convite para grupo" } },
+  "group-invite-invalid": {
+    "/text": { "ts": "Convite para grupo" },
+    "/groupInvite/name": { "ts": "Grupo do WhatsApp", "go": null }
+  },
+  "list-message": { "/interactive/list/buttonText": { "ts": "Ver opções", "go": null } },
+  "missing": { "/text": { "ts": "Mensagem sem conteúdo disponível", "go": "Message content unavailable" } },
+  "native-flow": {
+    "/interactive/buttons/2/text": { "ts": "Ação não suportada", "go": null },
+    "/interactive/buttons/3/text": { "ts": "Ação não suportada", "go": null }
+  },
+  "placeholder": { "/text": { "ts": "Mensagem indisponível neste dispositivo vinculado", "go": "Message unavailable on this linked device" } }
+}

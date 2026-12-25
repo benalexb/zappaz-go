@@ -173,16 +173,14 @@ func NormalizeInteractive(m *waE2E.Message) (*Interactive, *string) {
 }
 
 func legacyButton(button *waE2E.ButtonsMessage_Button) InteractiveButton {
-	action := InteractiveButton{Kind: "unsupported", Text: "Ação não suportada"}
+	action := InteractiveButton{Kind: "unsupported"}
 	if button == nil {
 		return action
 	}
 	action.ID = button.ButtonID
 	if button.ButtonText != nil {
 		action.Kind = "reply"
-		if button.ButtonText.DisplayText != nil {
-			action.Text = *button.ButtonText.DisplayText
-		}
+		action.Text = button.ButtonText.DisplayText
 	}
 	return action
 }
@@ -193,10 +191,7 @@ func hydratedButton(button *waE2E.HydratedTemplateButton) (InteractiveButton, bo
 	}
 	if urlButton := button.GetUrlButton(); urlButton != nil {
 		link, ok := safeURL(deref(urlButton.URL))
-		action := InteractiveButton{Kind: "unsupported", Text: "Abrir link"}
-		if urlButton.DisplayText != nil {
-			action.Text = *urlButton.DisplayText
-		}
+		action := InteractiveButton{Kind: "unsupported", Text: urlButton.DisplayText}
 		if ok {
 			action.Kind = "url"
 			action.URL = &link
@@ -204,24 +199,16 @@ func hydratedButton(button *waE2E.HydratedTemplateButton) (InteractiveButton, bo
 		return action, true
 	}
 	if reply := button.GetQuickReplyButton(); reply != nil {
-		action := InteractiveButton{Kind: "reply", ID: reply.ID}
-		if reply.DisplayText != nil {
-			action.Text = *reply.DisplayText
-		}
-		return action, true
+		return InteractiveButton{Kind: "reply", Text: reply.DisplayText, ID: reply.ID}, true
 	}
 	if call := button.GetCallButton(); call != nil {
-		action := InteractiveButton{Kind: "unsupported", Text: "Ligar"}
-		if call.DisplayText != nil {
-			action.Text = *call.DisplayText
-		}
-		return action, true
+		return InteractiveButton{Kind: "unsupported", Text: call.DisplayText}, true
 	}
 	return InteractiveButton{}, false
 }
 
 func nativeButton(button *waE2E.InteractiveMessage_NativeFlowMessage_NativeFlowButton, paid bool) (InteractiveButton, *Payment) {
-	unsupported := InteractiveButton{Kind: "unsupported", Text: "Ação não suportada"}
+	unsupported := InteractiveButton{Kind: "unsupported"}
 	if button == nil {
 		return unsupported, nil
 	}
@@ -247,7 +234,7 @@ func nativeButton(button *waE2E.InteractiveMessage_NativeFlowMessage_NativeFlowB
 	if !ok {
 		return unsupported, nil
 	}
-	action := InteractiveButton{Text: display, ID: id}
+	action := InteractiveButton{Text: &display, ID: id}
 	if button.GetName() == "cta_url" {
 		if link, safe := safeURL(deref(urlValue)); safe {
 			action.Kind = "url"
@@ -466,10 +453,7 @@ func interactiveFooter(hydrated *waE2E.TemplateMessage_HydratedFourRowTemplate, 
 }
 
 func listBody(list *waE2E.ListMessage) *InteractiveList {
-	body := &InteractiveList{ButtonText: "Ver opções", Sections: []InteractiveSection{}}
-	if list.ButtonText != nil {
-		body.ButtonText = *list.ButtonText
-	}
+	body := &InteractiveList{ButtonText: list.ButtonText, Sections: []InteractiveSection{}}
 	for _, section := range list.Sections {
 		item := InteractiveSection{Rows: []InteractiveRow{}}
 		if section != nil {

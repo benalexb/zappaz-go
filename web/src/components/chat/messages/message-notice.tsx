@@ -1,27 +1,28 @@
 import { LockKeyhole, Timer, Unplug } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { messageText } from '@/lib/chat/message-text'
 import type { MessageDTO } from '@/lib/chat/schemas'
 
 export default function MessageNotice({ message }: { message: MessageDTO }) {
+  const { t } = useTranslation('message')
   const Icon =
     message.type === 'unavailable'
       ? Unplug
       : message.system?.kind === 'block_contact'
         ? LockKeyhole
         : Timer
-  const duration = message.system?.duration
-  const days = duration != null && duration > 0 ? duration / 86400 : null
+  const duration = message.system?.duration ?? 0
+  const days = duration / 86400
   return (
     <div data-slot="message-notice" className="flex max-w-72 items-start gap-2.5 text-sm">
       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
-        <p>{message.text}</p>
-        {days != null && (
+        <p>{messageText(message, t)}</p>
+        {duration > 0 && (
           <p className="text-xs text-muted-foreground">
-            As novas mensagens desaparecem após{' '}
             {Number.isInteger(days)
-              ? `${days} ${days === 1 ? 'dia' : 'dias'}`
-              : `${duration} segundos`}
-            .
+              ? t('system.days', { count: days })
+              : t('system.seconds', { count: duration })}
           </p>
         )}
       </div>

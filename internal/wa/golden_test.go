@@ -17,6 +17,10 @@ func TestGoldenWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	changes, err := os.ReadFile(filepath.Join(dir, "changes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), ".input.json") {
 			continue
@@ -56,6 +60,10 @@ func TestGoldenWebhook(t *testing.T) {
 			}
 			got, err := webhookMessage(msg, ref)
 			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := want["webhook"].(map[string]any)
+			if err := normalize.ApplyGoldenChanges(changes, name, body); err != nil {
 				t.Fatal(err)
 			}
 			if diff := cmp.Diff(want["webhook"], jsonAny(t, got)); diff != "" {

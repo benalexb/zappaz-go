@@ -158,3 +158,10 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **Spanish formats use `es-419`**, so 1,234.5 as in Latin America, not 1234,5 as in Spain.
 - **A language that cannot load at startup** leaves one English message on the page, since no catalog arrived. After the first visit the service worker has the three chunks.
 - **Hard-coded `pt-BR` formats stay** in the 14 files that have them until their screens are converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
+
+## 2026-12-25 — Text for messages that WhatsApp sends without one (§13.4, §13.5, §13.7, §29.7)
+
+- **Button labels are `null`, not a placeholder.** Issue #32 proposed that the UI ignore the label of every `unsupported` button. A button with a label from the sender, such as "Copy code", is also `unsupported`, so that would hide real text. The same applies to the `Abrir link` and `Ligar` defaults, which the issue did not list. A call button without a label now reads "Unsupported action", because nothing else in the contract says it is a call.
+- **Migration `00003` looks in the original message.** "Ver opções" or "Ligar" can be a real label, and the saved value alone does not tell. A value is cleared only when its text is not in `raw_content`. A message that has the same words in another field keeps them. So does the quote in an edited message, because the edit replaces the original.
+- **The placeholders in older rows stay in Portuguese** for albums, notices and unavailable messages. The UI ignores them, and the API documents `type`, `system` and `unavailable` as the way to tell these messages apart.
+- **A quote of an unavailable message that is not loaded** reads "Message unavailable", without the reason, because the quote in the API has only the type and the text.

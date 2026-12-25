@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { chatDeleteMutationAtom } from '@/atoms/chat-delete'
 import { chatBulkLabelsMutationAtom } from '@/atoms/chat-labels'
 import { chatReadStateMutationAtom, setChatReadStateAtom } from '@/atoms/chat-read'
@@ -47,7 +48,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { type ChatConversation, formatMessageTime, messagePreview } from '@/lib/chat/types'
+import { messagePreview } from '@/lib/chat/message-text'
+import { type ChatConversation, formatMessageTime } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 import BulkLabelsDialog from './bulk-labels-dialog'
 import ChatSessionPicker from './chat-session-picker'
@@ -81,6 +83,7 @@ export default function ConversationList({
   loading = false,
   onLoadMore,
 }: ConversationListProps) {
+  const { t: tMessage } = useTranslation('message')
   const [search, setSearch] = useAtom(chatConversationSearchAtom)
   const [deleteIds, setDeleteIds] = useAtom(chatDeleteConversationIdsAtom)
   const sessionId = useAtomValue(chatSessionIdAtom)
@@ -436,7 +439,7 @@ export default function ConversationList({
                                         <span>{draft.replace(/\s+/g, ' ').trim()}</span>
                                       </>
                                     ) : (
-                                      messagePreview(lastMessage)
+                                      messagePreview(lastMessage, tMessage)
                                     )}
                                   </p>
                                   {conversation.unreadCount > 0 && (

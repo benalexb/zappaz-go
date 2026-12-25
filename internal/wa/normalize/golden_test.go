@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,8 +27,22 @@ func TestGoldenFixtures(t *testing.T) {
 	if len(inputs) == 0 {
 		t.Fatal("no golden inputs")
 	}
+	changes, err := os.ReadFile(filepath.Join("testdata", "changes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed map[string]any
+	if err := json.Unmarshal(changes, &listed); err != nil {
+		t.Fatal(err)
+	}
+	for name := range listed {
+		if !slices.Contains(inputs, name+".input.json") {
+			t.Errorf("changes.json lists %q, which is not a fixture", name)
+		}
+	}
 	for _, name := range inputs {
-		t.Run(strings.TrimSuffix(name, ".input.json"), func(t *testing.T) {
+		fixtureName := strings.TrimSuffix(name, ".input.json")
+		t.Run(fixtureName, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {
 				t.Fatal(err)
@@ -36,7 +51,7 @@ func TestGoldenFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantRaw, err := os.ReadFile(filepath.Join("testdata", strings.TrimSuffix(name, ".input.json")+".ts.json"))
+			wantRaw, err := os.ReadFile(filepath.Join("testdata", fixtureName+".ts.json"))
 			if err != nil {
 				t.Fatalf("missing TS output; run make golden-ts: %v", err)
 			}
@@ -56,6 +71,10 @@ func TestGoldenFixtures(t *testing.T) {
 				return
 			}
 			if err != nil {
+				t.Fatal(err)
+			}
+			message, _ := want["normalized"].(map[string]any)
+			if err := ApplyGoldenChanges(changes, fixtureName, message); err != nil {
 				t.Fatal(err)
 			}
 			if diff := cmp.Diff(want["normalized"], jsonValue(t, got)); diff != "" {

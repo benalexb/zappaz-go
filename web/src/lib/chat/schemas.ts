@@ -152,14 +152,14 @@ export const messageSchema = z.object({
       buttons: z.array(
         z.object({
           kind: z.enum(['url', 'reply', 'unsupported']),
-          text: z.string(),
+          text: z.string().nullable(),
           id: z.string().nullable(),
           url: z.url({ protocol: /^https?$/ }).nullable(),
         }),
       ),
       list: z
         .object({
-          buttonText: z.string(),
+          buttonText: z.string().nullable(),
           sections: z.array(
             z.object({
               title: z.string().nullable(),
@@ -186,7 +186,7 @@ export const messageSchema = z.object({
   groupInvite: z
     .object({
       groupJid: z.string().nullable(),
-      name: z.string(),
+      name: z.string().nullable(),
       expiresAt: date.nullable(),
       url: z.url({ protocol: /^https?$/ }).nullable(),
       thumbnail: thumbnailSchema.nullable(),
@@ -216,6 +216,7 @@ export const messageSchema = z.object({
       address: z.string().nullable(),
       url: z.string().nullable().optional(),
       thumbnail: thumbnailSchema.nullable(),
+      ended: z.boolean(),
     })
     .nullable(),
   contacts: z.array(sharedContactSchema),
