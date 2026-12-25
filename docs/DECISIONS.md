@@ -76,7 +76,7 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 
 ## 2026-12-02 — frontend test packages put back (§24.2)
 
-`bun test` imports `sharp` from `web/test/frontend/pwa.test.ts` and `pg` from `web/test/chat/schema.test.ts`. Both files are in the §24.8 set. `sharp` 0.35.5 and `pg` ^8.23.0 are devDependencies again. `schema.test.ts` still skips unless `CHAT_TEST_DATABASE_URL` is set. The installed Bun is 1.4.2 and `packageManager` stays `bun@1.4.3`; `bun install` accepted the lock.
+`bun test` imports `sharp` from `web/test/frontend/pwa.test.ts`, which is in the §24.8 set. `sharp` 0.35.5 is a devDependency again. The installed Bun is 1.4.2 and `packageManager` stays `bun@1.4.3`; `bun install` accepted the lock.
 
 ## 2026-12-02 — frontend tests run one at a time
 
@@ -205,3 +205,7 @@ The block used to share one transaction with the whole removal, so a failure und
 - **The archive marks the row itself, through a function that the service passes in.** It does so before the runtime goes and with its own time limit. If the request ended during a long cleanup, the session would otherwise come back empty, and a connect in that gap would dial a client that nobody owns.
 - **Logout and disable changed in two ways**, because they share the cleanup. They delete the stored login of a session that has no client, which used to wait for the next startup. When both the unlink and the media cleanup fail, the answer is the 503 of the cleanup, not a 500.
 - **Sessions archived before this change keep their data** until they are archived again or deleted. No migration deletes it.
+
+## 2026-12-25 — chat constraint tests moved to Go (§24.8)
+
+`web/test/chat/schema.test.ts` came from zappaz-lite and used its Prisma table names, so it could not pass against this schema. It skipped unless `CHAT_TEST_DATABASE_URL` was set, and nothing set it. The §24.8 import check selected it because it reached the database through `pg` and not through server code. It is deleted together with the `pg` devDependency. `TestChatConstraints` in `internal/db` checks the same rules on the current tables, and `TestPruneMessages` in `internal/chat` covers the media row deleted with its message.
