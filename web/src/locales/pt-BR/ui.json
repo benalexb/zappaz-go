@@ -1,0 +1,23 @@
+{
+  "close": "Fechar",
+  "loading": "Carregando",
+  "logo": "Logo",
+  "notifications": "Notificações",
+  "password": {
+    "show": "Mostrar senha",
+    "hide": "Ocultar senha"
+  },
+  "phone": {
+    "selectCountry": "Selecionar país",
+    "countryPlaceholder": "Selecione um país"
+  },
+  "sidebar": {
+    "title": "Barra lateral",
+    "description": "Exibe a barra lateral no celular.",
+    "toggle": "Alternar barra lateral",
+    "open": "Abrir menu",
+    "close": "Fechar menu",
+    "collapse": "Recolher menu",
+    "expand": "Expandir menu"
+  }
+}

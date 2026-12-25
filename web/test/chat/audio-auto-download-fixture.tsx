@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import MessageAudio from '../../src/components/chat/messages/message-audio'

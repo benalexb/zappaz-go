@@ -2,7 +2,7 @@
 
 The frontend lives in `web/` (`src/`, `public/`, `vite.config.ts`). It is a single-page app built with Vite, React 19, React Router 7 and Tailwind CSS 4. The root `.env` belongs to the Go server. The build is embedded in the binary.
 
-UI labels are in Portuguese for now, so this guide gives them in parentheses where they help you find something on screen.
+The interface is in English, Brazilian Portuguese and Spanish (see [Languages](#languages)). Screens that are not converted yet are still in Portuguese, so this guide gives their labels in parentheses where they help you find something on screen.
 
 ## Setup
 
@@ -32,21 +32,31 @@ bun run lint
 bun run preview
 ```
 
+## Languages
+
+The interface supports `en`, `pt-BR` and `es`. The first visit uses the first supported language in the browser's list, and English when there is none. Any `pt-*` gives `pt-BR` and any `es-*` gives `es`. The picker is on the sign-in page and on the account page. It changes the text without a reload and saves the choice under the `zappaz-locale` key in `localStorage`. Like the theme, the choice belongs to the browser, not to the account, and it survives signing out.
+
+`i18next` and `react-i18next` do the translation. The code is in `web/src/i18n/`, and the text is in `web/src/locales/<locale>/`, with one JSON file per area of the interface. Each locale is its own chunk, and the page downloads only the active one before the first render. The chunk also has the country names for the phone field. Zod's own messages change with the language.
+
+Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)) and the sessions, API keys, users, logs and usage screens ([#30](https://github.com/benalexb/zappaz-go/issues/30)). Server errors appear as the API sends them ([#31](https://github.com/benalexb/zappaz-go/issues/31)). `/docs` is in English only.
+
+To add a string or a language, follow [`web/src/AGENTS.md`](../web/src/AGENTS.md#interface-text).
+
 ## PWA and installation
 
 The build generates `manifest.webmanifest`, `sw.js` and the Workbox runtime with `vite-plugin-pwa`. Install the app from the Chrome or Edge menu, or in Safari on an iPhone or iPad with **Share → Add to Home Screen**. It opens in its own window at `/`, which goes to `/sessions`, and keeps the normal login. The icon uses the favicon's mark, with 192 px and 512 px PNGs, a maskable icon and a 180 px Apple Touch Icon in `web/public/icons/`.
 
 Service workers need HTTPS in production (localhost is allowed for tests). There is no extra environment configuration. In development (`bun run dev`) the service worker is off. To test the installation locally, use `bun run build` and `bun run preview`. The preview does not run the API, so test login and chat with the Go server serving the build, or on the published HTTPS environment.
 
-The precache holds only the build's JS, CSS and fonts, the icons, the manifest and `web/public/offline.html`. The SPA's HTML is not cached: navigations use the network and show the offline page when it fails. There is no cache of the API, authentication, conversations, contacts or media, no offline send queue and no push notifications. The service worker does not download themes that are not selected. Existing local preferences and drafts are not touched.
+The precache holds only the build's JS, CSS and fonts, the icons, the manifest, `web/public/offline.html` and `web/public/offline.js`. The SPA's HTML is not cached: navigations use the network and show the offline page when it fails. The offline page has the three languages in the HTML, and `offline.js` chooses one with the same rules as the app. The manifest is a single static file, in English. There is no cache of the API, authentication, conversations, contacts or media, no offline send queue and no push notifications. The service worker does not download themes that are not selected. Existing local preferences and drafts are not touched.
 
-Updates wait for the user. A notice (**Nova versão disponível**) offers to update now, which reloads the page, or later, so the chat is never interrupted on its own. The old static cache is cleared when the new version activates. The server sends the worker and the manifest with `Cache-Control: no-cache`, so they are revalidated after a deploy. When the brand changes, regenerate the PNGs from the favicon and keep the safe area of the `maskable` icon.
+Updates wait for the user. A notice offers to update now, which reloads the page, or later, so the chat is never interrupted on its own. The old static cache is cleared when the new version activates. The server sends the worker and the manifest with `Cache-Control: no-cache`, so they are revalidated after a deploy. When the brand changes, regenerate the PNGs from the favicon and keep the safe area of the `maskable` icon.
 
 The `minimatch` and `glob` overrides in `web/package.json` also feed the glob Workbox uses to find assets. A version that breaks it leaves the assets out of the precache. After you change either one, run `web/test/frontend/pwa.test.ts`, which checks that every chunk is in the worker.
 
 ## Authentication
 
-The account page (**Minha conta**, `/account`) has independent forms for personal data and password. A password change asks for the current password, a new one with at least 8 characters, and its confirmation.
+The account page (`/account`) has independent forms for personal data and password. A password change asks for the current password, a new one with at least 8 characters, and its confirmation.
 
 The API keys page (**Chaves de API**, `/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`).
 
@@ -60,13 +70,13 @@ Every other request uses Axios with `withCredentials: true`. The frontend never 
 
 ## Appearance
 
-The account page has an appearance section (**Aparência**) with themes and the light, dark and system modes. The mode uses `next-themes`. The palette is independent, and its ID is stored under the `zappaz-theme` key in `localStorage`. The preference belongs to the browser, not to the account in the database, and does not sync between devices.
+The account page has an appearance section with themes and the light, dark and system modes. The mode uses `next-themes`. The palette is independent, and its ID is stored under the `zappaz-theme` key in `localStorage`. The preference belongs to the browser, not to the account in the database, and does not sync between devices.
 
 A button shows the current theme and its color samples. It opens a shadcn Popover with a Command list, search by name, a mark on the current theme and an empty state. Selection works with mouse or keyboard and closes the popover. The button is disabled while the CSS is applied. Light, dark and system stay separate from it.
 
 The static catalog is `web/public/themes/themes.json`, with `id`, `name`, `file` (the local path `/themes/<name>.css`) and `preview`. The preview has `light` and `dark`, each with four CSS colors in the order `primary`, `secondary`, `accent`, `muted`, taken from the same variables in the file. The samples appear next to the name and follow the resolved mode, system included, without loading the CSS of themes that are not selected.
 
-The catalog has 48 options. One is the project's own default (**Padrão**). 43 are the native themes in the [tweakcn](https://tweakcn.com/editor/theme) picker, with light and dark variants from the public registry `https://tweakcn.com/r/themes/<id>.json`; tweakcn's native "default" is listed as **Basic**. **Fallout**, **Shopify**, **Terminal** and **WhatsApp** were added locally. Personal themes saved in a tweakcn account are not imported. The files are local, so the app does not depend on tweakcn at runtime.
+The catalog has 48 options. One is the project's own default, the only one whose name the interface translates. 43 are the native themes in the [tweakcn](https://tweakcn.com/editor/theme) picker, with light and dark variants from the public registry `https://tweakcn.com/r/themes/<id>.json`; tweakcn's native "default" is listed as **Basic**. **Fallout**, **Shopify**, **Terminal** and **WhatsApp** were added locally. Personal themes saved in a tweakcn account are not imported. The files are local, so the app does not depend on tweakcn at runtime.
 
 To add a tweakcn theme:
 

@@ -2,9 +2,10 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { Check, ChevronsUpDown, Monitor, Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
-  appearanceErrorAtom,
   appearancePendingAtom,
+  failedAppearanceAtom,
   selectAppearanceAtom,
   selectedAppearanceAtom,
   themeCatalogAtom,
@@ -20,13 +21,13 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
-import type { AppearanceTheme } from '@/lib/appearance'
+import { type AppearanceTheme, themeName } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
 
 const modes = [
-  { id: 'light', name: 'Claro', icon: Sun },
-  { id: 'dark', name: 'Escuro', icon: Moon },
-  { id: 'system', name: 'Sistema', icon: Monitor },
+  { id: 'light', label: 'appearance.light', icon: Sun },
+  { id: 'dark', label: 'appearance.dark', icon: Moon },
+  { id: 'system', label: 'appearance.system', icon: Monitor },
 ] as const
 
 function ThemePreview({ item, dark }: { item: AppearanceTheme; dark: boolean }) {
@@ -44,14 +45,16 @@ function ThemePreview({ item, dark }: { item: AppearanceTheme; dark: boolean }) 
 }
 
 export default function AppearanceSettings() {
+  const { t } = useTranslation(['account', 'common'])
   const catalog = useAtomValue(themeCatalogAtom)
   const selected = useAtomValue(selectedAppearanceAtom)
   const pending = useAtomValue(appearancePendingAtom)
-  const error = useAtomValue(appearanceErrorAtom)
+  const failed = useAtomValue(failedAppearanceAtom)
   const select = useSetAtom(selectAppearanceAtom)
   const { theme, resolvedTheme, setTheme } = useTheme()
   const [open, setOpen] = useState(false)
   const activeTheme = catalog.data?.find((item) => item.id === selected)
+  const nameOf = (item: AppearanceTheme) => themeName(item, t('appearance.defaultTheme'))
   return (
     <section
       aria-labelledby="appearance-title"
@@ -59,14 +62,12 @@ export default function AppearanceSettings() {
     >
       <div className="mb-6">
         <h2 id="appearance-title" className="text-lg font-semibold">
-          Aparência
+          {t('appearance.title')}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Personalize o visual. Suas escolhas ficam salvas neste navegador.
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{t('appearance.description')}</p>
       </div>
       <fieldset className="space-y-3">
-        <legend className="mb-3 text-sm font-medium">Modo de exibição</legend>
+        <legend className="mb-3 text-sm font-medium">{t('appearance.mode')}</legend>
         <div className="grid grid-cols-3 gap-2 sm:max-w-md">
           {modes.map((mode) => (
             <Button
@@ -81,22 +82,22 @@ export default function AppearanceSettings() {
               )}
             >
               <mode.icon className="size-5" aria-hidden="true" />
-              {mode.name}
+              {t(mode.label)}
             </Button>
           ))}
         </div>
       </fieldset>
       <fieldset disabled={pending} className="mt-6 space-y-3">
-        <legend className="mb-3 text-sm font-medium">Tema</legend>
+        <legend className="mb-3 text-sm font-medium">{t('appearance.theme')}</legend>
         {catalog.isPending ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Carregando temas…
+            {t('appearance.loading')}
           </p>
         ) : catalog.error ? (
           <div role="alert" className="space-y-3">
-            <p className="text-sm text-destructive">Não foi possível carregar os temas.</p>
+            <p className="text-sm text-destructive">{t('appearance.catalogFailed')}</p>
             <Button variant="outline" onClick={() => void catalog.refetch()}>
-              Tentar novamente
+              {t('common:retry')}
             </Button>
           </div>
         ) : (
@@ -107,13 +108,15 @@ export default function AppearanceSettings() {
                 variant="outline"
                 disabled={pending}
                 aria-label={
-                  activeTheme ? `Selecionar tema: ${activeTheme.name}` : 'Selecionar tema'
+                  activeTheme
+                    ? t('appearance.selectCurrent', { name: nameOf(activeTheme) })
+                    : t('appearance.select')
                 }
                 className="h-12 w-full min-w-0 justify-start gap-3 px-3 sm:max-w-md"
               >
                 {activeTheme && <ThemePreview item={activeTheme} dark={resolvedTheme === 'dark'} />}
                 <span className="min-w-0 flex-1 truncate text-left">
-                  {activeTheme?.name ?? 'Selecione um tema'}
+                  {activeTheme ? nameOf(activeTheme) : t('appearance.placeholder')}
                 </span>
                 <ChevronsUpDown
                   aria-hidden="true"
@@ -125,17 +128,20 @@ export default function AppearanceSettings() {
               align="start"
               className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0"
             >
-              <Command label="Temas">
-                <CommandInput placeholder="Buscar tema…" aria-label="Buscar tema…" />
+              <Command label={t('appearance.themes')}>
+                <CommandInput
+                  placeholder={t('appearance.search')}
+                  aria-label={t('appearance.search')}
+                />
                 <CommandList>
-                  <CommandEmpty>Nenhum tema encontrado.</CommandEmpty>
+                  <CommandEmpty>{t('appearance.empty')}</CommandEmpty>
                   <CommandGroup>
                     {catalog.data?.map((item) => (
                       <CommandItem
                         key={item.id}
                         value={item.id}
-                        keywords={[item.name]}
-                        aria-label={item.name}
+                        keywords={[nameOf(item)]}
+                        aria-label={nameOf(item)}
                         aria-current={selected === item.id ? 'true' : undefined}
                         disabled={pending}
                         onSelect={async () => {
@@ -146,11 +152,11 @@ export default function AppearanceSettings() {
                         className="gap-3 px-3 py-3"
                       >
                         <ThemePreview item={item} dark={resolvedTheme === 'dark'} />
-                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                        <span className="min-w-0 flex-1 truncate">{nameOf(item)}</span>
                         {selected === item.id && (
                           <>
                             <Check aria-hidden="true" className="size-4 shrink-0" />
-                            <span className="sr-only">Tema atual</span>
+                            <span className="sr-only">{t('appearance.current')}</span>
                           </>
                         )}
                       </CommandItem>
@@ -165,12 +171,12 @@ export default function AppearanceSettings() {
       {pending && (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" />
-          Aplicando tema…
+          {t('appearance.applying')}
         </p>
       )}
-      {error && (
+      {failed && (
         <p role="alert" className="mt-3 text-sm text-destructive">
-          {error}
+          {t('appearance.themeFailed', { name: nameOf(failed) })}
         </p>
       )}
     </section>

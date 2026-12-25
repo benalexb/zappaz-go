@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { api } from '../../src/lib/api-client'
 import { createRoot } from 'react-dom/client'
 import MediaGallery from '../../src/components/chat/media-gallery.tsx'

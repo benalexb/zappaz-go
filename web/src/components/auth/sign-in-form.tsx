@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { z } from 'zod'
 import { loginAtom } from '@/atoms/auth'
@@ -16,16 +17,18 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
+import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 const loginSchema = z.object({
-  email: z.email('Insira um email válido.'),
-  password: z.string().min(1, 'A senha é obrigatória.'),
+  email: z.email({ error: () => translate('auth:signIn.emailInvalid') }),
+  password: z.string().min(1, { error: () => translate('auth:signIn.passwordRequired') }),
 })
 
 type LoginFormData = z.infer<typeof loginSchema>
 
 export default function SignInForm({ className, ...props }: React.ComponentProps<'div'>) {
+  const { t } = useTranslation('auth')
   const [{ mutateAsync, isPending }] = useAtom(loginAtom)
   const navigate = useNavigate()
 
@@ -59,14 +62,14 @@ export default function SignInForm({ className, ...props }: React.ComponentProps
             name="email"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Email</FormLabel>
+                <FormLabel>{t('signIn.email')}</FormLabel>
                 <FormControl>
                   <Input
                     type="email"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="name@example.com"
+                    placeholder={t('signIn.emailPlaceholder')}
                     {...field}
                   />
                 </FormControl>
@@ -81,12 +84,12 @@ export default function SignInForm({ className, ...props }: React.ComponentProps
             render={({ field }) => (
               <FormItem>
                 <div className="flex items-center">
-                  <FormLabel>Senha</FormLabel>
+                  <FormLabel>{t('signIn.password')}</FormLabel>
                 </div>
                 <FormControl>
                   <PasswordInput
                     autoComplete="current-password"
-                    placeholder="Digite sua senha"
+                    placeholder={t('signIn.passwordPlaceholder')}
                     {...field}
                   />
                 </FormControl>
@@ -99,10 +102,10 @@ export default function SignInForm({ className, ...props }: React.ComponentProps
             {isPending ? (
               <>
                 <Loader2Icon aria-hidden="true" className="animate-spin" />
-                Entrando…
+                {t('signIn.submitting')}
               </>
             ) : (
-              'Entrar'
+              t('signIn.submit')
             )}
           </Button>
         </form>

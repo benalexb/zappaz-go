@@ -1,0 +1,45 @@
+{
+  "nav": {
+    "home": "Zappaz — Sessions",
+    "sessions": "Sessions",
+    "chat": "Chat",
+    "usage": "Usage",
+    "logs": "Logs",
+    "account": "My account",
+    "apiKeys": "API keys",
+    "users": "Users",
+    "docs": "Documentation",
+    "mcp": "MCP"
+  },
+  "signOut": "Sign out",
+  "theme": {
+    "useLight": "Use light theme",
+    "useDark": "Use dark theme",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "skipToContent": "Skip to content",
+  "loading": {
+    "page": "Loading page",
+    "sessions": "Loading sessions",
+    "permissions": "Checking permissions",
+    "appearance": "Loading appearance"
+  },
+  "error": {
+    "session": "Could not check your session.",
+    "permissions": "Could not check your permissions.",
+    "themeCatalog": "Could not load the theme catalog. Try again in My account."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "home": "Back to home"
+  },
+  "pwa": {
+    "available": "New version available",
+    "description": "Update when you can reload the app without interrupting your work.",
+    "update": "Update now",
+    "later": "Later",
+    "registerFailed": "Could not prepare the app for installation. Try reloading later.",
+    "updateFailed": "Could not update. Reload the app to try again."
+  }
+}

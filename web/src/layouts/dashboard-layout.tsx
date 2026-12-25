@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { sessionsAtom } from '@/atoms/session'
 import { selectedChatIdAtom } from '@/atoms/ui'
@@ -13,6 +14,7 @@ import { ApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 
 export function DashboardLayout() {
+  const { t } = useTranslation(['layout', 'common'])
   const isChat = useLocation().pathname === '/chat'
   const selectedChatId = useAtomValue(selectedChatIdAtom)
   const [navOpen, setNavOpen] = useState(true)
@@ -22,7 +24,7 @@ export function DashboardLayout() {
     return (
       <div role="status" className="flex min-h-dvh w-full items-center justify-center gap-3">
         <Loader2Icon aria-hidden="true" className="size-6 animate-spin text-primary" />
-        <span className="sr-only">Carregando sessões</span>
+        <span className="sr-only">{t('loading.sessions')}</span>
       </div>
     )
   }
@@ -37,9 +39,9 @@ export function DashboardLayout() {
         role="alert"
         className="flex min-h-dvh w-full flex-col items-center justify-center gap-4 p-6 text-center text-sm text-muted-foreground"
       >
-        <p>Não foi possível verificar sua sessão.</p>
+        <p>{t('error.session')}</p>
         <Button type="button" variant="outline" onClick={() => void refetch()}>
-          Tentar novamente
+          {t('common:retry')}
         </Button>
       </div>
     )
@@ -59,7 +61,7 @@ export function DashboardLayout() {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:shadow-md"
       >
-        Pular para o conteúdo
+        {t('skipToContent')}
       </a>
       <main
         id="main-content"

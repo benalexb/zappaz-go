@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtomValue } from 'jotai'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import { updateUserAtom } from '@/atoms/auth'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import { profileSchema } from './form-schemas'
 type ProfileValues = z.infer<typeof profileSchema>
 
 export default function ProfileForm({ user }: { user: User }) {
+  const { t } = useTranslation('account')
   const { mutateAsync, isPending } = useAtomValue(updateUserAtom)
   const form = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
@@ -45,13 +47,13 @@ export default function ProfileForm({ user }: { user: User }) {
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <fieldset disabled={isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <legend className="sr-only">Dados pessoais</legend>
+          <legend className="sr-only">{t('profile.title')}</legend>
           <FormField
             control={form.control}
             name="firstName"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Nome</FormLabel>
+                <FormLabel>{t('profile.firstName')}</FormLabel>
                 <FormControl>
                   <Input autoComplete="given-name" {...field} />
                 </FormControl>
@@ -64,7 +66,7 @@ export default function ProfileForm({ user }: { user: User }) {
             name="lastName"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Sobrenome</FormLabel>
+                <FormLabel>{t('profile.lastName')}</FormLabel>
                 <FormControl>
                   <Input autoComplete="family-name" {...field} />
                 </FormControl>
@@ -77,7 +79,7 @@ export default function ProfileForm({ user }: { user: User }) {
             name="email"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Email</FormLabel>
+                <FormLabel>{t('profile.email')}</FormLabel>
                 <FormControl>
                   <Input type="email" autoComplete="email" {...field} />
                 </FormControl>
@@ -90,7 +92,7 @@ export default function ProfileForm({ user }: { user: User }) {
             name="phone"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Telefone</FormLabel>
+                <FormLabel>{t('profile.phone')}</FormLabel>
                 <FormControl>
                   <PhoneInput autoComplete="tel" defaultCountry="BR" {...field} />
                 </FormControl>
@@ -101,7 +103,7 @@ export default function ProfileForm({ user }: { user: User }) {
         </fieldset>
         <Button type="submit" disabled={isPending || !form.formState.isDirty}>
           {isPending && <Spinner aria-hidden="true" />}
-          {isPending ? 'Salvando...' : 'Salvar alterações'}
+          {isPending ? t('profile.saving') : t('profile.save')}
         </Button>
       </form>
     </Form>

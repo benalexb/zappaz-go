@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { QueryClient } from '@tanstack/react-query'
 import { Provider, createStore } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'

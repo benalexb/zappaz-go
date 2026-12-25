@@ -11,6 +11,7 @@ Zappaz uses the [whatsmeow](https://github.com/tulir/whatsmeow) library and is n
 - Webhooks, with live delivery logs over the interface's shared WebSocket.
 - Authentication with an HttpOnly cookie, and API keys that are global or limited to one session.
 - PostgreSQL, with goose migrations and sqlc queries.
+- Interface in English, Brazilian Portuguese and Spanish, with a language picker ([details](docs/frontend.md#languages)). Screens that are not translated yet appear in Portuguese ([#23](https://github.com/benalexb/zappaz-go/issues/23)).
 - Installable PWA, with an update notice and a screen for when the connection is unavailable ([details](docs/frontend.md#pwa-and-installation)).
 - MCP at `/mcp` ([configuration](docs/mcp.md)).
 - TypeScript SDK: [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) ([guide](docs/sdk.md)).

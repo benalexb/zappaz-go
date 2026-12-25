@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import MediaGallery from '../../src/components/chat/media-gallery'
 import { useChatMedia } from '../../src/hooks/use-chat-media'

@@ -1,0 +1,63 @@
+{
+  "title": "My account",
+  "description": "Manage your personal details, and the appearance and security of your account.",
+  "loading": "Loading my account",
+  "loadFailed": "Could not load your account.",
+  "profile": {
+    "title": "Personal details",
+    "description": "Keep your contact information up to date.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "Email",
+    "phone": "Phone",
+    "firstNameRequired": "Enter your first name.",
+    "lastNameRequired": "Enter your last name.",
+    "emailInvalid": "Enter a valid email.",
+    "phoneInvalid": "Enter a valid phone number.",
+    "save": "Save changes",
+    "saving": "Saving...",
+    "saved": "Details updated.",
+    "saveFailed": "Could not update your details."
+  },
+  "appearance": {
+    "title": "Appearance",
+    "description": "Customize the look. Your choices are saved in this browser.",
+    "mode": "Display mode",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System",
+    "theme": "Theme",
+    "themes": "Themes",
+    "defaultTheme": "Default",
+    "loading": "Loading themes…",
+    "catalogFailed": "Could not load the themes.",
+    "select": "Select theme",
+    "selectCurrent": "Select theme: {{name}}",
+    "placeholder": "Select a theme",
+    "search": "Search themes…",
+    "empty": "No themes found.",
+    "current": "Current theme",
+    "applying": "Applying theme…",
+    "themeFailed": "Could not load the {{name}} theme. Try again.",
+    "notSaved": "Theme applied, but the browser did not allow saving the preference.",
+    "notRead": "The browser did not allow reading your theme preference."
+  },
+  "language": {
+    "description": "Choose the interface language. Your choice is saved in this browser."
+  },
+  "password": {
+    "title": "Change password",
+    "description": "Confirm your current password and choose a new one with at least 8 characters.",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "currentRequired": "Enter your current password.",
+    "tooShort": "Use at least 8 characters in the new password.",
+    "confirmRequired": "Confirm your new password.",
+    "mismatch": "The passwords do not match.",
+    "save": "Change password",
+    "saving": "Changing...",
+    "saved": "Password changed.",
+    "saveFailed": "Could not change the password."
+  }
+}

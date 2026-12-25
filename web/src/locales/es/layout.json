@@ -1,0 +1,45 @@
+{
+  "nav": {
+    "home": "Zappaz — Sesiones",
+    "sessions": "Sesiones",
+    "chat": "Chat",
+    "usage": "Uso",
+    "logs": "Registros",
+    "account": "Mi cuenta",
+    "apiKeys": "Claves de API",
+    "users": "Usuarios",
+    "docs": "Documentación",
+    "mcp": "MCP"
+  },
+  "signOut": "Cerrar sesión",
+  "theme": {
+    "useLight": "Activar tema claro",
+    "useDark": "Activar tema oscuro",
+    "light": "Claro",
+    "dark": "Oscuro"
+  },
+  "skipToContent": "Saltar al contenido",
+  "loading": {
+    "page": "Cargando página",
+    "sessions": "Cargando sesiones",
+    "permissions": "Verificando permisos",
+    "appearance": "Cargando apariencia"
+  },
+  "error": {
+    "session": "No se pudo verificar tu sesión.",
+    "permissions": "No se pudieron verificar tus permisos.",
+    "themeCatalog": "No se pudo cargar el catálogo de temas. Inténtalo de nuevo en Mi cuenta."
+  },
+  "notFound": {
+    "title": "Página no encontrada",
+    "home": "Volver al inicio"
+  },
+  "pwa": {
+    "available": "Nueva versión disponible",
+    "description": "Actualiza cuando puedas recargar la aplicación sin interrumpir tu trabajo.",
+    "update": "Actualizar ahora",
+    "later": "Más tarde",
+    "registerFailed": "No se pudo preparar la instalación de la aplicación. Intenta recargar más tarde.",
+    "updateFailed": "No se pudo actualizar. Recarga la aplicación para intentarlo de nuevo."
+  }
+}

@@ -1,5 +1,6 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { ApiError } from '@/lib/api-error'
 import { chatDraftStorage, chatDraftStorageKey } from '@/lib/chat/draft-storage'
 import { changePassword, getUser, login, logout, updateUser } from '@/services/auth'
@@ -23,9 +24,9 @@ export const userAtom = atomWithQuery(() => ({
   retry: false,
   onError: (error: Error) => {
     if (error instanceof ApiError && error.status === 401) {
-      toast.error('Sessão expirada, faça login novamente')
+      toast.error(t('auth:sessionExpired'))
     } else {
-      toast.error(error.message || 'Erro ao buscar dados do usuário')
+      toast.error(error.message || t('auth:userLoadFailed'))
     }
   },
 }))
@@ -43,7 +44,7 @@ export const loginAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: sessionKeys.all })
   },
   onError(error) {
-    toast.error(error instanceof Error ? error.message : 'Erro ao fazer login ')
+    toast.error(error instanceof Error ? error.message : t('auth:signIn.failed'))
   },
 }))
 
@@ -55,7 +56,7 @@ export const updateUserAtom = atomWithMutation((get) => ({
   onSuccess: (user) => {
     const queryClient = get(queryClientAtom)
     queryClient.setQueryData(authKeys.user(), user)
-    toast.success('Informações atualizadas com sucesso.')
+    toast.success(t('account:profile.saved'))
   },
   onSettled: () => {
     const queryClient = get(queryClientAtom)
@@ -63,15 +64,15 @@ export const updateUserAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: userManagementKeys.all })
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao atualizar informações.')
+    toast.error(error.message || t('account:profile.saveFailed'))
   },
 }))
 
 export const changePasswordAtom = atomWithMutation(() => ({
   mutationKey: ['changePassword'],
   mutationFn: (req: ChangePasswordRequest) => changePassword(req),
-  onSuccess: () => toast.success('Senha alterada com sucesso.'),
-  onError: (error: Error) => toast.error(error.message || 'Não foi possível alterar a senha.'),
+  onSuccess: () => toast.success(t('account:password.saved')),
+  onError: (error: Error) => toast.error(error.message || t('account:password.saveFailed')),
 }))
 
 export const logoutAtom = atomWithMutation((get) => ({
@@ -87,6 +88,6 @@ export const logoutAtom = atomWithMutation((get) => ({
     window.location.href = '/sign-in' // Redirect to login page after logout
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao encerrar a sessão')
+    toast.error(error.message || t('auth:signOut.failed'))
   },
 }))

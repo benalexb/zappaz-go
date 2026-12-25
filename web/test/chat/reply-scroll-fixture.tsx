@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import MessageHistory from '../../src/components/chat/message-history'

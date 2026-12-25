@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createStore, getDefaultStore, Provider } from 'jotai'

@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { strict as assert } from 'node:assert'
 import { QueryClient } from '@tanstack/react-query'
 import type { AxiosAdapter, AxiosResponse } from 'axios'

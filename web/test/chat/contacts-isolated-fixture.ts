@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { strict as assert } from 'node:assert'
 import { mock } from 'bun:test'
 import { createStore } from 'jotai/vanilla'

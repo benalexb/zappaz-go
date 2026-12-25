@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import '../../src/configure-zod.ts'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'

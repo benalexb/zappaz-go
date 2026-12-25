@@ -273,6 +273,7 @@ Rules:
 | Logging | stdlib `log/slog` | n/a | JSON handler + redaction |
 | Tests | stdlib `testing`, `net/http/httptest`, `github.com/google/go-cmp` | `v0.7.0` | No assertion frameworks |
 | Frontend | unchanged toolchain: Bun 1.4.x, Vite 8, React 19 | as in TS `package.json` | §24 |
+| UI translation | `i18next` + `react-i18next` | `v27.2.16` + `v18.0.4` | Three UI languages (§29.7 entry 56); plain function calls, so no build step in tests, and no `eval` under the CSP |
 | Media tools | `ffmpeg` and `ffprobe` binaries at runtime | distro package | Voice conversion, durations, video thumbnails |
 
 **Do not add** an ORM, a DI framework, a logging framework, a validation framework, viper/cobra, testify, gorilla/*, a cron library, a Redis client or a second HTTP router. If you believe one is needed, write the reason in `docs/DECISIONS.md` first.
@@ -4073,7 +4074,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 53 | Scalar bundle loaded unpinned from the CDN | pinned version with Subresource Integrity | Hardening | §21.4 |
 | 54 | OpenAPI generated per request from zod | a hand-written document, embedded, whose structure a test compares with the TS document | Platform | §21 |
 | 55 | OpenAPI text, the `/docs` title and MCP tool descriptions in Portuguese | English only: titles, summaries, descriptions, tag names and example values. Paths, fields, schemas, status codes, `operationId`s and tool names are unchanged | Product | §20.3, §21.2 |
-| 56 | UI mostly, and docs, frontend guides and some comments and internal messages, in Brazilian Portuguese | code, comments, logs, tests and docs in English; UI in `en`, `pt-BR` and `es`; API, webhook, OpenAPI and MCP text in English only. Text not converted yet keeps the TS wording ([#23](https://github.com/benalexb/zappaz-go/issues/23)) | Product | §2.3, §24.7 |
+| 56 | UI mostly, and docs, frontend guides and some comments and internal messages, in Brazilian Portuguese | code, comments, logs, tests and docs in English; UI in `en`, `pt-BR` and `es`, chosen by the browser's language or in the UI and saved in the browser; the PWA manifest in English; API, webhook, OpenAPI and MCP text in English only. Text not converted yet keeps the TS wording ([#23](https://github.com/benalexb/zappaz-go/issues/23)) | Product | §2.3, §24.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

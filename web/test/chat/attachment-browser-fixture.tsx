@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAttachmentQueue } from '../../src/components/chat/use-attachment-queue'

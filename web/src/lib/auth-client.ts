@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { t } from '@/i18n'
 import type { User } from '../services/types'
 import { ApiError } from './api-error'
 
@@ -116,8 +117,8 @@ export function unwrapAuthResult<T>(result: {
   error: { message?: string; status: number } | null
 }): T {
   if (result.error)
-    throw new ApiError(result.error.message ?? 'Erro de autenticação', result.error.status)
-  if (!result.data) throw new ApiError('Sessão expirada, faça login novamente', 401)
+    throw new ApiError(result.error.message ?? t('auth:failed'), result.error.status)
+  if (!result.data) throw new ApiError(t('auth:sessionExpired'), 401)
   return result.data
 }
 

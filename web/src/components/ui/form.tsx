@@ -9,13 +9,36 @@ import {
   type FieldPath,
   type FieldValues,
   FormProvider,
+  type FormProviderProps,
   useFormContext,
   useFormState,
 } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
-const Form = FormProvider
+/**
+ * Validation messages are text by the time the form stores them. When the language changes,
+ * validate the fields that show one again. Errors without a type came from `setError`, not from
+ * the schema, so validating would only erase them.
+ */
+function Form<TFieldValues extends FieldValues, TContext, TTransformedValues>(
+  props: FormProviderProps<TFieldValues, TContext, TTransformedValues>,
+) {
+  const { i18n } = useTranslation()
+  const { getFieldState, getValues, trigger } = props
+  const validatedIn = React.useRef(i18n.language)
+
+  React.useEffect(() => {
+    if (validatedIn.current === i18n.language) return
+    validatedIn.current = i18n.language
+    const names = Object.keys(getValues()) as FieldPath<TFieldValues>[]
+    const stale = names.filter((name) => getFieldState(name).error?.type)
+    if (stale.length > 0) void trigger(stale)
+  }, [i18n.language, getFieldState, getValues, trigger])
+
+  return <FormProvider {...props} />
+}
 
 type FormFieldContextValue<
   TFieldValues extends FieldValues = FieldValues,

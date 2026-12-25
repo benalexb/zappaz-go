@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import { QueryClient } from '@tanstack/react-query'
 import { getDefaultStore } from 'jotai'

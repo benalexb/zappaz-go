@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import MessagePayment from '../../src/components/chat/messages/message-payment'

@@ -1,10 +1,12 @@
 import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import {
   type AppearanceTheme,
   appearanceStorageKey,
   resolveAppearanceTheme,
+  themeName,
 } from '@/lib/appearance'
 import { getThemeCatalog, loadThemeStylesheet } from '@/services/appearance'
 
@@ -17,24 +19,26 @@ export const themeCatalogAtom = atomWithQuery(() => ({
 export const selectedAppearanceAtom = atom<string | null>(null)
 export const appearancePendingAtom = atom(false)
 export const appearanceReadyAtom = atom(false)
-export const appearanceErrorAtom = atom<string | null>(null)
+/** The theme that did not load. The message is built when shown, in the active language. */
+export const failedAppearanceAtom = atom<AppearanceTheme | null>(null)
 
 export const selectAppearanceAtom = atom(null, async (get, set, theme: AppearanceTheme) => {
   if (get(appearancePendingAtom)) return
   set(appearancePendingAtom, true)
-  set(appearanceErrorAtom, null)
+  set(failedAppearanceAtom, null)
   try {
     await loadThemeStylesheet(theme)
     set(selectedAppearanceAtom, theme.id)
     try {
       localStorage.setItem(appearanceStorageKey, theme.id)
     } catch {
-      toast.error('Tema aplicado, mas o navegador não permitiu salvar a preferência.')
+      toast.error(t('account:appearance.notSaved'))
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Não foi possível carregar o tema.'
-    set(appearanceErrorAtom, message)
-    toast.error(message)
+    console.error('Theme failed to load:', error)
+    set(failedAppearanceAtom, theme)
+    const name = themeName(theme, t('account:appearance.defaultTheme'))
+    toast.error(t('account:appearance.themeFailed', { name }))
   } finally {
     set(appearancePendingAtom, false)
   }
@@ -46,7 +50,7 @@ export const initializeAppearanceAtom = atom(null, async (get, set, themes: Appe
   try {
     savedId = localStorage.getItem(appearanceStorageKey)
   } catch {
-    toast.error('O navegador não permitiu ler sua preferência de tema.')
+    toast.error(t('account:appearance.notRead'))
   }
   const theme = resolveAppearanceTheme(themes, savedId)
   if (theme) await set(selectAppearanceAtom, theme)
