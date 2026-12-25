@@ -17,13 +17,13 @@ Default local URL: `http://localhost:3001`. The development frontend is at `http
 
 ## Cleanup on logout and session deletion
 
-History and the media folder or prefix are cleared by an explicit logout, a logout reported by WhatsApp, disabling the session (`enabled: false`), archiving it and deleting it. Disabling and archiving log the device out too. Archiving a session that is already disconnected skips both steps and keeps its history. Temporary drops, transient errors, restarts, the QR limit, and closes for a locked or banned number keep messages and files.
+History and the media folder or prefix are cleared by an explicit logout, a logout reported by WhatsApp, disabling the session (`enabled: false`), archiving it and deleting it. Disabling and archiving log the device out too. Archiving does all of this for a disconnected or disabled session as well. Temporary drops, transient errors, restarts, the QR limit, and closes for a locked or banned number keep messages and files.
 
 Logout keeps the session record, contacts and internal conversations; deletion removes the record and its related data. The HTTP contracts are in the [API](api.md#permanent-session-deletion).
 
 Media cleanup uses the configured driver even when storage is off. The session prefix ends in `/`, so S3 cannot delete another session with a similar name.
 
-Media writes and session cleanup do not overlap. The database rows go after the files; a failure keeps the metadata so the cleanup can run again. Logout does not report success when the cleanup fails; archiving ignores that failure.
+Media writes and session cleanup do not overlap. The database rows go after the files; a failure keeps the metadata so the cleanup can run again. Logout and archiving do not report success when the cleanup fails, and a session whose cleanup failed is not marked as archived. Archiving also reports credentials that it could not delete. It only logs a device that WhatsApp did not unlink, because a retry could not unlink it either.
 
 ## Background tasks and retention
 

@@ -228,7 +228,23 @@ func (e *Engine) Connect(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	before := e.runtime(id)
 	rt := e.add(row)
+	// An archive or a disable can finish between the read and the add. Then this runtime is new, and nothing
+	// would stop a client that it dials.
+	row, err = e.store.Get(ctx, id)
+	if err != nil || !row.Enabled {
+		if rt != before {
+			e.dropUnused(rt)
+		}
+		if errors.Is(err, ErrNotFound) {
+			return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
+		}
+		if err != nil {
+			return err
+		}
+		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled")
+	}
 	switch rt.statusNow() {
 	case "connecting":
 		return nil
@@ -236,4 +252,16 @@ func (e *Engine) Connect(ctx context.Context, id string) error {
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
 	}
 	return rt.beginConnect(ctx)
+}
+
+// dropUnused takes a runtime out of the map unless another call has started to use it.
+func (e *Engine) dropUnused(rt *Runtime) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if e.runtimes[rt.id] == rt && rt.client == nil && !rt.dialing && rt.logout == nil {
+		rt.marked = true
+		delete(e.runtimes, rt.id)
+	}
 }

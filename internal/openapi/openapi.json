@@ -1530,7 +1530,7 @@
         "tags": [
           "Session administration"
         ],
-        "description": "Archives a session and disables it. If the session is not closed, this also logs it out, which unlinks the device and permanently deletes the session's stored messages and media.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a global key that belongs to a user with the ADMIN role. No login or cookies are needed; do not use `Authorization: Bearer`.\n\n### Pagination\nThis operation is not paginated.",
+        "description": "Archives a session and disables it. This also logs the session out and permanently deletes its stored messages and media, even if it is already disconnected. Unarchiving does not bring them back. The device is unlinked from WhatsApp if it is connected; otherwise, remove it on the phone. If the cleanup fails, the call returns an error and the session is not archived, so that you can repeat it.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a global key that belongs to a user with the ADMIN role. No login or cookies are needed; do not use `Authorization: Bearer`.\n\n### Pagination\nThis operation is not paginated.",
         "parameters": [
           {
             "name": "sessionId",

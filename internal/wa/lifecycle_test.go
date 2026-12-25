@@ -488,6 +488,9 @@ type fakeClient struct {
 	user          string
 	rejectedFrom  string
 	rejectedID    string
+	logouts       int
+	logoutErr     error
+	deleteErr     error
 }
 
 func newFake(paired bool) *fakeClient {
@@ -532,13 +535,14 @@ func (f *fakeClient) disconnects() int {
 }
 func (f *fakeClient) Logout(context.Context) error {
 	f.mu.Lock()
-	started, gate := f.logoutStarted, f.logoutGate
+	started, gate, err := f.logoutStarted, f.logoutGate, f.logoutErr
+	f.logouts++
 	f.mu.Unlock()
 	if gate != nil {
 		close(started)
 		<-gate
 	}
-	return nil
+	return err
 }
 
 // holdLogout makes the next Logout block until release is called. started closes once Logout is waiting.
@@ -561,8 +565,11 @@ func (f *fakeClient) QR(context.Context) (<-chan QRItem, error) {
 }
 func (f *fakeClient) Delete(context.Context) error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
 	f.gone = true
-	f.mu.Unlock()
 	return nil
 }
 func (f *fakeClient) deleted() bool {
@@ -670,15 +677,21 @@ func (s *memStore) PrivateConversation(context.Context, string, string) (string,
 }
 
 type recSink struct {
-	mu  sync.Mutex
-	n   int
-	raw func(waID, chatJID string) (*normalize.Envelope, error)
+	mu sync.Mutex
+	n  int
+	// clear replaces the result of ClearSessionMessages. It runs without the lock.
+	clear func() error
+	raw   func(waID, chatJID string) (*normalize.Envelope, error)
 }
 
 func (s *recSink) ClearSessionMessages(context.Context, string) error {
 	s.mu.Lock()
 	s.n++
+	clear := s.clear
 	s.mu.Unlock()
+	if clear != nil {
+		return clear()
+	}
 	return nil
 }
 

@@ -1263,7 +1263,8 @@ func (e *Engine) Load(ctx context.Context, s SessionRow, cfg SessionConfig) (*Ru
 func (e *Engine) Connect(ctx context.Context, sessionID string) (*Runtime, error)              // TS connectSession
 func (e *Engine) WaitForQR(ctx context.Context, sessionID string, max time.Duration) *string  // returns early on QR or open; nil on timeout
 func (e *Engine) Logout(ctx context.Context, sessionID string) error                           // TS logoutSession (remote logout + local cleanup)
-func (e *Engine) Unload(ctx context.Context, sessionID string, mode UnloadMode) error          // Disable / Archive / Delete (§12.7 table)
+func (e *Engine) Unload(ctx context.Context, sessionID string, mode UnloadMode) error          // Disable / Delete (§12.7 table)
+func (e *Engine) Archive(ctx context.Context, sessionID string, mark func(context.Context) error) error // mark writes the archived row
 func (e *Engine) Reconfigure(sessionID string, cfg SessionConfig, displayName string)          // config edits apply to the running runtime
 
 // Read-only state, used by guards, DTOs and realtime
@@ -1314,7 +1315,7 @@ One `Runtime` per loaded session. Fields (guarded by `mu sync.Mutex` unless note
 | `jid`, `jidAlt` | `_jid`, `_jidAlt` | own phone JID and own LID, both non-AD |
 | `profilePictureURL` | `_profilePictureUrl` | |
 | `client`, `gen` | `client` | `gen` increments every time a client is created or dropped; handlers capture it (TS `client !== this.client`) |
-| `markedForDeletion` | same | set by archive/delete; all handlers become no-ops |
+| `markedForDeletion` | same | set by delete, and by archive when it drops the runtime; all handlers become no-ops |
 | `logout` | `logoutTask` | `*logoutOp{done chan struct{}; err error}`: concurrent logouts wait on the same operation |
 | `history` | `historySync` | §12.10; has its own mutex |
 | `calls` | Baileys `callOfferCache` | §12.12 |
@@ -1444,7 +1445,7 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 2. `cli.Disconnect()`, drop the client (`gen++`).
 3. status `close`, `profilePictureURL = nil`; persist `{status:"close", jid:NULL, profile_picture_url:NULL, connected_at:NULL, disconnected_at:now, device_jid:NULL}`.
 4. Wait for `rt.pending` (in-flight handlers of the old generation).
-5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found").
+5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found"). Without a client, delete the stored `device_jid` from the device table.
 6. `sink.ClearSessionMessages(ctx, id)` (TS `clearSessionMessages`: wipes the session's chat data, §14.10).
 
 **Unload modes** (used by `internal/sessions`, TS `updateSession`/`archiveSession`/`removeSession`):
@@ -1452,10 +1453,10 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 | Mode | Steps |
 |---|---|
 | `Disable` (admin sets `enabled=false`) | `Logout` (full, like TS), then remove the runtime from the map. |
-| `Archive` | `markedForDeletion = true`; if status is not `close`, `Logout`; remove the runtime. |
+| `Archive` (its own method, `engine.Archive`) | `Logout` (full) in any status, then mark the row archived, then remove the runtime. A session without a runtime gets one from its row for this, so that its data is cleared too and a connect cannot dial meanwhile. A failed unlink is logged. A failure to save the row, delete the device, clear the data or mark the row is returned: an enabled session keeps its runtime, closed, and `device_jid` stays while the device exists, so a retry or a restart can finish. Once the data is gone, the row is marked even if the request has ended (§29.7, entry 62). |
 | `Delete` (TS `prepareForDeletion`) | `markedForDeletion = true`; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); `Disconnect`; drop the client; wait for `pending`; delete the device; remove the runtime. Data deletion is done by `sessions.Remove` (§14.10). |
 
-**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened.
+**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A connect reads the row again after it adds the runtime, and answers 400 `SESSION_NOT_ENABLED` when an archive or a disable finished meanwhile. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened.
 
 ### 12.8 Envelope and `raw_content`
 
@@ -2035,7 +2036,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
-| archive | 400 when missing; `engine.Unload(Archive)`; `enabled=false, archived=true`; publish; `{status:"success", message:"Session archived: <id>"}` |
+| archive | 400 when missing; `engine.Archive`, whose error is returned and leaves the row unarchived; it writes `enabled=false, archived=true` before the runtime goes; publish; `{status:"success", message:"Session archived: <id>"}` |
 | un-archive | `archived=false` only (stays disabled); publish; `{status:"success", message:"Session un-archived: <id>"}` |
 | remove | 400 when missing; `engine.Unload(Delete)`; `enabled=false, status='close'`; `DeleteSessionData`; publish with `Deleted: true`; log info `Session removed: <id>`; `{status:"success", message:"Session removed: <id>"}` |
 
@@ -4085,6 +4086,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 59 | Error messages partly in Portuguese and shown in the UI as they came; generic codes such as `NOT_FOUND` for most situations; `/api/auth/*` errors without a `code`, or with an empty body | messages in English; a specific code for each situation that a person can act on; every error has a `code` and a `message`, `/api/auth/*` included; the UI translates the code. Statuses are unchanged | Product | §8.4, §9.4, Appendix B |
 | 60 | Labels created, edited or deleted in another tab or through the API did not refresh an open tab: the `conversation-labels` event refetched the webhook list instead. Choosing labels for one conversation replaced all its links with the ones on screen | the event refreshes the session's label catalog, conversation lists and conversation details, in 1-second windows. The interface applies only the user's changes to the conversation's current links, as it did for a batch | Fix | §11.7, §14.8 |
 | 61 | Contact picture lookup: a refusal from WhatsApp with 404 (no picture) or 401 (hidden) answered 503 `PROFILE_PICTURE_UNAVAILABLE` and stored nothing. TS accepted only 404, and looked for it in the Boom status, but Baileys puts the code in `data`. No answer in time, or an answer without a picture element or URL, was stored as "no picture" | 404 and 401 are "no picture": 200, `avatarUrl` cleared, `avatar_checked_at` stored, so the one-hour cache applies. No answer or an incomplete one is a failure: 503, nothing stored ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §14.8 |
+| 62 | Archiving a disconnected session kept its login, messages and media, and a cleanup failure while archiving was ignored | archiving always deletes them; a cleanup failure is returned and the session is not archived ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §12.7, §14.10 |
 | 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.

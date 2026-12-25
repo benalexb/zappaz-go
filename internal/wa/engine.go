@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -236,7 +237,7 @@ func (e *Engine) Logout(ctx context.Context, id string) error {
 	return rt.beginLogout(ctx, false)
 }
 
-// Unload applies Disable, Archive or Delete.
+// Unload applies Disable or Delete. Archive has its own method.
 func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 	rt := e.runtime(id)
 	if rt == nil {
@@ -247,19 +248,6 @@ func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 		err := rt.beginLogout(ctx, false)
 		e.remove(id)
 		return err
-	case UnloadArchive:
-		rt.mu.Lock()
-		rt.marked = true
-		rt.mu.Unlock()
-		// marked stops new dials. A running one must finish first, or its client outlives the runtime.
-		if err := rt.waitDial(ctx); err != nil {
-			slog.Warn("archive session while connecting", "sessionId", id, "err", err)
-		}
-		if rt.statusNow() != "close" {
-			_ = rt.beginLogout(ctx, false)
-		}
-		e.remove(id)
-		return nil
 	case UnloadDelete:
 		rt.mu.Lock()
 		rt.marked = true
@@ -296,6 +284,62 @@ func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 		return nil
 	default:
 		return nil
+	}
+}
+
+// Archive logs the device out, clears the login and the chat data, calls mark to archive the row, and drops the
+// runtime. An error means that something is still here or that the row was not marked, and the call can be repeated.
+// It works on a session without a runtime too: a disabled one can hold data that an earlier cleanup left.
+func (e *Engine) Archive(ctx context.Context, id string, mark func(context.Context) error) error {
+	for {
+		rt := e.runtime(id)
+		if rt == nil {
+			row, err := e.store.Get(ctx, id)
+			if errors.Is(err, ErrNotFound) {
+				return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
+			}
+			if err != nil {
+				return err
+			}
+			// In the map, a connect finds this runtime and cannot dial while the cleanup runs.
+			rt = e.add(row)
+		}
+		op, mine := rt.claimLogout()
+		if !mine {
+			// A logout only logs a login that it could not delete, so run the cleanup again after it.
+			_ = op.wait(ctx)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
+		}
+		if e.runtime(id) != rt { // another archive finished first and removed it
+			rt.finishLogout(op, nil)
+			continue
+		}
+		// A logout cleans up even when ctx ends during a dial. Here the session is still intact, so keep it.
+		if err := rt.waitDial(ctx); err != nil {
+			rt.finishLogout(op, err)
+			return err
+		}
+		err := rt.archive(ctx)
+		if err == nil {
+			// The data is gone, so mark the row even if the request ended meanwhile. The runtime is still
+			// claimed and in the map: a connect that comes later reads a disabled row.
+			markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			err = mark(markCtx)
+			cancel()
+		}
+		// After a failure, an enabled session keeps its runtime and its webhooks, so that it can connect again.
+		if err == nil || !rt.enabledNow() {
+			// A connect that already holds this runtime must not dial it after it leaves the map.
+			rt.mu.Lock()
+			rt.marked = true
+			rt.mu.Unlock()
+			e.remove(id)
+		}
+		rt.finishLogout(op, err)
+		return err
 	}
 }
 

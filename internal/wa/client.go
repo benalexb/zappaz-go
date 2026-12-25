@@ -177,7 +177,8 @@ func (m *meowClient) QR(ctx context.Context) (<-chan QRItem, error) {
 }
 
 func (m *meowClient) Delete(ctx context.Context) error {
-	if m.cli.Store == nil {
+	// A device that never paired has no row, and Store.Delete fails without an ID.
+	if m.cli.Store == nil || m.cli.Store.ID == nil {
 		return nil
 	}
 	err := m.cli.Store.Delete(ctx)
