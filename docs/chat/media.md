@@ -43,15 +43,15 @@ Sending is sequential, with no batch endpoint. Only confirmed items leave the qu
 
 ## Persistence, thumbnails and downloads
 
-Optional persistence uses the media storage, off by default, under `sessionId/conversationId/messageId`. Without it, the file is downloaded from WhatsApp by whatsmeow. The base64 thumbnail WhatsApp provides is stored in a `wa_message_media` column, independent of the files, and exposed in the DTO. Configuration: [environment](../environment.md#private-media-persistence).
+Optional persistence uses the media storage, off by default, under `sessionId/conversationId/messageId`. Without it, the file is downloaded from WhatsApp by whatsmeow. The media's own thumbnail in the DTO comes from a `wa_message_media` column, independent of the files. Only images get one, the first time their file is downloaded; the thumbnail WhatsApp sends with the message is not copied there. Configuration: [environment](../environment.md#private-media-persistence).
 
 Downloads of received media use whatsmeow's `DownloadToFile`. The library checks the SHA-256, decrypts, and talks only to WhatsApp's media hosts. The process writes a temporary file and stops writing if the size goes over `MEDIA_MAX_FILE_SIZE_MB` (default 25 MiB, cap 1024). If the CDN answers 403, 404 or 410, the server asks for a re-upload once, waits up to 30 seconds for the result, stores the new path and tries the download again. The application implements no transport, decryption or MAC check of its own.
 
-Sync, and receiving or sending messages, store the metadata and the received thumbnail. They start no file downloads and generate no thumbnails in the background. A file is fetched only when the chat or the integration API asks for the media:
+Sync, and receiving or sending messages, store only the metadata. They start no file downloads and generate no thumbnails in the background. A file is fetched only when the chat or the integration API asks for the media:
 
 - **File system or S3:** returns the stored file when there is one. Otherwise it downloads the binary from WhatsApp, saves it to the storage and, after the save, records the storage, the key, the `persisted_at` date and `storage_status = ready`. Later requests reuse the saved file.
 - **No persistence:** downloads from WhatsApp and returns the bytes without saving the file; another request may need another download.
-- Simultaneous requests for the same media share the download in progress. Original thumbnails are kept. An image without one gets a thumbnail when its file is fetched, even with persistence off.
+- Simultaneous requests for the same media share the download in progress. An image without a thumbnail gets a thumbnail when its file is fetched, even with persistence off.
 
 The integration's JSON endpoint `/media/base64` converts to base64 only in the response; `/media/binary` returns the bytes. Files are stored in binary. Files that nobody has requested yet depend on WhatsApp still having them, and may expire before the first access.
 

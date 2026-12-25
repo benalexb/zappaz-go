@@ -46,7 +46,7 @@ The chat shows templates, expandable lists, polls with the results received and 
 
 Locations without coordinates keep the name, address and URL. In the DTO, missing `latitude` and `longitude` are `null` (webhooks omit them). The card uses a validated JPEG thumbnail and opens Google Maps by coordinates or by a search for the name and address. Without either, it accepts only a valid HTTP(S) URL, and otherwise creates no link. It uses no embed, API key or remote images. A live location shows the point received, without continuous tracking.
 
-Links with metadata from WhatsApp show the title, a description of up to three lines, the domain and a validated JPEG thumbnail. The original text goes below, at a width suited to the phone, with the time in the footer. Without metadata, only the text appears. Nothing is fetched to build a preview, and YouTube keeps its existing player with no duplicate card. Links open with `noopener noreferrer`.
+Links with metadata from WhatsApp show the title, a description of up to three lines, the domain and a validated JPEG thumbnail. The original text goes below, at a width suited to the phone, with the time in the footer. Without metadata, only the text appears. The interface fetches nothing to build a preview, and YouTube keeps its existing player with no duplicate card. Links open with `noopener noreferrer`. When you send or edit a text with a link, the server requests the first URL through the [protected transport](../api.md#external-url-safety) for its title and description; it downloads no images.
 
 ## WhatsApp formatting
 
@@ -76,7 +76,7 @@ Chat text has a body of up to 32 KiB and 1–4096 characters that are not all bl
 
 ## Signature
 
-In the session's settings (**Configurações**), set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
+In the session's settings (**Configurações da sessão**), set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
 
 The server adds `*Signature name:*`, with the colon added automatically, and a line break before the text, without changing the draft. It also works with quick messages and quoted replies sent as text. Audio, media and captions are not signed.
 

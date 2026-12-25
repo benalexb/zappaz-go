@@ -14,7 +14,7 @@ flowchart TD
     API -->|opt-in| Media[Private disk or S3]
 ```
 
-The `whatsmeow_*` tables hold the pairing state. The rest of the product lives in the application tables, in the same PostgreSQL database.
+The `whatsmeow_*` tables hold the pairing state. The rest of the product lives in the application tables, in the same PostgreSQL database and connection pool.
 
 ## Server
 

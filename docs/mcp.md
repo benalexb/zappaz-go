@@ -17,7 +17,7 @@ In the `user` preset, send `x-zappaz-preset: user` and either a global key in `x
 
 Send one MCP message per POST. JSON-RPC batches (arrays) return `400` before any tool runs, which avoids multiplying operations under a single HTTP admission. The endpoint accepts only POST; GET and DELETE on `/mcp` return 405, because the server keeps no sessions and has no separate SSE stream. The limits on body size, concurrent reads and read time are shared with HTTP; see the [API protections and limits](api.md#external-url-safety).
 
-The syntax varies by client. Use the examples below. In production, use HTTPS and store the key as a client secret. There is no OAuth discovery or dynamic client registration: configure `x-api-key` explicitly.
+The syntax varies by client. Use the examples below, which are also in Scalar at `/docs`. In production, use HTTPS and store the key as a client secret. There is no OAuth discovery or dynamic client registration: configure `x-api-key` explicitly.
 
 For the `user` preset, set the headers `x-zappaz-preset: user` and `x-api-key: YOUR_API_KEY`, without the session header. For example, in OpenCode v2:
 
@@ -323,11 +323,11 @@ They also expose the operations of the HTTP log endpoints, with the same service
 
 | Tool | Arguments in the `session` preset | Effect |
 | --- | --- | --- |
-| `get_webhook_logs` | `webhookId`, `page` (1–10,000, default 1), `pageSize` (1–100, default 100), optional filters `event`, `status`, `startDate`, `endDate` | Returns `{ data, page, pageSize, total }`; pagination is numeric in the input and uses strings in the result, as in the HTTP API. |
+| `get_webhook_logs` | `webhookId`, `page` (1–10,000, default 1), `pageSize` (1–100, default 100), optional filters `event`, `status`, `startDate`, `endDate` | Returns `{ status, data, page, pageSize, total }`; pagination is numeric in the input and uses strings in the result, as in the HTTP API. |
 | `get_webhook_log` | `webhookId`, `logId` | Returns the log with the recorded payload and response. |
 | `retry_webhook_log` | `webhookId`, `logId` | Sends the payload again to the recorded destination and returns the new log. It can duplicate effects at the recipient; the client should ask for approval before it runs. |
 
-In the `user` preset, add `sessionId`. The queries have `readOnlyHint=true`; the retry has `destructiveHint=true`. These annotations guide the MCP client but add no confirmation on the server. None of these tools needs a connected WhatsApp; the retry needs the session to be loaded in the service. They do not read or retry logs of global webhooks.
+In the `user` preset, add `sessionId`. The queries have `readOnlyHint=true`; the retry has `destructiveHint=true`. These annotations guide the MCP client but add no confirmation on the server. None of these tools needs a connected WhatsApp; the retry needs the session to be loaded in the service. Global webhooks have no stored logs.
 
 The listing filters follow the HTTP API: `status` is a string with the HTTP code, and the dates are ISO 8601 strings that include the full first and last days. Without dates, the query covers the last 30 days through the end of today. Diagnosis example in the `user` preset, without resending events:
 
@@ -359,12 +359,12 @@ A log proves a delivery attempt to the webhook, not that the chat showed `chat.t
 For example, to list webhooks in the `user` preset:
 
 ```json
-{ "name": "get_webhooks", "arguments": { "sessionId": "SESSION_ID", "page": 1, "pageSize": 100 } }
+{ "name": "get_webhooks", "arguments": { "sessionId": "SESSION_ID" } }
 ```
 
-In the `session` preset, the equivalent call uses `{ "page": 1, "pageSize": 100 }`, because the session is already in the header. To create a webhook, send `data` with `url`, `events` and, optionally, `displayName`, `enabled`, `secret` and `headers`. To update or delete one, pass `webhookId`; in the `user` preset, include `sessionId` too. A webhook created without `enabled` is disabled.
+In the `session` preset, the equivalent call uses empty arguments (`{}`), because the session is already in the header. To create a webhook, send `data` with `url`, `events` and, optionally, `displayName`, `enabled`, `secret` and `headers`. To update or delete one, pass `webhookId`; in the `user` preset, include `sessionId` too. A webhook created without `enabled` is disabled.
 
-Sends, creations and edits take `{ "data": { ... } }`. In the `user` preset, also include `sessionId` in the arguments of operations tied to a session. Group operations use `groupId`, message deletion uses `messageId`, and webhook updates and deletions use `webhookId`. Participants use `{ "groupId": "group@g.us", "data": ["5511999999999"] }`. `update_group_picture` takes `{ "data": { "identifier": "group@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` accepts numeric `page` and `pageSize` (default 1 and 100, at most 100 per page).
+Sends, creations and edits take `{ "data": { ... } }`. In the `user` preset, also include `sessionId` in the arguments of operations tied to a session. Group operations use `groupId`, message deletion uses `messageId`, and webhook updates and deletions use `webhookId`. Participants use `{ "groupId": "group@g.us", "data": ["5511999999999"] }`. `update_group_picture` takes `{ "data": { "identifier": "group@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` accepts `page` and `pageSize` but always returns the first page of up to 100, which covers the limit of 20 webhooks per session.
 
 In `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message` and `update_group_picture`, `data.source` accepts a **media URL** or the **file content encoded in base64**. The media must be valid and its type must be recognized. For example, the arguments of `send_image_message` can be:
 
@@ -396,7 +396,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results, except that `delete_message` returns only `{"status":"success"}` when WhatsApp did not confirm the deletion; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

@@ -33,11 +33,11 @@ POST /api/v1/session/:sessionId/webhook
 POST /mcp
 ```
 
-Routes with the general limiter allow **100 requests every 5 seconds** per transport IP. They return `RateLimit-*` headers, and a 429 also carries `Retry-After`. The global webhook routes, `GET` and `POST /api/v1/session`, and the admin session routes other than update and removal do not use the general limiter.
+Routes with the general limiter allow **100 requests every 5 seconds** per transport IP. They return `RateLimit-*` headers, and a 429 also carries `Retry-After`. The routes without it are the global webhooks, `GET` and `POST /api/v1/session`, the admin session routes other than update and removal, `/docs`, `/openapi.json`, `/health` and the `/api/ws` WebSocket.
 
 In production, `/api/auth/*` has its own limits per IP and path: **5 login attempts every 10 minutes**, 3 password or email changes every 10 seconds, and 100 requests every 10 seconds on the other paths. Its 429 responses carry `X-Retry-After`.
 
-`X-Forwarded-For` is not used. `X-Real-IP` is trusted only with `TRUST_PROXY=true` and access restricted to the proxy. After a 429, wait the time given in the header.
+`X-Forwarded-For` is not used. `X-Real-IP` is trusted only with `TRUST_PROXY=true` and access restricted to the proxy. When a 429 carries `Retry-After` or `X-Retry-After`, wait that long. A 429 from an API key limit, a capacity limit or a quota carries neither.
 
 AI clients can use the [built-in MCP server](mcp.md), with message, group and webhook tools in the same process. External events are in [WhatsApp webhook payloads](webhook-payloads.md); interface events are in [realtime](realtime.md).
 
@@ -116,13 +116,13 @@ In MCP, the same operation is [`edit_message`](mcp.md#editing-messages), in the 
 ### App login, my account and user administration
 
 - The server exposes `/api/auth/*` with the app's authentication contract.
-- `POST /api/auth/sign-in/email` and `/sign-out`: login with `{email,password}`, and logout that revokes the login in the database. The cookie is HttpOnly, and Secure in production. A login session lasts 24 hours and is renewed with use, with no cookie cache.
+- `POST /api/auth/sign-in/email` and `/sign-out`: login with `{email,password}`, and logout that revokes the login in the database. The cookie is HttpOnly, and Secure in production. A login session lasts 24 hours from sign-in; using it does not extend it. There is no cookie cache.
 - `GET /api/auth/get-session`: `{session,user}`. `POST /api/auth/update-user` accepts only `name`, `lastName` and `phone`; `POST /api/auth/change-email` takes `{newEmail}`. Names have 1–100 characters; phone numbers have 7–15 digits without `+`. First and last name are separate fields.
 - `POST /api/auth/change-password`: `{currentPassword,newPassword,revokeOtherSessions:true}`. The current password is required and the new one has 8–128 characters. The server always revokes the other logins and all of the user's API keys. The hash is argon2id, with no extra hashing in the browser.
 - Administration: GET `/api/auth/admin/list-users`; POST `/create-user`, `/update-user`, `/set-role`, `/set-user-password` and `/remove-user` under `/api/auth/admin`. The roles are `ADMIN` and `USER`. An administrator's password reset revokes the target's logins and API keys.
 - The listing uses `limit`, `offset` and role filters. Create takes `{email,password,name,role,data:{lastName,phone}}`; edit takes `{userId,data:{name,lastName,email,phone}}`; role takes `{userId,role}`; password takes `{userId,newPassword}`; removal takes `{userId}`.
 - `phone` is optional and accepts `null` when an administrator creates or edits a user; when set, it needs 7–15 digits. Omitting it on an edit keeps the value; `null` removes it. The forms can be saved without a phone number.
-- Removal ends the user's access, disconnects WhatsApp and clears media and whatsmeow state before it deletes the user. If it fails, the account stays blocked so that you can repeat it. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
+- Removal ends the user's access, disconnects WhatsApp and clears media and whatsmeow state before it deletes the user. If it fails, the user is kept and is not blocked; sessions already removed stay removed, and you can repeat the call to finish. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
 - Recovery uses `ADMIN_RESET_PASSWORD=true`, as described in [deployment](deployment.md#administrator-recovery); there is no temporary token endpoint.
 - Only these authentication endpoints are exposed. Public sign-up, manual bans, impersonation, password recovery and separate management of login sessions are disabled.
 
@@ -151,7 +151,7 @@ These endpoints require the login cookie and check ownership. The other account,
 
 On the application routes, send `x-api-key: YOUR_API_KEY`. Global keys reach every session their owner may access, including future ones, without raising the owner's role. Restricted keys reach only the selected session, cannot create sessions, cannot use global or admin operations, and require the MCP `session` preset. Listings and totals are filtered by scope. The server validates the selection and stores the key's permissions (`{global:["sessions"]}` or `{sessions:["ID"]}`); missing or invalid permissions authorize nothing. Role, blocking and ownership are checked again on each use. The database stores only the hash of the secret.
 
-Each key is limited to **120 checks per minute**, on top of the general limits per IP. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429. When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
+Each key is limited to **120 checks per minute**, on top of the general limits per IP. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 in the MCP `session` preset). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
 
 ## Webhook secret and headers
 
@@ -242,7 +242,7 @@ In both, `messageId` is the WhatsApp ID, not the internal UUID `messageRecordId`
 
 - The chat uses a [binary download scoped by conversation](chat/media.md#persistence-thumbnails-and-downloads).
 - Live logs use `logs.subscribe`/`logs.entry` on the `/api/ws` WebSocket. See [realtime](realtime.md#live-logs).
-- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503.
+- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer differently: `{ "message": "...", "code": "..." }`, where `code` is optional.
 
 ## History sync
 
@@ -258,7 +258,7 @@ Deletion removes the session's whole media folder or prefix, an empty local root
 
 - a `loggedOut` reported by WhatsApp;
 - disabling the session (`enabled: false`);
-- archiving the session.
+- archiving a session that is connected or connecting. Archiving one that is already disconnected keeps its messages and media, and a cleanup failure while archiving is not reported.
 
 Other disconnections, WhatsApp locks and bans, network failures, restarts and the QR code limit keep messages and media.
 
@@ -274,7 +274,7 @@ HTTP and MCP bodies have a global cap derived from `MEDIA_MAX_FILE_SIZE_MB`: `4 
 - Quotas: 20 sessions per user, 100 webhooks per user, 20 webhooks per session and 50 global webhooks.
 - Outbound capacity: 16 simultaneous requests per process, without a queue; more than that returns a limit error. Webhook deliveries use a separate pool of 16, and wait for a free slot. Each webhook has an ordered queue of up to 1,000 events; events beyond that are dropped with a warning in the log.
 - Webhook responses are capped at 64 KiB, and the logs do not store the response body.
-- Mentions: 100. Delay: 0–10,000 ms. Text: 65,536 characters (4,096 on the chat routes). Caption: 4,096.
+- Mentions: 100. Delay: 0–10,000 ms. Text: 65,536 characters (4,096 when sending through the chat routes). Caption: 4,096.
 - Headers: 20 values of up to 2,048 characters, which cannot override transport headers.
 
 The proxy may provide `x-real-ip` only when `TRUST_PROXY` is on, and untrusted clients must not be able to reach the backend directly.

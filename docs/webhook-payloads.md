@@ -48,7 +48,7 @@ Message events use the API's own contract, without internal whatsmeow structures
 - `type`: `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`, `reaction`, `poll`, `album`, `group_invite`, `system`, `unavailable` or `unknown`. Unsupported types do not expose raw content.
 - `status`: optional; `error`, `pending`, `sent`, `delivered`, `read` or `played`. It is not inferred when missing.
 - `text`: the text, or the media caption, when available.
-- `replyTo`: reference and normalized content of the quoted message, when whatsmeow provides it. Example: `{ "id": "original-message", "senderId": "optional-jid", "type": "text", "text": "Can we meet tomorrow?" }`. For media, it includes `type`, the caption in `text`, metadata in `media`, and `media.thumbnail` when there is a valid JPEG; locations, contacts and reactions use the same fields as the main message. It has no `downloadPath`, because the quoted message may not be stored. Normalization goes one level deep, without a nested `replyTo`, raw `contextInfo`, base64 of the full file or media keys. If the event does not carry the quoted content, only the reference is kept (without querying the database).
+- `replyTo`: reference and normalized content of the quoted message, when whatsmeow provides it. Example: `{ "id": "original-message", "senderId": "optional-jid", "type": "text", "text": "Can we meet tomorrow?" }`. For media, it includes `type`, the caption in `text`, metadata in `media`, and `media.thumbnail` when there is a valid JPEG; locations, contacts and reactions use the same fields as the main message. It has no `downloadPath`, because the quoted message may not be stored. Normalization goes one level deep, without a nested `replyTo`, raw `contextInfo`, base64 of the full file or media keys. If the event does not carry the quoted content, only the reference is kept, with `type` as an empty string (the database is not queried).
 - `mentions`: optional list of the mentioned JIDs.
 - `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Optional name", "address": "Optional address", "url": "www.google.com" }`. Every field is optional. `locationMessage` and `liveLocationMessage` keep the available data even without coordinates; a missing latitude or longitude is omitted, never inferred as `0,0`. The URL is kept as received and may have no protocol; validate it before you create links.
 - `contacts`: list of `{ "name": "Name", "vcard": "original vCard", "parsed": { ... } }`. The three fields are always present in each contact and are `null` when missing or unreadable. The original is kept and the extracted data is sent with it; `parsed` is `null` when the content cannot be read.
@@ -63,7 +63,7 @@ Message events use the API's own contract, without internal whatsmeow structures
 | `album`, `group_invite` | `album`, `groupInvite` | A media group or a group invite. |
 | `system`, `unavailable`, `unknown` | `system`, `unavailable` | Notices, and content that is unavailable or not recognized. |
 
-Ephemeral messages, view-once messages and documents with captions are unwrapped into the same contract. These events never include cryptographic keys, raw `contextInfo` or base64 of the full file. The JPEG thumbnail is the exception: when WhatsApp provides one and it is valid, it appears in `media.thumbnail` and/or `replyTo.media.thumbnail` as `{ "mimeType": "image/jpeg", "base64": "...", "width": 80, "height": 60 }`. Previews that are missing, invalid or larger than 256 KiB are omitted. Nothing is downloaded to generate thumbnails. This applies to `inbound-message.upsert`, `outbound-message.upsert` and `messages.send`, in session and global webhooks and in their logs and retries.
+Ephemeral messages, view-once messages and documents with captions are unwrapped into the same contract. These events never include cryptographic keys, raw `contextInfo` or base64 of the full file. The JPEG thumbnail is the exception: when WhatsApp provides one and it is valid, it appears in `media.thumbnail` and/or `replyTo.media.thumbnail` as `{ "mimeType": "image/jpeg", "base64": "...", "width": 80, "height": 60 }`. Previews that are missing, invalid or larger than 256 KiB are omitted. Nothing is downloaded to generate thumbnails. This applies to `inbound-message.upsert`, `outbound-message.upsert` and `messages.send`, in session and global webhooks, and in session logs and retries.
 
 ### Shared contacts (vCard)
 
@@ -100,7 +100,7 @@ A place can hold only a name, address and URL. Example of a normalized webhook (
 
 ```json
 {
-  "event": "outbound-message.upsert",
+  "event": "messages.send",
   "payload": {
     "message": {
       "id": "00000000-0000-4000-8000-000000000003",
@@ -126,7 +126,7 @@ A place can hold only a name, address and URL. Example of a normalized webhook (
 }
 ```
 
-`inbound-message.upsert` uses the same location format. When available, `latitude` and `longitude` are also included in `location`.
+`inbound-message.upsert` and `outbound-message.upsert` use the same location format. When available, `latitude` and `longitude` are also included in `location`.
 
 ### Media
 
@@ -166,7 +166,7 @@ Hydrated templates, `templateMessage.interactiveMessageTemplate`, `interactiveMe
 }
 ```
 
-Links use only HTTP/HTTPS. Unsupported or invalid actions are classified as `unsupported`, without an actionable URL. An action that arrives without its own text gets a fixed label from the server: `Ação não suportada`, `Abrir link` or `Ligar`. Messages from WhatsApp itself (`0@s.whatsapp.net`), including PSA videos, follow this format. The filter for internal stubs applies only to what the chat stores and does not suppress webhook events. Formats that are not recognized stay `unknown`.
+Links use only HTTP/HTTPS. Unsupported or invalid actions are classified as `unsupported`, without an actionable URL. Most actions that arrive without their own text get a fixed label from the server (`Ação não suportada`, `Abrir link` or `Ligar`); a template quick reply without text has an empty `text`. Messages from WhatsApp itself (`0@s.whatsapp.net`), including PSA videos, follow this format. The filter for internal stubs applies only to what the chat stores and does not suppress webhook events. Formats that are not recognized stay `unknown`.
 
 #### Pix charges
 
@@ -210,7 +210,7 @@ For example, the normalized content of a list is:
 
 ### Polls, albums, invites and notices
 
-The `text` of notices is written by the server and is in Portuguese. Use `system`, `unavailable` and `location` to tell notices apart, not the text.
+The server writes the `text` of albums and notices, and the `text` or `name` of an invite that has none, in Portuguese (for example, `Álbum de mídia` and `Convite para grupo`). Tell these messages apart by `type`, `system` and `unavailable`, not by the text.
 
 - `pollCreationMessage`, V2 and V3: `type: "poll"`, the question in `text`, and `poll: { name, selectableOptionsCount, options: [{ name, hash, votes }], votes: [{ voterId, fromMe, selectedOptions, timestamp }] }`. Hashes are the base64 SHA-256 of the option names; the selections received are hashes, not text. Only each voter's current vote counts; an empty selection removes the vote. A limit of `0` allows multiple choices. Results reflect only the votes received and do not guarantee WhatsApp's total. Encryption keys are not exposed.
 - `albumMessage`: `type: "album"` and `album: { expectedImageCount, expectedVideoCount }`. It groups media and has no file or download path. Zero counts do not prove an empty album. The media are separate messages.
@@ -280,10 +280,12 @@ Treat payloads and logs as potentially sensitive.
 
 ## Session and global webhooks
 
-Session and global webhooks receive the same `event`, `payload` and `session` for the events above, with one exception. For `connection.update`, global webhooks:
+Session and global webhooks receive the same `event`, `payload` and `session` for the events above, except in two cases. For `connection.update`, global webhooks:
 
 - receive no `payload`; the new state is in `session.status`;
 - are not called while the connection is `connecting`, which includes QR codes.
+
+When a session is open but its JID is not known yet, a global webhook waits up to 5 seconds for it and then drops the event; a session webhook is sent with `jid: null`.
 
 ## Logs and retries
 

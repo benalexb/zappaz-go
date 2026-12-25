@@ -33,7 +33,7 @@ MEDIA_STORAGE_PATH=/app/storage/media
 
 `zappaz serve` applies the migrations before it accepts traffic. `.env` does not go into the image. Secrets come from the orchestrator's environment.
 
-The runtime image includes `ffmpeg` because the server converts voice recordings before it sends them.
+The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media.
 
 ## Production
 

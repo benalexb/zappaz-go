@@ -17,10 +17,10 @@ A socket can hold up to 100 session subscriptions and one log subscription. Arbi
 | 4401 | `UNAUTHORIZED`, access denied | does not reconnect by itself |
 | 4429 | `RATE_LIMITED`, `retryAfterMs` 10000 | the interface tries again on its own timer |
 | 4408 | no `pong` within 10 s | treats it as a timeout and reconnects |
-| 4000 | credential revoked; reason `server disconnect` | the socket does not reconnect by itself |
+| 4000 | credential revoked, or the access check failed; reason `server disconnect` | the socket does not reconnect by itself |
 | 1001 | process shutdown | reconnects |
-| 1003 | binary frame | closes |
-| 1008 | invalid frame | closes |
+| 1003 | binary frame | reconnects |
+| 1008 | invalid frame | reconnects |
 
 The server sends a `ping` every 15 s and the client answers with a `pong`. After 25 s without a `ping`, the client treats the connection as timed out. When the authenticated area sees the server disconnect reason, it opens again, and receives 4401 if the session no longer exists.
 
@@ -51,7 +51,7 @@ The server publishes `app.invalidate` after it commits changes made by the servi
 | `webhooks` | Session webhook create, update and delete | The session's webhook list and settings |
 | `usage` | Stored send record | The session's usage history and charts |
 | `logs` | Stored webhook delivery record | The webhook's paginated table (`webhookId` filled in) |
-| `conversation-labels` | Create, edit and delete of local labels | The label catalog and the session's conversation lists and details |
+| `conversation-labels` | Create, edit and delete of local labels | Nothing yet: the interface receives the event but does not refresh the labels |
 | `quick-messages` | Create, edit and delete of quick messages | The session's quick message catalog |
 
 The query keys belong to the frontend: the server sends typed resources, not arbitrary cache commands. Delivery checks the user and the scope, so only the owner or an authorized admin receives an event. Restricted keys receive only the events of their session, never global events or those of other sessions. A successful check is reused for up to 5 seconds on the same socket.

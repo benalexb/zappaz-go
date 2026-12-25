@@ -126,7 +126,7 @@ The interface reads the authenticated `GET /api/v1/media/limits`; it receives no
 
 ### Private media persistence
 
-`MEDIA_STORAGE_ENABLED=false` is the default. Only metadata and the thumbnail are kept in the database; the file is downloaded through whatsmeow when the interface asks for it, never automatically during sync or message ingestion. Thumbnails received from WhatsApp are kept. An image without one gets a thumbnail, generated and saved in the database, when its file is requested. The full file is not stored. While storage is off, no S3 credentials are required and no driver is created for downloads or persistence. Booleans accept only `true` or `false`.
+`MEDIA_STORAGE_ENABLED=false` is the default. Only metadata and image thumbnails are kept in the database; the file is downloaded through whatsmeow when the interface asks for it, never automatically during sync or message ingestion. An image gets its thumbnail, generated and saved in the database, the first time its file is requested. The full file is not stored. While storage is off, no S3 credentials are required and no driver is created for downloads or persistence. Booleans accept only `true` or `false`.
 
 `.env.example` explicitly turns on local storage (`MEDIA_STORAGE_ENABLED=true`). Change it to `false` if you do not want to store the files.
 
@@ -144,7 +144,7 @@ Even with persistence on, files are downloaded and saved only on the first reque
 | Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com`, region `auto` | ACL off; path-style according to the bucket's configuration |
 | Supabase Storage | S3 endpoint shown in the dashboard, the project's region | S3 credentials (not anon/service-role), path-style true, ACL off; writes use `PutObject` |
 
-Use a root or bucket dedicated to the application: while storage is on, the hourly reconciliation deletes orphan files with three-segment keys that are more than 24 hours old, and retries failures on the next run. Files use `sessionId/conversationId/messageId`, with encoded segments and no original name. Changing the path or bucket under the same identifier (`local` or `s3`) needs an operational migration. Turning storage off deletes no files and creates no backfill; reads go back to whatsmeow. Downloads follow `MEDIA_MAX_FILE_SIZE_MB` (default 25 MiB). For a range request, a file that comes from WhatsApp is downloaded in full first; a stored file is read only in the requested range.
+Use a root or bucket dedicated to the application: while storage is on, the hourly reconciliation deletes orphan files with three-segment keys that are more than 24 hours old, and retries failures on the next run. Files use `sessionId/conversationId/messageId`, with encoded segments and no original name. Changing the path or bucket under the same identifier (`local` or `s3`) needs an operational migration. Turning storage off deletes no files and creates no backfill; reads go back to whatsmeow. Downloads follow `MEDIA_MAX_FILE_SIZE_MB` (default 25 MiB); whatsmeow's downloader does not guarantee a total time limit. For a range request, a file that comes from WhatsApp is downloaded in full first; a stored file is read only in the requested range.
 
 ## Frontend
 
