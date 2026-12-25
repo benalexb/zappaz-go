@@ -166,7 +166,7 @@ test.skipIf(!chrome).each([1440, 390])(
           `new Promise((resolve, reject) => { const expected = ${expected}; let n = 0; const timer = setInterval(() => { const current = new URLSearchParams(location.search).get('screenshot'); if (++n > 1000) { clearInterval(timer); reject(Error('fixture timeout')); return } if (current !== expected) return; if (${ready}) { clearInterval(timer); resolve(${value}) } }, 20) })`,
         )) as string
         const results = JSON.parse(output) as { name: string; ok: boolean; error?: string }[]
-        expect(results).toHaveLength(view === 'infinite-scenarios' ? 11 : 7)
+        expect(results).toHaveLength(view === 'infinite-scenarios' ? 12 : 7)
         expect(results.filter((result) => !result.ok)).toEqual([])
         if (!sized) {
           await send('Emulation.setDeviceMetricsOverride', {

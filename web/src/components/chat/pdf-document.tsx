@@ -7,6 +7,7 @@ import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { isOnScreen } from '@/lib/intersection'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -269,7 +270,7 @@ function PdfPage({
   useEffect(() => {
     const element = ref.current
     if (!element) return
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
+    const observer = new IntersectionObserver((entries) => setVisible(isOnScreen(entries)), {
       root: viewport,
       rootMargin: '800px 0px',
     })

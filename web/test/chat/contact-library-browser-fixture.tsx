@@ -775,6 +775,34 @@ if (screenshot === 'infinite-scenarios') {
     if (dialog().querySelectorAll('button[aria-label^="Abrir imagem:"]').length !== 3)
       throw Error('Underfilled pages did not all render')
   })
+  await check('a hidden and a visible report in one call still load the next page', async () => {
+    // Chrome merges the two when the list scrolls before the first report is
+    // delivered. Hold the reports back so that it happens every time.
+    const NativeObserver = window.IntersectionObserver
+    let merged = 0
+    window.IntersectionObserver = class extends NativeObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        const held: IntersectionObserverEntry[] = []
+        super((entries, observer) => {
+          held.push(...entries)
+          if (!held.at(-1)?.isIntersecting) return
+          if (options?.root && held.length > 1) merged++
+          callback(held.splice(0), observer)
+        }, options)
+      }
+    }
+    try {
+      await mountScenario('merged')
+      await waitFor(() => !!dialog().querySelector('button[aria-label^="Abrir imagem:"]'))
+      await pause()
+      if (cursors('media', 'next-page')) throw Error('Next page fetched away from the end')
+      await scrollToEnd()
+      await waitFor(() => merged === 1)
+      await waitFor(() => cursors('media', 'next-page') === 1)
+    } finally {
+      window.IntersectionObserver = NativeObserver
+    }
+  })
   await check('access denied prevents automatic library requests', async () => {
     await mountScenario('denied', true)
     await pause()
