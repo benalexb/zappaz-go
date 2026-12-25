@@ -189,7 +189,7 @@ Sign in with `curl -c jar -H 'Origin: http://localhost:3901' -H 'Content-Type: a
 ```
 zappaz-go/
 ├── AGENTS.md                      # rules from §2.3
-├── README.md                      # pt-BR product readme (port of TS README, updated for Go)
+├── README.md                      # English product readme (port of TS README, updated for Go)
 ├── LICENSE                        # MIT; keep the "Copyright (c) 2026 Zappaz" notice from zappaz-lite
 ├── go.mod / go.sum
 ├── Makefile                       # dev, build, test, lint, generate, docker targets (§25)

@@ -34,7 +34,7 @@ Para o preset `user`, configure os headers `x-zappaz-preset: user` e `x-api-key:
 
 ## Antes de configurar
 
-1. Inicie a aplicação pelo [setup do README](../README.md#setup-local) ou pelo Docker Compose.
+1. Inicie a aplicação pelo [setup do README](../README.md#local-setup) ou pelo Docker Compose.
 2. Na página **Chaves de API**, crie uma chave global ou selecione uma sessão no campo Acesso. Copie a chave, exibida apenas uma vez.
 3. Substitua `ID_DA_SESSAO` e `SUA_CHAVE` pelos valores correspondentes; use `ZAPPAZ_API_KEY` no ambiente dos clientes com suporte a variáveis.
 4. Use a origem da API, normalmente `http://localhost:3001`. Em produção, use `https://zappaz.example.com/mcp`, com o domínio configurado em `APP_URL`; as proteções de Host/Origin são derivadas dele.
