@@ -7,6 +7,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/stdlib"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -37,11 +38,18 @@ func TestMigrationClearsInventedText(t *testing.T) {
 			Text: proto.String("ok"), ContextInfo: &waE2E.ContextInfo{StanzaID: proto.String("q"), QuotedMessage: quoted},
 		}}
 	}
+	native := &waE2E.Message{InteractiveMessage: &waE2E.InteractiveMessage{
+		Body: &waE2E.InteractiveMessage_Body{Text: proto.String("Oi")},
+		InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
+			Buttons: []*waE2E.InteractiveMessage_NativeFlowMessage_NativeFlowButton{{Name: proto.String("cta_url"), ButtonParamsJSON: proto.String("{")}},
+		}},
+	}}
 	live := &waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{DegreesLatitude: proto.Float64(1)}}
 	const (
 		caption = "Convite para grupo"
 		name    = "Grupo do WhatsApp"
 		options = "Ver opções"
+		ended   = "Localização em tempo real encerrada"
 	)
 	cases := []struct {
 		id      string
@@ -51,7 +59,7 @@ func TestMigrationClearsInventedText(t *testing.T) {
 		path string
 		want any
 	}{
-		{"live", live, map[string]string{"": "Localização em tempo real encerrada"}, "{location,ended}", true},
+		{"live", live, map[string]string{"": ended}, "{location,ended}", true},
 		{"invite", invite(nil, nil), map[string]string{"": caption, "{groupInvite,name}": name}, "{groupInvite,name}", nil},
 		{"invite-sent", invite(proto.String(caption), proto.String(name)), nil, "{groupInvite,name}", name},
 		{"list", list(nil), map[string]string{"{interactive,list,buttonText}": options}, "{interactive,list,buttonText}", nil},
@@ -59,8 +67,14 @@ func TestMigrationClearsInventedText(t *testing.T) {
 		{"call", callButton(nil), map[string]string{"{interactive,buttons,1,text}": "Ligar"}, "{interactive,buttons,1,text}", nil},
 		{"call-sent", callButton(proto.String("Ligar")), nil, "{interactive,buttons,1,text}", "Ligar"},
 		{"call-order", callButton(nil), map[string]string{"{interactive,buttons,1,text}": "Ligar"}, "{interactive,buttons,0,text}", "Sim"},
+		{"native", native, map[string]string{"{interactive,buttons,0,text}": "Ação não suportada"}, "{interactive,buttons,0,text}", nil},
+		{"link", callButton(nil), map[string]string{"{interactive,buttons,1,text}": "Abrir link"}, "{interactive,buttons,1,text}", nil},
+		// A text message is never a placeholder, whatever the original says.
+		{"text", callButton(nil), map[string]string{"": ended}, "{location}", nil},
+		{"text-invite", callButton(nil), map[string]string{"": caption}, "{location}", nil},
 		{"quote", quoting(invite(nil, nil)), map[string]string{"{replyTo,text}": caption}, "{replyTo,text}", nil},
 		{"quote-sent", quoting(invite(proto.String(caption), nil)), nil, "{replyTo,text}", caption},
+		{"quote-edited", quoting(invite(proto.String(caption), nil)), nil, "{replyTo,text}", caption},
 	}
 	for i, tc := range cases {
 		env := textEnv(phoneJID, tc.id, "", false, uint64(1700000000+i), "")
@@ -78,6 +92,10 @@ func TestMigrationClearsInventedText(t *testing.T) {
 			}
 		}
 	}
+	edit := MessageUpdate{Message: &waE2E.Message{Conversation: proto.String("ok")}}
+	if err := store.UpdateMessage(t.Context(), sessionID, normalize.Key{RemoteJID: phoneJID, ID: "quote-edited"}, edit, ""); err != nil {
+		t.Fatal(err)
+	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	// The second round finds nothing left to clear and must not fail.
@@ -89,7 +107,8 @@ func TestMigrationClearsInventedText(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	texts := map[string]any{"invite-sent": caption, "list": "Escolha", "list-sent": "Escolha", "call": "Oi", "call-sent": "Oi", "call-order": "Oi", "quote": "ok", "quote-sent": "ok"}
+	texts := map[string]any{"invite-sent": caption, "list": "Escolha", "list-sent": "Escolha", "call": "Oi", "call-sent": "Oi", "call-order": "Oi", "quote": "ok", "quote-sent": "ok", "quote-edited": "ok",
+		"native": "Oi", "link": "Oi", "text": ended, "text-invite": caption}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
 			var text, value any

@@ -6,8 +6,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import ConversationList from '../../src/components/chat/conversation-list.tsx'
+import MessageComposer from '../../src/components/chat/message-composer.tsx'
 import MessageBubble from '../../src/components/chat/message-bubble.tsx'
 import MessageReply from '../../src/components/chat/messages/message-reply.tsx'
+import { chatRepliesAtom } from '../../src/atoms/ui.ts'
 import { activateLocale, i18n } from '../../src/i18n'
 import { messageText } from '../../src/lib/chat/message-text.ts'
 import type { MessageDTO } from '../../src/lib/chat/schemas.ts'
@@ -31,6 +33,13 @@ const row = (message: MessageDTO) => {
   const conversations = [{ ...mockConversations[0], lastMessage: message, messages: [message] }]
   return renderToStaticMarkup(createElement(Provider, { store },
     createElement(MemoryRouter, null, createElement(ConversationList, { conversations, selectedId: null, onSelect: () => {} }))))
+}
+const replying = (message: MessageDTO) => {
+  const store = createStore()
+  store.set(queryClientAtom, new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } }))
+  store.set(chatRepliesAtom, { draft: message })
+  return renderToStaticMarkup(createElement(Provider, { store },
+    createElement(MessageComposer, { draftKey: 'draft', onSend: () => true, onAttach: () => true })))
 }
 const quote = (message: MessageDTO, loaded: boolean) => renderToStaticMarkup(createElement(MessageReply, {
   reply: { messageRecordId: null, messageId: message.messageId, senderJid: null, type: message.type, text: message.text, contacts: [], media: null },
@@ -90,14 +99,13 @@ describe.each(['en', 'es', 'pt-BR'] as const)('in %s', (locale) => {
     activateLocale(locale, bundles[locale])
     for (const text of saved) {
       const message = mockMessage(700, conversationId, { ...fields, text })
-      const views = [row(message), quote(message, true)]
+      const views = [row(message), quote(message, true), replying(message)]
       // An album has no bubble of its own.
       if (message.type !== 'album') views.push(bubble(message))
       for (const html of views) {
         expect(html).toContain(shown[locale])
         if (text && text !== shown[locale]) expect(html).not.toContain(text)
       }
-      // The copy action uses this value.
       expect(messageText(message, i18n.getFixedT(locale, 'message'))).toBe(shown[locale])
     }
   })

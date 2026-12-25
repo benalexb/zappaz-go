@@ -117,6 +117,8 @@ export default {
 
 Run `bun run index.ts`. In Zappaz, register a public HTTPS URL that points to `/webhooks/zappaz`, with the same secret, the webhook enabled and the `inbound-message.upsert` event selected. Do not read the body before `handleWebhook`.
 
+The 0.3.0 types declare `interactive.buttons[].text`, `interactive.list.buttonText` and `groupInvite.name` as `string`, but this server sends `null` when WhatsApp gives no value. Check them before you use them.
+
 The receiver checks `X-Zappaz-Webhook-Secret`, size, JSON, envelope and session before it runs handlers. The secret is shared, not an HMAC; use HTTPS and make your handlers idempotent when it matters. The SDK does not offer deduplication, replay protection or exactly-once delivery.
 
 `onMessage` ignores your own messages and outbound events. `ctx.reply(text)` sends to the same conversation, including groups, without quoting by default; `{ quote: true }` quotes with `message.messageId` (the WhatsApp ID). `message.id` is the internal UUID and `message.conversationId` identifies the stored conversation; both are null when there is no record. Fields such as `text`, `chatId`, `message.messageId` and quoted content can be missing or null. See the [webhook contract](webhook-payloads.md), and never quote on WhatsApp with the internal UUID.

@@ -2,6 +2,7 @@
 -- The server used to save a Portuguese default when WhatsApp sent no caption, group name or button label, and
 -- when a live location ended. It now saves null, and the UI supplies the text in the user's language.
 -- Someone can also write one of these texts, so a value is cleared only if it is not in the original message.
+-- Each WHERE skips the rows without a default: rewriting them all could exceed the time that startup allows.
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION pg_temp.invented(value text, defaults text[], raw jsonb) RETURNS boolean
@@ -43,18 +44,21 @@ WHERE type = 'group_invite' AND pg_temp.invented(text, ARRAY['Convite para grupo
 
 UPDATE wa_messages
 SET content = pg_temp.clear_value(content, '{groupInvite,name}', 'Grupo do WhatsApp', raw_content)
-WHERE type = 'group_invite';
+WHERE type = 'group_invite' AND content #>> '{groupInvite,name}' = 'Grupo do WhatsApp';
 
 UPDATE wa_messages
 SET content = pg_temp.clear_buttons(
   pg_temp.clear_value(content, '{interactive,list,buttonText}', 'Ver opções', raw_content),
   '{interactive,buttons}', raw_content)
-WHERE jsonb_typeof(content -> 'interactive') = 'object';
+WHERE content #>> '{interactive,list,buttonText}' = 'Ver opções'
+  OR content @? '$.interactive.buttons[*].text ? (@ == "Ação não suportada" || @ == "Abrir link" || @ == "Ligar")';
 
--- A quote shows only its text.
+-- A quote shows only its text. An edited message keeps its first quote but not the original of it, so the
+-- check is not possible there.
 UPDATE wa_messages
 SET content = pg_temp.clear_value(content, '{replyTo,text}', 'Convite para grupo', raw_content)
-WHERE content #>> '{replyTo,type}' = 'group_invite';
+WHERE content #>> '{replyTo,type}' = 'group_invite' AND content #>> '{replyTo,text}' = 'Convite para grupo'
+  AND edited_at IS NULL;
 
 -- +goose Down
 -- Nothing to undo: the previous version reads null as a missing text.
