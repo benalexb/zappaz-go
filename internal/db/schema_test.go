@@ -10,8 +10,11 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -137,6 +140,70 @@ func TestLastAdminTrigger(t *testing.T) {
 	}
 	if err := q.DeleteUser(ctx, userID(t, pool, "plain@example.com")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The cascade from a message to its media is covered by TestPruneMessages in internal/chat.
+func TestChatConstraints(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	sessionA := fixtures.Session(t, pool, fixtures.SessionOpts{}).ID
+	sessionB := fixtures.Session(t, pool, fixtures.SessionOpts{}).ID
+
+	const (
+		insertContact      = `INSERT INTO wa_contacts (id, session_id, jid) VALUES ($1, $2, $1)`
+		insertConversation = `INSERT INTO wa_conversations (id, session_id, contact_id, jid) VALUES ($1, $2, $3, $1)`
+		insertMessage      = `INSERT INTO wa_messages (id, session_id, conversation_id, message_id, raw_content) VALUES ($1, $2, $3, $4, '{}')`
+		insertMedia        = `INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind) VALUES ($1, $2, $3, $4, 'image')`
+		foreignKey         = "23503"
+		unique             = "23505"
+	)
+	insert := func(sql string, args ...any) string {
+		t.Helper()
+		id := uuid.NewString()
+		if _, err := pool.Exec(ctx, sql, append([]any{id}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	contactA := insert(insertContact, sessionA)
+	conversationA := insert(insertConversation, sessionA, contactA)
+	conversationA2 := insert(insertConversation, sessionA, nil)
+	conversationB := insert(insertConversation, sessionB, nil)
+	// A WhatsApp message ID may repeat in another conversation and in another session.
+	const whatsappID = "same-whatsapp-id"
+	messageA := insert(insertMessage, sessionA, conversationA, whatsappID)
+	insert(insertMessage, sessionA, conversationA2, whatsappID)
+	insert(insertMessage, sessionB, conversationB, whatsappID)
+	// messageA stays without media, so its cases below reach the foreign keys and not the unique key.
+	messageWithMedia := insert(insertMessage, sessionA, conversationA, "with-media")
+	insert(insertMedia, sessionA, conversationA, messageWithMedia)
+
+	const mediaMessageKey = "wa_message_media_session_id_conversation_id_message_id_fkey"
+	for _, tc := range []struct {
+		name       string
+		sql        string
+		args       []any
+		code       string
+		constraint string // empty when the row breaks two constraints and either may be reported
+	}{
+		{"conversation with a contact from another session", insertConversation, []any{sessionB, contactA}, foreignKey, "wa_conversations_session_id_contact_id_fkey"},
+		{"message in a conversation from another session", insertMessage, []any{sessionB, conversationA, "new-id"}, foreignKey, "wa_messages_session_id_conversation_id_fkey"},
+		{"repeated WhatsApp ID in one conversation", insertMessage, []any{sessionA, conversationA, whatsappID}, unique, "wa_messages_session_id_conversation_id_message_id_key"},
+		{"media in another conversation than its message", insertMedia, []any{sessionA, conversationA2, messageA}, foreignKey, mediaMessageKey},
+		{"media in another session and conversation than its message", insertMedia, []any{sessionB, conversationB, messageA}, foreignKey, mediaMessageKey},
+		{"media in another session than its conversation", insertMedia, []any{sessionB, conversationA, messageA}, foreignKey, ""},
+		{"second media for one message", insertMedia, []any{sessionA, conversationA, messageWithMedia}, unique, "wa_message_media_message_id_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := pool.Exec(ctx, tc.sql, append([]any{uuid.NewString()}, tc.args...)...)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tc.code || (tc.constraint != "" && pgErr.ConstraintName != tc.constraint) {
+				t.Fatalf("got %v, want %s on %q", err, tc.code, tc.constraint)
+			}
+		})
 	}
 }
 

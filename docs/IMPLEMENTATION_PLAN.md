@@ -3526,7 +3526,7 @@ for f in $(find test -name '*.test.ts' -o -name '*.test.tsx' | sort); do
 done
 ```
 
-At the pinned commit this selects 86 files: 64 in `test/chat/`, 7 in `test/realtime/` (the client side), 5 in `test/account/`, 4 in `test/frontend/` (not `routes.test.ts`), 3 in `test/webhooks/`, and one each in `test/hooks/`, `test/layout/` and `test/sessions/`. The `*-browser.test.ts` files among them skip when Chrome is missing (`CHROME_PATH`, `google-chrome` or the macOS app), except under `CI=true`, where they fail. Fix their relative imports (`../../src/…` keeps working because the folder depth is the same inside `web/`). Update the `socket.io-client` mocks as §24.3 says.
+At the pinned commit this selects 86 files: 64 in `test/chat/`, 7 in `test/realtime/` (the client side), 5 in `test/account/`, 4 in `test/frontend/` (not `routes.test.ts`), 3 in `test/webhooks/`, and one each in `test/hooks/`, `test/layout/` and `test/sessions/`. The `*-browser.test.ts` files among them skip when Chrome is missing (`CHROME_PATH`, `google-chrome` or the macOS app), except under `CI=true`, where they fail. Fix their relative imports (`../../src/…` keeps working because the folder depth is the same inside `web/`). Update the `socket.io-client` mocks as §24.3 says. One of the 86, `test/chat/schema.test.ts`, tests the Prisma schema directly, so it is backend behaviour too: `TestChatConstraints` in `internal/db` replaces it.
 
 Everything else in TS `test/` is **backend behaviour**: port its cases to Go tests in the owning package (each plan section names the TS tests to port), then leave the TS files behind. `test/frontend/routes.test.ts` becomes the Go SPA handler test (§8.10).
 
