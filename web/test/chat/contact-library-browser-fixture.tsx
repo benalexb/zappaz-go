@@ -14,6 +14,7 @@ import { chatContactPanelAtom, chatSessionIdAtom, selectedChatIdAtom } from '../
 import ChatLibraryDialog from '../../src/components/chat/chat-library-dialog.tsx'
 import ContactDetailsPanel from '../../src/components/chat/contact-details-panel.tsx'
 import { api } from '../../src/lib/api-client.ts'
+import { MergedReportsObserver } from '../support/merged-reports.ts'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
 
 ;(
@@ -774,6 +775,16 @@ if (screenshot === 'infinite-scenarios') {
       throw Error('Underfilled pagination duplicated or continued past EOF')
     if (dialog().querySelectorAll('button[aria-label^="Abrir imagem:"]').length !== 3)
       throw Error('Underfilled pages did not all render')
+  })
+  await check('a hidden and a visible report in one call still load the next page', async () => {
+    const NativeObserver = window.IntersectionObserver
+    window.IntersectionObserver = MergedReportsObserver
+    try {
+      await mountScenario('underfilled')
+      await waitFor(() => cursors('media', 'short-2') === 1)
+    } finally {
+      window.IntersectionObserver = NativeObserver
+    }
   })
   await check('access denied prevents automatic library requests', async () => {
     await mountScenario('denied', true)
