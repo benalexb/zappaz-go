@@ -51,7 +51,9 @@ func (mcpStub) ConnectSession(context.Context, string, string, string) (any, err
 func (mcpStub) LogoutSession(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }
-func (mcpStub) ListWebhooks(context.Context, string) (any, error) { return nil, nil }
+func (mcpStub) ListWebhooks(context.Context, string, map[string]any) (any, error) {
+	return nil, nil
+}
 func (mcpStub) CreateWebhook(context.Context, string, map[string]any) (any, error) {
 	return nil, nil
 }

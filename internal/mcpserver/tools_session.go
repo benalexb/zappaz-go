@@ -95,8 +95,8 @@ func logoutSession(ctx context.Context, b Backend, sessionID string, _ map[strin
 	return b.LogoutSession(ctx, userID, role, sessionID)
 }
 
-func listWebhooks(ctx context.Context, b Backend, sessionID string, _ map[string]any) (any, error) {
-	return b.ListWebhooks(ctx, sessionID)
+func listWebhooks(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	return b.ListWebhooks(ctx, sessionID, args)
 }
 
 func createWebhook(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

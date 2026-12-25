@@ -123,9 +123,13 @@ func (b mcpBackend) LogoutSession(ctx context.Context, _, _, sessionID string) (
 	return nil, nil
 }
 
-// ListWebhooks returns the REST list page. The tool method has no page arguments, so the service defaults apply.
-func (b mcpBackend) ListWebhooks(ctx context.Context, sessionID string) (any, error) {
-	page, err := b.hooks.List(ctx, sessionID, "", "")
+// ListWebhooks returns the REST list page. page and pageSize are strings.
+func (b mcpBackend) ListWebhooks(ctx context.Context, sessionID string, args map[string]any) (any, error) {
+	values, err := queryStrings(args, "page", "pageSize")
+	if err != nil {
+		return nil, err
+	}
+	page, err := b.hooks.List(ctx, sessionID, values.Get("page"), values.Get("pageSize"))
 	if err != nil {
 		return nil, err
 	}

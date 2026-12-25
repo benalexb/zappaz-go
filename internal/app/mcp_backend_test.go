@@ -4,11 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
@@ -16,6 +24,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/waapi"
 	"github.com/benalexb/zappaz-go/internal/webhooks"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestMCPAllow(t *testing.T) {
@@ -186,7 +195,7 @@ func TestMCPWebhooks(t *testing.T) {
 		t.Fatal("webhook fields mismatch")
 	}
 
-	listed, err := b.ListWebhooks(ctx, session.ID)
+	listed, err := b.ListWebhooks(ctx, session.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +247,9 @@ func TestMCPWebhooks(t *testing.T) {
 	if out, err := b.DeleteWebhook(ctx, session.ID, dto.ID); err != nil || out != nil {
 		t.Fatalf("delete %v %v", out, err)
 	}
-	empty, err := b.ListWebhooks(ctx, session.ID)
+	_, err = b.ListWebhooks(ctx, session.ID, map[string]any{"page": 1})
+	mustApp(t, err, http.StatusBadRequest, "Invalid request data")
+	empty, err := b.ListWebhooks(ctx, session.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +258,126 @@ func TestMCPWebhooks(t *testing.T) {
 	}
 	_, err = b.DeleteWebhook(ctx, session.ID, dto.ID)
 	mustApp(t, err, http.StatusNotFound, "Webhook not found")
+}
+
+// TestMCPWebhookPages calls the tool through the MCP server, so the arguments pass every layer down to the query.
+func TestMCPWebhookPages(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	hooks := &webhooks.Service{Pool: pool}
+	// Newest first, so the order of the pages cannot come from the order of the inserts.
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	clock.Set(t, func() time.Time { return now })
+	urls := make([]string, 5)
+	for i := len(urls) - 1; i >= 0; i-- {
+		now = now.Add(-time.Second)
+		urls[i] = fmt.Sprintf("https://example.com/%d", i)
+		if _, err := hooks.Create(ctx, session.ID, webhooks.CreateInput{URL: urls[i]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := NewMCPBackend(sessionsService(t, pool), hooks, nil, nil, nil, waapi.Handler{})
+	gate := mcpGate{user: auth.User{ID: user.ID, Role: "USER"}, session: auth.WASession{ID: session.ID, Enabled: true}}
+
+	presets := map[string]struct {
+		headers map[string]string
+		args    map[string]any
+	}{
+		"user":    {headers: map[string]string{"X-Zappaz-Preset": "user"}, args: map[string]any{"sessionId": session.ID}},
+		"session": {headers: map[string]string{"X-Zappaz-Preset": "session", "X-Zappaz-Session-Id": session.ID, "X-Api-Key": "key"}},
+	}
+	cases := []struct {
+		name           string
+		args           map[string]any
+		page, pageSize string
+		want           []string
+	}{
+		{"defaults", nil, "1", "100", urls},
+		{"first page", map[string]any{"pageSize": 2}, "1", "2", urls[:2]},
+		{"middle page", map[string]any{"page": 2, "pageSize": 2}, "2", "2", urls[2:4]},
+		{"short last page", map[string]any{"page": 3, "pageSize": 2}, "3", "2", urls[4:]},
+		{"past the end", map[string]any{"page": 2}, "2", "100", []string{}},
+		{"largest page in the schema", map[string]any{"page": 9007199254740991}, "9007199254740991", "100", []string{}},
+	}
+	for preset, p := range presets {
+		client := mcpClient(t, backend, gate, p.headers)
+		for _, tc := range cases {
+			t.Run(preset+"/"+tc.name, func(t *testing.T) {
+				args := map[string]any{}
+				maps.Copy(args, p.args)
+				maps.Copy(args, tc.args)
+				res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_webhooks", Arguments: args})
+				if err != nil {
+					t.Fatal(err)
+				}
+				text, ok := res.Content[0].(*mcp.TextContent)
+				if !ok || res.IsError {
+					t.Fatalf("error %v content %#v", res.IsError, res.Content[0])
+				}
+				var got struct {
+					Status, Page, PageSize string
+					Total                  int
+					Data                   []struct{ URL string }
+				}
+				if err := json.Unmarshal([]byte(text.Text), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Status != "success" || got.Page != tc.page || got.PageSize != tc.pageSize || got.Total != len(urls) {
+					t.Fatalf("status=%s page=%s pageSize=%s total=%d", got.Status, got.Page, got.PageSize, got.Total)
+				}
+				listed := []string{}
+				for _, row := range got.Data {
+					listed = append(listed, row.URL)
+				}
+				if !slices.Equal(listed, tc.want) {
+					t.Fatalf("got %v want %v", listed, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// mcpGate lets every request in as the given user or session.
+type mcpGate struct {
+	user    auth.User
+	session auth.WASession
+}
+
+func (g mcpGate) RequestUser(*http.Request) (*auth.Principal, error) {
+	return &auth.Principal{User: g.user}, nil
+}
+
+func (g mcpGate) LoadSession(context.Context, string) (auth.WASession, bool, error) {
+	return g.session, true, nil
+}
+
+func (g mcpGate) AuthorizeSession(*http.Request, auth.WASession) (bool, error) { return true, nil }
+
+func mcpClient(t *testing.T, backend mcpserver.Backend, gate mcpserver.Gate, headers map[string]string) *mcp.ClientSession {
+	t.Helper()
+	handler := mcpserver.RequireMcpAccess(&config.Config{}, gate)(mcpserver.Handler(1<<20, backend))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for key, value := range headers {
+			r.Header.Set(key, value)
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	client := mcp.NewClient(&mcp.Implementation{Name: "zappaz-test", Version: "test"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
+		Endpoint: srv.URL, HTTPClient: srv.Client(), MaxRetries: -1, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return session
 }
 
 func sessionsService(t *testing.T, pool *pgxpool.Pool) *sessions.Service {

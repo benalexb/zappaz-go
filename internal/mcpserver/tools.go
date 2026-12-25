@@ -44,7 +44,7 @@ type Backend interface {
 	ConnectSession(ctx context.Context, userID, role, sessionID string) (any, error)
 	LogoutSession(ctx context.Context, userID, role, sessionID string) (any, error)
 
-	ListWebhooks(ctx context.Context, sessionID string) (any, error)
+	ListWebhooks(ctx context.Context, sessionID string, args map[string]any) (any, error)
 	CreateWebhook(ctx context.Context, sessionID string, data map[string]any) (any, error)
 	ListWebhookLogs(ctx context.Context, sessionID, webhookID string, args map[string]any) (any, error)
 	GetWebhookLog(ctx context.Context, sessionID, webhookID, logID string) (any, error)

@@ -139,9 +139,9 @@ type webhookPatch struct {
 }
 
 // List returns one page ordered by created_at, id.
-// page and pageSize are echoed from ParsePage. Invalid values return that error.
+// page and pageSize are echoed as given, or as "1" and "100" when empty. Invalid values return an error.
 func (s *Service) List(ctx context.Context, sessionID, page, pageSize string) (Page[WebhookDTO], error) {
-	pageEcho, pageN, err := ParsePage(page, page != "")
+	pageEcho, pageN, err := parseListPage(page)
 	if err != nil {
 		return Page[WebhookDTO]{}, err
 	}

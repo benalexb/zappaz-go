@@ -61,7 +61,9 @@ func (b *actionBackend) ConnectSession(context.Context, string, string, string) 
 func (b *actionBackend) LogoutSession(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }
-func (b *actionBackend) ListWebhooks(context.Context, string) (any, error) { return nil, nil }
+func (b *actionBackend) ListWebhooks(context.Context, string, map[string]any) (any, error) {
+	return nil, nil
+}
 func (b *actionBackend) CreateWebhook(context.Context, string, map[string]any) (any, error) {
 	return nil, nil
 }

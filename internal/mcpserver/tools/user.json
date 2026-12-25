@@ -1576,7 +1576,7 @@
   },
   {
     "name": "get_webhooks",
-    "description": "Lists the session's webhooks, up to the first 100. page and pageSize are accepted but have no effect. Works with WhatsApp disconnected.",
+    "description": "Lists the session's webhooks with pagination (page and pageSize). Works with WhatsApp disconnected.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
