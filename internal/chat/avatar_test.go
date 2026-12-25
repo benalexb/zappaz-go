@@ -14,7 +14,7 @@ func TestRefreshAvatar(t *testing.T) {
 	contactID := "01900000-0000-7000-8000-000000000050"
 	conversationID := "01900000-0000-7000-8000-000000000051"
 	phone := "5511999990050"
-	checked := time.Now().UTC().Add(-2 * time.Hour)
+	checked := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Millisecond) // the column keeps milliseconds
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_contacts (id, session_id, jid, phone_number, avatar_checked_at)
 		VALUES ($1, $2, $3, $4, $5)`, contactID, sessionID, phone+"@s.whatsapp.net", phone, checked); err != nil {
@@ -81,8 +81,39 @@ func TestRefreshAvatar(t *testing.T) {
 	if _, err := store.RefreshAvatar(t.Context(), sessionID, contactID, fake); !isStatus(err, 503, "Could not update the profile picture") {
 		t.Fatal(err)
 	}
+	var savedURL *string
+	var savedCheck *time.Time
+	load := func() {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), `SELECT avatar_url, avatar_checked_at FROM wa_contacts WHERE id = $1`, contactID).Scan(&savedURL, &savedCheck); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if load(); savedURL == nil || *savedURL != fake.url || savedCheck == nil || !savedCheck.Equal(checked) {
+		t.Fatalf("a failed lookup changed the contact: %v %v", savedURL, savedCheck)
+	}
+
+	// No picture is an answer: it clears the URL and starts the one-hour cache.
+	none := &avatarFake{}
+	before := dto.Revision
+	dto, err = store.RefreshAvatar(t.Context(), sessionID, contactID, none)
+	if err != nil || dto.AvatarURL != nil || dto.AvatarCheckedAt == nil || none.calls != 1 {
+		t.Fatalf("%+v calls %d %v", dto, none.calls, err)
+	}
+	// The web cache keeps the old picture unless the revision is higher.
+	if dto.Revision <= before {
+		t.Fatalf("revision %d, was %d", dto.Revision, before)
+	}
+	if load(); savedURL != nil || savedCheck == nil || time.Since(*savedCheck) > time.Minute {
+		t.Fatalf("no picture was not stored: %v %v", savedURL, savedCheck)
+	}
+	dto, err = store.RefreshAvatar(t.Context(), sessionID, contactID, none)
+	if err != nil || dto.AvatarURL != nil || none.calls != 1 {
+		t.Fatalf("%+v calls %d %v", dto, none.calls, err)
+	}
 }
 
+// avatarFake with an empty url is a contact without a picture.
 type avatarFake struct {
 	url   string
 	jid   string
@@ -97,6 +128,9 @@ func (f *avatarFake) Picture(_ context.Context, _, jid string) (*string, error) 
 	f.jid = jid
 	if f.fail != nil {
 		return nil, f.fail
+	}
+	if f.url == "" {
+		return nil, nil
 	}
 	url := f.url
 	return &url, nil

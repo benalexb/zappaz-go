@@ -24,6 +24,7 @@ func (m *meowClient) ProfilePicture(ctx context.Context, jid string) (*string, e
 }
 
 // ContactPicture asks the open session for a contact's picture URL.
+// It returns nil when the contact has no picture or hides it from this account.
 func (e *Engine) ContactPicture(ctx context.Context, sessionID, jid string) (*string, error) {
 	rt := e.runtime(sessionID)
 	if rt == nil {
@@ -31,9 +32,10 @@ func (e *Engine) ContactPicture(ctx context.Context, sessionID, jid string) (*st
 	}
 	rt.mu.Lock()
 	cli := rt.client
-	open := rt.status == "open"
+	gen := rt.gen
+	open := cli != nil && rt.status == "open" && !rt.marked && rt.logout == nil
 	rt.mu.Unlock()
-	if !open || cli == nil {
+	if !open {
 		return nil, fmt.Errorf("session is not open")
 	}
 	pictures, ok := cli.(interface {
@@ -42,5 +44,20 @@ func (e *Engine) ContactPicture(ctx context.Context, sessionID, jid string) (*st
 	if !ok {
 		return nil, fmt.Errorf("profile picture lookup is unavailable")
 	}
-	return pictures.ProfilePicture(ctx, jid)
+	url, err := pictures.ProfilePicture(ctx, jid)
+	if err != nil && !profilePictureMissing(err) {
+		return nil, err
+	}
+	// Who may see a picture depends on the account that asks, so an answer for a login
+	// that has ended is not used. whatsmeow also repeats the query on its own reconnect,
+	// before the status is open again. A URL is good then, but "no picture" clears the
+	// stored one, so it waits for a login that is known to be complete.
+	rt.mu.Lock()
+	changed := rt.gen != gen || rt.client != cli || rt.marked || rt.logout != nil ||
+		(url == nil && rt.status != "open")
+	rt.mu.Unlock()
+	if changed {
+		return nil, fmt.Errorf("session changed during the profile picture lookup")
+	}
+	return url, nil
 }

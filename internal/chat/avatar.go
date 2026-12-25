@@ -16,6 +16,8 @@ import (
 // AvatarPictures is the connected session's profile-picture lookup.
 type AvatarPictures interface {
 	Connected(sessionID string) bool
+	// Picture returns nil without an error when the contact has no picture or hides it.
+	// An error means that the lookup failed and says nothing about the picture.
 	Picture(ctx context.Context, sessionID, jid string) (*string, error)
 }
 
