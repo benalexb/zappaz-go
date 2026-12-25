@@ -488,8 +488,8 @@ func assertCatalog(t *testing.T, catalog []byte, name string) {
 	}
 	for _, d := range found {
 		_, wasString := d.Captured.(string)
-		_, nowString := d.Document.(string)
-		if !wasString || !nowString || !capture.IsText(d.Pointer) {
+		now, _ := d.Document.(string)
+		if !wasString || now == "" || !capture.IsText(d.Pointer) {
 			t.Errorf("%s %s: captured %v, embedded %v", name, d.Pointer, d.Captured, d.Document)
 		}
 	}

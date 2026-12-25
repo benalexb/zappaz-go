@@ -134,7 +134,7 @@
   },
   {
     "name": "update_session",
-    "description": "Updates a WhatsApp session.",
+    "description": "Updates a WhatsApp session. Setting enabled to false logs the session out, which unlinks the device and permanently deletes the session's stored messages and media.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -253,7 +253,7 @@
   },
   {
     "name": "logout_session",
-    "description": "Disconnects a WhatsApp session.",
+    "description": "Logs a WhatsApp session out: unlinks the device and permanently deletes the session's stored messages and media. Connecting again needs a new QR code. The session itself and its contacts are kept.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1576,7 +1576,7 @@
   },
   {
     "name": "get_webhooks",
-    "description": "Lists the session's webhooks with pagination (page and pageSize). Works with WhatsApp disconnected.",
+    "description": "Lists the session's webhooks, up to the first 100. page and pageSize are accepted but have no effect. Works with WhatsApp disconnected.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1800,7 +1800,7 @@
   },
   {
     "name": "get_webhook_logs",
-    "description": "Lists the delivery logs of a session webhook, with pagination and the filters event, status, startDate and endDate. Works with WhatsApp disconnected.",
+    "description": "Lists the delivery logs of a session webhook, with pagination and the filters event, status (the HTTP status code), startDate and endDate. Without dates, covers the last 30 days. Works with WhatsApp disconnected.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

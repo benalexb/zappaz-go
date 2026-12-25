@@ -30,33 +30,87 @@ var contractChanges = map[string]string{
 	webhookLogs + "/7/schema/default":             "__DEFAULT_END_DATE__",
 }
 
-// exampleText lists the translated example values. Any other example must equal the capture.
-var exampleText = map[string]bool{
-	"/path/to/photo.jpg":              true,
-	"Available to help":               true,
-	"Awaiting payment":                true,
-	"Catalog":                         true,
-	"Customer":                        true,
-	"Demo":                            true,
-	"Downtown":                        true,
-	"Hello!":                          true,
-	"Hello! How can we help?":         true,
-	"Hello! Updated text.":            true,
-	"Important":                       true,
-	"Join our group":                  true,
-	"Please send a message.":          true,
-	"Product photo":                   true,
-	"REPLACE_WITH_YOUR_SECRET":        true,
-	"Sales":                           true,
-	"Sales team":                      true,
-	"Support":                         true,
-	"Team":                            true,
-	"Welcome":                         true,
-	"catalog.pdf":                     true,
-	"hello":                           true,
-	"https://example.com/catalog.pdf": true,
-	"https://example.com/photo.jpg":   true,
-	"photo.jpg":                       true,
+// tagNames maps each captured tag to its English name. Two tags never share a name.
+var tagNames = map[string]string{
+	"Administração":           "Administration",
+	"Ações WhatsApp":          "WhatsApp actions",
+	"Contatos":                "Contacts",
+	"Conversas":               "Conversations",
+	"Etiquetas":               "Labels",
+	"Grupos":                  "Groups",
+	"Mensagens":               "Messages",
+	"Mensagens WhatsApp":      "WhatsApp messages",
+	"Mensagens rápidas":       "Quick messages",
+	"Mídias":                  "Media",
+	"Privacidade":             "Privacy",
+	"Sessões":                 "Sessions",
+	"Sessões administrativas": "Session administration",
+	"Usuários":                "Users",
+	"Webhooks de sessão":      "Session webhooks",
+	"Webhooks globais":        "Global webhooks",
+}
+
+// exampleValues maps each captured example to its translation. Any other example must equal the capture.
+var exampleValues = map[string]string{
+	"/caminho/foto.jpg":                "/path/to/photo.jpg",
+	"Aguardando pagamento":             "Awaiting payment",
+	"Atendimento":                      "Support",
+	"Boas-vindas":                      "Welcome",
+	"Catálogo":                         "Catalog",
+	"Centro":                           "Downtown",
+	"Cliente":                          "Customer",
+	"Comercial":                        "Sales",
+	"Demonstração":                     "Demo",
+	"Disponível para atendimento":      "Available to help",
+	"Entre no nosso grupo":             "Join our group",
+	"Envie uma mensagem, por favor.":   "Please send a message.",
+	"Equipe":                           "Team",
+	"Equipe comercial":                 "Sales team",
+	"Foto do produto":                  "Product photo",
+	"Grupo comercial":                  "Sales group",
+	"Importante":                       "Important",
+	"Olá!":                             "Hello!",
+	"Olá! Como podemos ajudar?":        "Hello! How can we help?",
+	"Olá! Texto atualizado.":           "Hello! Updated text.",
+	"Priorizar retorno":                "Prioritize the reply",
+	"SUBSTITUA_O_SEGREDO":              "REPLACE_WITH_YOUR_SECRET",
+	"catalogo.pdf":                     "catalog.pdf",
+	"foto.jpg":                         "photo.jpg",
+	"https://example.com/catalogo.pdf": "https://example.com/catalog.pdf",
+	"https://example.com/foto.jpg":     "https://example.com/photo.jpg",
+	"ola":                              "hello",
+}
+
+// payloadValues does the same for the JSON examples inside /info/description.
+var payloadValues = map[string]string{
+	"/api/v1/session/sessao-123/message/ABC123/media/base64": "/api/v1/session/session-123/message/ABC123/media/base64",
+	"Assuntos":    "Subjects",
+	"Atendimento": "Support",
+	"Av. Brigadeiro Faria Lima 3477, São Paulo, SP, Brasil": "Av. Brigadeiro Faria Lima 3477, São Paulo, SP, Brazil",
+	"BASE64_JPEG_DA_MINIATURA":                              "THUMBNAIL_JPEG_BASE64",
+	"BEGIN:VCARD\nVERSION:3.0\nN:de teste Zappaz;Contato;;;\nFN:undefined\nTEL;type=CELL;type=VOICE;waid=5511999999999:+5511999999999\nEND:VCARD": "BEGIN:VCARD\nVERSION:3.0\nN:test contact;Zappaz;;;\nFN:undefined\nTEL;type=CELL;type=VOICE;waid=5511999999999:+5511999999999\nEND:VCARD",
+	"Contato":                     "Zappaz",
+	"Contato de teste Zappaz":     "Zappaz test contact",
+	"Escolha um assunto:":         "Choose a subject:",
+	"Escolha uma opção:":          "Choose an option:",
+	"Falar com atendente":         "Talk to an agent",
+	"Foto do produto":             "Product photo",
+	"ID_DA_SESSAO":                "SESSION_ID",
+	"MENSAGEM_ORIGINAL123":        "ORIGINAL_MESSAGE123",
+	"Olá!":                        "Hello!",
+	"Olá! Como posso ajudar?":     "Hello! How can I help?",
+	"Pedido":                      "Order",
+	"Podemos marcar amanhã?":      "Can we schedule it for tomorrow?",
+	"RESPOSTA456":                 "REPLY456",
+	"Sim":                         "Yes",
+	"Sim, podemos marcar amanhã.": "Yes, we can schedule it for tomorrow.",
+	"Ver opções":                  "View options",
+	"Você confirma?":              "Do you confirm?",
+	"atendente":                   "agent",
+	"de teste Zappaz":             "test contact",
+	"kxNFXkWqIkMKkv3btw8hMS08lEq1kN+x2oRcGpa2ZP4=": "haOas0XWcv+MqbnGh2863Kz0XufB4tvSQI/TOL1V4H4=",
+	"pedido":     "order",
+	"sessao-123": "session-123",
 }
 
 func readCapture(t *testing.T) []byte {
@@ -74,70 +128,78 @@ func TestDocumentMatchesCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := map[string]bool{}
-	toEnglish, toCaptured := map[string]string{}, map[string]string{}
+	used := map[string]bool{}
 	for _, d := range found {
 		was, wasString := d.Captured.(string)
 		now, nowString := d.Document.(string)
-		if !wasString || !nowString {
-			t.Errorf("%s: captured %v, document %v", d.Pointer, d.Captured, d.Document)
-			continue
-		}
-		want, isChange := contractChanges[d.Pointer]
+		change, isChange := contractChanges[d.Pointer]
+		want, listed := "", false
 		switch {
 		case isChange:
-			changed[d.Pointer] = true
-			if now != want {
-				t.Errorf("%s: %q, want %q", d.Pointer, now, want)
-			}
-		case capture.IsText(d.Pointer):
+			want, listed = change, true
+			used[d.Pointer] = true
 		case strings.Contains(d.Pointer, "/tags/"):
-			// Tags group the operations, so a rename must not merge or split them.
-			if en, ok := toEnglish[was]; ok && en != now {
-				t.Errorf("%s: tag %q is both %q and %q", d.Pointer, was, en, now)
-			}
-			if pt, ok := toCaptured[now]; ok && pt != was {
-				t.Errorf("%s: tag %q covers %q and %q", d.Pointer, now, pt, was)
-			}
-			toEnglish[was], toCaptured[now] = now, was
-		case strings.Contains(d.Pointer, "/example/") && exampleText[now]:
-		default:
-			t.Errorf("%s: captured %q, document %q", d.Pointer, was, now)
+			want, listed = tagNames[was]
+			used[was] = true
+		case strings.Contains(d.Pointer, "/example"):
+			want, listed = exampleValues[was]
+			used[was] = true
+		case capture.IsText(d.Pointer):
+			want, listed = now, now != ""
+		}
+		if !wasString || !nowString || !listed || now != want {
+			t.Errorf("%s: captured %v, document %v", d.Pointer, d.Captured, d.Document)
 		}
 	}
-	for pointer := range contractChanges {
-		if !changed[pointer] {
-			t.Errorf("%s is listed but equals the capture", pointer)
+	for _, list := range []map[string]string{contractChanges, tagNames, exampleValues} {
+		for key := range list {
+			if !used[key] {
+				t.Errorf("%q is listed but the document does not use its new value", key)
+			}
 		}
 	}
 }
 
-var jsonBlock = regexp.MustCompile("(?s)```json\n(.*?)\n```")
+var codeBlock = regexp.MustCompile("(?s)```(json|sh|toml)\n(.*?)\n```")
 
-// The payload examples live inside a description, where TestDocumentMatchesCapture
-// accepts any text. Their keys and value types are still part of the contract.
-func TestPayloadExamplesMatchCapture(t *testing.T) {
+// The payload and client examples live inside a description, where
+// TestDocumentMatchesCapture accepts any text. They are still part of the contract.
+func TestDescriptionExamplesMatchCapture(t *testing.T) {
 	t.Parallel()
 	was, now := descriptionBlocks(t, readCapture(t)), descriptionBlocks(t, raw)
 	if len(was) == 0 || len(was) != len(now) {
 		t.Fatalf("captured %d examples, document %d", len(was), len(now))
 	}
+	placeholders := strings.NewReplacer("ID_DA_SESSAO", "SESSION_ID", "SUA_API_KEY", "YOUR_API_KEY")
 	for i := range was {
-		found, err := capture.Compare(was[i], now[i])
+		if was[i][1] != "json" {
+			if want := placeholders.Replace(was[i][0]); now[i][0] != want {
+				t.Errorf("example %d:\n%s\nwant\n%s", i, now[i][0], want)
+			}
+			continue
+		}
+		found, err := capture.Compare([]byte(was[i][2]), []byte(now[i][2]))
 		if err != nil {
 			t.Errorf("example %d: %v", i, err)
 		}
 		for _, d := range found {
-			_, wasString := d.Captured.(string)
-			_, nowString := d.Document.(string)
-			if !wasString || !nowString {
+			captured, _ := d.Captured.(string)
+			if want, ok := payloadValues[captured]; !ok || d.Document != want {
 				t.Errorf("example %d %s: captured %v, document %v", i, d.Pointer, d.Captured, d.Document)
 			}
 		}
 	}
 }
 
-func descriptionBlocks(t *testing.T, document []byte) [][]byte {
+// web/src/components/layout/app-sidebar.tsx links to this heading.
+func TestDocumentKeepsLinkedHeading(t *testing.T) {
+	t.Parallel()
+	if !bytes.Contains(raw, []byte(`\n# How to configure MCP\n`)) {
+		t.Error("the sidebar link /docs#description/how-to-configure-mcp has no heading")
+	}
+}
+
+func descriptionBlocks(t *testing.T, document []byte) [][]string {
 	t.Helper()
 	var doc struct {
 		Info struct {
@@ -147,11 +209,7 @@ func descriptionBlocks(t *testing.T, document []byte) [][]byte {
 	if err := json.Unmarshal(document, &doc); err != nil {
 		t.Fatal(err)
 	}
-	var blocks [][]byte
-	for _, match := range jsonBlock.FindAllStringSubmatch(doc.Info.Description, -1) {
-		blocks = append(blocks, []byte(match[1]))
-	}
-	return blocks
+	return codeBlock.FindAllStringSubmatch(doc.Info.Description, -1)
 }
 
 func TestDocumentIsEnglish(t *testing.T) {

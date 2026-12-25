@@ -43,10 +43,12 @@ func IsText(pointer string) bool {
 	}
 }
 
-var portuguese = regexp.MustCompile(`(?i)[à-öø-ÿ]|\b(?:` +
-	`ao|atual|atualiza|atualizar|busca|buscar|como|contato|contatos|conversa|conversas|cria|criar|` +
-	`da|das|de|dos|em|entrega|envia|enviar|erro|etiqueta|etiquetas|foto|grupo|grupos|identificador|lista|` +
-	`listar|mensagem|mensagens|nome|ou|para|pela|pelo|por|que|remover|sair|sem|senha|servidor|sessao|texto|um|uma)\b`)
+var portuguese = regexp.MustCompile(`(?i)[à-öø-ÿ]|sessao|_d[ao]_|\bsua_|\b(?:` +
+	`adicionar|aguardando|ao|arquivo|atual|atualiza|atualizar|busca|buscar|cliente|comercial|como|completo|` +
+	`conectar|contato|contatos|conversa|conversas|cria|criado|criar|da|das|de|dos|em|entrega|envia|enviar|` +
+	`equipe|erro|etiqueta|etiquetas|foto|globais|grupo|grupos|identificador|lista|listar|mensagem|mensagens|` +
+	`nome|omitir|os|ou|para|pela|pelo|podem|por|privacidade|promover|que|rebaixar|recurso|` +
+	`remover|retorno|sair|segredo|sem|senha|servidor|somente|texto|um|uma|usa|vindas)\b`)
 
 // Portuguese returns the first Portuguese-looking text, with some context, or "".
 // The words are ones that no English description here uses. São Paulo is a name, not prose.

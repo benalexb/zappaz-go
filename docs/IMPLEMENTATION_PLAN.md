@@ -2096,7 +2096,7 @@ There is no per-session send serialization (TS had none; whatsmeow is safe for c
 
 ### 15.2 Recipients and request validation (API routes)
 
-All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|video|audio|document|contact|location}` with the `sessionMiddlewares` stack (§19). Bodies are JSON and validated with the zod-like issue format of §8.4. Copy the field rules and pt-BR descriptions (they also feed the OpenAPI document, §21) from `modules/whatsapp-messages/schema.ts`:
+All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|video|audio|document|contact|location}` with the `sessionMiddlewares` stack (§19). Bodies are JSON and validated with the zod-like issue format of §8.4. Copy the field rules from `modules/whatsapp-messages/schema.ts`:
 
 | Schema | Fields |
 |---|---|
@@ -2840,7 +2840,7 @@ func MediaHTTPClient() *http.Client // for whatsmeow, §16.5
 - `MediaSource`: data URL prefix, padding, oversize base64 rejected without URL fallback, URL branch.
 ## 19. REST API inventory
 
-This is the complete route table. Paths, methods and guard order are copied from TS (`server/src/app.ts` mounts plus every `modules/*/route.ts`), extracted mechanically and checked by hand. **The OpenAPI document `docs/reference/zappaz-lite-openapi.json` is the contract** for request and response schemas, including field descriptions in pt-BR. Section references point to the behaviour.
+This is the complete route table. Paths, methods and guard order are copied from TS (`server/src/app.ts` mounts plus every `modules/*/route.ts`), extracted mechanically and checked by hand. **The OpenAPI document `docs/reference/zappaz-lite-openapi.json` is the contract** for request and response schemas. Its text is not: descriptions are in English (§21.2). Section references point to the behaviour.
 
 Guard abbreviations (each is a chi middleware from §8.9 and §9.6, applied **in the order written**):
 
@@ -3120,14 +3120,15 @@ The comparison lives in `internal/testutil/capture` and the MCP catalogs use it 
 
 | Value | Rule |
 |---|---|
-| `title`, `summary`, `description` | Free English text. |
-| Tag names | One English name per captured tag, and never one name for two tags. |
-| Example values | Only the translated values listed in `exampleText`. |
+| `title`, `summary`, `description` | Any English text, but not empty. |
+| Tag names | The English name listed in `tagNames`. |
+| Example values | The translation listed in `exampleValues`. |
 | `contractChanges` in the test | Exactly the value listed there: the cookie name `zappaz.session_token`, and the six date defaults `__DEFAULT_START_DATE__` and `__DEFAULT_END_DATE__` (§21.3). |
 
-Two more tests cover what that comparison cannot see:
+Three more tests cover what that comparison cannot see:
 
-- `TestPayloadExamplesMatchCapture`: the JSON examples inside `/info/description` keep the keys and value types of the captured ones.
+- `TestDescriptionExamplesMatchCapture`: the JSON, shell and TOML examples inside `/info/description` equal the captured ones, apart from the listed translations and placeholder names.
+- `TestDocumentKeepsLinkedHeading`: the heading `# How to configure MCP` stays, because the sidebar opens `/docs#description/how-to-configure-mcp`.
 - `TestDocumentIsEnglish`: neither the document nor the page template has Portuguese text, and the document does not name `Zappaz Lite`, `Baileys`, `Socket.IO` or `Better Auth`.
 
 Beyond the translation, the text differs from the capture where Go behaves differently:
@@ -3137,8 +3138,7 @@ Beyond the translation, the text differs from the capture where Go behaves diffe
 - The audio route explains that a voice note needs OGG/Opus (§15.7).
 - The media upload limits are the placeholders `__MEDIA_MAX_MB__` and `__MEDIA_MULTIPART_MB__` (§21.3).
 - Date defaults are described as computed on each request (§29.6, entry 47), and `page` and `pageSize` with their real limits, 10000 and 100.
-
-The heading `# How to configure MCP` is a link target: the sidebar opens `/docs#description/how-to-configure-mcp`. Change both together.
+- Logging out, archiving and disabling a session say that they delete its stored messages and media (§12.7). Deleting a chat message says that it is deleted for everyone on WhatsApp (§15.6).
 
 If Go behaviour forces a contract change, list it in §29 first. Then change `openapi.json` and add the value to `contractChanges`. A change of shape needs a rule in the test.
 
