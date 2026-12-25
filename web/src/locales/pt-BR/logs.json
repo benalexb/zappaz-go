@@ -52,7 +52,7 @@
   "resend": {
     "submit": "Reenviar",
     "busy": "Enviando...",
-    "done": "Webhook evento reenviado com sucesso",
+    "done": "Evento do webhook reenviado com sucesso",
     "failed": "Erro ao retentar webhook evento"
   },
   "live": {

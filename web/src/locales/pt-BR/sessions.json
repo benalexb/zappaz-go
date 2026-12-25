@@ -20,7 +20,7 @@
   },
   "create": {
     "title": "Criar Sessão",
-    "description": "Crie uma nova sessão para conectar seu WhatsApp e começar as usar os serviços da Zappaz.",
+    "description": "Crie uma nova sessão para conectar seu WhatsApp e começar a usar os serviços da Zappaz.",
     "image": "Nova sessão",
     "name": "Nome da Sessão",
     "namePlaceholder": "Nome da sessão",
@@ -37,7 +37,7 @@
     "waitingCode": "Aguardando QR Code",
     "requestFailed": "Falha ao conectar sessão",
     "steps": {
-      "open": "Abra o Whatsapp no seu celular",
+      "open": "Abra o WhatsApp no seu celular",
       "menu": "Toque em Mais opções no Android ou Configurações no iPhone",
       "devices": "Toque em Dispositivos conectados, em seguida em Conectar dispositivo",
       "scan": "Escaneie o QR Code para confirmar"

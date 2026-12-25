@@ -17,7 +17,7 @@
     "count_one": "{{count, number}} chave",
     "count_other": "{{count, number}} chaves",
     "countFound_zero": "{{shown, number}} de {{count, number}} chaves",
-    "countFound_one": "{{shown, number}} de {{count, number}} chaves",
+    "countFound_one": "{{shown, number}} de {{count, number}} chave",
     "countFound_other": "{{shown, number}} de {{count, number}} chaves"
   },
   "table": {

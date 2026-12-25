@@ -16,7 +16,7 @@
   },
   "create": {
     "title": "Criar Webhook",
-    "description": "Crie um webhook para comecar a enviar eventos para a sua aplicação.",
+    "description": "Crie um webhook para começar a enviar eventos para a sua aplicação.",
     "done": "Webhook criado com sucesso",
     "failed": "Erro ao criar webhook"
   },
