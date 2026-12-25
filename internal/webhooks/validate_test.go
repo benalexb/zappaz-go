@@ -105,6 +105,16 @@ func TestPage(t *testing.T) {
 	if _, _, err = ParsePage("01", true); !errors.Is(err, errPage) {
 		t.Fatal(err)
 	}
+	for raw, want := range map[string]int{"": 1, "1": 1, "10001": 10001, "9007199254740991": 9007199254740991} {
+		if _, wide, err := parseListPage(raw); err != nil || wide != want {
+			t.Fatal(raw, wide, err)
+		}
+	}
+	for _, raw := range []string{"0", "-1", "01", "1.5", "9007199254740992", "99999999999999999"} {
+		if _, _, err := parseListPage(raw); !errors.Is(err, errPage) {
+			t.Fatal(raw, err)
+		}
+	}
 	echo, n, err = ParsePageSize("", false)
 	if err != nil || echo != "100" || n != 100 {
 		t.Fatal(echo, n, err)

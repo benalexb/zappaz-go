@@ -163,8 +163,23 @@ func TestToolCalls(t *testing.T) {
 		if !b.has("ListWebhooks") || b.has("Gate") {
 			t.Fatalf("calls %#v", b.snapshot())
 		}
-		if b.last("ListWebhooks").sessionID != "sess-1" {
-			t.Fatal(b.last("ListWebhooks"))
+		call := b.last("ListWebhooks")
+		if call.sessionID != "sess-1" {
+			t.Fatalf("session %q", call.sessionID)
+		}
+		if diff := cmp.Diff(map[string]any{"page": "1", "pageSize": "100"}, call.args); diff != "" {
+			t.Fatal(diff)
+		}
+	})
+
+	t.Run("webhook page", func(t *testing.T) {
+		b.reset()
+		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1", "page": 3, "pageSize": 5})
+		if isErr {
+			t.Fatalf("error %s", text)
+		}
+		if diff := cmp.Diff(map[string]any{"page": "3", "pageSize": "5"}, b.last("ListWebhooks").args); diff != "" {
+			t.Fatal(diff)
 		}
 	})
 
@@ -827,8 +842,8 @@ func (f *fakeBackend) LogoutSession(_ context.Context, userID, role, sessionID s
 	return f.outcome()
 }
 
-func (f *fakeBackend) ListWebhooks(_ context.Context, sessionID string) (any, error) {
-	f.note(recordedCall{method: "ListWebhooks", sessionID: sessionID})
+func (f *fakeBackend) ListWebhooks(_ context.Context, sessionID string, args map[string]any) (any, error) {
+	f.note(recordedCall{method: "ListWebhooks", sessionID: sessionID, args: args})
 	return f.outcome()
 }
 

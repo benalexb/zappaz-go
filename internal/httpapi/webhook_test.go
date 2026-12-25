@@ -75,6 +75,11 @@ func TestWebhookRoutes(t *testing.T) {
 	if paged.Code != http.StatusOK || fake.listPage != "2" || fake.listSize != "10" {
 		t.Fatalf("page %d %s fake %s %s", paged.Code, paged.Body, fake.listPage, fake.listSize)
 	}
+	// The service takes larger pages for MCP, so the route has to apply the limit itself.
+	far := sessionCall(t, srv, http.MethodGet, "/api/v1/session/"+enabled.ID+"/webhook?page=10001", "", user, "")
+	if far.Code != http.StatusBadRequest || fake.listPage != "2" {
+		t.Fatalf("page over the limit %d %s fake %s", far.Code, far.Body, fake.listPage)
+	}
 
 	body := `{"url":"https://example.com/hook","displayName":"Entregas","events":{"call":true,"nope":true},"enabled":true,"secret":"s3cret","headers":{"X-Trace":"1"}}`
 	created := sessionCall(t, srv, http.MethodPost, "/api/v1/session/"+enabled.ID+"/webhook", body, user, "")

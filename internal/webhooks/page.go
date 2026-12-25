@@ -8,6 +8,7 @@ import (
 var (
 	pagePattern     = regexp.MustCompile(`^[1-9]\d{0,4}$`)
 	pageSizePattern = regexp.MustCompile(`^[1-9]\d{0,2}$`)
+	listPagePattern = regexp.MustCompile(`^[1-9]\d{0,15}$`)
 )
 
 // ParsePage echoes the accepted page string. A missing value is "1".
@@ -24,6 +25,15 @@ func ParsePageSize(raw string, present bool) (string, int, error) {
 		return "100", 100, nil
 	}
 	return parseBounded(raw, pageSizePattern, 100, errPageSize)
+}
+
+// parseListPage has no 10000 limit. The HTTP route applies it before List runs, but the MCP
+// schema of get_webhooks allows any safe integer, and a page past the end is empty, not an error.
+func parseListPage(raw string) (string, int, error) {
+	if raw == "" {
+		return "1", 1, nil
+	}
+	return parseBounded(raw, listPagePattern, 9007199254740991, errPage)
 }
 
 func parseBounded(raw string, pattern *regexp.Regexp, max int, fail error) (string, int, error) {
