@@ -31,7 +31,7 @@ The plan is too long to hold in context at once. Do not try. Read §1 to §5 and
    ```
 
    Treat both as read-only.
-2. Check the toolchain: Go `go1.27.4` (set `GOTOOLCHAIN=go1.27.4` if your installed Go is older; whatsmeow needs Go 1.26 language features), Bun 1.4.x, Docker (for PostgreSQL 17 and the image build), `ffmpeg` and `ffprobe`. Install the pinned tools listed in §25.2 (sqlc v1.31.1, golangci-lint v2.15.0, govulncheck v1.10.0). If something cannot be installed, say so and continue with what works; do not substitute other versions silently.
+2. Check the toolchain: Go `go1.27.5` (set `GOTOOLCHAIN=go1.27.5` if your installed Go is older; whatsmeow needs Go 1.26 language features), Bun 1.4.x, Docker (for PostgreSQL 17 and the image build), `ffmpeg` and `ffprobe`. Install the pinned tools listed in §25.2 (sqlc v1.31.1, golangci-lint v2.15.0, govulncheck v1.10.0). If something cannot be installed, say so and continue with what works; do not substitute other versions silently.
 3. Read `zappaz-lite/AGENTS.md` and the `AGENTS.md` files under `zappaz-lite/server/src/` and `zappaz-lite/src/`. They explain the TS conventions you will be reading.
 4. Create `docs/PROGRESS.md` (milestone, status, what is done, what is pending, open questions) and `docs/DECISIONS.md`. Keep `PROGRESS.md` current: it is how you, or another agent after a context reset, resume work.
 
