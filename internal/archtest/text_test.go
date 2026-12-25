@@ -17,7 +17,6 @@ import (
 
 // portugueseAllowed may hold Portuguese text, with the reason.
 var portugueseAllowed = map[string]string{
-	"internal/wa/normalize/":     "stored message placeholders, which issue #32 converts",
 	"internal/testutil/capture/": "the word list this test uses",
 }
 
