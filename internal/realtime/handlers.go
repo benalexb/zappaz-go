@@ -118,7 +118,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
-	allowed, err := c.authorize(waSession(row), true)
+	allowed, err := c.authorize(waSession(row))
 	if err != nil {
 		if c.ctx.Err() != nil {
 			return
@@ -157,7 +157,7 @@ func (c *conn) presence(frame inbound) {
 		c.ack(*frame.Ack, map[string]bool{"ok": false})
 		return
 	}
-	if !c.allow(sessionID, false) {
+	if !c.allow(sessionID) {
 		c.ack(*frame.Ack, map[string]bool{"ok": false})
 		return
 	}
@@ -185,7 +185,7 @@ func (c *conn) syncAck(frame inbound) {
 		c.ack(*frame.Ack, map[string]bool{"ok": false})
 		return
 	}
-	if !c.allow(sessionID, false) {
+	if !c.allow(sessionID) {
 		c.ack(*frame.Ack, map[string]bool{"ok": false})
 		return
 	}
@@ -214,7 +214,7 @@ func (c *conn) logsSub(frame inbound) {
 	}
 	c.clearLog()
 	version := c.currentLogVersion()
-	if !c.webhookAllowed(sessionID, webhookID, true) {
+	if !c.webhookAllowed(sessionID, webhookID) {
 		if c.ctx.Err() != nil {
 			return
 		}
@@ -247,7 +247,18 @@ func (c *conn) logsUnsub(frame inbound) {
 	}
 }
 
-func (c *conn) webhookAllowed(sessionID, webhookID string, bypass bool) bool {
+// webhookAllowed reports whether the socket's caller, read again now, may see the webhook's logs.
+func (c *conn) webhookAllowed(sessionID, webhookID string) bool {
+	session, found := c.webhookSession(sessionID, webhookID)
+	if !found {
+		return false
+	}
+	ok, err := c.authorize(session)
+	return err == nil && ok && c.alive()
+}
+
+// webhookSession loads the session when the webhook belongs to it.
+func (c *conn) webhookSession(sessionID, webhookID string) (auth.WASession, bool) {
 	_, err := dbq.New(c.hub.pool).WebhookBelongsToSession(c.ctx, dbq.WebhookBelongsToSessionParams{
 		ID: webhookID, SessionID: sessionID,
 	})
@@ -255,14 +266,13 @@ func (c *conn) webhookAllowed(sessionID, webhookID string, bypass bool) bool {
 		if c.ctx.Err() == nil && !isNoRows(err) {
 			slog.Error("Log subscription failed", "err", err)
 		}
-		return false
+		return auth.WASession{}, false
 	}
 	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
 	if err != nil {
-		return false
+		return auth.WASession{}, false
 	}
-	ok, err := c.authorize(waSession(row), bypass)
-	return err == nil && ok && c.alive()
+	return waSession(row), true
 }
 
 func (c *conn) clearLog() {
@@ -278,15 +288,16 @@ func (c *conn) currentLogVersion() uint64 {
 	return c.logVersion
 }
 
-func (c *conn) recheckLog(sub logSub) {
+// recheckLog revokes the log subscription when principal, just resolved, may no longer see it.
+func (c *conn) recheckLog(sub logSub, principal *auth.Principal) {
 	c.mu.Lock()
 	current := c.log
 	c.mu.Unlock()
 	if current == nil || current.version != sub.version {
 		return
 	}
-	// The refresh that calls this has just resolved the caller.
-	if c.webhookAllowed(sub.sessionID, sub.webhookID, false) {
+	session, found := c.webhookSession(sub.sessionID, sub.webhookID)
+	if found && c.hub.auth.SessionAllowed(principal, session) && c.alive() {
 		return
 	}
 	c.mu.Lock()

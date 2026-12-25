@@ -307,9 +307,9 @@ func TestRecheckUser(t *testing.T) {
 	a := auth.New(pool, &config.Config{ClientSecret: strings.Repeat("s", 32)}, nil, context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/api/ws", nil)
 	req.Header.Set("X-Api-Key", key.Plaintext)
-	set := func(assignments string) {
+	set := func(keyID, assignments string) {
 		t.Helper()
-		if _, err := pool.Exec(context.Background(), "UPDATE api_keys SET "+assignments+" WHERE id = $1", key.ID); err != nil {
+		if _, err := pool.Exec(context.Background(), "UPDATE api_keys SET "+assignments+" WHERE id = $1", keyID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -321,7 +321,7 @@ func TestRecheckUser(t *testing.T) {
 		return ""
 	}
 
-	set("request_count = rate_limit_max - 1, last_request = now()")
+	set(key.ID, "request_count = rate_limit_max - 1, last_request = now()")
 	for range 3 {
 		p, err := a.RecheckUser(req)
 		if err != nil || p == nil || p.User.ID != user.ID || p.Scope == nil || p.Scope.Kind != "global" {
@@ -341,9 +341,15 @@ func TestRecheckUser(t *testing.T) {
 
 	for name, assignments := range map[string]string{
 		"disabled": "enabled = false",
-		"expired":  "enabled = true, expires_at = now() - interval '1 second'",
+		"expired":  "expires_at = now() - interval '1 second'",
 	} {
-		set(assignments)
+		// A key of its own, so that no case is refused because of another one.
+		key := fixtures.APIKey(t, pool, user.ID)
+		req.Header.Set("X-Api-Key", key.Plaintext)
+		if _, err := a.RecheckUser(req); err != nil {
+			t.Fatalf("%s, before: %v", name, err)
+		}
+		set(key.ID, assignments)
 		if _, err := a.RecheckUser(req); code(err) != apperr.CodeUnauthorized {
 			t.Fatalf("%s: %v", name, err)
 		}

@@ -219,6 +219,132 @@ func TestRealtimeAccessCacheAge(t *testing.T) {
 	readEvent(t, client, "chat.session.revoked")
 }
 
+// TestRealtimeRefreshIgnoresLateLookup: a delivery reads the caller, the owner loses the ADMIN
+// role, a refresh reads the new role, and only then the delivery stores what it read. The refresh
+// must judge the subscriptions with the caller it resolved, not with the one in the cache.
+func TestRealtimeRefreshIgnoresLateLookup(t *testing.T) {
+	pool, queries := countingPool(t, testdb.New(t))
+	bus := &events.Bus{}
+	hub, srv, _ := startSession(t, pool, "ada@example.com", WithBus(bus), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	admin := userID(t, pool, "ada@example.com")
+	exec(t, pool, `UPDATE users SET role = 'ADMIN' WHERE id = $1`, admin)
+	// The database refuses to demote the last administrator.
+	fixtures.User(t, pool, fixtures.UserOpts{Role: "ADMIN"})
+	other := fixtures.User(t, pool, fixtures.UserOpts{}).ID
+	foreign := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: other}).ID
+	webhookID := insertWebhook(t, pool, foreign)
+	key := fixtures.APIKey(t, pool, admin)
+	advance := movableClock(t)
+	client := dialKey(t, srv, key.Plaintext)
+	readEvent(t, client, "open")
+	// Two, so that one is still to be checked when the late lookup is stored.
+	subscribe(t, client, 1, foreign)
+	subscribe(t, client, 2, fixtures.Session(t, pool, fixtures.SessionOpts{UserID: other}).ID)
+	emit(t, client.conn, 3, "logs.subscribe", fmt.Sprintf(`{"sessionId":%q,"webhookId":%q}`, foreign, webhookID))
+	readEvent(t, client, "ack")
+	socket := hub.sockets()[0]
+	cachedRole := func() string {
+		socket.mu.Lock()
+		defer socket.mu.Unlock()
+		return socket.principalCached.User.Role
+	}
+
+	readOld, storeOld := make(chan struct{}), make(chan struct{})
+	var lookups atomic.Int32
+	var late sync.Once
+	queries.hook(func(name string) {
+		// The refresh, which is the second lookup, has stored its caller and starts on the session.
+		if name != "GetWASession" || lookups.Load() != 2 {
+			return
+		}
+		late.Do(func() {
+			close(storeOld)
+			for deadline := time.Now().Add(3 * time.Second); cachedRole() != "ADMIN"; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Error("the delivery did not store its lookup")
+					return
+				}
+			}
+		})
+	}, func(name string) {
+		if name == "GetUserByID" && lookups.Add(1) == 1 {
+			close(readOld)
+			<-storeOld
+		}
+	})
+	advance(6 * time.Second)
+	bus.PublishChat(events.ChatChange{SessionID: foreign, Typing: &events.Typing{ConversationID: uuid.NewString()}})
+	<-readOld
+	exec(t, pool, `UPDATE users SET role = 'USER' WHERE id = $1`, admin)
+	refreshNow(t, socket)
+	if ids := socket.sessionIDs(); !socket.alive() || len(ids) != 0 {
+		t.Errorf("alive %v, sessions %v", socket.alive(), ids)
+	}
+	if socket.logSubscription() != nil {
+		t.Error("log subscription kept")
+	}
+	if t.Failed() {
+		return
+	}
+	readEvent(t, client, "chat.session.revoked")
+	readEvent(t, client, "chat.session.revoked")
+	readEvent(t, client, "logs.revoked")
+}
+
+// TestRealtimeHandshakeCallerAge: the caller of the handshake is as old as the start of the read,
+// so a slow handshake does not extend the 5 seconds that an event may rely on it.
+func TestRealtimeHandshakeCallerAge(t *testing.T) {
+	pool, queries := countingPool(t, testdb.New(t))
+	hub, srv, _ := startSession(t, pool, "ada@example.com", WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	key := fixtures.APIKey(t, pool, userID(t, pool, "ada@example.com"))
+	advance := movableClock(t)
+	start := clock.Now()
+	queries.hook(nil, func(name string) {
+		if name == "GetUserByID" {
+			advance(4 * time.Second)
+		}
+	})
+	readEvent(t, dialKey(t, srv, key.Plaintext), "open")
+	socket := hub.sockets()[0]
+	socket.mu.Lock()
+	defer socket.mu.Unlock()
+	if !socket.principalAt.Equal(start) {
+		t.Fatalf("caller dated %s after the read started", socket.principalAt.Sub(start))
+	}
+}
+
+// TestRealtimeFreshChecks: a log entry and a new subscription always read the key again. The
+// clock stands still, so a check that used the cached caller would still pass.
+func TestRealtimeFreshChecks(t *testing.T) {
+	pool := testdb.New(t)
+	bus := &events.Bus{}
+	_, srv, _ := startSession(t, pool, "ada@example.com", WithBus(bus), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	owner := userID(t, pool, "ada@example.com")
+	key := fixtures.APIKey(t, pool, owner)
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
+	webhookID := insertWebhook(t, pool, session)
+	logs := fmt.Sprintf(`{"sessionId":%q,"webhookId":%q}`, session, webhookID)
+	movableClock(t)
+	client := dialKey(t, srv, key.Plaintext)
+	readEvent(t, client, "open")
+	emit(t, client.conn, 1, "logs.subscribe", logs)
+	if ack := readEvent(t, client, "ack"); !strings.Contains(string(ack), `"subscribed":true`) {
+		t.Fatalf("logs ack %s", ack)
+	}
+	exec(t, pool, `UPDATE api_keys SET enabled = false WHERE id = $1`, key.ID)
+
+	bus.PublishWebhook(webhooks.LogDTO{ID: "1", WebhookID: webhookID, SessionID: &session, Payload: json.RawMessage(`{}`), Response: json.RawMessage(`null`)})
+	readEvent(t, client, "logs.revoked")
+	emit(t, client.conn, 2, "logs.subscribe", logs)
+	if ack := readEvent(t, client, "ack"); !strings.Contains(string(ack), "FORBIDDEN") {
+		t.Fatalf("logs.subscribe with a disabled key %s", ack)
+	}
+	emit(t, client.conn, 3, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, session))
+	if ack := readEvent(t, client, "ack"); !strings.Contains(string(ack), "FORBIDDEN") {
+		t.Fatalf("chat.session.subscribe with a disabled key %s", ack)
+	}
+}
+
 type keyUsage struct {
 	count   int
 	last    *time.Time
@@ -298,11 +424,15 @@ func refreshNow(t *testing.T, c *conn) {
 	t.Fatal("refresh did not finish")
 }
 
-// queryCounter counts statements by their sqlc name.
+// queryCounter counts statements by their sqlc name. The hooks run in the goroutine of the
+// query, so a test can hold it there.
 type queryCounter struct {
-	mu   sync.Mutex
-	runs map[string]int
+	mu            sync.Mutex
+	runs          map[string]int
+	before, after func(name string)
 }
+
+type queryNameKey struct{}
 
 func countingPool(t *testing.T, base *pgxpool.Pool) (*pgxpool.Pool, *queryCounter) {
 	t.Helper()
@@ -319,16 +449,36 @@ func countingPool(t *testing.T, base *pgxpool.Pool) (*pgxpool.Pool, *queryCounte
 }
 
 func (q *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	if rest, ok := strings.CutPrefix(data.SQL, "-- name: "); ok {
-		name, _, _ := strings.Cut(rest, " ")
-		q.mu.Lock()
-		q.runs[name]++
-		q.mu.Unlock()
+	rest, ok := strings.CutPrefix(data.SQL, "-- name: ")
+	if !ok {
+		return ctx
 	}
-	return ctx
+	name, _, _ := strings.Cut(rest, " ")
+	q.mu.Lock()
+	q.runs[name]++
+	before := q.before
+	q.mu.Unlock()
+	if before != nil {
+		before(name)
+	}
+	return context.WithValue(ctx, queryNameKey{}, name)
 }
 
-func (q *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (q *queryCounter) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	name, ok := ctx.Value(queryNameKey{}).(string)
+	q.mu.Lock()
+	after := q.after
+	q.mu.Unlock()
+	if ok && after != nil {
+		after(name)
+	}
+}
+
+func (q *queryCounter) hook(before, after func(name string)) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.before, q.after = before, after
+}
 
 func (q *queryCounter) reset() {
 	q.mu.Lock()

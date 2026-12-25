@@ -15,6 +15,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/coder/websocket"
@@ -247,6 +248,8 @@ func (h *Hub) handshake(ws *websocket.Conn, cookie, apiKey, ip string) {
 	if apiKey != "" {
 		req.Header.Set("X-Api-Key", apiKey)
 	}
+	// Before the read, like conn.principal: a slow lookup must not make its result look newer.
+	at := clock.Now()
 	principal, err := h.auth.RequestUser(req)
 	if err != nil || principal == nil {
 		if err != nil && !authFailure(err) {
@@ -271,7 +274,7 @@ func (h *Hub) handshake(ws *websocket.Conn, cookie, apiKey, ip string) {
 		reject(ws, limitedFrame(), closeLimited, "")
 		return
 	}
-	c := newConn(h, ws, item, releaseConn, cookie, apiKey, principal)
+	c := newConn(h, ws, item, releaseConn, cookie, apiKey, principal, at)
 	if !c.enqueue(openFrame(c.id)) || !h.track(c) {
 		c.releaseConn()
 		_ = ws.Close(websocket.StatusGoingAway, "")

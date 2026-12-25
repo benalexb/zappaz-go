@@ -60,7 +60,7 @@ type conn struct {
 	access          map[string]accessEntry
 }
 
-func newConn(h *Hub, ws *websocket.Conn, item *budget, release func(), cookie, apiKey string, principal *auth.Principal) *conn {
+func newConn(h *Hub, ws *websocket.Conn, item *budget, release func(), cookie, apiKey string, principal *auth.Principal, principalAt time.Time) *conn {
 	id, err := newSocketID()
 	if err != nil {
 		id = eventID()
@@ -84,7 +84,7 @@ func newConn(h *Hub, ws *websocket.Conn, item *budget, release func(), cookie, a
 		pending:         map[string]uint64{},
 		access:          map[string]accessEntry{},
 		principalSet:    true,
-		principalAt:     clock.Now(),
+		principalAt:     principalAt,
 		principalCached: principal,
 	}
 	return c
@@ -252,7 +252,7 @@ func (c *conn) refresh() {
 			c.refreshing = false
 			c.mu.Unlock()
 		}()
-		principal, _, err := c.principal(true)
+		principal, at, err := c.principal(true)
 		if err != nil || principal == nil {
 			if err != nil && !authFailure(err) {
 				slog.Error("Socket authorization refresh failed", "err", err)
@@ -261,10 +261,10 @@ func (c *conn) refresh() {
 			return
 		}
 		for _, id := range c.sessionIDs() {
-			c.allow(id, true)
+			c.recheckSession(id, principal, at)
 		}
 		if sub := c.logSubscription(); sub != nil {
-			c.recheckLog(*sub)
+			c.recheckLog(*sub, principal)
 		}
 	}()
 }
@@ -305,7 +305,9 @@ func (c *conn) request() *http.Request {
 }
 
 // principal resolves the stored credentials without charging the API key's rate limit, and
-// reports when it read them. The handshake was charged already.
+// reports when it started to read them. The handshake was charged already.
+// Lookups can overlap, and the last one to finish is cached even if it read an older state, so
+// a caller that needs the result of its own lookup must not read it back from the cache.
 func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 	if !bypass {
 		c.mu.Lock()
@@ -329,10 +331,10 @@ func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 	return principal, at, nil
 }
 
-// authorize reports whether the socket's caller may see the session.
+// authorize reports whether the socket's caller, read again now, may see the session.
 // Rejected credentials are (false, nil). Other failures are returned.
-func (c *conn) authorize(session auth.WASession, bypass bool) (bool, error) {
-	principal, _, err := c.principal(bypass)
+func (c *conn) authorize(session auth.WASession) (bool, error) {
+	principal, _, err := c.principal(true)
 	if err != nil {
 		if authFailure(err) {
 			return false, nil
@@ -343,14 +345,29 @@ func (c *conn) authorize(session auth.WASession, bypass bool) (bool, error) {
 }
 
 // allow reports whether the socket is subscribed to the session and may still see it, and
-// revokes the subscription when it may not. recheck skips the cached answer for the session;
-// the caller still comes from principal's cache, so a refresh resolves it once for all sessions.
-func (c *conn) allow(sessionID string, recheck bool) bool {
+// revokes the subscription when it may not. The answer can be as old as the auth cache.
+func (c *conn) allow(sessionID string) bool {
 	if !c.alive() || !c.hasSession(sessionID) {
 		return false
 	}
-	if !recheck && c.accessFresh(sessionID) {
+	if c.accessFresh(sessionID) {
 		return c.alive() && c.hasSession(sessionID)
+	}
+	principal, at, err := c.principal(false)
+	if err != nil {
+		if c.ctx.Err() == nil && !authFailure(err) {
+			slog.Error("Socket authorization refresh failed", "err", err)
+		}
+		c.revoke(sessionID)
+		return false
+	}
+	return c.recheckSession(sessionID, principal, at)
+}
+
+// recheckSession is allow for a caller that is already resolved: principal, read at the time at.
+func (c *conn) recheckSession(sessionID string, principal *auth.Principal, at time.Time) bool {
+	if !c.alive() || !c.hasSession(sessionID) {
+		return false
 	}
 	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
 	if err != nil {
@@ -360,16 +377,7 @@ func (c *conn) allow(sessionID string, recheck bool) bool {
 		c.revoke(sessionID)
 		return false
 	}
-	session := auth.WASession{ID: row.ID, UserID: row.UserID, Enabled: row.Enabled}
-	principal, at, err := c.principal(false)
-	if err != nil {
-		if c.ctx.Err() == nil && !authFailure(err) {
-			slog.Error("Socket authorization refresh failed", "err", err)
-		}
-		c.revoke(sessionID)
-		return false
-	}
-	if principal == nil || !c.hub.auth.SessionAllowed(principal, session) || !c.alive() || !c.hasSession(sessionID) {
+	if principal == nil || !c.hub.auth.SessionAllowed(principal, waSession(row)) || !c.alive() || !c.hasSession(sessionID) {
 		c.revoke(sessionID)
 		return false
 	}

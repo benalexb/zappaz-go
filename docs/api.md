@@ -159,7 +159,7 @@ The cookie authenticates the user and admin APIs; send a trusted `Origin` on wri
 
 On the **API keys** page (`/api-keys`), reached from the side menu, **New key** creates as many independent keys as you need. The dialog offers 1 hour, 1, 7, 30, 90 or 180 days, 1 year and **No expiration**; 90 days is selected by default. The no-expiration option is explicit and warns that the key stays valid until it is revoked.
 
-Creation goes through name, access and validity. Select global access or pick a session by name. The table shows the scope, the start of the key, creation, expiration, last use and status. Each key is revoked separately, after a confirmation, and the others are not affected. The secret appears only at creation; store it safely.
+Creation goes through name, access and validity. Select global access or pick a session by name. The table shows the scope, the start of the key, creation, expiration, last use and status. "Last used" is the last time the key was accepted for a request or a new WebSocket connection; a WebSocket that stays open does not move it. Each key is revoked separately, after a confirmation, and the others are not affected. The secret appears only at creation; store it safely.
 
 - `POST /api/auth/api-key/create`: `{name, metadata, expiresIn}`. `metadata` is required: `{scope:"global"}` or `{scope:"session",sessionId:"ID"}`. The validity is in seconds, from 3600 to 31536000; `null` or omitted means no expiration. The 90-day default belongs to the app.
 - `GET /api/auth/api-key/list`: lists only the logged-in user's keys, without the secrets.
@@ -169,7 +169,7 @@ These endpoints require the login cookie and check ownership. The other account,
 
 On the application routes, send `x-api-key: YOUR_API_KEY`. Global keys reach every session their owner may access, including future ones, without raising the owner's role. Restricted keys reach only the selected session, cannot create sessions, cannot use global or admin operations, and require the MCP `session` preset. Listings and totals are filtered by scope. The server validates the selection and stores the key's permissions (`{global:["sessions"]}` or `{sessions:["ID"]}`); missing or invalid permissions authorize nothing. Role, blocking and ownership are checked again on each use. The database stores only the hash of the secret.
 
-Each key is limited to **120 checks per minute**, on top of the general limits per IP. Each HTTP or MCP request and each WebSocket connection counts as one; an open WebSocket does not count again. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 in the MCP `session` preset). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
+Each key is limited to **120 checks per minute**, on top of the general limits per IP. Each HTTP or MCP request and each WebSocket connection counts as one; an open WebSocket does not count again. Three routes check the key twice and count as two: `PUT /api/v1/session/{sessionId}`, `DELETE /api/v1/session/{sessionId}/remove` and `GET /api/v1/session/{sessionId}/send-message-history`. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 in the MCP `session` preset). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
 
 ## Webhook secret and headers
 
