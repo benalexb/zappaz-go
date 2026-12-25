@@ -10,7 +10,7 @@ Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). In production the 
 - Build every form with React Hook Form and Zod validation through `zodResolver`; read data with `atomWithQuery` and send changes with `atomWithMutation` from `jotai-tanstack-query`.
 - Compose UI from the primitives in `components/ui/`; styles use the tokens in `global.css` and `cn()`.
 - Use `bg-background` on cards so they keep the application background, without the surface contrast of `bg-card`.
-- Write code, comments, console messages and test titles in English. Interface text supports `en`, `pt-BR` and `es` and comes from the catalogs, as [Interface text](#interface-text) explains; until a screen is converted, its Portuguese text stays as it is. Keep the `aria-*` labels and the loading, error and empty states.
+- Write code, comments, console messages and test titles in English. Interface text supports `en`, `pt-BR` and `es` and comes from the catalogs, as [Interface text](#interface-text) explains. Keep the `aria-*` labels and the loading, error and empty states.
 - Do not add another `package.json` or lockfile: frontend dependencies live in `web/package.json`.
 - Checks: `bun run lint` and `bun run build` in `web/`.
 - `'use client'` is a shadcn leftover and has no effect in Vite; do not introduce it in new files.

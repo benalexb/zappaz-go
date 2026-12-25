@@ -99,5 +99,5 @@ Softly rounded corners, one-pixel borders and circular avatars. Buttons and fiel
 ## Do's and Don'ts
 
 - **Do** reuse the existing semantic tokens and primitives.
-- **Do** offer interface text in `en`, `pt-BR` and `es`, accessible labels included. Until a screen is converted, its Portuguese text stays as it is.
+- **Do** offer interface text in `en`, `pt-BR` and `es`, accessible labels included.
 - **Don't** change the product's identity when you add a screen.
