@@ -4095,6 +4095,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
 | 64 | Message lists: an empty `before` next to an `after` cursor returned the oldest messages and ignored the cursor | an empty cursor counts as not sent, so `after` applies | Fix | §14.7 |
 | 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
+| 66 | Media library and PDF viewer: Chrome can report in one call that an element was hidden and is now visible. The interface read only the first report, so scrolling to the end of the library sometimes loaded nothing, and a PDF page could stay blank | the interface reads the last report, which is the current state | Fix | §24 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

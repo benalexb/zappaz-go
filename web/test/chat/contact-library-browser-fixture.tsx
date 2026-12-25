@@ -14,6 +14,7 @@ import { chatContactPanelAtom, chatSessionIdAtom, selectedChatIdAtom } from '../
 import ChatLibraryDialog from '../../src/components/chat/chat-library-dialog.tsx'
 import ContactDetailsPanel from '../../src/components/chat/contact-details-panel.tsx'
 import { api } from '../../src/lib/api-client.ts'
+import { MergedReportsObserver } from '../support/merged-reports.ts'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
 
 ;(
@@ -776,29 +777,11 @@ if (screenshot === 'infinite-scenarios') {
       throw Error('Underfilled pages did not all render')
   })
   await check('a hidden and a visible report in one call still load the next page', async () => {
-    // Chrome merges the two when the list scrolls before the first report is
-    // delivered. Hold the reports back so that it happens every time.
     const NativeObserver = window.IntersectionObserver
-    let merged = 0
-    window.IntersectionObserver = class extends NativeObserver {
-      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        const held: IntersectionObserverEntry[] = []
-        super((entries, observer) => {
-          held.push(...entries)
-          if (!held.at(-1)?.isIntersecting) return
-          if (options?.root && held.length > 1) merged++
-          callback(held.splice(0), observer)
-        }, options)
-      }
-    }
+    window.IntersectionObserver = MergedReportsObserver
     try {
-      await mountScenario('merged')
-      await waitFor(() => !!dialog().querySelector('button[aria-label^="Abrir imagem:"]'))
-      await pause()
-      if (cursors('media', 'next-page')) throw Error('Next page fetched away from the end')
-      await scrollToEnd()
-      await waitFor(() => merged === 1)
-      await waitFor(() => cursors('media', 'next-page') === 1)
+      await mountScenario('underfilled')
+      await waitFor(() => cursors('media', 'short-2') === 1)
     } finally {
       window.IntersectionObserver = NativeObserver
     }

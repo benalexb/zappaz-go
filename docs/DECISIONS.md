@@ -222,3 +222,10 @@ The block used to share one transaction with the whole removal, so a failure und
 
 - **The web app reads every page of the session list.** It asked for the first page only, so the sessions after the 100th were missing from the sessions page and the pickers.
 - **The list is ordered by name and then by `id`.** The name can repeat, and without a second key PostgreSQL can put a session on two pages and leave another one out.
+
+## 2026-12-25 — the flaky `contact-library-browser` test (§25.5, §29.7)
+
+It had two causes, and only the first was in the app.
+
+- **The app read the wrong visibility report.** Chrome can deliver "hidden" and "visible" in one `IntersectionObserver` call, oldest first, and the media library and the PDF viewer read the first. Both now use `isIntersectingNow()`. `MergedReportsObserver` in `web/test/support/` forces that order, so the checks do not depend on timing.
+- **The test could attach to Chrome's blank first page.** `/json/list` shows that page until the fixture replaces it, and a script sent there dies with it. Under CPU load this happened in 13 of 21 starts. The test now waits until the list shows the fixture's title. `history-scroll` and `video-player-browser` have the same race and resend the script instead.

@@ -5,6 +5,7 @@ import { isolatedMediaSrcScript, isolatedVideoSrcScript } from '../chrome-media'
 import { chrome, devToolsPort } from '../support/chrome'
 import { tempDir, tempPath } from '../support/tmp'
 
+const pageTitle = 'contact library'
 let directory = ''
 let html = ''
 beforeAll(async () => {
@@ -47,7 +48,7 @@ beforeAll(async () => {
   // sources in script, as the voice tests do; videos still report a failed load.
   await writeFile(
     html,
-    `<html><head>${isolatedMediaSrcScript}${isolatedVideoSrcScript}<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
+    `<html><head><title>${pageTitle}</title>${isolatedMediaSrcScript}${isolatedVideoSrcScript}<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`,
   )
 }, 60000)
 afterAll(async () => {
@@ -78,14 +79,16 @@ test.skipIf(!chrome).each([1440, 390])(
     )
     try {
       const port = await devToolsPort(profile)
-      await Bun.sleep(300)
+      // Chrome lists its blank first page before the fixture replaces it, and a
+      // script sent to the blank page dies with it. The title comes with the fixture.
       let target: { webSocketDebuggerUrl: string } | undefined
-      for (let i = 0; i < 50 && !target; i++) {
+      for (let i = 0; i < 200 && !target; i++) {
         const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as {
           type: string
+          title: string
           webSocketDebuggerUrl: string
         }[]
-        target = targets.find((item) => item.type === 'page')
+        target = targets.find((item) => item.type === 'page' && item.title === pageTitle)
         if (!target) await Bun.sleep(50)
       }
       if (!target) throw Error('Chrome page unavailable')

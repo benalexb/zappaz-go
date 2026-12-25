@@ -13,7 +13,7 @@ import { groupLibraryEntries, libraryLinks } from '@/lib/chat/library'
 import { documentType } from '@/lib/chat/media-library'
 import type { LibraryEntry, LibraryKind } from '@/lib/chat/schemas'
 import { contactInitials } from '@/lib/chat/types'
-import { isOnScreen } from '@/lib/intersection'
+import { isIntersectingNow } from '@/lib/intersection'
 import { cn } from '@/lib/utils'
 import ContactAvatar from './contact-avatar'
 import LibraryMediaTile from './library-media-tile'
@@ -220,7 +220,7 @@ export default function ChatLibrary({
     let requested = false
     const observer = new IntersectionObserver(
       (entries) => {
-        if (requested || !isOnScreen(entries)) return
+        if (requested || !isIntersectingNow(entries)) return
         requested = true
         void library.fetchNextPage()
       },

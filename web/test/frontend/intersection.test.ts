@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isOnScreen } from '../../src/lib/intersection'
+import { isIntersectingNow } from '../../src/lib/intersection'
 
 const entries = (...states: boolean[]) =>
   states.map((isIntersecting) => ({ isIntersecting }) as IntersectionObserverEntry)
@@ -10,6 +10,6 @@ test.each([
   ['hidden, then visible', [false, true], true],
   ['visible, then hidden', [true, false], false],
   ['no entry', [], false],
-])('the last entry says whether an element is on screen: %s', (_, states, expected) => {
-  expect(isOnScreen(entries(...states))).toBe(expected)
+])('the last entry says whether an element intersects: %s', (_, states, expected) => {
+  expect(isIntersectingNow(entries(...states))).toBe(expected)
 })
