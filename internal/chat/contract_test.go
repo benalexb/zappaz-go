@@ -89,9 +89,9 @@ func TestContract(t *testing.T) {
 			"thumbnail": map[string]any{"mimeType": "image/jpeg", "base64": contractJPEG, "width": 8, "height": 8},
 		},
 	})), nil)
-	// The mapper keeps one location object. A closed live share is that object plus the normalizer text.
-	live := MessageDTOOf(contractMessage(17, "location", false, str("Localização em tempo real encerrada"), i32(3), contractJSON(t, map[string]any{
-		"location": map[string]any{"latitude": -23.5, "longitude": -46.625},
+	// The mapper keeps one location object. A closed live share is that object with ended set.
+	live := MessageDTOOf(contractMessage(17, "location", false, nil, i32(3), contractJSON(t, map[string]any{
+		"location": map[string]any{"latitude": -23.5, "longitude": -46.625, "ended": true},
 	})), nil)
 	deletedRow := contractMessage(18, "text", true, str("sumiu"), i32(4), contractJSON(t, map[string]any{
 		"replyTo": map[string]any{"id": "WA-GONE", "type": "text", "text": "antes"},
@@ -136,20 +136,20 @@ func TestContract(t *testing.T) {
 	}
 
 	groupJID, inviteURL := "120363000000000000@g.us", "https://chat.whatsapp.com/AbCdEf123"
-	album := MessageDTOOf(contractMessage(29, "album", false, str("Álbum de mídia"), i32(3), contractJSON(t, map[string]any{
+	album := MessageDTOOf(contractMessage(29, "album", false, str("Media album"), i32(3), contractJSON(t, map[string]any{
 		"album": normalize.Album{ExpectedImageCount: 3, ExpectedVideoCount: 1},
 	})), nil)
-	invite := MessageDTOOf(contractMessage(30, "group_invite", false, str("Convite para grupo"), i32(3), contractJSON(t, map[string]any{
+	invite := MessageDTOOf(contractMessage(30, "group_invite", false, nil, i32(3), contractJSON(t, map[string]any{
 		"groupInvite": normalize.GroupInvite{
-			GroupJID: &groupJID, Name: "Grupo do WhatsApp", ExpiresAt: &stamp, URL: &inviteURL,
+			GroupJID: &groupJID, ExpiresAt: &stamp, URL: &inviteURL,
 			Thumbnail: &normalize.Thumbnail{MimeType: "image/jpeg", Base64: contractJPEG, Width: 8, Height: 8},
 		},
 	})), nil)
 	duration := int64(86400)
-	system := MessageDTOOf(contractMessage(31, "system", false, str("Configuração de mensagens temporárias alterada"), i32(3), contractJSON(t, map[string]any{
+	system := MessageDTOOf(contractMessage(31, "system", false, str("Disappearing messages setting changed"), i32(3), contractJSON(t, map[string]any{
 		"system": normalize.System{Kind: "disappearing_mode", Duration: &duration},
 	})), nil)
-	unavailable := MessageDTOOf(contractMessage(32, "unavailable", false, str("Mensagem indisponível neste dispositivo vinculado"), nil, contractJSON(t, map[string]any{
+	unavailable := MessageDTOOf(contractMessage(32, "unavailable", false, str("Message unavailable on this linked device"), nil, contractJSON(t, map[string]any{
 		"unavailable": normalize.Unavailable{Reason: "linked_device"},
 	})), nil)
 	unknown := MessageDTOOf(contractMessage(33, "unknown", false, nil, nil, contractJSON(t, map[string]any{})), nil)

@@ -50,7 +50,7 @@ Message events use the API's own contract, without internal whatsmeow structures
 - `text`: the text, or the media caption, when available.
 - `replyTo`: reference and normalized content of the quoted message, when whatsmeow provides it. Example: `{ "id": "original-message", "senderId": "optional-jid", "type": "text", "text": "Can we meet tomorrow?" }`. For media, it includes `type`, the caption in `text`, metadata in `media`, and `media.thumbnail` when there is a valid JPEG; locations, contacts and reactions use the same fields as the main message. It has no `downloadPath`, because the quoted message may not be stored. Normalization goes one level deep, without a nested `replyTo`, raw `contextInfo`, base64 of the full file or media keys. If the event does not carry the quoted content, only the reference is kept, with `type` as an empty string (the database is not queried).
 - `mentions`: optional list of the mentioned JIDs.
-- `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Optional name", "address": "Optional address", "url": "www.google.com" }`. Every field is optional. `locationMessage` and `liveLocationMessage` keep the available data even without coordinates; a missing latitude or longitude is omitted, never inferred as `0,0`. The URL is kept as received and may have no protocol; validate it before you create links.
+- `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Optional name", "address": "Optional address", "url": "www.google.com" }`. Every field is optional. `"ended": true` marks the last position of a live location that is over. `locationMessage` and `liveLocationMessage` keep the available data even without coordinates; a missing latitude or longitude is omitted, never inferred as `0,0`. The URL is kept as received and may have no protocol; validate it before you create links.
 - `contacts`: list of `{ "name": "Name", "vcard": "original vCard", "parsed": { ... } }`. The three fields are always present in each contact and are `null` when missing or unreadable. The original is kept and the extracted data is sent with it; `parsed` is `null` when the content cannot be read.
 - `reaction`: `{ "messageId": "target-message", "emoji": "👍" }`. An empty emoji means removal.
 
@@ -166,7 +166,7 @@ Hydrated templates, `templateMessage.interactiveMessageTemplate`, `interactiveMe
 }
 ```
 
-Links use only HTTP/HTTPS. Unsupported or invalid actions are classified as `unsupported`, without an actionable URL. Most actions that arrive without their own text get a fixed label from the server (`Ação não suportada`, `Abrir link` or `Ligar`); a template quick reply without text has an empty `text`. Messages from WhatsApp itself (`0@s.whatsapp.net`), including PSA videos, follow this format. The filter for internal stubs applies only to what the chat stores and does not suppress webhook events. Formats that are not recognized stay `unknown`.
+Links use only HTTP/HTTPS. Unsupported or invalid actions are classified as `unsupported`, without an actionable URL. An action that arrives without its own label has `text: null`. Messages from WhatsApp itself (`0@s.whatsapp.net`), including PSA videos, follow this format. The filter for internal stubs applies only to what the chat stores and does not suppress webhook events. Formats that are not recognized stay `unknown`.
 
 #### Pix charges
 
@@ -186,7 +186,7 @@ Native `review_and_pay` buttons with `payment_settings[].type: "pix_dynamic_code
 
 #### Lists and replies
 
-`listMessage` uses `type: "text"` and adds `interactive.list: { buttonText, sections: [{ title, rows: [{ id, title, description }] }] }`. A missing section title, row `id` or row `description` is `null`; a missing row title is an empty string; missing lists are `[]`. A list without its own button text gets `Ver opções` from the server. `buttonsResponseMessage` and `listResponseMessage` put the selected text in `text`, with `selection: { kind: "button" | "list", id: string | null }`. The quote and its thumbnails are kept in `replyTo`. The chat sends list options and quick replies as **text with a quote**, not as a native protocol selection.
+`listMessage` uses `type: "text"` and adds `interactive.list: { buttonText, sections: [{ title, rows: [{ id, title, description }] }] }`. A missing section title, row `id` or row `description` is `null`; a missing row title is an empty string; missing lists are `[]`. A list without its own button text has `buttonText: null`. `buttonsResponseMessage` and `listResponseMessage` put the selected text in `text`, with `selection: { kind: "button" | "list", id: string | null }`. The quote and its thumbnails are kept in `replyTo`. The chat sends list options and quick replies as **text with a quote**, not as a native protocol selection.
 
 For example, the normalized content of a list is:
 
@@ -199,7 +199,7 @@ For example, the normalized content of a list is:
     "footer": null,
     "buttons": [],
     "list": {
-      "buttonText": "Ver opções",
+      "buttonText": "View options",
       "sections": [
         { "title": "Subjects", "rows": [{ "id": "order", "title": "Order", "description": null }] }
       ]
@@ -210,15 +210,15 @@ For example, the normalized content of a list is:
 
 ### Polls, albums, invites and notices
 
-The server writes the `text` of albums and notices, and the `text` or `name` of an invite that has none, in Portuguese (for example, `Álbum de mídia` and `Convite para grupo`). Tell these messages apart by `type`, `system` and `unavailable`, not by the text.
+Albums, notices and unavailable messages have no text in WhatsApp, so the server fills `text` in English (for example, `Media album` and `Contact blocked`). The wording can change: tell these messages apart by `type`, `system` and `unavailable`, not by the text.
 
 - `pollCreationMessage`, V2 and V3: `type: "poll"`, the question in `text`, and `poll: { name, selectableOptionsCount, options: [{ name, hash, votes }], votes: [{ voterId, fromMe, selectedOptions, timestamp }] }`. Hashes are the base64 SHA-256 of the option names; the selections received are hashes, not text. Only each voter's current vote counts; an empty selection removes the vote. A limit of `0` allows multiple choices. Results reflect only the votes received and do not guarantee WhatsApp's total. Encryption keys are not exposed.
 - `albumMessage`: `type: "album"` and `album: { expectedImageCount, expectedVideoCount }`. It groups media and has no file or download path. Zero counts do not prove an empty album. The media are separate messages.
-- `groupInviteMessage`: `type: "group_invite"`, the caption in `text` and `groupInvite: { groupJid, name, expiresAt, url, thumbnail }`. The link exists only when there is a valid invite code; it is not inferred from the JID. The JPEG thumbnail is validated. An invite in an individual conversation does not create a group conversation.
+- `groupInviteMessage`: `type: "group_invite"`, the caption in `text`, which is left out when there is none, and `groupInvite: { groupJid, name, expiresAt, url, thumbnail }`. `name` is `null` when WhatsApp does not send it. The link exists only when there is a valid invite code; it is not inferred from the JID. The JPEG thumbnail is validated. An invite in an individual conversation does not create a group conversation.
 - `DISAPPEARING_MODE`: `type: "system"`, readable text and `system: { kind: "disappearing_mode", duration, blocked: null }`. The duration is in seconds; zero turns it off. A missing or invalid value gives `null`, not zero.
 - `BLOCK_CONTACT`: `type: "system"` and `system: { kind: "block_contact", duration: null, blocked: boolean | null }`. The notice does not perform a block in WhatsApp.
 - An envelope without a message, stub or final location: `type: "unavailable"`, with `unavailable.reason: "missing_content"`. `placeholderMessage.MASK_LINKED_DEVICES` uses `reason: "linked_device"`. These envelopes hold no content to recover.
-- `finalLiveLocation`: `type: "location"`, the available coordinates in `location` and text saying that sharing ended; zero coordinates are kept.
+- `finalLiveLocation`: `type: "location"`, the available coordinates in `location`, with `ended: true` and no `text`; zero coordinates are kept.
 
 Reactions and receipts attached to the history are kept in the optional `reactions` (`{ senderJid, fromMe, emoji, timestamp }`) and `receipts` (the message reference plus `recipientId`, `deliveredAt`, `readAt` and `playedAt`). A zero receipt timestamp means absence (`null`), never a read in 1970. Sharing and reporting tokens, secrets and device information stay in the internal raw envelope and never become visible content or public normalized fields.
 

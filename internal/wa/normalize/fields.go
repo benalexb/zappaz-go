@@ -37,7 +37,7 @@ func ContentFields(sessionID, messageID string, m *waE2E.Message) Content {
 		out.Poll = poll
 	case m.AlbumMessage != nil:
 		out.Type = "album"
-		out.Text = proto.String("Álbum de mídia")
+		out.Text = proto.String("Media album")
 		out.Album = &Album{}
 		if m.AlbumMessage.ExpectedImageCount != nil {
 			out.Album.ExpectedImageCount = *m.AlbumMessage.ExpectedImageCount
@@ -47,12 +47,12 @@ func ContentFields(sessionID, messageID string, m *waE2E.Message) Content {
 		}
 	case m.GroupInviteMessage != nil:
 		out.Type = "group_invite"
-		out.Text = proto.String(inviteCaption(m.GroupInviteMessage))
+		out.Text = m.GroupInviteMessage.Caption
 		out.GroupInvite = inviteOf(m.GroupInviteMessage)
 	case linkedDevice(m):
 		out.Type = "unavailable"
 		out.Unavailable = &Unavailable{Reason: "linked_device"}
-		out.Text = proto.String("Mensagem indisponível neste dispositivo vinculado")
+		out.Text = proto.String("Message unavailable on this linked device")
 	case m.TemplateButtonReplyMessage != nil:
 		reply := m.TemplateButtonReplyMessage
 		out.Type = "text"
@@ -194,18 +194,8 @@ func contactsOf(m *waE2E.Message) []SharedContact {
 	return contacts
 }
 
-func inviteCaption(invite *waE2E.GroupInviteMessage) string {
-	if invite.Caption != nil {
-		return *invite.Caption
-	}
-	return "Convite para grupo"
-}
-
 func inviteOf(invite *waE2E.GroupInviteMessage) *GroupInvite {
-	out := &GroupInvite{GroupJID: invite.GroupJID, Name: "Grupo do WhatsApp"}
-	if invite.GroupName != nil {
-		out.Name = *invite.GroupName
-	}
+	out := &GroupInvite{GroupJID: invite.GroupJID, Name: invite.GroupName}
 	if invite.InviteExpiration != nil {
 		out.ExpiresAt = formatUnixInt(*invite.InviteExpiration)
 	}

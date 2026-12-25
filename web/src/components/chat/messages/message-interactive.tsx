@@ -1,6 +1,7 @@
 import { useSetAtom } from 'jotai'
 import { ExternalLink, Reply } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { sendApiChatTextAtom } from '@/atoms/chat-send'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ export default function MessageInteractive({
   children: ReactNode
   metadata?: ReactNode
 }) {
+  const { t: tMessage } = useTranslation('message')
   const send = useSetAtom(sendApiChatTextAtom)
   const [sending, setSending] = useState(false)
   const interactive = message.interactive
@@ -46,6 +48,9 @@ export default function MessageInteractive({
           {interactive.buttons.map((button) => {
             const classes =
               'h-auto min-h-9 w-full whitespace-normal rounded-none [overflow-wrap:anywhere]'
+            const label =
+              button.text?.trim() ||
+              tMessage(button.kind === 'url' ? 'button.openLink' : 'button.unsupported')
             return button.kind === 'url' && button.url ? (
               <Button
                 key={`${button.id}-${button.url}-${button.text}`}
@@ -55,7 +60,7 @@ export default function MessageInteractive({
               >
                 <a href={button.url} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-                  {button.text}
+                  {label}
                 </a>
               </Button>
             ) : (
@@ -65,16 +70,18 @@ export default function MessageInteractive({
                 variant="ghost"
                 className={classes}
                 disabled={
-                  sending || button.kind !== 'reply' || !button.text.trim() || !!message.deletedAt
+                  sending || button.kind !== 'reply' || !button.text?.trim() || !!message.deletedAt
                 }
-                onClick={() => void reply(button.text)}
+                onClick={() => {
+                  if (button.text) void reply(button.text)
+                }}
                 title={button.kind === 'unsupported' ? 'Ação ainda não suportada' : undefined}
                 aria-busy={sending}
               >
                 {button.kind === 'reply' && (
                   <Reply className="size-4 shrink-0" aria-hidden="true" />
                 )}
-                {button.text}
+                {label}
               </Button>
             )
           })}

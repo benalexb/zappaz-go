@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ArrowUp, Loader2, Mic, Plus, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { mediaLimitsAtom } from '@/atoms/media'
 import { quickMessagesAtom } from '@/atoms/quick-messages'
 import { sessionsAtom, updateSessionAtom } from '@/atoms/session'
@@ -16,12 +17,12 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { insertEmoji } from '@/lib/chat/emoji'
+import { messagePreview } from '@/lib/chat/message-text'
 import {
   filterQuickMessages,
   type QuickMessage,
   quickMessageSearch,
 } from '@/lib/chat/quick-messages'
-import { messagePreview } from '@/lib/chat/types'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
@@ -40,6 +41,7 @@ export default function MessageComposer({
   onSend,
   onAttach,
 }: MessageComposerProps) {
+  const { t: tMessage } = useTranslation('message')
   const [drafts, setDrafts] = useAtom(chatDraftsAtom)
   const mediaLimits = useAtomValue(mediaLimitsAtom)
   const maxFileSizeMb = mediaLimits.data?.maxFileSizeMb
@@ -154,7 +156,9 @@ export default function MessageComposer({
                 <p className="text-xs font-semibold text-primary">
                   Respondendo a {reply.fromMe ? 'você' : reply.sender.name || 'contato'}
                 </p>
-                <p className="truncate text-sm text-muted-foreground">{messagePreview(reply)}</p>
+                <p className="truncate text-sm text-muted-foreground">
+                  {messagePreview(reply, tMessage)}
+                </p>
               </div>
               <Button
                 type="button"

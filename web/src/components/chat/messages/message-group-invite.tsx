@@ -1,10 +1,12 @@
 import { ExternalLink, Users } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import MessageText from './message-text'
 
 export default function MessageGroupInvite({ message }: { message: MessageDTO }) {
+  const { t } = useTranslation('message')
   const [failedImage, setFailedImage] = useState(false)
   const invite = message.groupInvite
   if (!invite) return null
@@ -12,14 +14,14 @@ export default function MessageGroupInvite({ message }: { message: MessageDTO })
   return (
     <section
       data-slot="message-group-invite"
-      aria-label="Convite para grupo"
+      aria-label={t('invite.label')}
       className="w-72 max-w-full space-y-3 text-sm"
     >
       <div className="flex items-center gap-3">
         {invite.thumbnail && !failedImage ? (
           <img
             src={`data:image/jpeg;base64,${invite.thumbnail.base64}`}
-            alt="Imagem do grupo"
+            alt={t('invite.image')}
             className="size-12 rounded-full object-cover"
             onError={() => setFailedImage(true)}
           />
@@ -29,8 +31,10 @@ export default function MessageGroupInvite({ message }: { message: MessageDTO })
           </div>
         )}
         <div className="min-w-0">
-          <p className="break-words font-semibold">{invite.name}</p>
-          <p className="text-xs text-muted-foreground">Convite para grupo do WhatsApp</p>
+          <p className="break-words font-semibold">
+            {invite.name?.trim() || t('invite.defaultName')}
+          </p>
+          <p className="text-xs text-muted-foreground">{t('invite.description')}</p>
         </div>
       </div>
       {message.text && <MessageText text={message.text} />}
@@ -38,12 +42,12 @@ export default function MessageGroupInvite({ message }: { message: MessageDTO })
         <Button asChild variant="outline" className="w-full">
           <a href={invite.url} target="_blank" rel="noopener noreferrer">
             <ExternalLink className="size-4" aria-hidden="true" />
-            Ver convite no WhatsApp
+            {t('invite.open')}
           </a>
         </Button>
       ) : (
         <p className="border-t border-foreground/10 pt-2 text-xs text-muted-foreground">
-          {expired ? 'Convite expirado' : 'Abra o WhatsApp para consultar este convite.'}
+          {t(expired ? 'invite.expired' : 'invite.noLink')}
         </p>
       )}
     </section>

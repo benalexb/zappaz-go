@@ -1,0 +1,50 @@
+{
+  "none": "No messages yet",
+  "deleted": "Message deleted",
+  "type": {
+    "text": "Message",
+    "image": "Image",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Document",
+    "sticker": "Sticker",
+    "location": "Location",
+    "contact": "Contact",
+    "poll": "Poll",
+    "group_invite": "Group invite",
+    "unknown": "Unsupported content",
+    "album": "Media album",
+    "system": "Chat notice",
+    "unavailable": "Message unavailable"
+  },
+  "liveLocationEnded": "Live location ended",
+  "unavailable": {
+    "linked_device": "Message unavailable on this linked device",
+    "missing_content": "Message content unavailable"
+  },
+  "system": {
+    "disappearingChanged": "Disappearing messages setting changed",
+    "disappearingOff": "Disappearing messages turned off",
+    "days_one": "New messages disappear after {{count, number}} day.",
+    "days_other": "New messages disappear after {{count, number}} days.",
+    "seconds_one": "New messages disappear after {{count, number}} second.",
+    "seconds_other": "New messages disappear after {{count, number}} seconds.",
+    "blockChanged": "Block setting changed",
+    "blocked": "Contact blocked",
+    "unblocked": "Contact unblocked"
+  },
+  "invite": {
+    "label": "Group invite",
+    "image": "Group photo",
+    "defaultName": "WhatsApp group",
+    "description": "Invite to a WhatsApp group",
+    "open": "View invite in WhatsApp",
+    "expired": "Invite expired",
+    "noLink": "Open WhatsApp to see this invite."
+  },
+  "button": {
+    "openLink": "Open link",
+    "unsupported": "Unsupported action",
+    "options": "View options"
+  }
+}

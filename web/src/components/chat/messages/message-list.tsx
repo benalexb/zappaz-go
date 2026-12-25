@@ -1,4 +1,5 @@
 import { List, Send } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { MessageDTO } from '@/lib/chat/schemas'
 
@@ -13,11 +14,12 @@ export default function MessageList({
   disabled: boolean
   onSelect: (text: string) => void
 }) {
+  const { t: tMessage } = useTranslation('message')
   return (
     <details data-slot="message-list" className="border-t border-foreground/10">
       <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 px-3 py-2 text-primary focus-visible:outline-2 focus-visible:outline-ring">
         <List className="size-4" aria-hidden="true" />
-        {list.buttonText}
+        {list.buttonText?.trim() || tMessage('button.options')}
       </summary>
       <div className="max-h-80 space-y-2 overflow-y-auto border-t border-foreground/10 p-2">
         {list.sections.map((section) => (

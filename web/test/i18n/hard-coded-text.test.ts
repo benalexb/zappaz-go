@@ -6,7 +6,10 @@ import { hardCodedText } from '../support/ui-text'
 // not check there (attributes, constants, toasts, Zod messages, `t` at module level), and covers src/components/ui,
 // which Biome skips.
 const converted = biome.overrides.find((override) => 'style' in override.linter.rules)?.includes ?? []
-const convertedModules = ['src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/start.ts', 'src/lib/auth-client.ts']
+const convertedModules = [
+  'src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/start.ts', 'src/lib/auth-client.ts',
+  'src/lib/chat/message-text.ts', 'src/components/chat/messages/message-notice.tsx', 'src/components/chat/messages/message-group-invite.tsx',
+]
 // Primitives that still wait for their screens. Remove a file from here when you convert it.
 const pending = [
   'CopyButton.tsx', 'audio-player.tsx', 'carousel.tsx', 'dialog.tsx', 'inputPhone.tsx',

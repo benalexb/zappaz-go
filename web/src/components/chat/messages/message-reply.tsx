@@ -1,7 +1,9 @@
 import { Camera, Video } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { messagePreview, messageText } from '@/lib/chat/message-text'
 import type { ReplyDTO } from '@/lib/chat/schemas'
-import { type ChatMessage, messagePreview } from '@/lib/chat/types'
+import type { ChatMessage } from '@/lib/chat/types'
 import MessageFormattedText from './message-formatted-text'
 
 export default function MessageReply({
@@ -15,6 +17,7 @@ export default function MessageReply({
   contactName?: string
   onNavigate?: (reply: ReplyDTO) => void
 }) {
+  const { t: tMessage } = useTranslation('message')
   const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null)
   if (!reply) return null
   const deleted = !!quotedMessage?.deletedAt
@@ -41,11 +44,11 @@ export default function MessageReply({
       : null
   const text = deleted
     ? 'Mensagem removida'
-    : (quotedMessage?.text ??
-      reply.text ??
+    : ((quotedMessage && messageText(quotedMessage, tMessage)) ??
+      messageText(reply, tMessage) ??
       contactNames ??
       reply.media?.fileName ??
-      messagePreview({ ...reply, deletedAt: null }))
+      messagePreview({ ...reply, deletedAt: null }, tMessage))
   return (
     <button
       type="button"

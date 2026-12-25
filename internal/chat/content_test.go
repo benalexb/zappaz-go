@@ -36,7 +36,7 @@ func TestStoredContentThumbnails(t *testing.T) {
 	if nested(t, doc, "replyTo", "media")["thumbnail"] == nil || doc["location"] != nil {
 		t.Fatalf("%v", doc)
 	}
-	invite := &normalize.NormalizedMessage{Content: normalize.Content{GroupInvite: &normalize.GroupInvite{Name: "g"}}}
+	invite := &normalize.NormalizedMessage{Content: normalize.Content{GroupInvite: &normalize.GroupInvite{Name: str("g")}}}
 	body, err = storedContent(invite, &waE2E.Message{GroupInviteMessage: &waE2E.GroupInviteMessage{JPEGThumbnail: rawJPEG}}, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)

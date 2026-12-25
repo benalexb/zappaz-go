@@ -17,6 +17,9 @@ type Sender struct {
 }
 
 // Content is the message body. Optional objects are omitted when absent.
+// Text is an English placeholder when Type, System or Unavailable already says
+// everything. Other defaults are left to the reader: a made-up value would look
+// like one the sender wrote.
 type Content struct {
 	Type          string           `json:"type"`
 	Text          *string          `json:"text,omitempty"`
@@ -96,10 +99,11 @@ type Album struct {
 	ExpectedVideoCount uint32 `json:"expectedVideoCount"`
 }
 
-// GroupInvite is a group invite card. Thumbnail stays null until a later pass.
+// GroupInvite is a group invite card. Name is null when WhatsApp sent none.
+// Thumbnail stays null until a later pass.
 type GroupInvite struct {
 	GroupJID  *string    `json:"groupJid"`
-	Name      string     `json:"name"`
+	Name      *string    `json:"name"`
 	ExpiresAt *string    `json:"expiresAt"`
 	URL       *string    `json:"url"`
 	Thumbnail *Thumbnail `json:"thumbnail"`
@@ -137,12 +141,14 @@ type Thumbnail struct {
 }
 
 // Location is a pin or a live share. Missing coordinates are omitted, including when they are not 0.
+// Ended marks the last position of a live share.
 type Location struct {
 	Latitude  *float64 `json:"latitude,omitempty"`
 	Longitude *float64 `json:"longitude,omitempty"`
 	Name      *string  `json:"name,omitempty"`
 	Address   *string  `json:"address,omitempty"`
 	URL       *string  `json:"url,omitempty"`
+	Ended     bool     `json:"ended,omitempty"`
 }
 
 // ReactionContent points at the message that was reacted to.
@@ -177,10 +183,11 @@ type Interactive struct {
 	List    *InteractiveList    `json:"list,omitempty"`
 }
 
-// InteractiveButton is one action. URL is null unless the kind is url.
+// InteractiveButton is one action. Text is null when WhatsApp sent no label.
+// URL is null unless the kind is url.
 type InteractiveButton struct {
 	Kind string  `json:"kind"`
-	Text string  `json:"text"`
+	Text *string `json:"text"`
 	ID   *string `json:"id"`
 	URL  *string `json:"url"`
 }
@@ -206,9 +213,9 @@ type PaymentItem struct {
 	Quantity int64  `json:"quantity"`
 }
 
-// InteractiveList is a list message body.
+// InteractiveList is a list message body. ButtonText is null when WhatsApp sent none.
 type InteractiveList struct {
-	ButtonText string               `json:"buttonText"`
+	ButtonText *string              `json:"buttonText"`
 	Sections   []InteractiveSection `json:"sections"`
 }
 

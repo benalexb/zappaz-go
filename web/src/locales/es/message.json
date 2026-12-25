@@ -1,0 +1,50 @@
+{
+  "none": "Aún no hay mensajes",
+  "deleted": "Mensaje eliminado",
+  "type": {
+    "text": "Mensaje",
+    "image": "Imagen",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Documento",
+    "sticker": "Sticker",
+    "location": "Ubicación",
+    "contact": "Contacto",
+    "poll": "Encuesta",
+    "group_invite": "Invitación a un grupo",
+    "unknown": "Contenido no compatible",
+    "album": "Álbum multimedia",
+    "system": "Aviso del chat",
+    "unavailable": "Mensaje no disponible"
+  },
+  "liveLocationEnded": "Ubicación en tiempo real finalizada",
+  "unavailable": {
+    "linked_device": "Mensaje no disponible en este dispositivo vinculado",
+    "missing_content": "Contenido del mensaje no disponible"
+  },
+  "system": {
+    "disappearingChanged": "Se cambió la configuración de mensajes temporales",
+    "disappearingOff": "Mensajes temporales desactivados",
+    "days_one": "Los mensajes nuevos desaparecen después de {{count, number}} día.",
+    "days_other": "Los mensajes nuevos desaparecen después de {{count, number}} días.",
+    "seconds_one": "Los mensajes nuevos desaparecen después de {{count, number}} segundo.",
+    "seconds_other": "Los mensajes nuevos desaparecen después de {{count, number}} segundos.",
+    "blockChanged": "Se cambió la configuración de bloqueo",
+    "blocked": "Contacto bloqueado",
+    "unblocked": "Contacto desbloqueado"
+  },
+  "invite": {
+    "label": "Invitación a un grupo",
+    "image": "Imagen del grupo",
+    "defaultName": "Grupo de WhatsApp",
+    "description": "Invitación a un grupo de WhatsApp",
+    "open": "Ver invitación en WhatsApp",
+    "expired": "Invitación vencida",
+    "noLink": "Abre WhatsApp para ver esta invitación."
+  },
+  "button": {
+    "openLink": "Abrir enlace",
+    "unsupported": "Acción no compatible",
+    "options": "Ver opciones"
+  }
+}

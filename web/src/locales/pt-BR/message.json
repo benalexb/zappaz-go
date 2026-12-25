@@ -1,0 +1,50 @@
+{
+  "none": "Nenhuma mensagem ainda",
+  "deleted": "Mensagem removida",
+  "type": {
+    "text": "Mensagem",
+    "image": "Imagem",
+    "video": "Vídeo",
+    "audio": "Áudio",
+    "document": "Documento",
+    "sticker": "Figurinha",
+    "location": "Localização",
+    "contact": "Contato",
+    "poll": "Enquete",
+    "group_invite": "Convite para grupo",
+    "unknown": "Conteúdo não suportado",
+    "album": "Álbum de mídia",
+    "system": "Aviso da conversa",
+    "unavailable": "Mensagem indisponível"
+  },
+  "liveLocationEnded": "Localização em tempo real encerrada",
+  "unavailable": {
+    "linked_device": "Mensagem indisponível neste dispositivo vinculado",
+    "missing_content": "Mensagem sem conteúdo disponível"
+  },
+  "system": {
+    "disappearingChanged": "Configuração de mensagens temporárias alterada",
+    "disappearingOff": "Mensagens temporárias desativadas",
+    "days_one": "As novas mensagens desaparecem após {{count, number}} dia.",
+    "days_other": "As novas mensagens desaparecem após {{count, number}} dias.",
+    "seconds_one": "As novas mensagens desaparecem após {{count, number}} segundo.",
+    "seconds_other": "As novas mensagens desaparecem após {{count, number}} segundos.",
+    "blockChanged": "Configuração de bloqueio alterada",
+    "blocked": "Contato bloqueado",
+    "unblocked": "Contato desbloqueado"
+  },
+  "invite": {
+    "label": "Convite para grupo",
+    "image": "Imagem do grupo",
+    "defaultName": "Grupo do WhatsApp",
+    "description": "Convite para grupo do WhatsApp",
+    "open": "Ver convite no WhatsApp",
+    "expired": "Convite expirado",
+    "noLink": "Abra o WhatsApp para consultar este convite."
+  },
+  "button": {
+    "openLink": "Abrir link",
+    "unsupported": "Ação não suportada",
+    "options": "Ver opções"
+  }
+}

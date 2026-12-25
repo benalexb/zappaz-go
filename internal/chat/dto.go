@@ -91,7 +91,7 @@ type ReplyDTO struct {
 	Media           *ReplyMediaDTO            `json:"media"`
 }
 
-// LocationDTO is a pin. Missing coordinates stay null, including a real 0 that was never sent.
+// LocationDTO is a pin, or the last position of a live share when Ended is true. Missing coordinates stay null, including a real 0 that was never sent.
 type LocationDTO struct {
 	Latitude  *float64      `json:"latitude"`
 	Longitude *float64      `json:"longitude"`
@@ -99,6 +99,7 @@ type LocationDTO struct {
 	Address   *string       `json:"address"`
 	URL       *string       `json:"url"`
 	Thumbnail *ThumbnailDTO `json:"thumbnail"`
+	Ended     bool          `json:"ended"`
 }
 
 // MessageDTO is one stored message. A deleted row keeps its identity and clears the body.
@@ -210,6 +211,7 @@ type locationDoc struct {
 	Address   *string              `json:"address"`
 	URL       *string              `json:"url"`
 	Thumbnail *normalize.Thumbnail `json:"thumbnail"`
+	Ended     bool                 `json:"ended"`
 }
 
 // ContactDTOOf maps a contact row. displayName is the first filled name, then the phone, then the JID.
@@ -369,7 +371,7 @@ func locationDTO(loc *locationDoc) *LocationDTO {
 	}
 	return &LocationDTO{
 		Latitude: loc.Latitude, Longitude: loc.Longitude, Name: loc.Name, Address: loc.Address,
-		URL: loc.URL, Thumbnail: thumbnailDTO(loc.Thumbnail),
+		URL: loc.URL, Thumbnail: thumbnailDTO(loc.Thumbnail), Ended: loc.Ended,
 	}
 }
 

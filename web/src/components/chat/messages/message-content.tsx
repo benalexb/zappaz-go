@@ -1,6 +1,8 @@
 import { FileQuestion } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { OpenChatMedia } from '@/lib/chat/media-library'
+import { messageText } from '@/lib/chat/message-text'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import { cn } from '@/lib/utils'
 import type { AudioSender } from './message-audio'
@@ -28,6 +30,7 @@ export default function MessageContent({
   fullWidth?: boolean
   onOpenMedia?: OpenChatMedia
 }) {
+  const { t: tMessage } = useTranslation('message')
   if (message.interactive) {
     return (
       <MessageInteractive message={message} metadata={!message.media ? mediaOverlay : undefined}>
@@ -61,9 +64,9 @@ export default function MessageContent({
       return (
         <div className="space-y-2 text-sm">
           <MessageLocation location={message.location} />
-          {message.text && (
+          {(message.text || message.location?.ended) && (
             <div className="px-2">
-              <MessageText text={message.text} />
+              <MessageText text={messageText(message, tMessage)} />
             </div>
           )}
         </div>

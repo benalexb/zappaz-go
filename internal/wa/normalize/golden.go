@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
+	"strconv"
 	"strings"
 
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -65,6 +67,47 @@ func ParseFixture(raw []byte) (Fixture, error) {
 		}
 	}
 	return out, nil
+}
+
+// ApplyGoldenChanges turns a TypeScript output into the one Go must give. raw is
+// testdata/changes.json: for each fixture, the values that differ on purpose
+// (§29), by JSON pointer. A side without "ts" or "go" does not have the field.
+func ApplyGoldenChanges(raw []byte, name string, message map[string]any) error {
+	var changes map[string]map[string]map[string]any
+	if err := json.Unmarshal(raw, &changes); err != nil {
+		return fmt.Errorf("decode golden changes: %w", err)
+	}
+	for pointer, change := range changes[name] {
+		path := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+		parent := any(message)
+		for _, key := range path[:len(path)-1] {
+			if list, ok := parent.([]any); ok {
+				index, err := strconv.Atoi(key)
+				if err != nil || index < 0 || index >= len(list) {
+					return fmt.Errorf("%s%s: no such item", name, pointer)
+				}
+				parent = list[index]
+				continue
+			}
+			object, _ := parent.(map[string]any)
+			parent = object[key]
+		}
+		object, ok := parent.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s%s: no such object", name, pointer)
+		}
+		field := path[len(path)-1]
+		was, had := object[field]
+		if ts, listed := change["ts"]; had != listed || !reflect.DeepEqual(was, ts) {
+			return fmt.Errorf("%s%s: the TypeScript output has %v, not %v", name, pointer, was, ts)
+		}
+		if now, ok := change["go"]; ok {
+			object[field] = now
+		} else {
+			delete(object, field)
+		}
+	}
+	return nil
 }
 
 func unmarshalInfo(v any) (*waWeb.WebMessageInfo, error) {

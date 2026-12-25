@@ -100,7 +100,7 @@ type interactive struct {
 
 type interactiveButton struct {
 	Kind string  `json:"kind"`
-	Text string  `json:"text"`
+	Text *string `json:"text"`
 	ID   *string `json:"id"`
 	URL  *string `json:"url"`
 }
@@ -124,7 +124,7 @@ type paymentItem struct {
 }
 
 type interactiveList struct {
-	ButtonText string               `json:"buttonText"`
+	ButtonText *string              `json:"buttonText"`
 	Sections   []interactiveSection `json:"sections"`
 }
 
@@ -176,7 +176,7 @@ type album struct {
 
 type groupInvite struct {
 	GroupJID  *string    `json:"groupJid"`
-	Name      string     `json:"name"`
+	Name      *string    `json:"name"`
 	ExpiresAt *string    `json:"expiresAt"`
 	URL       *string    `json:"url"`
 	Thumbnail *thumbnail `json:"thumbnail"`
@@ -215,6 +215,7 @@ type messageLocation struct {
 	Name      *string  `json:"name,omitempty"`
 	Address   *string  `json:"address,omitempty"`
 	URL       *string  `json:"url,omitempty"`
+	Ended     bool     `json:"ended,omitempty"`
 }
 
 type sharedContact struct {

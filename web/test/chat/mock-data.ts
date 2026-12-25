@@ -46,7 +46,7 @@ export const mockConversations: ChatConversation[] = names.map((displayName, ind
         },
       }))
     }
-    messages.push(mockMessage(210, id, { type: 'location', text: null, location: { latitude: -23.5505, longitude: -46.6333, name: 'São Paulo', address: null, thumbnail: null } }))
+    messages.push(mockMessage(210, id, { type: 'location', text: null, location: { latitude: -23.5505, longitude: -46.6333, name: 'São Paulo', address: null, thumbnail: null, ended: false } }))
     messages.push(mockMessage(211, id, { type: 'contact', text: null, contacts: [{ name: 'Contato compartilhado', vcard: null, parsed: null }] }))
   }
   const contact = index === 3 ? null : {

@@ -1,6 +1,7 @@
 import { useAtomValue, useSetAtom } from 'jotai'
 import { ChevronDown, Copy, Pencil, Reply, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { applyChatMessagesAtom } from '@/atoms/chat-cache'
 import { deleteChatMessageMutationAtom } from '@/atoms/chat-message-actions'
@@ -20,9 +21,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { messageText } from '@/lib/chat/message-text'
 import type { ChatMessage } from '@/lib/chat/types'
 
 export default function MessageActions({ message }: { message: ChatMessage }) {
+  const { t: tMessage } = useTranslation('message')
+  const text = messageText(message, tMessage)
   const setReplies = useSetAtom(chatRepliesAtom)
   const setEditMessage = useSetAtom(chatEditMessageAtom)
   const applyMessages = useSetAtom(applyChatMessagesAtom)
@@ -69,10 +73,10 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
             Responder
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={!message.text}
+            disabled={!text}
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(message.text ?? '')
+                await navigator.clipboard.writeText(text ?? '')
                 toast.success('Mensagem copiada')
               } catch {
                 toast.error('Não foi possível copiar a mensagem')

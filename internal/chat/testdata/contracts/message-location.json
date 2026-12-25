@@ -41,7 +41,8 @@
       "base64": "/9j/4AAQ",
       "width": 8,
       "height": 8
-    }
+    },
+    "ended": false
   },
   "contacts": [],
   "mentions": [],
