@@ -3,10 +3,10 @@ import biome from '../../biome.json'
 import { hardCodedText } from '../support/ui-text'
 
 // Biome's noJsxLiterals covers JSX text in the converted folders. This test adds what Biome does
-// not check there (attributes, strings in expressions, toasts), and covers src/components/ui,
+// not check there (attributes, constants, toasts, Zod messages, `t` at module level), and covers src/components/ui,
 // which Biome skips.
 const converted = biome.overrides.find((override) => 'style' in override.linter.rules)?.includes ?? []
-const convertedModules = ['src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/*.ts']
+const convertedModules = ['src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/start.ts', 'src/lib/auth-client.ts']
 // Primitives that still wait for their screens. Remove a file from here when you convert it.
 const pending = [
   'CopyButton.tsx', 'audio-player.tsx', 'carousel.tsx', 'dialog.tsx', 'inputPhone.tsx',
@@ -44,5 +44,18 @@ test('the scan finds text in every place a screen can put it', () => {
     toast.error(error.message || 'Falhou'); toast('Nova', { id: 'x', action: { label: 'Atualizar' } }); toast.dismiss('x')`
   expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
     'Título', 'Fechar', 'Foto de', 'Olá', 'Salvando', 'Sem nome', 'Falhou', 'Nova', 'Atualizar',
+  ])
+})
+
+test('the scan finds text that is held in a constant or a schema', () => {
+  const source = `
+    import { t as translate } from '@/i18n'
+    const nav = [{ title: 'Uso', url: '/use' }, { label: 'nav.usage', id: 'usage' }]
+    const docsLabel = translate('layout:nav.docs')
+    const schema = z.object({ kind: z.literal('text'), name: z.string().min(1, 'Informe seu nome.').max(9, { error: () => translate('tooLong') }) })
+      .refine(check, { path: ['name'], message: 'Não coincidem.' })
+    function Toggle() { const label = dark ? 'Claro' : translate('theme.dark'); throw new ApiError(message ?? 'Erro', 500) }`
+  expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
+    'Uso', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
   ])
 })

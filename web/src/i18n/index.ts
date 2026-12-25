@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next'
 import type { Labels } from 'react-phone-number-input'
 import { setZodLocale } from '@/configure-zod'
 import type en from '@/locales/en'
+import { formatFor } from './format'
 import type { Locale } from './locales'
 
 /** Everything one language needs. `src/locales/<locale>/index.ts` exports it as one chunk. */
@@ -27,6 +28,11 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false }, // React escapes the text.
   react: { useSuspense: false },
 })
+
+// {{count, number}} in a message follows the same rules as the rest of the interface.
+i18n.services.formatter?.add('number', (value, language, options) =>
+  formatFor(language as Locale).number(value, options),
+)
 
 /**
  * Translates outside React: atoms, services and Zod messages. Call it when the text is needed.

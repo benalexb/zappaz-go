@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
@@ -9,6 +9,9 @@ import { tempDir } from '../support/tmp'
 let output = ''
 let server: ReturnType<typeof Bun.serve>
 let signedIn = false
+// Paths of locale chunks that the server delays or refuses.
+let slow: string | undefined
+let broken: string | undefined
 const csp = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'"
 const user = { id: 'u1', email: 'maria@example.com', name: 'Maria', lastName: 'Silva', phone: '5511999999999', role: 'ADMIN', createdAt: '2026-01-01T00:00:00.000Z' }
 
@@ -29,6 +32,8 @@ beforeAll(async () => {
       if (pathname === '/api/auth/get-session') return Response.json({ session: {}, user })
       if (pathname === '/api/v1/session') return Response.json({ data: [], total: 0 })
       if (pathname.startsWith('/api/')) return new Response('not found', { status: 404 })
+      if (pathname === broken) return new Response('gone', { status: 503 })
+      if (pathname === slow) await Bun.sleep(1500)
       const file = Bun.file(join(output, pathname))
       const found = pathname !== '/' && await file.exists()
       return new Response(found ? file : Bun.file(join(output, 'index.html')), { headers: { 'Content-Security-Policy': csp } })
@@ -43,6 +48,12 @@ afterAll(async () => {
 
 const signInTitle = { en: 'Sign in to your account', 'pt-BR': 'Faça login na sua conta', es: 'Inicia sesión en tu cuenta' }
 type Locale = keyof typeof signInTitle
+
+async function chunkOf(locale: Locale) {
+  for (const name of await readdir(join(output, 'assets')))
+    if (name.endsWith('.js') && (await Bun.file(join(output, 'assets', name)).text()).includes(signInTitle[locale])) return `/assets/${name}`
+  throw new Error(`No chunk for ${locale}`)
+}
 
 const heading = (text: string) => `document.querySelector('h1')?.textContent === ${JSON.stringify(text)}`
 const visible = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`
@@ -62,14 +73,18 @@ async function open(languages: string) {
   await browser.command('Emulation.setUserAgentOverride', { userAgent: 'zappaz-test Chrome', acceptLanguage: languages })
   const goto = async (path: string) => { await browser.command('Page.navigate', { url: `${server.url.origin}${path}` }) }
   // Opens the picker and chooses, as a person does with a mouse.
-  const pick = async (name: string) => {
+  const choose = async (name: string) => {
     await browser.until(`!!document.querySelector('[data-slot="select-trigger"]')`)
     await browser.evaluate(`(document.querySelector('[data-slot="select-trigger"]').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true })), true)`)
     await browser.until(`document.querySelectorAll('[role="option"]').length === 3`)
     await browser.evaluate(`([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === ${JSON.stringify(name)}).click(), true)`)
-    await browser.until(`!document.querySelector('[role="option"]') && document.querySelector('[data-slot="select-trigger"]').textContent === ${JSON.stringify(name)}`)
+    await browser.until(`!document.querySelector('[role="option"]')`)
   }
-  return { ...browser, goto, pick }
+  const pick = async (name: string) => {
+    await choose(name)
+    await browser.until(`document.querySelector('[data-slot="select-trigger"]').textContent === ${JSON.stringify(name)}`)
+  }
+  return { ...browser, goto, choose, pick }
 }
 
 test.skipIf(!chrome).each([
@@ -182,12 +197,80 @@ test.skipIf(!chrome)('a language that fails to load keeps the current one and sa
     await page.until(heading(signInTitle.en))
     await page.command('Network.enable')
     await page.command('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-    await page.evaluate(`(document.querySelector('[data-slot="select-trigger"]').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true })), true)`)
-    await page.until(`document.querySelectorAll('[role="option"]').length === 3`)
-    await page.evaluate(`([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'Español').click(), true)`)
+    await page.choose('Español')
     await page.until(visible('Could not load the language. Try again.'))
     expect(await page.evaluate(heading(signInTitle.en))).toBe(true)
     expect(await page.evaluate(`localStorage.getItem('zappaz-locale')`)).toBeNull()
     expect(await page.evaluate(`document.querySelector('[data-slot="select-trigger"]').textContent`)).toBe('English')
+  } finally { await page.close() }
+}, 30000)
+
+// One browser per case: after the first visit, the service worker has every chunk.
+test.skipIf(!chrome).each([['Português (Brasil)', 'pt-BR'], ['English', 'en']] as const)('choosing %s replaces a slower choice made before it', async (name, locale) => {
+  signedIn = false
+  slow = await chunkOf('es')
+  const page = await open('en')
+  const trigger = `document.querySelector('[data-slot="select-trigger"]')`
+  try {
+    await page.goto('/sign-in')
+    await page.until(heading(signInTitle.en))
+    await page.choose('Español')
+    // The choice shows at once, while the text waits for the download.
+    expect(await page.evaluate(`[${trigger}.textContent, ${trigger}.ariaBusy, ${heading(signInTitle.en)}]`)).toEqual(['Español', 'true', true])
+    await page.pick(name)
+    await page.until(`${heading(signInTitle[locale])} && ${trigger}.ariaBusy === 'false'`)
+    // Let the slow one arrive and do its damage, if it can.
+    await page.until(`performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('${slow}'))`)
+    await Bun.sleep(300)
+    expect(await page.evaluate(`[document.querySelector('h1').textContent, ${trigger}.textContent, document.documentElement.lang, localStorage.getItem('zappaz-locale')]`)).toEqual([signInTitle[locale], name, locale, locale])
+  } finally {
+    slow = undefined
+    await page.close()
+  }
+}, 30000)
+
+test.skipIf(!chrome)('a language that cannot load at startup leaves a message, not a blank page', async () => {
+  broken = await chunkOf('en')
+  const page = await open('en')
+  try {
+    await page.goto('/sign-in')
+    await page.until(`document.querySelector('[role="alert"]')?.textContent === 'Zappaz could not load. Check your connection and reload the page.'`)
+  } finally {
+    broken = undefined
+    await page.close()
+  }
+}, 30000)
+
+test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', async () => {
+  signedIn = false
+  const page = await open('pt-BR')
+  const texts = `[...document.querySelectorAll('h1, h2, p, label, legend, button, input, main a')]
+    .flatMap((item) => [item.placeholder, item.getAttribute('aria-label'), item.children.length && !item.matches('button') ? '' : item.textContent])
+    .map((text) => text?.trim()).filter(Boolean)`
+  const words = async () => [...new Set(await page.evaluate<string[]>(texts))]
+  try {
+    await page.goto('/sign-in')
+    await page.until(heading(signInTitle['pt-BR']))
+    expect(await page.evaluate('document.body.innerText')).toContain('Insira seu email abaixo para fazer login na sua conta')
+    expect(await words()).toEqual([
+      'Faça login na sua conta', 'Email', 'name@example.com', 'Senha', 'Digite sua senha', 'Mostrar senha', 'Entrar',
+      'Idioma', 'Português (Brasil)',
+    ])
+    await page.goto('/nowhere')
+    await page.until(heading('Página não encontrada'))
+    expect(await page.evaluate('document.body.innerText')).toContain('Voltar para o início')
+    signedIn = true
+    await page.goto('/account')
+    await page.until(heading('Minha conta'))
+    expect(await words()).toEqual([
+      'Recolher menu', 'Ativar tema escuro', 'Claro', 'Deslogar', 'Minha conta',
+      'Gerencie seus dados pessoais, a aparência e a segurança da sua conta.',
+      'Dados pessoais', 'Mantenha suas informações de contato atualizadas.', 'Nome', 'Sobrenome', 'Email', 'Telefone',
+      'Salvar alterações', 'Aparência', 'Personalize o visual. Suas escolhas ficam salvas neste navegador.',
+      'Modo de exibição', 'Escuro', 'Sistema', 'Tema', 'Selecionar tema: Padrão', 'Padrão',
+      'Idioma', 'Escolha o idioma da interface. Sua escolha fica salva neste navegador.', 'Português (Brasil)',
+      'Alterar senha', 'Confirme sua senha atual e escolha uma nova com pelo menos 8 caracteres.',
+      'Senha atual', 'Mostrar senha', 'Nova senha', 'Confirmar nova senha',
+    ])
   } finally { await page.close() }
 }, 30000)

@@ -14,7 +14,7 @@
   "sidebar": {
     "title": "Barra lateral",
     "description": "Muestra la barra lateral en el celular.",
-    "toggle": "Alternar barra lateral",
+    "toggle": "Mostrar u ocultar la barra lateral",
     "open": "Abrir menú",
     "close": "Cerrar menú",
     "collapse": "Contraer menú",

@@ -54,18 +54,19 @@ test('the offline page chooses the same language as the app, also when storage i
 })
 
 test('schemas answer in the language that is active when they validate', async () => {
+  const plain = z.string().max(3)
   const messages = () => [
     profileSchema.shape.firstName.safeParse('').error?.issues[0].message,
-    // No message of its own, so it comes from Zod.
     profileSchema.shape.firstName.safeParse('x'.repeat(101)).error?.issues[0].message,
     passwordSchema.safeParse({ currentPassword: 'a', password: '12345678', confirmPassword: 'b' }).error?.issues[0].message,
+    // No message of its own, so it comes from Zod.
+    plain.safeParse('long').error?.issues[0].message.split(' ')[0],
   ]
-  expect(messages()).toEqual(['Informe seu nome.', z.locales.ptBR().localeError({ code: 'too_big', maximum: 100, origin: 'string', inclusive: true, input: '', path: [] } as never) as string, 'As senhas não coincidem.'])
+  expect(messages()).toEqual(['Informe seu nome.', 'Use no máximo 100 caracteres.', 'As senhas não coincidem.', 'Grande'])
   await use('en')
-  expect(messages()).toEqual(['Enter your first name.', 'Too big: expected string to have <=100 characters', 'The passwords do not match.'])
+  expect(messages()).toEqual(['Enter your first name.', 'Use at most 100 characters.', 'The passwords do not match.', 'Too'])
   await use('es')
-  expect(messages()[0]).toBe('Ingresa tu nombre.')
-  expect(messages()[1]).toStartWith('Demasiado grande')
+  expect(messages()).toEqual(['Ingresa tu nombre.', 'Usa como máximo 100 caracteres.', 'Las contraseñas no coinciden.', 'Demasiado'])
 })
 
 test('a count of zero can have its own form, and millions fall back to the plural', async () => {
@@ -76,6 +77,11 @@ test('a count of zero can have its own form, and millions fall back to the plura
     '0 conversas', '1 conversa', '2 conversas', '1000000 conversas',
   ])
   i18n.removeResourceBundle('pt-BR', 'plural-test')
+})
+
+test('a number inside a message is formatted like every other number', () => {
+  for (const [locale, expected] of [['en', '1,234,567.5'], ['pt-BR', '1.234.567,5'], ['es', '1,234,567.5']] as const)
+    expect(i18n.services.interpolator.interpolate('{{count, number}}', { count: 1234567.5 }, locale, {})).toBe(expected)
 })
 
 test('text outside React follows the active language', async () => {

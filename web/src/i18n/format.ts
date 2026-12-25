@@ -2,7 +2,11 @@ import type { Locale } from './locales'
 
 type DateValue = Date | string | number
 
-function createFormat(locale: Locale) {
+// Plain `es` formats as in Spain. The Spanish here is Latin American: 1,234.5, not 1234,5.
+const formatTags: Record<Locale, string> = { en: 'en', 'pt-BR': 'pt-BR', es: 'es-419' }
+
+function createFormat(language: Locale) {
+  const locale = formatTags[language]
   const collator = new Intl.Collator(locale)
   const number = (value: number, options?: Intl.NumberFormatOptions) =>
     new Intl.NumberFormat(locale, options).format(value)

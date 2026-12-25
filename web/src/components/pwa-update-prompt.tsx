@@ -21,6 +21,7 @@ export default function PwaUpdatePrompt() {
       id: 'pwa-update',
       description: t('pwa.description'),
       duration: Infinity,
+      onDismiss: () => setNeedRefresh(false),
       action: {
         label: t('pwa.update'),
         onClick: () => {

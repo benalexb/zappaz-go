@@ -19,8 +19,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * Validation messages are text by the time the form stores them. When the language changes,
- * validate the fields that show one again. Errors without a type came from `setError`, not from
- * the schema, so validating would only erase them.
+ * validate the top-level fields that show one again. An error without a type came from `setError`,
+ * not from the schema, so validating would only erase it.
  */
 function Form<TFieldValues extends FieldValues, TContext, TTransformedValues>(
   props: FormProviderProps<TFieldValues, TContext, TTransformedValues>,

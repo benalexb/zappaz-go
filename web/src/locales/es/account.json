@@ -13,7 +13,7 @@
     "firstNameRequired": "Ingresa tu nombre.",
     "lastNameRequired": "Ingresa tu apellido.",
     "emailInvalid": "Ingresa un correo electrónico válido.",
-    "phoneInvalid": "Ingresa un teléfono válido.",
+    "phoneInvalid": "Ingresa un número de teléfono válido.",
     "save": "Guardar cambios",
     "saving": "Guardando...",
     "saved": "Datos actualizados correctamente.",

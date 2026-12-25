@@ -8,12 +8,12 @@ export const profileSchema = z.object({
     .string()
     .trim()
     .min(1, { error: () => t('account:profile.firstNameRequired') })
-    .max(100),
+    .max(100, { error: () => t('tooLong', { max: 100 }) }),
   lastName: z
     .string()
     .trim()
     .min(1, { error: () => t('account:profile.lastNameRequired') })
-    .max(100),
+    .max(100, { error: () => t('tooLong', { max: 100 }) }),
   email: z
     .string()
     .trim()
@@ -27,7 +27,7 @@ export const passwordSchema = z
     password: z
       .string()
       .min(8, { error: () => t('account:password.tooShort') })
-      .max(128),
+      .max(128, { error: () => t('tooLong', { max: 128 }) }),
     confirmPassword: z.string().min(1, { error: () => t('account:password.confirmRequired') }),
   })
   .refine((data) => data.password === data.confirmPassword, {

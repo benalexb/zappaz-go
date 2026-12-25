@@ -1,9 +1,19 @@
 import ts from 'typescript'
 
-// Attributes and toast options that a person reads or hears.
+// Attributes that a person reads or hears.
 const textNames = new Set([
   'alt', 'aria-description', 'aria-label', 'aria-placeholder', 'aria-roledescription',
   'aria-valuetext', 'description', 'label', 'placeholder', 'title', 'tooltip',
+])
+// Names that hold text in a constant or an object.
+const textName = /(?:label|title|text|message|description|placeholder|tooltip|heading)$/i
+// Names such as '--normal-text' are CSS variables.
+const isTextName = (name: string) => (textName.test(name) && !name.startsWith('--')) || name === 'name' || name === 'error'
+// `label: 'nav.sessions'` is a catalog key, translated where it is rendered.
+const isKey = (text: string) => /^(?:[a-z]+:)?[a-zA-Z]+(?:\.[a-zA-Z]+)+$/.test(text)
+const zodChecks = new Set([
+  'email', 'gt', 'gte', 'int', 'length', 'lt', 'lte', 'max', 'min', 'multipleOf', 'negative', 'nonempty',
+  'nonnegative', 'nonoptional', 'number', 'positive', 'refine', 'regex', 'string', 'url', 'uuid',
 ])
 const hasWords = (text: string) => /\p{L}/u.test(text)
 
@@ -34,20 +44,30 @@ export function hardCodedText(fileName: string, source: string): string[] {
     const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1
     for (const text of texts) if (hasWords(text)) found.push(`${line}: ${text.trim()}`)
   }
-  const visitToast = (node: ts.Node) => {
-    if (ts.isPropertyAssignment(node) && textNames.has(node.name.getText())) report(node, literals(node.initializer))
-    ts.forEachChild(node, visitToast)
+  // Local names of the `t` from '@/i18n', which translates once, when it is called.
+  const translators = new Set<string>()
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || (statement.moduleSpecifier as ts.StringLiteral).text !== '@/i18n') continue
+    const names = statement.importClause?.namedBindings
+    if (names && ts.isNamedImports(names))
+      for (const name of names.elements) if ((name.propertyName ?? name.name).text === 't') translators.add(name.name.text)
   }
+  const inFunction = (node: ts.Node) => !!ts.findAncestor(node, ts.isFunctionLike)
   const visit = (node: ts.Node) => {
+    if ((ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) && node.initializer && isTextName(node.name.getText().replace(/^['"]|['"]$/g, '')))
+      report(node, literals(node.initializer).filter((text) => !isKey(text)))
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && zodChecks.has(node.expression.name.text))
+      report(node, node.arguments.flatMap(literals))
+    if (ts.isNewExpression(node) && node.expression.getText() === 'ApiError') report(node, node.arguments?.flatMap(literals) ?? [])
+    if (ts.isCallExpression(node) && translators.has(node.expression.getText()) && !inFunction(node))
+      report(node, [`${node.getText()} at module level`])
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'style') return
     if (ts.isJsxText(node)) report(node, [node.text])
     if (ts.isJsxExpression(node) && !ts.isJsxAttribute(node.parent)) report(node, literals(node))
     if (ts.isJsxAttribute(node) && node.initializer && textNames.has(node.name.getText()))
       report(node, literals(node.initializer))
-    if (ts.isCallExpression(node) && /^toast(\.|$)/.test(node.expression.getText())) {
-      if (node.expression.getText() !== 'toast.dismiss') report(node, node.arguments.flatMap(literals))
-      for (const argument of node.arguments) visitToast(argument)
-    }
+    if (ts.isCallExpression(node) && /^toast(\.|$)/.test(node.expression.getText()) && node.expression.getText() !== 'toast.dismiss')
+      report(node, node.arguments.flatMap(literals))
     ts.forEachChild(node, visit)
   }
   visit(file)

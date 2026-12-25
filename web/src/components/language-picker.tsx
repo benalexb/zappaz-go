@@ -1,7 +1,7 @@
-import { useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { LanguagesIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { selectLocaleAtom } from '@/atoms/locale'
+import { requestedLocaleAtom, selectLocaleAtom } from '@/atoms/locale'
 import {
   Select,
   SelectContent,
@@ -14,12 +14,17 @@ import { cn } from '@/lib/utils'
 
 export function LanguagePicker({ className }: { className?: string }) {
   const { t, i18n } = useTranslation()
+  const requested = useAtomValue(requestedLocaleAtom)
   const select = useSetAtom(selectLocaleAtom)
 
   return (
-    <Select value={i18n.language} onValueChange={(locale) => void select(locale as Locale)}>
+    <Select
+      value={requested ?? i18n.language}
+      onValueChange={(locale) => void select(locale as Locale)}
+    >
       <SelectTrigger
         aria-label={t('language.label')}
+        aria-busy={requested !== null}
         className={cn('*:data-[slot=select-value]:flex-1', className)}
       >
         <LanguagesIcon aria-hidden="true" />

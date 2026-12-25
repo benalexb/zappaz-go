@@ -1,9 +1,11 @@
 import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
+import { toast } from 'sonner'
 import PwaUpdatePrompt from '../../src/components/pwa-update-prompt'
 import { Toaster } from '../../src/components/ui/sonner'
 import { activateLocale } from '../../src/i18n'
 import es from '../../src/locales/es'
+import ptBR from '../../src/locales/pt-BR'
 
 // The test replaces virtual:pwa-register/react with a worker that always has an update waiting.
 const root = createRoot(document.getElementById('root')!)
@@ -28,6 +30,15 @@ async function run() {
   if (toasts().length !== 1 || toasts()[0] !== notice || notice.dataset.removed === 'true') throw new Error('notice was replaced')
   ;[...notice.querySelectorAll('button')].find((button) => button.textContent === 'Más tarde')!.click()
   await until(() => toasts().length === 0, 'notice not dismissed')
+
+  // Swiped away: a later language change must not bring it back.
+  root.render(<><Toaster /><PwaUpdatePrompt key="again" /></>)
+  await until(() => toasts().length === 1, 'second notice missing')
+  toast.dismiss('pwa-update')
+  await until(() => toasts().length === 0, 'second notice not dismissed')
+  activateLocale('pt-BR', ptBR)
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  if (toasts().length !== 0) throw new Error('a dismissed notice came back')
   document.body.textContent = 'ok'
 }
 run().catch((error) => { document.body.textContent = `FAIL: ${error instanceof Error ? error.stack : String(error)}` })

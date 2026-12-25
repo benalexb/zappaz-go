@@ -28,12 +28,12 @@ The text is in `locales/<locale>/<area>.json`. `common` holds what several areas
 **Rules**
 
 - Never call `t` at module level: it runs before the language is loaded. Keep the key in the constant, as `navMain` in `components/layout/app-sidebar.tsx` does, and translate it in the component.
-- In Zod schemas, pass a function: `z.string().min(1, { error: () => t('area:key') })`. `Form` validates the fields that show an error again when the language changes.
+- In Zod schemas, pass a function: `z.string().min(1, { error: () => t('area:key') })`. Give a message to every check a person can fail; Zod's own ones are generic. When the language changes, `Form` validates again the top-level fields that show an error.
 - Do not keep translated text in state or in an atom. Keep what happened and build the text when you render it, as `failedAppearanceAtom` does.
 - Write whole sentences with placeholders (`{{name}}`), never joined fragments. Use `Trans` when the sentence contains markup.
 - For a count, use `key_one` and `key_other`, and call `t('key', { count })`. Portuguese uses the singular for 0, so add `key_zero` in every language where the count can be 0. For a formatted number, write `{{count, number}}`.
 - For dates, numbers, file sizes, sorting and search, use `useFormat()` from `@/hooks/use-format`, or `formatFor(currentLocale())` outside React. Do not write a locale in the code.
-- When you convert a folder, add it to the `noJsxLiterals` override in `web/biome.json`. `test/i18n/hard-coded-text.test.ts` reads that list to check attributes, expressions and toasts too, and has its own list of the primitives in `components/ui/` that are still pending.
+- When you convert a folder, add it to the `noJsxLiterals` override in `web/biome.json`. `test/i18n/hard-coded-text.test.ts` reads that list to check attributes, constants, toasts, Zod messages and module-level `t` calls too, and has its own list of the primitives in `components/ui/` that are still pending.
 - Tests run in `pt-BR`. A new `*-fixture` file imports `test/support/pt-br` first, because it does not see the preload in `bunfig.toml`.
 
 **To add a language**
