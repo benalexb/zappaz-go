@@ -34,7 +34,7 @@ The selectors offer creation and management. The form uses React Hook Form and Z
 
 `GET /conversations?labelId=UUID` filters by **one** label before pagination, combined with `q`. The filter is part of the cache key and of the cursor's scope; a cursor cannot be reused with another label.
 
-Next to the all and unread buttons, choosing another label replaces the previous one, and **Todas as etiquetas** (all labels) clears the filter. This filter does not appear in the address book.
+Next to the all and unread buttons, choosing another label replaces the previous one, and **All labels** clears the filter. This filter does not appear in the address book.
 
 Cards show passive labels: up to two compact tags on one line below the preview, with truncated names and "+N" for the rest. Hovering shows the full names. There is no dropdown and no dots in place of the tags; editing is in the header and the actions menu.
 

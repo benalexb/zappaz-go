@@ -2,7 +2,7 @@
 
 The frontend lives in `web/` (`src/`, `public/`, `vite.config.ts`). It is a single-page app built with Vite, React 19, React Router 7 and Tailwind CSS 4. The root `.env` belongs to the Go server. The build is embedded in the binary.
 
-The interface is in English, Brazilian Portuguese and Spanish (see [Languages](#languages)). The chat is still in Portuguese, so this guide gives its labels in parentheses where they help you find something on screen.
+The interface is in English, Brazilian Portuguese and Spanish (see [Languages](#languages)). The guides use the English labels.
 
 ## Setup
 

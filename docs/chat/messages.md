@@ -22,7 +22,7 @@ The DTO accepts `poll`, `album`, `group_invite`, `system` and `unavailable`, and
 
 Hydrated and interactive templates keep their text, title, footer and buttons in `interactive`. The main type stays `text`, `image`, `video` or `document`. Video headers with a `staticUrl` use whatsmeow's download and decryption. The interface reuses the text and media cards, and URLs open only over HTTP/HTTPS. Quick replies send text with a quote through the normal flow, not a native selection payload. Unsupported actions are disabled.
 
-Native `review_and_pay` charges with `pix_dynamic_code` use `interactive.payment` ([contract](../webhook-payloads.md#pix-charges)). The card shows the charge number, the items and quantities, Pix as the method, the total computed as `value / offset`, the body, the footer and the time and status. The copy button (**Copiar código Pix**) copies the full code and reports success or failure; it starts no payment and shows no key or CPF. Invalid data and other payment methods remain unsupported actions. This applies to messages normalized on arrival; existing history is not reprocessed.
+Native `review_and_pay` charges with `pix_dynamic_code` use `interactive.payment` ([contract](../webhook-payloads.md#pix-charges)). The card shows the charge number, the items and quantities, Pix as the method, the total computed as `value / offset`, the body, the footer and the time and status. **Copy Pix code** copies the full code and reports success or failure; it starts no payment and shows no key or CPF. Invalid data and other payment methods remain unsupported actions. This applies to messages normalized on arrival; existing history is not reprocessed.
 
 Lists use `interactive.list`. Native button replies (`templateButtonReplyMessage`) are text with a quote; `content.templateReply` keeps the option's ID and index and, when available, the thumbnails of the quoted template. The normalizer also recognizes `templateMessage.interactiveMessageTemplate`, classic buttons and lists and their replies, V1/V2/V3 polls, albums, invites and final live locations. The structured data is in `wa_messages.content`.
 
@@ -76,7 +76,7 @@ Chat text has a body of up to 32 KiB and 1–4096 characters that are not all bl
 
 ## Signature
 
-Under **Session settings** on the session's page, set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
+Under **Session settings** on the session's page, set the name and turn on signing by default. The composer has a **Sign message** switch that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
 
 The server adds `*Signature name:*`, with the colon added automatically, and a line break before the text, without changing the draft. It also works with quick messages and quoted replies sent as text. Audio, media and captions are not signed.
 
@@ -99,11 +99,11 @@ POST and PATCH take, for example, `{"name":"Welcome","command":"hello","message"
 
 In the composer, typing `/` at the start of an empty field opens shadcn's Command menu above the input. `/shortcut` filters at once by name and command, ignoring case and accents. The menu shows the command, name and preview. Arrow keys navigate, Enter inserts the text **without sending**, Esc closes, and Shift+Enter still adds a line break. With no results, Enter does not send the command. URLs and ordinary text do not open the menu. Focus stays in the composer, and the insertion replaces the command with the full content, keeping quotes and the normal send flow.
 
-The quick messages button (**Mensagens rápidas**), next to attachments and audio, opens management, with search, create, edit and a confirmed delete. When the session changes, the modal closes and the suggestions switch to the new session's catalog. The atoms in `web/src/atoms/quick-messages.ts` use HTTP services and a separate cache per session. Confirmed changes publish `app.invalidate` with `resource:'quick-messages'`, which updates only that catalog in other authorized tabs; mutations also invalidate the local cache.
+The **Quick messages** button, next to attachments and audio, opens management, with search, create, edit and a confirmed delete. When the session changes, the modal closes and the suggestions switch to the new session's catalog. The atoms in `web/src/atoms/quick-messages.ts` use HTTP services and a separate cache per session. Confirmed changes publish `app.invalidate` with `resource:'quick-messages'`, which updates only that catalog in other authorized tabs; mutations also invalidate the local cache.
 
 ## Actions and deletion in WhatsApp
 
-Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption and, for your own messages, delete for everyone (**Apagar para todos**) after a confirmation.
+Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption and, for your own messages, choose **Delete for everyone** and confirm.
 
 The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 
@@ -115,7 +115,7 @@ The quote appears above the composer, can be canceled, and goes with text, attac
 
 Only your own text messages, text replies included, can be edited. The quote, identity, time, status and reactions are kept; `editedAt`, the content, links and revision are updated on the original record. An edit creates no new bubble, does not apply the signature again, and does not change received or deleted messages, media, captions or interactive templates. The new text has 1–65,536 characters, not only spaces. The session must be enabled and connected, or the route returns 409; WhatsApp's own editing limits still apply.
 
-The menu offers **Editar mensagem** (edit message) for your own confirmed texts. The modal shows the original message, its quote included, a filled-in input and the confirmation; Enter saves and Shift+Enter adds a line. Empty or unchanged text cannot be confirmed. While it sends, a second submit and closing are blocked, and failures keep the draft. On success, the bubble shows **Editada** (edited), other tabs sync over the WebSocket, and the history does not scroll to the end. A deletion received while you edit blocks saving.
+The menu offers **Edit message** for your own confirmed texts. The modal shows the original message, its quote included, a filled-in input and the confirmation; Enter saves and Shift+Enter adds a line. Empty or unchanged text cannot be confirmed. While it sends, a second submit and closing are blocked, and failures keep the draft. On success, the bubble shows **Edited**, other tabs sync over the WebSocket, and the history does not scroll to the end. A deletion received while you edit blocks saving.
 
 There is a single modal instance, at the chat level. Menus only select the message in `chatEditMessageAtom`; no bubble controls or mounts its own edit modal. Closing the modal, changing the conversation or session, or leaving the chat clears the selection and discards the edit draft.
 

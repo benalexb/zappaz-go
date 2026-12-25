@@ -157,7 +157,7 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **English text that `pt-BR` users already saw is now Portuguese** on the converted screens: country names, "Select a country", and the labels that screen readers announce for notifications, the mobile sidebar and spinners. The message for a name or password that is too long was Zod's English one and now has its own text. The rest of the wording did not change.
 - **Spanish formats use `es-419`**, so 1,234.5 as in Latin America, not 1234,5 as in Spain.
 - **A language that cannot load at startup** leaves one English message on the page, since no catalog arrived. After the first visit the service worker has the three chunks.
-- **Hard-coded `pt-BR` formats stay** in the 14 files that have them until their screens are converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
+- **Hard-coded `pt-BR` formats stayed** in the 14 files that had them until their screens were converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
 
 ## 2026-12-25 — Text for messages that WhatsApp sends without one (§13.4, §13.5, §13.7, §29.7)
 

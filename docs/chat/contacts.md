@@ -61,7 +61,7 @@ Clicking the avatar or name in the header opens `contact-details-panel.tsx`, wit
 
 Unsaved identities offer to save the contact (**Salvar contato**), even with only a LID. The menus in the contact list offer delete, but not edit. The edit and save actions in the conversation list open the panel too. Changing the session or conversation, or losing access, discards the panel and the media selection. The panel's previews are described in [media](media.md#gallery-and-contact-panel).
 
-Shared contact cards look the phone number up in the address book, whatever the search or page of the sidebar. Saved contacts show only the send message action (**Enviar mensagem**); the others also show the save action, which disappears after saving. The phone numbers in a vCard do not link the sender's PN and LID; see [messages](messages.md#normalized-content).
+Shared contact cards look the phone number up in the address book, whatever the search or page of the sidebar. Saved contacts show only the **Send message** action; the others also show the save action, which disappears after saving. The phone numbers in a vCard do not link the sender's PN and LID; see [messages](messages.md#normalized-content).
 
 ## Realtime
 
