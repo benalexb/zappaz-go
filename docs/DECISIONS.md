@@ -181,3 +181,10 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **The contact list sorts and filters in the component**, not in `chatSavedContactsAtom`. Both follow the rules of the language, and an atom would not run again when the language changes.
 - **Emoji search loads the data of the active language** in its own chunk, so Spanish and English users search in their own words. The service worker precaches the three languages (about 50 kB each, compressed), as it does every chunk: after a deploy, a page that is still open can only load the old chunks from that cache.
 - **The image editor's labels are TypeScript files next to the catalogs** (`locales/<locale>/image-editor.ts`). The package brings the English ones and reads single braces (`{name}`), so they do not go through i18next. They load with the editor, not with the page.
+
+## 2026-12-25 — MCP `delete_message` without confirmation (§15.6, §20.3)
+
+- **An error result with the reason, not a success with a `deleted: null` field.** An MCP client reads `isError` before the text, and `edit_message` already reports the same situations as errors.
+- **No new error code.** A tool error carries only its message, so a code would reach nobody through MCP. The failed revoke uses the same 502 and message as the chat route.
+- **The store returns the reason in `APIDeleteResult.Err`**, not as a second return value, because the HTTP route must keep answering 200 with `deleted: null` (§15.6), as zappaz-lite does.
+- **The message does not say "do not retry automatically"**, unlike an edit or a send. The request names the message to remove, so repeating it cannot remove anything else.

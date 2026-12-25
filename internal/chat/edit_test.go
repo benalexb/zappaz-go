@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -238,7 +239,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	logs := logging.Capture(t)
 	store, pool, sessionID := testStore(t)
 	editor := &editFake{connected: true}
-	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "absent-wa", editor); result.Deleted != nil || len(editor.revokes) != 0 {
+	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "absent-wa", editor); result.Deleted != nil || !isCode(result.Err, http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found") || len(editor.revokes) != 0 {
 		t.Fatal(result, editor.revokes)
 	}
 	if !strings.Contains(logs.String(), "Could not delete message absent-wa because it was not found") {
@@ -246,7 +247,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	}
 	left := seedText(t, store, sessionID, "5511888000301@s.whatsapp.net", "dup-wa", "um", true)
 	right := seedText(t, store, sessionID, "5511888000302@s.whatsapp.net", "dup-wa", "dois", true)
-	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "dup-wa", editor); result.Deleted != nil || len(editor.revokes) != 0 {
+	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "dup-wa", editor); result.Deleted != nil || !isCode(result.Err, http.StatusConflict, apperr.CodeAmbiguousMessageID, "AMBIGUOUS_MESSAGE_ID: specify the conversation") || len(editor.revokes) != 0 {
 		t.Fatal(result, editor.revokes)
 	}
 	if !strings.Contains(logs.String(), "Could not delete message dup-wa because it was not found") || strings.Contains(logs.String(), "@s.whatsapp.net") {
@@ -260,7 +261,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	}
 	kept := seedText(t, store, sessionID, "5511888000303@s.whatsapp.net", "keep-wa", "fica", true)
 	failing := &editFake{revokeErr: errors.New("revoke-down")}
-	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "keep-wa", failing); result.Deleted != nil {
+	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "keep-wa", failing); result.Deleted != nil || !errors.Is(result.Err, failing.revokeErr) || !isCode(result.Err, http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed") {
 		t.Fatal(result)
 	}
 	if text, deleted, _ := messageState(t, pool, kept.ID); deleted || text == nil || *text != "fica" {
@@ -272,7 +273,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	other := seedText(t, store, sessionID, "5511888000304@s.whatsapp.net", "other-wa", "deles", false)
 	otherEditor := &editFake{}
 	result := store.DeleteMessageForEveryone(t.Context(), sessionID, "other-wa", otherEditor)
-	if result.Deleted == nil || result.Deleted.MessageID != "other-wa" || len(otherEditor.revokes) != 1 || otherEditor.revokes[0].FromMe || otherEditor.revokes[0].ID != "other-wa" {
+	if result.Err != nil || result.Deleted == nil || result.Deleted.MessageID != "other-wa" || len(otherEditor.revokes) != 1 || otherEditor.revokes[0].FromMe || otherEditor.revokes[0].ID != "other-wa" {
 		t.Fatal(result, otherEditor.revokes)
 	}
 	if _, deleted, _ := messageState(t, pool, other.ID); !deleted {
@@ -282,7 +283,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	stale := seedText(t, store, sessionID, "5511888000305@s.whatsapp.net", "stale-wa", "ainda", true)
 	cancelEditor := &editFake{onRevoke: cancel}
 	result = store.DeleteMessageForEveryone(ctx, sessionID, "stale-wa", cancelEditor)
-	if result.Deleted == nil || result.Deleted.MessageID != "stale-wa" {
+	if result.Err != nil || result.Deleted == nil || result.Deleted.MessageID != "stale-wa" {
 		t.Fatal(result)
 	}
 	if text, deleted, _ := messageState(t, pool, stale.ID); deleted || text == nil || *text != "ainda" {
@@ -294,7 +295,7 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	okEditor := &editFake{}
 	mine := seedText(t, store, sessionID, "5511888000306@s.whatsapp.net", "mine-wa", "meu", true)
 	result = store.DeleteMessageForEveryone(t.Context(), sessionID, "mine-wa", okEditor)
-	if result.Deleted == nil || result.Deleted.MessageID != "mine-wa" || len(okEditor.revokes) != 1 || !okEditor.revokes[0].FromMe || okEditor.revokes[0].RemoteJID != "5511888000306@s.whatsapp.net" {
+	if result.Err != nil || result.Deleted == nil || result.Deleted.MessageID != "mine-wa" || len(okEditor.revokes) != 1 || !okEditor.revokes[0].FromMe || okEditor.revokes[0].RemoteJID != "5511888000306@s.whatsapp.net" {
 		t.Fatal(result, okEditor.revokes)
 	}
 	text, deleted, _ := messageState(t, pool, mine.ID)

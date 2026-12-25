@@ -9,7 +9,10 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
+	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
+	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
@@ -230,15 +233,61 @@ func TestMCPActionDeleteMessage(t *testing.T) {
 		t.Fatalf("%#v", got)
 	}
 
+	// A nil result without an error would reach the caller as {"status":"success"}.
 	store.deleted = chat.APIDeleteResult{}
-	got, err = b.DeleteMessage(context.Background(), "sess", "missing")
-	if err != nil || got != nil {
-		t.Fatalf("%v %v", got, err)
-	}
+	_, err = b.DeleteMessage(context.Background(), "sess", "missing")
+	requireMCP(t, err, 500, apperr.CodeInternalServerError, "Internal server error")
 
 	b.messages.Store = nil
 	_, err = b.DeleteMessage(context.Background(), "sess", "missing")
 	requireMCP(t, err, 500, apperr.CodeInternalServerError, "Internal server error")
+}
+
+// The real store decides why a deletion is not confirmed, so this test does not fake it.
+func TestMCPActionDeleteMessageUnconfirmed(t *testing.T) {
+	pool := testdb.New(t)
+	sess := fixtures.Session(t, pool, fixtures.SessionOpts{})
+	store := chat.New(pool)
+	seed := func(jid, id string) {
+		t.Helper()
+		env := mcpSendEnv(id)
+		env.Info.Key.RemoteJID = proto.String(jid)
+		if _, err := store.StoreMessage(t.Context(), sess.ID, env, events.SourceLive, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("5511888000401@s.whatsapp.net", "3EB0ONE")
+	seed("5511888000401@s.whatsapp.net", "3EB0DUP")
+	seed("5511888000402@s.whatsapp.net", "3EB0DUP")
+	sender := &mcpSender{}
+	b := &mcpBackend{messages: waapi.Handler{Sender: sender, Store: store}}
+
+	_, err := b.DeleteMessage(t.Context(), sess.ID, "3EB0NONE")
+	requireMCP(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
+
+	_, err = b.DeleteMessage(t.Context(), sess.ID, "3EB0DUP")
+	requireMCP(t, err, 409, apperr.CodeAmbiguousMessageID, "AMBIGUOUS_MESSAGE_ID: specify the conversation")
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = b.DeleteMessage(canceled, sess.ID, "3EB0ONE"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lookup failure: %v", err)
+	}
+	if sender.revokes != 0 {
+		t.Fatalf("%d revokes sent", sender.revokes)
+	}
+
+	sender.revokeErr = errors.New("session disconnected")
+	_, err = b.DeleteMessage(t.Context(), sess.ID, "3EB0ONE")
+	requireMCP(t, err, 502, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
+	if !errors.Is(err, sender.revokeErr) {
+		t.Fatalf("cause lost: %v", err)
+	}
+
+	sender.revokeErr = nil
+	if got, err := b.DeleteMessage(t.Context(), sess.ID, "3EB0ONE"); err != nil || got == nil {
+		t.Fatalf("retry: %v %v", got, err)
+	}
 }
 
 func TestMCPActionEditMessage(t *testing.T) {
@@ -613,6 +662,8 @@ type mcpSender struct {
 	called    bool
 	err       error
 	result    *wa.SendResult
+	revokeErr error
+	revokes   int
 }
 
 func (s *mcpSender) Send(_ context.Context, sessionID string, req wa.SendRequest) (*wa.SendResult, error) {
@@ -632,7 +683,8 @@ func (s *mcpSender) EditText(context.Context, string, normalize.Key, string) (*w
 }
 
 func (s *mcpSender) Revoke(context.Context, string, normalize.Key) (*normalize.Envelope, error) {
-	return nil, nil
+	s.revokes++
+	return nil, s.revokeErr
 }
 
 type mcpStore struct {

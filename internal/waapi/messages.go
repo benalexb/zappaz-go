@@ -213,7 +213,8 @@ func EditMessage(ctx context.Context, sessionID, messageID string, body map[stri
 	return store.EditMessage(ctx, sessionID, raw.ConversationID, raw.ID, text, editor)
 }
 
-// DeleteMessage revokes by WhatsApp id. The store turns a miss into a nil Deleted.
+// DeleteMessage revokes by WhatsApp id. The store turns a miss into a nil Deleted with the reason in Err.
+// The error result is only for a handler without a store or an editor.
 func DeleteMessage(ctx context.Context, sessionID, messageID string, sender Sender, store MessageStore) (chat.APIDeleteResult, error) {
 	if store == nil {
 		return chat.APIDeleteResult{}, internalErr(errors.New("message store is not configured"))

@@ -298,6 +298,16 @@ These names are MCP tools, not separate HTTP endpoints: all of them are called t
 
 It edits only your own stored texts and text replies, and keeps the quote and the original time. `data.text` has 1–65,536 characters, not just whitespace, and replaces the whole text without reapplying the signature. The session must be enabled and connected; media, captions, interactive templates and deleted messages are not accepted. It returns the updated `MessageDTO` serialized in `content[].text`, with `editedAt`, does not duplicate the message, and notifies the chat over realtime. It is a write operation (`readOnlyHint=false`, `destructiveHint=true`) that acts on WhatsApp. On failure it returns `isError=true`; check the history before you try again, and do not retry automatically.
 
+### Deleting messages
+
+`delete_message` deletes a message for everyone. It takes `{"messageId":"WHATSAPP_ID"}`, plus `sessionId` at the top level in the `user` preset. On success it returns the data of the deletion request that WhatsApp accepted. In every other case it returns `isError=true` with the reason, such as:
+
+- `Message not found`: the ID is not in the session's stored messages. Nothing was sent.
+- `AMBIGUOUS_MESSAGE_ID: specify the conversation`: more than one conversation has a message with this ID. Nothing was sent, and the tool has no argument to choose one.
+- `WhatsApp deletion could not be confirmed`: the connection was lost, or sending the request failed. WhatsApp may or may not have deleted the message, and Zappaz still shows it. You can call the tool again.
+
+The HTTP route, `DELETE /api/v1/session/:sessionId/message/:messageId`, answers these three cases with 200 and `"deleted": null` instead.
+
 ### WhatsApp actions by preset
 
 The eight actions need an enabled session and a connected WhatsApp. In the `session` preset, the session comes only from the authentication and header, and `sessionId` in the arguments is rejected. In the `user` preset, `sessionId` is required: users reach only their own sessions, and administrators can reach any session.
@@ -396,7 +406,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results, except that `delete_message` returns only `{"status":"success"}` when WhatsApp did not confirm the deletion; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

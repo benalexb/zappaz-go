@@ -226,11 +226,11 @@ func TestActionToolSend(t *testing.T) {
 	}
 }
 
-func TestActionToolDeleteNil(t *testing.T) {
+func TestActionToolDeleteUnconfirmed(t *testing.T) {
 	t.Parallel()
-	b := &actionBackend{}
+	b := &actionBackend{err: errors.New("unconfirmed")}
 	got, err := callAction(t, b, "delete_message", map[string]any{"messageId": "msg-1"})
-	if err != nil || got != nil {
+	if !errors.Is(err, b.err) || got != nil {
 		t.Fatalf("got %#v err %v", got, err)
 	}
 	assertCall(t, b, actionCall{method: "DeleteMessage", sessionID: actionSessionID, messageID: "msg-1"})

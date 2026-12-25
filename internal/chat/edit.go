@@ -31,9 +31,11 @@ type MessageEditor interface {
 }
 
 // APIDeleteResult is the API delete-for-everyone result.
-// Deleted stays nil when the id is missing, ambiguous, or WhatsApp did not confirm. Those cases are not errors.
+// Deleted stays nil when the id is missing, ambiguous, or WhatsApp did not confirm. Err then says why.
+// Err is not a second return value because HTTP answers those cases with "deleted": null, not with an error.
 type APIDeleteResult struct {
 	Deleted *APIDeletedMessage
+	Err     error
 }
 
 // APIDeletedMessage records a revoke WhatsApp accepted.
@@ -156,9 +158,7 @@ func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: jid, FromMe: true}
 	if _, err := editor.Revoke(ctx, sessionID, key); err != nil {
 		slog.Warn("WhatsApp deletion could not be confirmed", "sessionId", sessionID, "err", err)
-		failed := apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
-		failed.Cause = err
-		return MessageDTO{}, failed
+		return MessageDTO{}, unconfirmedDelete(err)
 	}
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
 		return MessageDTO{}, err
@@ -171,25 +171,29 @@ func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID
 }
 
 // DeleteMessageForEveryone is the API delete by WhatsApp id.
-// Not found, ambiguous, and a failed revoke all come back as Deleted nil. A failed tombstone is logged and still counts as success.
+// Not found, ambiguous, and a failed revoke all come back as Deleted nil with the reason in Err. A failed tombstone is logged and still counts as success.
 func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, messageID string, editor MessageEditor) APIDeleteResult {
 	found, err := s.FindRawMessage(ctx, sessionID, messageID, "")
 	if err != nil || found == nil || found.Envelope == nil {
 		warnAPIDelete(sessionID, messageID, err)
-		return APIDeleteResult{}
+		if err == nil {
+			err = apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+		}
+		return APIDeleteResult{Err: err}
 	}
 	key := found.Envelope.Key()
 	if key.ID == "" {
 		key.ID = found.MessageID
 	}
 	if editor == nil {
-		warnAPIDelete(sessionID, messageID, nil)
-		return APIDeleteResult{}
+		err := errors.New("message editor is not configured")
+		warnAPIDelete(sessionID, messageID, err)
+		return APIDeleteResult{Err: err}
 	}
 	revoked, err := editor.Revoke(ctx, sessionID, key)
 	if err != nil {
 		warnAPIDelete(sessionID, messageID, err)
-		return APIDeleteResult{}
+		return APIDeleteResult{Err: unconfirmedDelete(err)}
 	}
 	own, ownErr := s.ownJID(ctx, sessionID)
 	if ownErr != nil {
@@ -200,6 +204,12 @@ func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, message
 		slog.Error("WhatsApp deletion was confirmed but the chat row was not updated", "sessionId", sessionID, "err", err)
 	}
 	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID, Envelope: revoked}}
+}
+
+func unconfirmedDelete(cause error) error {
+	err := apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
+	err.Cause = cause
+	return err
 }
 
 func warnAPIDelete(sessionID, messageID string, err error) {

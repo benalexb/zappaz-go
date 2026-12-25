@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/testutil/capture"
@@ -275,6 +276,18 @@ func TestToolCalls(t *testing.T) {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 		if !b.has("DeleteSession") {
+			t.Fatal("not called")
+		}
+	})
+
+	t.Run("unconfirmed message delete", func(t *testing.T) {
+		b.reset()
+		b.err = apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed")
+		text, isErr := callNamed(t, cs, "delete_message", map[string]any{"sessionId": "sess-1", "messageId": "msg-1"})
+		if !isErr || text != "WhatsApp deletion could not be confirmed" {
+			t.Fatalf("text %q err %v", text, isErr)
+		}
+		if !b.has("DeleteMessage") {
 			t.Fatal("not called")
 		}
 	})

@@ -46,9 +46,12 @@ func (b *mcpBackend) DeleteMessage(ctx context.Context, sessionID, messageID str
 	if err != nil {
 		return nil, err
 	}
-	// Nil means WhatsApp did not confirm. The MCP wrapper then emits {"status":"success"}.
+	if result.Err != nil {
+		return nil, result.Err
+	}
+	// The MCP wrapper would report a nil result as {"status":"success"}.
 	if result.Deleted == nil {
-		return nil, nil
+		return nil, mcpInternal(errors.New("delete result is missing"))
 	}
 	return mcpDeletedJSON(result.Deleted)
 }
@@ -306,9 +309,6 @@ func mcpUpdateGroup(data map[string]any) (httpapi.UpdateGroupInput, error) {
 
 // mcpDeletedJSON is the value HTTP puts in "deleted". waapi.deletedJSON is unexported.
 func mcpDeletedJSON(msg *chat.APIDeletedMessage) (any, error) {
-	if msg == nil {
-		return nil, nil
-	}
 	if msg.Envelope != nil {
 		return wa.SendResponseJSON(msg.Envelope)
 	}
