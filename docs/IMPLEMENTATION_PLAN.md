@@ -8,7 +8,7 @@
 
 | Reference | Pin | Notes |
 |---|---|---|
-| zappaz-lite (behaviour reference) | `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718` | MIT licence. 958 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
+| zappaz-lite (behaviour reference) | `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a` | MIT licence. A fork of `viiniolliveira/zappaz-lite`. Until 2026-12-25 the pin was `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`; the fork adds two features to it: stored group messages (§14.7) and a configurable session limit per user (`SESSION_QUOTA_PER_USER`, not in Go yet: [#52](https://github.com/benalexb/zappaz-go/issues/52)). 960 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
 | whatsmeow | `go.mau.fi/whatsmeow v0.0.0-20261130232652-189ca997a8a8` (commit `189ca997a8a8`, 2026-11-30) | `go.mod` needs `go 1.26.0`, toolchain `go1.27.4`. |
 | Go toolchain | `go1.27.5` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
 
@@ -97,8 +97,8 @@ Clone both references **next to** zappaz-go, never inside it:
 
 ```bash
 cd ..   # the directory that contains zappaz-go
-git clone https://github.com/viiniolliveira/zappaz-lite.git
-git -C zappaz-lite checkout 7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718
+git clone https://github.com/benalexb/zappaz-lite.git
+git -C zappaz-lite checkout 3eaffca3f00afcfd796990790b6b2d0b76b1b13a
 git clone https://github.com/tulir/whatsmeow.git
 git -C whatsmeow checkout 189ca997a8a88e0ae1b8849164a953993a8053ea
 ```
@@ -768,7 +768,7 @@ Reference: `server/src/app.ts`, `create-app.ts`, `middleware/*.ts`, `common/http
 
 - `net/http.Server` with `ReadHeaderTimeout` 10 s, `IdleTimeout` 90 s (TS `idleTimeout: 90`), no `ReadTimeout`/`WriteTimeout` (media streams and WebSockets are long-lived; per-request deadlines are applied by middleware and handlers instead), `MaxHeaderBytes` 64 KiB.
 - `ErrorLog` routed to slog at warn level.
-- One `chi.Router`. **Strict trailing slashes are off in TS** (`strict: false`): `/api/v1/session/` must behave like `/api/v1/session`. Use `middleware.StripSlashes` from chi **only for paths that are not `/`**, placed before routing.
+- One `chi.Router`. **Route parameters reach the handlers decoded**, as in Hono: chi matches the escaped path when a client escapes more than Go would (`%40` for `@`), so `decodeParams` decodes them after the match. **Strict trailing slashes are off in TS** (`strict: false`): `/api/v1/session/` must behave like `/api/v1/session`. Use `middleware.StripSlashes` from chi **only for paths that are not `/`**, placed before routing.
 - `/api/ws` is a normal chi route whose handler upgrades (§11). It still passes through the global middleware stack, except that `privateResponse`, body limits and access logging must not break the upgrade (see §8.2 notes).
 
 ### 8.2 Global middleware order
@@ -1972,7 +1972,7 @@ Port `lib/chat-dto.ts` against `lib/chat-contract.ts`. Rules:
 
 - Go structs with fields in the zod schema order (makes golden files readable; order is still not contractual). Nullable fields are pointers **without** `omitempty`; optional fields use `omitempty`.
 - `ContactDTO`: row fields plus `displayName = localName || name || pushName || phoneNumber || jid` (first non-empty) and ISO timestamps.
-- `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`.
+- `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`. That route serves only private conversations, so group history (§14.7) points `contentPath` to `/api/v1/session/<sessionId>/message/<messageId>/media/binary` instead, with both ids URL-encoded.
 - `MessageDTO`: deleted messages expose `text: null`, `hasLink: false`, `media: null`, `replyTo: null`, `location: null`, every content object `null`, and empty `contacts`, `mentions`, `reactions`. Otherwise the content objects come from `content` (§13.12) with `?? null` defaults; `sender = {jid: sender_jid, name: sender_name}`; `status` from the integer via §13.4's table or null; `replyTo = {messageRecordId: null, messageId: reply.id, senderJid: reply.senderId ?? null, fromMe: reply.fromMe ?? null, type (reaction → unknown, missing → unknown), text ?? null, contacts (only for contact replies, else []), media: {mimeType, fileName, thumbnail} or null}`; `contacts` only for `type == contact`.
 - `ConversationDTO` (non-group only): `labelIds` (label links), contact DTO or null, `displayName = contact.displayName ?? jid`, `avatarUrl = contact.avatarUrl ?? null`, `isGroup: false`, `lastMessage` (the row `last_message_id` with its media, unless the caller asks for no last message), `lastReadMessageRecordId = last_read_message_id`.
 - `LibraryEntryDTO`: `{message, conversation:{id, sessionId, displayName, avatarUrl}}`.
@@ -1997,6 +1997,7 @@ All return `{status:"success", data, …}` exactly as TS. Query schemas: `limit`
 | library (`listLibrary`) | not deleted, non-group, optional `conversationId` (must exist); `kind`: `media` (image, video, plus audio when a conversation is given; media row required), `document`, `link` (`has_link`), `all` (links or media types with a media row); order `order_at DESC, id DESC` | `count`, `page` |
 | saved contacts (`listContacts`) | `is_saved`; `q` matches `COALESCE(NULLIF(local_name,''), NULLIF(name,''), NULLIF(push_name,''), phone_number, jid)`, `jid`, `phone_number` or `lid` with `ILIKE`; order by that expression then `id`; keyset `(expr, id) > (value, id)` | `page` |
 | API messages (`getMessages`, `GET /api/v1/session/{id}/messages`) | filters `conversationId`, `phoneNumber` (`^\d{1,15}$`), `lid` (`^\d+@lid$`), `jid` (`^\d+@(s\.whatsapp\.net|lid)$`), each applied with `conversationIdentityWhere` (AND); non-group; same paging as list messages | same as list messages |
+| group messages (`listGroupMessages`, `GET /api/v1/session/{id}/group/{jid}/messages` and MCP `list_group_messages`) | the group conversation with that `jid` (`^[\d-]+@g\.us$`, ≤ 128 characters) must exist in the session, else 404 `Group not found`; same paging as list messages; scope `["group-messages", sessionId, jid]` | same as list messages |
 | API message by WhatsApp id (`getMessageById`) | at least one filter (400 `At least one conversation filter is required`) | `{status, data: MessageDTO}`; 404 `Message not found` |
 
 Write these as hand-written SQL in `chat/queries.go` with a test per branch (the dynamic keyset/filter combinations do not fit sqlc well, §7.1). Index usage: check `EXPLAIN` for the conversation list and message pages with 100k messages in a test database; each must use the indexes in §7.2.
@@ -2930,7 +2931,7 @@ Note the singular `message/` for actions and the plural `messages/` for queries 
 
 ### 19.5 WhatsApp actions, groups and privacy
 
-All use `waGuards`. Behaviour and response bodies are in §12.15. Request schemas come from TS `modules/whatsapp-actions/schema.ts`, `whatsapp-groups/schema.ts` and `whatsapp-privacy/schema.ts` (and the OpenAPI document).
+All use `waGuards`, except `GET …/group/{jid}/messages`: it reads only the database (§14.7), so it uses `chatGuards` and works while the session is disabled or disconnected. Behaviour and response bodies of the others are in §12.15. Request schemas come from TS `modules/whatsapp-actions/schema.ts`, `whatsapp-groups/schema.ts` and `whatsapp-privacy/schema.ts` (and the OpenAPI document).
 
 | Method | Path |
 |---|---|
@@ -2943,6 +2944,7 @@ All use `waGuards`. Behaviour and response bodies are in §12.15. Request schema
 | PUT | `/api/v1/session/{sessionId}/unblock-contact/{jid}` |
 | GET, POST | `/api/v1/session/{sessionId}/group` |
 | PUT | `/api/v1/session/{sessionId}/group/{jid}` |
+| GET | `/api/v1/session/{sessionId}/group/{jid}/messages` (`chatGuards`) |
 | POST | `/api/v1/session/{sessionId}/group/{jid}/send-invite` |
 | POST | `/api/v1/session/{sessionId}/group/{jid}/add`, `/remove`, `/promote`, `/demote` |
 | POST | `/api/v1/session/{sessionId}/group/{jid}/invite-code` |
@@ -2951,7 +2953,7 @@ All use `waGuards`. Behaviour and response bodies are in §12.15. Request schema
 | GET | `/api/v1/session/{sessionId}/privacy` |
 | PUT | `/api/v1/session/{sessionId}/privacy/last-seen`, `/online`, `/profile-picture`, `/status`, `/read-receipts`, `/groups-add`, `/default-disappearing-mode` |
 
-Every `{jid}` and `identifier` goes through `jidutil.CreateJID` (§12.14) exactly where TS called `JidCreator.createJid`. Port each controller's call site instead of applying it globally: a few TS paths pass the value through unchanged.
+Every `{jid}` and `identifier` goes through `jidutil.CreateJID` (§12.14) exactly where TS called `JidCreator.createJid`. The `{jid}` of `/messages` does not: it must already be a group JID. Port each controller's call site instead of applying it globally: a few TS paths pass the value through unchanged.
 
 ### 19.6 Chat UI
 
@@ -2991,7 +2993,7 @@ All use `chatGuards`. Behaviour is in §14.7 and §14.8, sends in §15.
 - **Guard order test.** For every route, an unauthenticated request with an unknown `sessionId` must give the same status as TS. Most `chatGuards` routes give 401 "Unknown session" before authentication; the `Auth`-first routes give 401 "Access denied". Port the TS guard tests from `test/**/routes*.test.ts` and `test/security/*`.
 ## 20. MCP server
 
-References: TS `modules/mcp/{route,controller,schema,service}.ts`, `middleware/auth.ts#requireMcpAccess`, `@modelcontextprotocol/hono` (`hostHeaderValidation`, `originValidation`), and the captured tool lists `docs/reference/mcp-tools-user.json` (41 tools) and `docs/reference/mcp-tools-session.json` (34 tools). Package: `internal/mcpserver`, on `github.com/modelcontextprotocol/go-sdk/mcp` v1.9.0.
+References: TS `modules/mcp/{route,controller,schema,service}.ts`, `middleware/auth.ts#requireMcpAccess`, `@modelcontextprotocol/hono` (`hostHeaderValidation`, `originValidation`), and the captured tool lists `docs/reference/mcp-tools-user.json` (42 tools) and `docs/reference/mcp-tools-session.json` (35 tools). Package: `internal/mcpserver`, on `github.com/modelcontextprotocol/go-sdk/mcp` v1.9.0.
 
 ### 20.1 Endpoint and transport
 
@@ -3053,7 +3055,7 @@ Then:
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`).
 2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character).
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
-4. `connected` tools (all except the session operations of the user preset and the webhook tools): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+4. `connected` tools (all except the session operations of the user preset, the webhook tools and `list_group_messages`): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
 6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`).
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
@@ -3074,6 +3076,7 @@ Then:
 | `edit_message` | §15.6 API edit `{messageId, data:{text}}` | connected, destructive | result `MessageDTO` |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
+| `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
 | `create_group`, `update_group` | §12.15 | connected | `groupId` + `data` |
 | `add_participants`, `remove_participants`, `promote_participants`, `demote_participants` | §12.15 participants | connected; destructive only for remove and demote | |
 | `send_group_invite_link` | §12.15 send invite | connected | |
@@ -3086,7 +3089,7 @@ Then:
 | `create_webhook`, `update_webhook` | §17.5 | offline | |
 | `retry_webhook_log`, `delete_webhook` | §17.5 | offline, destructive | |
 
-The session preset has the 34 tools from `send_text_message` onwards; the user preset has all 41. There are no privacy or chat tools (TS parity).
+The session preset has the 35 tools from `send_text_message` onwards; the user preset has all 42. There are no privacy tools, and no chat tools other than `list_group_messages` (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
@@ -3104,7 +3107,7 @@ The session preset has the 34 tools from `send_text_message` onwards; the user p
 
 ## 21. OpenAPI and the docs page
 
-References: TS `modules/docs/{route,openapi,requests,auth-openapi,webhook-payloads}.ts`, the captured document `docs/reference/zappaz-lite-openapi.json` (OpenAPI 3.1.1, 82 paths), and the captured page `docs/reference/http-captures.md` (§"GET /docs"). Package: `internal/openapi`.
+References: TS `modules/docs/{route,openapi,requests,auth-openapi,webhook-payloads}.ts`, the captured document `docs/reference/zappaz-lite-openapi.json` (OpenAPI 3.1.1, 83 paths), and the captured page `docs/reference/http-captures.md` (§"GET /docs"). Package: `internal/openapi`.
 
 TS generated the document on every request from zod schemas through `hono-openapi`. Go does **not** generate OpenAPI from code. `internal/openapi/openapi.json` is written by hand in English and embedded in the binary. The captured TS document is Portuguese and serves only as the structural reference: a test compares the two and allows only the differences listed in §21.2.
 
@@ -3940,6 +3943,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 - [x] Identity merge of phone numbers and LIDs (§14.1). `TestStoreMessageMergesPhoneAndLID`, `TestContactFieldPrecedence`, `TestStoreMessageRefusesTwoConversations`.
 - [x] Unread counts and read state; no read receipts sent (§14.3). `TestReadConversationAndReadState`, `TestReadSendsNoReceipt` (the fake client records no call), `TestNoReadReceiptSurface`.
 - [x] Conversation list, search, filters, history paging with cursors (§14.6, §14.7). `TestListConversationsPages`, `TestListMessagesPages`, `TestCursorRejects`.
+- [x] Stored group messages over REST and MCP, on a disconnected session (§14.7, §20.3). `TestListGroupMessagesPages`, `TestListGroupMessagesNotFound`, `TestListGroupMessagesMediaPath`, `TestGroupMessagesRoute`, `TestMCPGroupMessages`.
 - [x] Contacts library, labels, quick messages, media gallery, library (§14.7, §14.8). The earlier save, gallery, library and create tests, plus `TestLabelAndQuickMessageUpdates`.
 - [x] Conversation deletion with media cleanup receipts (§14.4, §16.7). `TestDeleteConversationLeavesAReceipt`, `TestCleanupConversationRemovesLocalFiles`, `TestCleanupConversationRemovesS3Objects`. `TestS3IntegrationRoundTrip` (build tag `s3`) also deletes a prefix against a real endpoint when `ZAPPAZ_S3_ENDPOINT` is set.
 - [x] Message retention job (§22). `TestPruneMessages`, `TestJobRemoveMessages`. `serve` registers the hourly job. A copy of a database with `MESSAGE_RETENTION_DAYS=1` is still manual.
@@ -3976,7 +3980,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 
 **MCP**
 - [x] Access rules, presets, host and origin checks, stateless transport (§20.1, §20.2). `TestRequireMcpAccessRejects`, `TestRequireMcpAccessAllows`, `TestCheckHost`, `TestCheckOrigin`, `TestHandlerMethodNotAllowed`.
-- [x] All 41 tools with identical schemas and results (§20.3). `TestToolsList`, `TestMCPWebhooks`, `TestMCPSessions`, `TestToolCalls` (`update_session` and `logout_session` through the tool layer).
+- [x] All 42 tools with identical schemas and results (§20.3). `TestToolsList`, `TestMCPWebhooks`, `TestMCPSessions`, `TestToolCalls` (`update_session` and `logout_session` through the tool layer).
 
 **Documentation and tooling**
 - [x] `/docs` and `/openapi.json` (§21). `TestOpenAPIAndDocsRoutes` checks auth, JSON, and cache. Signed-in Scalar rendered, the script nonce was set, and Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
@@ -4088,6 +4092,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 61 | Contact picture lookup: a refusal from WhatsApp with 404 (no picture) or 401 (hidden) answered 503 `PROFILE_PICTURE_UNAVAILABLE` and stored nothing. TS accepted only 404, and looked for it in the Boom status, but Baileys puts the code in `data`. No answer in time, or an answer without a picture element or URL, was stored as "no picture" | 404 and 401 are "no picture": 200, `avatarUrl` cleared, `avatar_checked_at` stored, so the one-hour cache applies. No answer or an incomplete one is a failure: 503, nothing stored ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §14.8 |
 | 62 | Archiving a disconnected session kept its login, messages and media, and a cleanup failure while archiving was ignored | archiving always deletes them; a cleanup failure is returned and the session is not archived ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §12.7, §14.10 |
 | 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
+| 64 | Message lists: an empty `before` next to an `after` cursor returned the oldest messages and ignored the cursor | an empty cursor counts as not sent, so `after` applies | Fix | §14.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

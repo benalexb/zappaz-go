@@ -57,6 +57,7 @@ type Backend interface {
 	EditMessage(ctx context.Context, sessionID, messageID string, data map[string]any) (any, error)
 	ListGroups(ctx context.Context, sessionID string) (any, error)
 	GroupParticipants(ctx context.Context, sessionID, groupID string) (any, error)
+	ListGroupMessages(ctx context.Context, sessionID, groupID string, limit int, before, after string) (any, error)
 	CreateGroup(ctx context.Context, sessionID string, data map[string]any) (any, error)
 	UpdateGroup(ctx context.Context, sessionID, groupID string, data map[string]any) (any, error)
 	ChangeParticipants(ctx context.Context, sessionID, groupID, action string, participants []string) (any, error)
@@ -224,7 +225,8 @@ func classify(name string) toolKind {
 		return toolKind{}
 	case "get_session", "update_session", "delete_session",
 		"get_webhooks", "create_webhook", "get_webhook_logs", "get_webhook_log",
-		"retry_webhook_log", "update_webhook", "delete_webhook":
+		"retry_webhook_log", "update_webhook", "delete_webhook",
+		"list_group_messages":
 		return toolKind{scoped: true}
 	case "connect_session", "logout_session":
 		return toolKind{scoped: true, enabledOnly: true}

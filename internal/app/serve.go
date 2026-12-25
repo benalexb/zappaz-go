@@ -140,7 +140,7 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 		httpapi.WithPictures(pictureAdapter{engine: engine}),
 		httpapi.WithWebhooks(hooks, disp),
 		httpapi.WithActions(actions),
-		httpapi.WithMCP(NewMCPBackend(svc, hooks, disp, engine, actions, messages)),
+		httpapi.WithMCP(NewMCPBackend(svc, hooks, disp, engine, actions, messages, store, cfg.ClientSecret)),
 	)
 	defer api.Close()
 	srv := &http.Server{

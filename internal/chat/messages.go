@@ -31,6 +31,35 @@ type MessageList struct {
 	Last       *string
 }
 
+// MessagePage is the JSON envelope of a history page, over REST and MCP.
+type MessagePage struct {
+	Status     string            `json:"status"`
+	Data       []MessageDTO      `json:"data"`
+	Page       PageInfo          `json:"page"`
+	Boundaries MessageBoundaries `json:"boundaries"`
+}
+
+// PageInfo says whether the walk can continue, and with which cursor.
+type PageInfo struct {
+	HasMore    bool    `json:"hasMore"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// MessageBoundaries are the cursors of the first and last returned rows.
+type MessageBoundaries struct {
+	First *string `json:"first"`
+	Last  *string `json:"last"`
+}
+
+// Envelope is the response body of the page.
+func (l MessageList) Envelope() MessagePage {
+	return MessagePage{
+		Status: "success", Data: l.Data,
+		Page:       PageInfo{HasMore: l.HasMore, NextCursor: l.NextCursor},
+		Boundaries: MessageBoundaries{First: l.First, Last: l.Last},
+	}
+}
+
 // ParseMessageQuery reads the history query string.
 func ParseMessageQuery(values url.Values) (MessageQuery, error) {
 	var issues []apperr.Issue
@@ -81,27 +110,21 @@ func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, sec
 	if !exists {
 		return MessageList{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
+	return s.messagePage(ctx, sessionID, conversationID, secret, []any{"messages", sessionID, conversationID}, query)
+}
+
+// messagePage reads one page of a conversation. The caller has checked that the
+// conversation exists and is of the kind it serves. scope binds the cursors.
+func (s *Store) messagePage(ctx context.Context, sessionID, conversationID, secret string, scope []any, query MessageQuery) (MessageList, error) {
 	cursor := query.Before
 	forward := false
 	if query.Before == "" {
 		cursor = query.After
 		forward = query.After != ""
 	}
-	scope := []any{"messages", sessionID, conversationID}
-	cursorID, cursorValue, err := DecodeCursor(secret, cursor, scope)
+	cursorID, cursorAt, err := decodeOrderCursor(secret, cursor, scope)
 	if err != nil {
 		return MessageList{}, err
-	}
-	var cursorAt *time.Time
-	if cursorID != "" {
-		if cursorValue == nil {
-			return MessageList{}, invalidCursor()
-		}
-		at, err := time.Parse(dtoTime, *cursorValue)
-		if err != nil {
-			return MessageList{}, invalidCursor()
-		}
-		cursorAt = &at
 	}
 	sql, args := messageListSQL(sessionID, conversationID, query.Limit+1, cursorID, cursorAt, forward)
 	rows, err := s.pool.Query(ctx, sql, args...)

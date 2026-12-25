@@ -19,6 +19,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/limits"
+	"github.com/go-chi/chi/v5"
 )
 
 type nonceKey struct{}
@@ -407,6 +408,28 @@ func originAllowed(cfg *config.Config, origin string) bool {
 func hasHeader(r *http.Request, name string) bool {
 	_, ok := r.Header[http.CanonicalHeaderKey(name)]
 	return ok
+}
+
+// decodeParams decodes the route parameters, as Hono did. chi matches on the escaped
+// path when a client escapes more than Go would, such as the @ of a JID, and then hands
+// out the escaped text. It has to run after the match, so it is mounted with With, not Use.
+func decodeParams(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values := chi.RouteContext(r.Context()).URLParams.Values
+		for i, value := range values {
+			if r.URL.RawPath != "" {
+				decoded, err := url.PathUnescape(value)
+				if err != nil {
+					WriteError(w, r, apperr.BadRequest("Invalid request path"))
+					return
+				}
+				value = decoded
+			}
+			// PostgreSQL refuses invalid UTF-8 with an error, which would answer 500.
+			values[i] = strings.ToValidUTF8(value, "\uFFFD")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func stripSlash(next http.Handler) http.Handler {

@@ -197,13 +197,5 @@ func (h conversationAPI) messages(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if body.Data == nil {
-		body.Data = []chat.MessageDTO{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":     "success",
-		"data":       body.Data,
-		"page":       map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
-		"boundaries": map[string]any{"first": body.First, "last": body.Last},
-	})
+	writeJSON(w, http.StatusOK, body.Envelope())
 }

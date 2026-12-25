@@ -5,6 +5,7 @@ import (
 	"net/url"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/sessions"
@@ -22,6 +23,8 @@ type mcpBackend struct {
 	engine   *wa.Engine
 	actions  httpapi.WhatsAppActions
 	messages waapi.Handler
+	groups   *chat.Store
+	secret   string // signs the history cursors
 }
 
 // webhookRetry replays one stored delivery. *webhooks.Dispatcher implements it.
@@ -30,8 +33,8 @@ type webhookRetry interface {
 }
 
 // NewMCPBackend wires session, webhook and WhatsApp calls for the MCP server.
-func NewMCPBackend(sessionsSvc *sessions.Service, hooks *webhooks.Service, retry webhookRetry, engine *wa.Engine, actions httpapi.WhatsAppActions, messages waapi.Handler) mcpserver.Backend {
-	return &mcpBackend{sessions: sessionsSvc, hooks: hooks, retry: retry, engine: engine, actions: actions, messages: messages}
+func NewMCPBackend(sessionsSvc *sessions.Service, hooks *webhooks.Service, retry webhookRetry, engine *wa.Engine, actions httpapi.WhatsAppActions, messages waapi.Handler, groups *chat.Store, secret string) mcpserver.Backend {
+	return &mcpBackend{sessions: sessionsSvc, hooks: hooks, retry: retry, engine: engine, actions: actions, messages: messages, groups: groups, secret: secret}
 }
 
 // Action methods use pointer receivers, so only *mcpBackend implements the interface.

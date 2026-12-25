@@ -209,3 +209,9 @@ The block used to share one transaction with the whole removal, so a failure und
 ## 2026-12-25 — chat constraint tests moved to Go (§24.8)
 
 `web/test/chat/schema.test.ts` came from zappaz-lite and used its Prisma table names, so it could not pass against this schema. It skipped unless `CHAT_TEST_DATABASE_URL` was set, and nothing set it. The §24.8 import check selected it because it reached the database through `pg` and not through server code. It is deleted together with the `pg` devDependency. `TestChatConstraints` in `internal/db` checks the same rules on the current tables, and `TestPruneMessages` in `internal/chat` covers the media row deleted with its message.
+
+## 2026-12-25 — Stored group messages (§14.7, §19.5, §20.3)
+
+- **The reference is now the fork `benalexb/zappaz-lite@3eaffca`.** It has the group message route and tool, which the original does not.
+- **Route parameters are decoded for every API route, not only the new one.** chi hands them out escaped when a client escapes more than Go would, and `encodeURIComponent` escapes the `@` of a JID. The new route would have refused every such client. The routes that already took a JID got the escaped text too.
+- **A cursor sent with an empty `before` or `after` counts as not sent**, as in the other message lists. With an empty `before`, zappaz-lite ignores the `after` cursor and returns the oldest messages.

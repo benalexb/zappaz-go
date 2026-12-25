@@ -2,12 +2,14 @@
 
 Captured on 2026-12-01 from `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718` running locally in development mode on port 3901 (Bun, Better Auth 1.7.15), against a throwaway database. WhatsApp was not paired.
 
+The OpenAPI document and the two MCP lists were captured again on 2026-12-25, in the same way, from the fork `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a`, which adds the group message route and tool. The rest of this file is still the first capture. TS computes the date defaults of the webhook logs (`startDate`, `endDate`) at request time; the new files keep the values of the first capture, so a new capture changes only what the server changed.
+
 **Scrubbed:** API key values and their `start` prefixes are replaced with placeholders. No cookie values are included. Ids and timestamps are from the throwaway database and carry no meaning; tests must mask them before comparing.
 
 Related captures in this folder:
 
-- `zappaz-lite-openapi.json`: `GET /openapi.json` as served (OpenAPI 3.1.1, 82 paths). The baseline for §21 of the plan.
-- `mcp-tools-user.json` (41 tools) and `mcp-tools-session.json` (34 tools): the `result.tools` arrays of `tools/list` for the two MCP presets (§20.3).
+- `zappaz-lite-openapi.json`: `GET /openapi.json` as served (OpenAPI 3.1.1, 83 paths). The baseline for §21 of the plan.
+- `mcp-tools-user.json` (42 tools) and `mcp-tools-session.json` (35 tools): the `result.tools` arrays of `tools/list` for the two MCP presets (§20.3).
 
 Many more `/api/auth/*` bodies (errors included) are quoted inline in §9.4 of `docs/IMPLEMENTATION_PLAN.md`.
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
@@ -35,7 +36,7 @@ func TestMCPAllow(t *testing.T) {
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner.ID})
 	orphan := fixtures.Session(t, pool, fixtures.SessionOpts{})
 	svc := sessionsService(t, pool)
-	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{})
+	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{}, nil, "")
 
 	if err := b.Allow(ctx, owner.ID, "USER", session.ID); err != nil {
 		t.Fatal(err)
@@ -59,7 +60,7 @@ func TestMCPSessions(t *testing.T) {
 	owner := fixtures.User(t, pool, fixtures.UserOpts{})
 	other := fixtures.User(t, pool, fixtures.UserOpts{})
 	svc := sessionsService(t, pool)
-	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{})
+	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{}, nil, "")
 
 	_, err := b.CreateSession(ctx, owner.ID, "USER", map[string]any{
 		"enabled": false, "config": map[string]any{},
@@ -148,7 +149,7 @@ func TestMCPSessions(t *testing.T) {
 func TestMCPGate(t *testing.T) {
 	engine := wa.NewWith(wa.Deps{})
 	t.Cleanup(func() { engine.Stop(context.Background()) })
-	b := NewMCPBackend(nil, nil, nil, engine, nil, waapi.Handler{})
+	b := NewMCPBackend(nil, nil, nil, engine, nil, waapi.Handler{}, nil, "")
 	enabled, connected, err := b.Gate(context.Background(), "missing")
 	if err != nil || enabled || connected {
 		t.Fatalf("missing runtime enabled=%v connected=%v err=%v", enabled, connected, err)
@@ -168,7 +169,7 @@ func TestMCPWebhooks(t *testing.T) {
 	hooks := &webhooks.Service{Pool: pool}
 	secret := "hook-secret"
 	stub := retryStub{dto: webhooks.LogDTO{ID: "log-1", WebhookID: "hook"}}
-	b := NewMCPBackend(nil, hooks, stub, nil, nil, waapi.Handler{})
+	b := NewMCPBackend(nil, hooks, stub, nil, nil, waapi.Handler{}, nil, "")
 
 	_, err := b.CreateWebhook(ctx, session.ID, map[string]any{})
 	mustApp(t, err, http.StatusBadRequest, "Invalid request data")
@@ -240,7 +241,7 @@ func TestMCPWebhooks(t *testing.T) {
 	if !ok || log.ID != "log-1" {
 		t.Fatalf("retry %T %#v", replay, replay)
 	}
-	failed := NewMCPBackend(nil, hooks, retryStub{err: apperr.NotFound("Webhook log not found")}, nil, nil, waapi.Handler{})
+	failed := NewMCPBackend(nil, hooks, retryStub{err: apperr.NotFound("Webhook log not found")}, nil, nil, waapi.Handler{}, nil, "")
 	_, err = failed.RetryWebhookLog(ctx, session.ID, dto.ID, "log-1")
 	mustApp(t, err, http.StatusNotFound, "Webhook log not found")
 
@@ -278,7 +279,7 @@ func TestMCPWebhookPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	backend := NewMCPBackend(sessionsService(t, pool), hooks, nil, nil, nil, waapi.Handler{})
+	backend := NewMCPBackend(sessionsService(t, pool), hooks, nil, nil, nil, waapi.Handler{}, nil, "")
 	gate := mcpGate{user: auth.User{ID: user.ID, Role: "USER"}, session: auth.WASession{ID: session.ID, Enabled: true}}
 
 	presets := map[string]struct {
@@ -336,6 +337,109 @@ func TestMCPWebhookPages(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The engine has no runtime, so the session is neither enabled nor connected.
+func TestMCPGroupMessages(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	const group, otherGroup = "120363000000000001@g.us", "120363000000000002@g.us"
+	const groupID, secret = "01900000-0000-7000-8000-000000000010", "test-secret"
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
+		VALUES ($1, $2, $3, true, now(), now()), ('01900000-0000-7000-8000-000000000011', $2, $4, true, now(), now())`,
+		groupID, session.ID, group, otherGroup); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for range 3 {
+		want = append(want, fixtures.Message(t, pool, session.ID, groupID).ID)
+	}
+	store := chat.New(pool)
+	backend := NewMCPBackend(sessionsService(t, pool), nil, nil, nil, nil, waapi.Handler{}, store, secret)
+	client := mcpClient(t, backend, mcpGate{session: auth.WASession{ID: session.ID}}, map[string]string{
+		"X-Zappaz-Preset": "session", "X-Zappaz-Session-Id": session.ID, "X-Api-Key": "key",
+	})
+	call := func(args map[string]any) (string, bool) {
+		t.Helper()
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_group_messages", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, ok := res.Content[0].(*mcp.TextContent)
+		if !ok {
+			t.Fatalf("content %#v", res.Content[0])
+		}
+		return text.Text, res.IsError
+	}
+	page := func(args map[string]any) (chat.MessagePage, []string) {
+		t.Helper()
+		text, isErr := call(args)
+		if isErr {
+			t.Fatalf("%v: %s", args, text)
+		}
+		var body chat.MessagePage
+		if err := json.Unmarshal([]byte(text), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Status != "success" {
+			t.Fatalf("%v: %s", args, text)
+		}
+		ids := []string{}
+		for _, message := range body.Data {
+			ids = append(ids, message.ID)
+		}
+		return body, ids
+	}
+
+	latest, ids := page(map[string]any{"groupId": group, "limit": 2})
+	if !slices.Equal(ids, want[1:]) || !latest.Page.HasMore || latest.Page.NextCursor == nil {
+		t.Fatalf("latest %v %+v", ids, latest.Page)
+	}
+	older, ids := page(map[string]any{"groupId": group, "before": *latest.Page.NextCursor})
+	if !slices.Equal(ids, want[:1]) || older.Page.HasMore || older.Boundaries.Last == nil {
+		t.Fatalf("older %v %+v", ids, older.Page)
+	}
+	if _, ids = page(map[string]any{"groupId": group, "after": *older.Boundaries.Last}); !slices.Equal(ids, want[1:]) {
+		t.Fatalf("newer %v", ids)
+	}
+
+	// REST and MCP share the envelope and the cursor scope.
+	list, err := store.ListGroupMessages(t.Context(), session.ID, group, secret, chat.MessageQuery{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest, err := json.Marshal(list.Envelope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := call(map[string]any{"groupId": group}); isErr || text != string(rest) {
+		t.Fatalf("got %s want %s", text, rest)
+	}
+
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"groupId": "120363999999999999@g.us"}, "Group not found"},
+		{map[string]any{"groupId": "5511999999999@s.whatsapp.net"}, "Group not found"},
+		{map[string]any{"groupId": otherGroup, "before": *latest.Page.NextCursor}, "Invalid pagination cursor"},
+		{map[string]any{"groupId": group, "before": "a", "after": "b"}, "before and after are mutually exclusive"},
+	} {
+		if text, isErr := call(tc.args); !isErr || text != tc.want {
+			t.Errorf("%v: %q %v", tc.args, text, isErr)
+		}
+	}
+	if text, isErr := func() (string, bool) {
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_groups"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}(); !isErr || text != "Session not enabled" {
+		t.Errorf("list_groups: %q %v", text, isErr)
 	}
 }
 

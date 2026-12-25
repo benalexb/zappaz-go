@@ -81,6 +81,9 @@ func (mcpStub) ListGroups(context.Context, string) (any, error) { return nil, ni
 func (mcpStub) GroupParticipants(context.Context, string, string) (any, error) {
 	return nil, nil
 }
+func (mcpStub) ListGroupMessages(context.Context, string, string, int, string, string) (any, error) {
+	return nil, nil
+}
 func (mcpStub) CreateGroup(context.Context, string, map[string]any) (any, error) {
 	return nil, nil
 }

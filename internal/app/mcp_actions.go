@@ -94,6 +94,14 @@ func (b *mcpBackend) GroupParticipants(ctx context.Context, sessionID, groupID s
 	return nil, apperr.NotFound("Group not found")
 }
 
+func (b *mcpBackend) ListGroupMessages(ctx context.Context, sessionID, groupID string, limit int, before, after string) (any, error) {
+	list, err := b.groups.ListGroupMessages(ctx, sessionID, groupID, b.secret, chat.MessageQuery{Limit: limit, Before: before, After: after})
+	if err != nil {
+		return nil, err
+	}
+	return list.Envelope(), nil
+}
+
 func (b *mcpBackend) CreateGroup(ctx context.Context, sessionID string, data map[string]any) (any, error) {
 	subject, err := mcpString(data, "subject")
 	if err != nil {

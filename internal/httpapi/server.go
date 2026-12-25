@@ -141,39 +141,40 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	})
 	r.Get("/api/ws", hub.ServeHTTP)
 	r.Handle("/api/auth/*", accounts)
+	api := r.With(decodeParams)
 	if opt.sessions != nil {
-		mountSessions(r, accounts, lim, opt.sessions)
+		mountSessions(api, accounts, lim, opt.sessions)
 	}
 	if opt.actions != nil {
-		MountWhatsAppActions(r, accounts, lim, opt.actions, cfg.MediaMaxBase64Chars, cfg.MediaMaxFileSizeBytes)
+		MountWhatsAppActions(api, accounts, lim, opt.actions, cfg.MediaMaxBase64Chars, cfg.MediaMaxFileSizeBytes)
 	}
 	if opt.mcp != nil {
 		mountMCP(r, cfg, accounts, lim, opt.mcp)
 	}
 	if opt.chat != nil {
-		mountConversations(r, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)
-		mountLabels(r, accounts, lim, opt.chat)
-		mountQuick(r, accounts, lim, opt.chat)
-		mountAvatar(r, accounts, lim, opt.chat, opt.pictures)
-		MountLibrary(r, accounts, lim, opt.chat, cfg.ClientSecret)
-		MountContacts(r, accounts, lim, opt.chat, cfg.ClientSecret)
-		MountAPIMessages(r, accounts, lim, opt.chat, cfg.ClientSecret)
+		mountConversations(api, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)
+		mountLabels(api, accounts, lim, opt.chat)
+		mountQuick(api, accounts, lim, opt.chat)
+		mountAvatar(api, accounts, lim, opt.chat, opt.pictures)
+		MountLibrary(api, accounts, lim, opt.chat, cfg.ClientSecret)
+		MountContacts(api, accounts, lim, opt.chat, cfg.ClientSecret)
+		MountAPIMessages(api, accounts, lim, opt.chat, cfg.ClientSecret)
 		if opt.sender != nil {
-			MountChatSend(r, accounts, lim, opt.chat, opt.sender, cfg.ClientSecret, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB, cfg.MediaMultipartBodyBytes)
+			MountChatSend(api, accounts, lim, opt.chat, opt.sender, cfg.ClientSecret, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB, cfg.MediaMultipartBodyBytes)
 		}
 	}
 	if opt.messages != nil {
-		waapi.Mount(r, waGuards(accounts, lim), *opt.messages)
+		waapi.Mount(api, waGuards(accounts, lim), *opt.messages)
 	}
 	if opt.webhooks != nil {
-		MountSessionWebhooks(r, accounts, lim, opt.webhooks, opt.retry)
-		MountGlobalWebhooks(r, accounts, opt.webhooks)
+		MountSessionWebhooks(api, accounts, lim, opt.webhooks, opt.retry)
+		MountGlobalWebhooks(api, accounts, opt.webhooks)
 	}
-	MountMediaLimits(r, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
+	MountMediaLimits(api, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
 	if opt.media != nil {
-		MountMediaContent(r, accounts, lim, opt.media)
+		MountMediaContent(api, accounts, lim, opt.media)
 		if opt.chat != nil {
-			waapi.MountMedia(r, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
+			waapi.MountMedia(api, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
 		}
 	}
 	mountDocs(r, accounts, cfg)

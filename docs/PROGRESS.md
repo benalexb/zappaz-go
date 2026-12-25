@@ -66,6 +66,10 @@ Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a
 - `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
 - Check: `make check` exited 0 on PR #12. Generate was clean, lint reported 0 issues, `go test -race ./...` passed, and the frontend was 382 pass, 8 skip, 0 fail.
 
+### After M12: stored group messages
+
+Issue [#51](https://github.com/benalexb/zappaz-go/issues/51): `GET /api/v1/session/{sessionId}/group/{jid}/messages` and the MCP tool `list_group_messages`, ported from the fork `benalexb/zappaz-lite@3eaffca`, which is now the pinned reference.
+
 ## Known gaps
 
 - [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 47 of 48 (PR #13). The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.
