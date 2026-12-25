@@ -6,7 +6,7 @@ const textNames = new Set([
   'aria-valuetext', 'description', 'label', 'placeholder', 'title', 'tooltip',
 ])
 // Names that hold text in a constant or an object.
-const textName = /(?:label|title|text|message|description|placeholder|tooltip|heading)$/i
+const textName = /(?:label|title|text|message|description|placeholder|tooltip|heading|caption|address|firstName|lastName|fileName)$/i
 // Names such as '--normal-text' are CSS variables.
 const isTextName = (name: string) => (textName.test(name) && !name.startsWith('--')) || name === 'name' || name === 'error'
 // `label: 'nav.sessions'` is a catalog key, translated where it is rendered.

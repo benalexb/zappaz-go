@@ -67,7 +67,7 @@
   "settings": {
     "title": "Configuración de la sesión",
     "description": "Personaliza los envíos y el comportamiento de WhatsApp.",
-    "tooLong": "Usa hasta {{max}} caracteres",
+    "tooLong": "Usa como máximo {{max}} caracteres",
     "signature": {
       "title": "Firma de mensajes",
       "description": "Identifica quién está hablando. Se aplica solo a mensajes de texto, nunca a archivos multimedia ni a sus descripciones.",

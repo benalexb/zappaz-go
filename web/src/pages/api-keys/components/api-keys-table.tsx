@@ -40,7 +40,7 @@ export default function ApiKeysTable() {
   const sessions = useAtomValue(apiKeySessionsAtom)
   const revoke = useAtomValue(revokeApiKeyAtom)
   const [search, setSearch] = useState('')
-  const [target, setTarget] = useState<{ id: string; name: string } | null>(null)
+  const [target, setTarget] = useState<{ id: string; name: string | null } | null>(null)
   const query = search.trim()
   const filtered = keys.data?.apiKeys.filter((key) => format.matches(key.name ?? '', query))
   const dateLabel = (value: string | Date | null | undefined, empty: string) =>
@@ -167,9 +167,7 @@ export default function ApiKeysTable() {
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
                                 variant="destructive"
-                                onSelect={() =>
-                                  setTarget({ id: key.id, name: key.name ?? t('table.unnamed') })
-                                }
+                                onSelect={() => setTarget({ id: key.id, name: key.name })}
                               >
                                 <Trash2 aria-hidden="true" />
                                 {t('revoke.action')}
@@ -203,7 +201,9 @@ export default function ApiKeysTable() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('revoke.title')}</DialogTitle>
-            <DialogDescription>{t('revoke.confirm', { name: target?.name })}</DialogDescription>
+            <DialogDescription>
+              {t('revoke.confirm', { name: target?.name ?? t('table.unnamed') })}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" disabled={revoke.isPending} onClick={() => setTarget(null)}>

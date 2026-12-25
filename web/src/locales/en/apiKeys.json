@@ -56,7 +56,7 @@
     "name": "Name",
     "namePlaceholder": "E.g. CRM integration",
     "nameRequired": "Enter a name",
-    "nameTooLong": "Use up to {{max}} characters",
+    "nameTooLong": "Use at most {{max}} characters",
     "access": "Access",
     "accessPlaceholder": "Select the access",
     "accessRequired": "Select what the key can access",

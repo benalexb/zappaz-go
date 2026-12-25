@@ -14,7 +14,7 @@ const convertedModules = [
 ]
 // Primitives that still wait for their screens. Remove a file from here when you convert it.
 const pending = [
-  'audio-player.tsx', 'carousel.tsx', 'dialog.tsx', 'volume-control.tsx', 'waveform.tsx',
+  'audio-player.tsx', 'carousel.tsx', 'volume-control.tsx', 'waveform.tsx',
   'youtube-video-player.tsx',
 ].map((name) => `src/components/ui/${name}`)
 
@@ -55,12 +55,12 @@ test('the scan finds text in every place a screen can put it', () => {
 test('the scan finds text that is held in a constant or a schema', () => {
   const source = `
     import { t as translate } from '@/i18n'
-    const nav = [{ title: 'Uso', url: '/use' }, { label: 'nav.usage', id: 'usage', name: 'webhookId' }, { name: 'Sem nome' }]
+    const nav = [{ title: 'Uso', url: '/use' }, { label: 'nav.usage', id: 'usage', name: 'webhookId' }, { name: 'Sem nome', caption: 'Foto', fileName: 'zappaz-teste.txt' }]
     const docsLabel = translate('layout:nav.docs')
     const schema = z.object({ kind: z.literal('text'), name: z.string().min(1, 'Informe seu nome.').max(9, { error: () => translate('tooLong') }) })
       .refine(check, { path: ['name'], message: 'Não coincidem.' })
     function Toggle() { const label = dark ? 'Claro' : translate('theme.dark'); return errorText(error, 'Erro') }`
   expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
-    'Uso', 'Sem nome', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
+    'Uso', 'Sem nome', 'Foto', 'zappaz-teste.txt', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
   ])
 })

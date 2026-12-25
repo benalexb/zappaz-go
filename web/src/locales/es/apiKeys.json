@@ -56,7 +56,7 @@
     "name": "Nombre",
     "namePlaceholder": "Ej.: Integración CRM",
     "nameRequired": "Ingresa un nombre",
-    "nameTooLong": "Usa hasta {{max}} caracteres",
+    "nameTooLong": "Usa como máximo {{max}} caracteres",
     "access": "Acceso",
     "accessPlaceholder": "Selecciona el acceso",
     "accessRequired": "Selecciona el acceso de la clave",

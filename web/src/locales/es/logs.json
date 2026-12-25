@@ -45,9 +45,9 @@
     "response": "Respuesta",
     "copyPayload": "Copiar payload",
     "copyResponse": "Copiar respuesta",
-    "items_zero": "{{count}} elementos",
-    "items_one": "{{count}} elemento",
-    "items_other": "{{count}} elementos"
+    "items_zero": "{{count, number}} elementos",
+    "items_one": "{{count, number}} elemento",
+    "items_other": "{{count, number}} elementos"
   },
   "resend": {
     "submit": "Reenviar",

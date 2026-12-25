@@ -1,5 +1,4 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
-import { t } from '@/i18n'
 import { ApiError } from './api-error'
 
 export const API_URL = ''

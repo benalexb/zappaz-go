@@ -67,7 +67,7 @@
   "settings": {
     "title": "Session settings",
     "description": "Customize sending and WhatsApp behavior.",
-    "tooLong": "Use up to {{max}} characters",
+    "tooLong": "Use at most {{max}} characters",
     "signature": {
       "title": "Message signature",
       "description": "Show who is talking. Applies only to text messages, never to media or captions.",
