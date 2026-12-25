@@ -174,7 +174,8 @@ func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID
 // Not found, ambiguous, and a failed revoke all come back as Deleted nil with the reason in Err. A failed tombstone is logged and still counts as success.
 func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, messageID string, editor MessageEditor) APIDeleteResult {
 	found, err := s.FindRawMessage(ctx, sessionID, messageID, "")
-	if err != nil || found == nil || found.Envelope == nil {
+	// A cleared chat keeps its rows without the key, so there is nothing left to name in a revoke.
+	if err != nil || found == nil || found.Envelope.Key().RemoteJID == "" {
 		warnAPIDelete(sessionID, messageID, err)
 		if err == nil {
 			err = apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")

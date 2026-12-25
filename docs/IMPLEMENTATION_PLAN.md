@@ -2205,7 +2205,7 @@ Routes:
 3. Success → `sink.UpdateMessage(ctx, sessionID, storedKey, chat.MessageUpdate{Deleted: true}, ownJID)` so the chat shows the tombstone. TS skipped this because of `emitOwnEvents: false`, which left a deleted message visible in its own UI (§29). Update errors are logged, not returned.
 4. Respond 200 `{status:"success", deleted: <SendResponseJSON of the revoke envelope, §15.10>}`.
 
-`chat.APIDeleteResult` also carries the reason (`Err`) whenever `deleted` is null. HTTP does not send it; the MCP tool `delete_message` returns it as its error (§20.3, §29): 404 `MESSAGE_NOT_FOUND` "Message not found", 409 `AMBIGUOUS_MESSAGE_ID`, 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed" for a failed revoke, and any other lookup error as it is.
+`chat.APIDeleteResult` also carries the reason (`Err`) whenever `deleted` is null. HTTP does not send it; the MCP tool `delete_message` returns it as its error (§20.3, §29): 404 `MESSAGE_NOT_FOUND` "Message not found" (also for a row whose key a cleared chat removed), 409 `AMBIGUOUS_MESSAGE_ID`, 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed" for a failed revoke, and any other lookup error as it is.
 
 **Delete for everyone, chat** (`DELETE /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}`, TS `deleteChatMessage`):
 
@@ -3095,7 +3095,7 @@ The session preset has the 34 tools from `send_text_message` onwards; the user p
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
-- `delete_message` with the real store: an unknown id, an ambiguous id, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
+- `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
 

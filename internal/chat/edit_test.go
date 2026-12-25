@@ -260,6 +260,9 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 		t.Fatal("right tombstoned")
 	}
 	kept := seedText(t, store, sessionID, "5511888000303@s.whatsapp.net", "keep-wa", "fica", true)
+	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "keep-wa", nil); result.Deleted != nil || result.Err == nil {
+		t.Fatal(result)
+	}
 	failing := &editFake{revokeErr: errors.New("revoke-down")}
 	if result := store.DeleteMessageForEveryone(t.Context(), sessionID, "keep-wa", failing); result.Deleted != nil || !errors.Is(result.Err, failing.revokeErr) || !isCode(result.Err, http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp deletion could not be confirmed") {
 		t.Fatal(result)

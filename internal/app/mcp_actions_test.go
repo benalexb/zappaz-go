@@ -259,10 +259,17 @@ func TestMCPActionDeleteMessageUnconfirmed(t *testing.T) {
 	seed("5511888000401@s.whatsapp.net", "3EB0ONE")
 	seed("5511888000401@s.whatsapp.net", "3EB0DUP")
 	seed("5511888000402@s.whatsapp.net", "3EB0DUP")
+	seed("5511888000403@s.whatsapp.net", "3EB0CLEARED")
+	if err := store.DeleteChatMessages(t.Context(), sess.ID, "5511888000403@s.whatsapp.net"); err != nil {
+		t.Fatal(err)
+	}
 	sender := &mcpSender{}
 	b := &mcpBackend{messages: waapi.Handler{Sender: sender, Store: store}}
 
 	_, err := b.DeleteMessage(t.Context(), sess.ID, "3EB0NONE")
+	requireMCP(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
+
+	_, err = b.DeleteMessage(t.Context(), sess.ID, "3EB0CLEARED")
 	requireMCP(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
 
 	_, err = b.DeleteMessage(t.Context(), sess.ID, "3EB0DUP")

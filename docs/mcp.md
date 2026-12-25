@@ -300,11 +300,11 @@ It edits only your own stored texts and text replies, and keeps the quote and th
 
 ### Deleting messages
 
-`delete_message` deletes a message for everyone. It takes `{"messageId":"WHATSAPP_ID"}`, plus `sessionId` at the top level in the `user` preset. On success it returns the data of the deletion request that WhatsApp accepted. In every other case it returns `isError=true` with the reason, such as:
+`delete_message` deletes a message for everyone. It takes `{"messageId":"WHATSAPP_ID"}`, plus `sessionId` at the top level in the `user` preset. On success it returns the data of the deletion request that WhatsApp accepted. Otherwise it returns `isError=true`, with one of these messages when the deletion itself failed:
 
-- `Message not found`: the ID is not in the session's stored messages. Nothing was sent.
+- `Message not found`: the ID is not in the session's stored messages, or its chat was cleared. Nothing was sent.
 - `AMBIGUOUS_MESSAGE_ID: specify the conversation`: more than one conversation has a message with this ID. Nothing was sent, and the tool has no argument to choose one.
-- `WhatsApp deletion could not be confirmed`: the connection was lost, or sending the request failed. WhatsApp may or may not have deleted the message, and Zappaz still shows it. You can call the tool again.
+- `WhatsApp deletion could not be confirmed`: WhatsApp did not accept the request, or its answer did not arrive. The message may or may not be deleted, and Zappaz leaves its own copy as it was. You can call the tool again, but it keeps failing if WhatsApp refuses the request.
 
 The HTTP route, `DELETE /api/v1/session/:sessionId/message/:messageId`, answers these three cases with 200 and `"deleted": null` instead.
 

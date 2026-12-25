@@ -187,4 +187,4 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 - **An error result with the reason, not a success with a `deleted: null` field.** An MCP client reads `isError` before the text, and `edit_message` already reports the same situations as errors.
 - **No new error code.** A tool error carries only its message, so a code would reach nobody through MCP. The failed revoke uses the same 502 and message as the chat route.
 - **The store returns the reason in `APIDeleteResult.Err`**, not as a second return value, because the HTTP route must keep answering 200 with `deleted: null` (§15.6), as zappaz-lite does.
-- **The message does not say "do not retry automatically"**, unlike an edit or a send. The request names the message to remove, so repeating it cannot remove anything else.
+- **The message does not say "do not retry automatically"**, unlike an edit. The request names the message to remove, so repeating it cannot remove anything else.
