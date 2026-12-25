@@ -377,7 +377,7 @@ func (a *Auth) deleteBlockedUser(ctx context.Context, userID string, sessionIDs 
 	for _, id := range sessionIDs {
 		if a.remover == nil {
 			if err := a.q().DeleteWASession(ctx, id); err != nil {
-				return fmt.Errorf("delete session of removed user: %w", err)
+				return fmt.Errorf("delete session %s of blocked user %s: %w", id, userID, err)
 			}
 			continue
 		}
@@ -387,11 +387,11 @@ func (a *Auth) deleteBlockedUser(ctx context.Context, userID string, sessionIDs 
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("remove session of removed user: %w", err)
+			return fmt.Errorf("remove session %s of blocked user %s: %w", id, userID, err)
 		}
 	}
 	if err := a.q().DeleteUser(ctx, userID); err != nil {
-		return fmt.Errorf("delete user: %w", err)
+		return fmt.Errorf("delete blocked user %s: %w", userID, err)
 	}
 	return nil
 }

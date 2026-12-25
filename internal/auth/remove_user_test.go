@@ -175,7 +175,8 @@ func TestRemoveUserRejectsSessionCreatedDuringRemoval(t *testing.T) {
 	var maria string
 	var createErr error
 	srv, svc := removalServer(t, pool, func(ctx context.Context, _ string) error {
-		_, createErr = svc.Create(ctx, sessions.Caller{UserID: maria, Role: "USER"}, map[string]any{"config": map[string]any{}})
+		// Disabled, so a create that is accepted by mistake does not reach the engine.
+		_, createErr = svc.Create(ctx, sessions.Caller{UserID: maria, Role: "ADMIN"}, map[string]any{"enabled": false, "config": map[string]any{}})
 		return nil
 	})
 	insertLogin(t, pool, "admin@example.com", "password1", "ADMIN", false)
@@ -239,6 +240,51 @@ func TestRemoveUserWaitsForSessionBeingCreated(t *testing.T) {
 	}
 	if n := count(t, pool, `SELECT count(*) FROM wa_sessions`); n != 0 {
 		t.Fatalf("%d sessions left", n)
+	}
+}
+
+// TestRemoveUserSkipsSessionRemovedMeanwhile: another request may remove a listed session first.
+func TestRemoveUserSkipsSessionRemovedMeanwhile(t *testing.T) {
+	pool := testdb.New(t)
+	var svc *sessions.Service
+	var second string
+	srv, svc := removalServer(t, pool, func(ctx context.Context, id string) error {
+		if id == second {
+			return nil
+		}
+		return svc.Remove(ctx, second)
+	})
+	insertLogin(t, pool, "admin@example.com", "password1", "ADMIN", false)
+	insertLogin(t, pool, "maria@example.com", "password1", "USER", false)
+	admin := signIn(t, srv, "admin@example.com", "password1")
+	maria := userID(t, pool, "maria@example.com")
+	fixtures.Session(t, pool, fixtures.SessionOpts{UserID: maria})
+	second = fixtures.Session(t, pool, fixtures.SessionOpts{UserID: maria}).ID
+
+	if res := post(t, srv, removeUserPath, `{"userId":"`+maria+`"}`, admin); res.Code != http.StatusOK {
+		t.Fatalf("remove %d %s", res.Code, res.Body)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM users WHERE id = $1`, maria); n != 0 {
+		t.Fatal("the user survived")
+	}
+}
+
+// TestRemoveUserFailureKeepsLaterSessions: the first failure stops the removal.
+func TestRemoveUserFailureKeepsLaterSessions(t *testing.T) {
+	pool := testdb.New(t)
+	srv, _ := removalServer(t, pool, nil)
+	insertLogin(t, pool, "admin@example.com", "password1", "ADMIN", false)
+	insertLogin(t, pool, "maria@example.com", "password1", "USER", false)
+	admin := signIn(t, srv, "admin@example.com", "password1")
+	maria := userID(t, pool, "maria@example.com")
+	stuck := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: maria})
+	later := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: maria})
+	breakCleanup(t, pool, stuck.ID)
+	if res := post(t, srv, removeUserPath, `{"userId":"`+maria+`"}`, admin); res.Code != http.StatusServiceUnavailable {
+		t.Fatalf("remove %d %s", res.Code, res.Body)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM wa_sessions WHERE id = $1 AND enabled`, later.ID); n != 1 {
+		t.Fatal("the session after the failure was touched")
 	}
 }
 

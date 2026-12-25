@@ -14,7 +14,7 @@ func MediaLockKey(sessionID, conversationID string) string {
 	return "media:" + sessionID + ":" + conversationID
 }
 
-// SessionQuotaLockKey guards the 20-session cap.
+// SessionQuotaLockKey guards the 20-session cap and keeps a user being removed from adding a session.
 func SessionQuotaLockKey(userID string) string { return "session-quota:" + userID }
 
 // WebhookQuotaLockKey guards the per-user webhook cap.

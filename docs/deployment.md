@@ -49,6 +49,6 @@ Session cookies in production use `HttpOnly` and `Secure`. The server itself sen
 
 ## Administrator recovery
 
-`ADMIN_RESET_PASSWORD=true` with the `ADMIN_EMAIL` of an existing administrator and a new `ADMIN_PASSWORD` resets only that password. It revokes that account's logins and API keys and keeps the WhatsApp sessions. Remove the flag afterwards. While it is on, every restart repeats the reset.
+`ADMIN_RESET_PASSWORD=true` with the `ADMIN_EMAIL` of an existing administrator and a new `ADMIN_PASSWORD` resets only that password. It revokes that account's logins and API keys and keeps the WhatsApp sessions. It does not unblock an administrator whose removal failed: use another administrator's email. Remove the flag afterwards. While it is on, every restart repeats the reset.
 
 `zappaz create-admin` creates an additional administrator and rejects an email that already exists.

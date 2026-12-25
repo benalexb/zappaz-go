@@ -194,5 +194,5 @@ Rule 6 asks for a reason before a new dependency. The interface needs plurals, p
 The block used to share one transaction with the whole removal, so a failure undid it. It now has its own transaction, as §9.4 asks.
 
 - **Creating a session checks the block again.** A request that was authenticated just before the block could add a session after the removal had listed them, and the user row could then not be deleted. Both sides take `session-quota:<userId>`. A login or an API key created in the same window needs nothing: every use checks the block, and deleting the user deletes both.
-- **The first failure stops the removal.** The sessions after it stay as they are, and their webhooks keep working, until the call is repeated.
-- **There is no way to unblock a user.** Repeating the removal is the only way forward. The API lists the user with `banned: true`; the users page does not show it.
+- **The first failure stops the removal.** The sessions after it stay as they are, and their webhooks keep working, until a call gets past the one that fails. An administrator can remove them one by one in the meantime.
+- **There is no way to unblock a user.** Repeating the removal is the only way forward. `ADMIN_RESET_PASSWORD` changes the password of a blocked administrator but does not let them in. The API lists the user with `banned: true`; the users page does not show it.

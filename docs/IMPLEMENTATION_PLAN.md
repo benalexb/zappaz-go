@@ -717,9 +717,9 @@ All locks are **transaction-scoped** (`pg_advisory_xact_lock` / `pg_advisory_xac
 | `webhook-quota:<userId>` | exclusive | webhook create | Max 100 per user, 20 per session |
 | `global-webhook-quota` | exclusive | global webhook create | Max 50 global webhooks (`Maximum 50 global webhooks`, 429) |
 | `zappaz:admin-setup` | exclusive | admin bootstrap | Concurrent startups |
-| `zappaz:last-admin` | exclusive | trigger | Last-admin guard |
+| `zappaz:last-admin` | exclusive | trigger, set-role, user removal | Last-admin guard |
 
-**Lock ordering rule** (prevents deadlocks): `media-session:*` → `media:*` → `<sessionId>`. Never take a media lock while holding the session ingestion lock. Never do storage or network I/O while holding the `<sessionId>` lock.
+**Lock ordering rule** (prevents deadlocks): `media-session:*` → `media:*` → `<sessionId>`. User removal takes `zappaz:last-admin` → `session-quota:<userId>`. Never take a media lock while holding the session ingestion lock. Never do storage or network I/O while holding the `<sessionId>` lock.
 
 ### 7.5 Migrations at startup
 
