@@ -120,7 +120,7 @@ func TestErrorAttributeShape(t *testing.T) {
 	err := fmt.Errorf("load device: %w", root)
 	slog.Default().Error("failed", slog.Any("error", err))
 	var line map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+	if err := json.Unmarshal([]byte(buf.String()), &line); err != nil {
 		t.Fatal(err, buf.String())
 	}
 	obj, _ := line["error"].(map[string]any)

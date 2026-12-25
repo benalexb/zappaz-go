@@ -40,7 +40,7 @@ func TestRefreshProfilePicture(t *testing.T) {
 		if calls != 0 || len(writes) != 0 {
 			t.Fatalf("calls %d writes %d", calls, len(writes))
 		}
-		if logs.Len() != 0 {
+		if logs.String() != "" {
 			t.Fatal(logs.String())
 		}
 	})
