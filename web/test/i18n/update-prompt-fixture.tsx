@@ -31,6 +31,8 @@ async function run() {
   ;[...notice.querySelectorAll('button')].find((button) => button.textContent === 'Más tarde')!.click()
   await until(() => toasts().length === 0, 'notice not dismissed')
 
+  // Sonner schedules a second dismissal of the first notice. It would also remove the next one, which has the same id.
+  await new Promise((resolve) => setTimeout(resolve, 600))
   // Swiped away: a later language change must not bring it back.
   root.render(<><Toaster /><PwaUpdatePrompt key="again" /></>)
   await until(() => toasts().length === 1, 'second notice missing')

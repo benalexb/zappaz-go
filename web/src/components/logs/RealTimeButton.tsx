@@ -3,6 +3,7 @@
 import { useAtom } from 'jotai'
 import { ScanEye } from 'lucide-react'
 import { useFormContext, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { sessionIdAtom, webhookIdAtom } from '@/atoms/realtime-logs'
 import { Button } from '@/components/ui/button'
 
@@ -18,6 +19,7 @@ interface LogsFilterValues {
 }
 
 export function RealTimeButton({ setOpen }: RealTimeButtonProps) {
+  const { t } = useTranslation('logs')
   const { control } = useFormContext<LogsFilterValues>()
   const [sessionId, webhookId] = useWatch({
     control,
@@ -37,12 +39,12 @@ export function RealTimeButton({ setOpen }: RealTimeButtonProps) {
   return (
     <Button
       type="button"
-      aria-label="Ver logs em tempo real"
+      aria-label={t('live.open')}
       variant="outline"
       size="icon"
       className="mb-0"
       onClick={handleRealTimeClick}
-      title="Logs Em Tempo Real"
+      title={t('live.openTitle')}
       disabled={isRealtimeDisabled}
     >
       <ScanEye className="h-4 w-4" />

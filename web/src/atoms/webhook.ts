@@ -1,5 +1,6 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import type { CreateWebhookRequest, UpdateWebhookRequest, Webhook } from '@/services/types'
 import {
@@ -95,10 +96,10 @@ export const createWebhookAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: webhookKeys.list(variables.sessionId),
     })
-    toast.success('Webhook criado com sucesso')
+    toast.success(t('webhooks:create.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao criar webhook'))
+    toast.error(errorText(error, t('webhooks:create.failed')))
   },
 }))
 
@@ -120,10 +121,10 @@ export const updateWebhookAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: webhookKeys.list(variables.sessionId),
     })
-    toast.success('Webhook atualizado com sucesso')
+    toast.success(t('webhooks:edit.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao atualizar webhook'))
+    toast.error(errorText(error, t('webhooks:edit.failed')))
   },
 }))
 
@@ -137,10 +138,10 @@ export const deleteWebhookAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({
       queryKey: webhookKeys.list(variables.sessionId),
     })
-    toast.success('Webhook deletado com sucesso')
+    toast.success(t('webhooks:delete.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao deletar webhook'))
+    toast.error(errorText(error, t('webhooks:delete.failed')))
   },
 }))
 
@@ -158,10 +159,10 @@ export const retryWebhookEventAtom = atomWithMutation(() => ({
     return await retryWebhookEvent(sessionId, webhookId, logId)
   },
   onSuccess: () => {
-    toast.success('Webhook evento reenviado com sucesso')
+    toast.success(t('logs:resend.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao retentar webhook evento'))
+    toast.error(errorText(error, t('logs:resend.failed')))
   },
 }))
 

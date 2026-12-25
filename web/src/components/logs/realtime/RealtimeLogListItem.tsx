@@ -1,7 +1,8 @@
+import { useTranslation } from 'react-i18next'
+import { useFormat } from '@/hooks/use-format'
 import { cn } from '@/lib/utils'
 import type { WebhookLog } from '@/services/types'
 import LogStatus from '../LogStatus'
-import { toLocalTime } from './utils'
 
 interface RealtimeLogListItemProps {
   item: WebhookLog
@@ -10,6 +11,8 @@ interface RealtimeLogListItemProps {
 }
 
 export function RealtimeLogListItem({ item, isSelected, onSelect }: RealtimeLogListItemProps) {
+  const { t } = useTranslation('logs')
+  const format = useFormat()
   return (
     // biome-ignore lint/a11y/useSemanticElements: Selectable log contains block-level details.
     <div
@@ -32,10 +35,16 @@ export function RealtimeLogListItem({ item, isSelected, onSelect }: RealtimeLogL
           <LogStatus status={item?.response?.status} />
           <div className="flex-1 ml-1 max-w-22 truncate">{item.webhookDisplayName}</div>
           <div className="text-xs text-muted-foreground">
-            {toLocalTime(new Date(item.createdAt))}
+            {format.time(item.createdAt, {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}
           </div>
         </div>
-        <div className="flex-1">Event: {item.event}</div>
+        <div className="flex-1">
+          {t('detail.event')} {item.event}
+        </div>
       </div>
     </div>
   )

@@ -1,6 +1,8 @@
+import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 
 export default function LogStatus({ status = 0 }: { status?: number }) {
+  const { t } = useTranslation('logs')
   return (
     <Badge variant="outline" className="gap-1.5 font-normal">
       {status >= 500 ? (
@@ -29,7 +31,7 @@ export default function LogStatus({ status = 0 }: { status?: number }) {
           aria-hidden="true"
         />
       )}
-      {status || 'Sem resposta'}
+      {status || t('table.noResponse')}
     </Badge>
   )
 }

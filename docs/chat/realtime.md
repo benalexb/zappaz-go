@@ -26,7 +26,7 @@ Typing in Zappaz's composer sends no presence. There is no indicator in the head
 
 ## History sync
 
-`syncFullHistory` is `false` by default. You turn it on in the session's settings (**Sincronizar histórico**) for the next connection; this does not make WhatsApp send the history again. The connection keeps the Chrome profile even with full history, because the macOS Desktop profile failed to generate the QR code and entered a reconnection loop in real use. There is no button to force a full resync.
+`syncFullHistory` is `false` by default. You turn it on with **Sync history** in the session's settings for the next connection; this does not make WhatsApp send the history again. The connection keeps the Chrome profile even with full history, because the macOS Desktop profile failed to generate the QR code and entered a reconnection loop in real use. There is no button to force a full resync.
 
 The server processes a queue per session, whatever page is open. A persistent toast follows the import: saving, waiting for more data, done or failed, with the number of messages processed, reprocessed ones included. `chat.session.state` delivers the progress. Reopening restores the current state without announcing an old completion.
 

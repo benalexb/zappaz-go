@@ -2,7 +2,7 @@
 
 The frontend lives in `web/` (`src/`, `public/`, `vite.config.ts`). It is a single-page app built with Vite, React 19, React Router 7 and Tailwind CSS 4. The root `.env` belongs to the Go server. The build is embedded in the binary.
 
-The interface is in English, Brazilian Portuguese and Spanish (see [Languages](#languages)). Screens that are not converted yet are still in Portuguese, so this guide gives their labels in parentheses where they help you find something on screen.
+The interface is in English, Brazilian Portuguese and Spanish (see [Languages](#languages)). The chat is still in Portuguese, so this guide gives its labels in parentheses where they help you find something on screen.
 
 ## Setup
 
@@ -38,7 +38,7 @@ The interface supports `en`, `pt-BR` and `es`. The first visit uses the first su
 
 `i18next` and `react-i18next` do the translation. The code is in `web/src/i18n/`, and the text is in `web/src/locales/<locale>/`, with one JSON file per area of the interface. Each locale is its own chunk, and the page downloads only the active one before the first render. The chunk also has the country names for the phone field. Zod's own messages change with the language.
 
-Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)) and the sessions, API keys, users, logs and usage screens ([#30](https://github.com/benalexb/zappaz-go/issues/30)). `/docs` is in English only.
+Still in Portuguese for every user: the chat ([#29](https://github.com/benalexb/zappaz-go/issues/29)). `/docs` is in English only.
 
 When an action fails, the message depends on the `code` that the API answered. A failure without a known code, such as a lost connection, shows the text of the action that failed. The API's own message is in English and never appears on the screen. When the server rejects a field, the form marks it.
 
@@ -60,9 +60,9 @@ The `minimatch` and `glob` overrides in `web/package.json` also feed the glob Wo
 
 The account page (`/account`) has independent forms for personal data and password. A password change asks for the current password, a new one with at least 8 characters, and its confirmation.
 
-The API keys page (**Chaves de API**, `/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`).
+The **API keys** page (`/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`).
 
-The users page (**Usuários**, `/users`) holds user administration. Its menu item and route guard are for `ADMIN` only, and the server checks authorization on its own.
+The **Users** page (`/users`) holds user administration. Its menu item and route guard are for `ADMIN` only, and the server checks authorization on its own.
 
 Forms use React Hook Form, `zodResolver` and Zod 4. Queries and changes go through `atomWithQuery` and `atomWithMutation`; components never call HTTP directly. Updating the profile syncs the account cache and the admin list. Editing or removing a user from the admin page invalidates the authenticated identity.
 
@@ -90,7 +90,7 @@ The app reads the catalog through a service, validates the IDs and paths, and re
 
 ## Application realtime
 
-The authenticated area keeps one WebSocket, shared by sessions, chat and logs. The connection modal does not poll. Global events invalidate specific queries, and live logs update the list directly. In the paginated table, events are grouped for 1 second and only the active first page is fetched again; other pages offer a "new logs" notice (**Novos logs disponíveis**). See [realtime](realtime.md).
+The authenticated area keeps one WebSocket, shared by sessions, chat and logs. The connection modal does not poll. Global events invalidate specific queries, and live logs update the list directly. In the paginated table, events are grouped for 1 second and only the active first page is fetched again; other pages show a **New logs available** notice. See [realtime](realtime.md).
 
 ## Chat documentation
 

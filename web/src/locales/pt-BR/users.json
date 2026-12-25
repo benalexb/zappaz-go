@@ -1,0 +1,60 @@
+{
+  "title": "Usuários",
+  "description": "Gerencie os usuários e os perfis de acesso ao sistema.",
+  "loadFailed": "Não foi possível carregar os usuários.",
+  "empty": "Nenhum usuário encontrado.",
+  "table": {
+    "name": "Nome",
+    "email": "E-mail",
+    "role": "Perfil",
+    "actions": "Ações",
+    "edit": "Editar {{name}}",
+    "delete": "Excluir {{name}}"
+  },
+  "role": {
+    "admin": "Administrador",
+    "user": "Usuário"
+  },
+  "create": {
+    "title": "Adicionar usuário",
+    "description": "Preencha os dados para criar um novo acesso.",
+    "submit": "Criar usuário",
+    "busy": "Criando...",
+    "done": "Usuário criado com sucesso.",
+    "failed": "Erro ao criar usuário."
+  },
+  "edit": {
+    "title": "Editar usuário",
+    "description": "Atualize os dados e as credenciais deste usuário.",
+    "submit": "Salvar alterações",
+    "busy": "Atualizando...",
+    "done": "Usuário atualizado com sucesso.",
+    "failed": "Erro ao atualizar usuário."
+  },
+  "delete": {
+    "title": "Excluir usuário?",
+    "confirm": "Esta ação não pode ser desfeita. O usuário {{name}} ({{email}}) será removido permanentemente.",
+    "submit": "Excluir usuário",
+    "done": "Usuário excluído com sucesso.",
+    "failed": "Erro ao excluir usuário."
+  },
+  "form": {
+    "firstName": "Nome",
+    "lastName": "Sobrenome",
+    "email": "Email",
+    "phone": "Telefone (opcional)",
+    "role": "Perfil",
+    "rolePlaceholder": "Selecione um perfil",
+    "password": "Senha",
+    "newPassword": "Nova senha",
+    "confirmPassword": "Confirmação de senha",
+    "firstNameRequired": "O nome é obrigatório",
+    "lastNameRequired": "O sobrenome é obrigatório",
+    "emailInvalid": "Insira um email válido.",
+    "phoneInvalid": "Telefone inválido",
+    "passwordRequired": "A senha é obrigatória",
+    "passwordTooShort": "Use pelo menos 8 caracteres.",
+    "confirmRequired": "A confirmação de senha é obrigatória",
+    "mismatch": "As senhas não coincidem"
+  }
+}

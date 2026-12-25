@@ -5,6 +5,7 @@ import { useAtom } from 'jotai'
 import { EyeIcon, EyeOffIcon, Loader2Icon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Controller, type UseFormReturn, useFieldArray, useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 import {
   createWebhookAtom,
@@ -28,50 +29,61 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useServerIssues } from '@/hooks/use-server-issues'
+import { t } from '@/i18n'
 import MultiSelectWebhook, { webhookEvents } from './multiselect-webhooks'
 
 const webhookSchema = z.object({
-  displayName: z.string().min(1, 'O nome do webhook é obrigatório'),
-  url: z.string().url('URL inválida').min(1, 'A URL do webhook é obrigatória'),
+  displayName: z.string().min(1, { error: () => t('webhooks:form.nameRequired') }),
+  url: z
+    .string()
+    .url({ error: () => t('webhooks:form.urlInvalid') })
+    .min(1, { error: () => t('webhooks:form.urlRequired') }),
   secret: z
     .string()
-    .max(2048)
-    .regex(/^[\x21-\x7e]*$/, 'Use caracteres ASCII visíveis, sem espaços'),
+    .max(2048, { error: () => t('common:tooLong', { max: 2048 }) })
+    .regex(/^[\x21-\x7e]*$/, { error: () => t('webhooks:secret.invalid') }),
   headers: z
     .array(
       z.object({
         name: z
           .string()
-          .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/, 'Nome de header inválido')
-          .max(100),
+          .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/, {
+            error: () => t('webhooks:headers.nameInvalid'),
+          })
+          .max(100, { error: () => t('common:tooLong', { max: 100 }) }),
         value: z
           .string()
-          .max(2048)
-          .regex(/^[^\r\n]*$/, 'Valor de header inválido'),
+          .max(2048, { error: () => t('common:tooLong', { max: 2048 }) })
+          .regex(/^[^\r\n]*$/, { error: () => t('webhooks:headers.valueInvalid') }),
       }),
     )
     .max(20)
-    .refine((headers) => {
-      const names = headers.map(({ name }) => name.toLowerCase())
-      return (
-        new Set(names).size === names.length &&
-        !names.some((name) =>
-          [
-            'x-zappaz-webhook-secret',
-            'host',
-            'connection',
-            'content-length',
-            'transfer-encoding',
-            'proxy-authorization',
-            'upgrade',
-          ].includes(name),
+    .refine(
+      (headers) => {
+        const names = headers.map(({ name }) => name.toLowerCase())
+        return (
+          new Set(names).size === names.length &&
+          !names.some((name) =>
+            [
+              'x-zappaz-webhook-secret',
+              'host',
+              'connection',
+              'content-length',
+              'transfer-encoding',
+              'proxy-authorization',
+              'upgrade',
+            ].includes(name),
+          )
         )
-      )
-    }, 'Use nomes únicos e não reservados'),
+      },
+      { error: () => t('webhooks:headers.namesInvalid') },
+    ),
   events: z
     .array(z.object({ value: z.string(), label: z.string() }))
-    .min(1, 'Selecione pelo menos um evento'),
+    .min(1, { error: () => t('webhooks:form.eventsRequired') }),
 })
+
+const exampleUrl = 'https://example.com/webhook'
 
 type WebhookFormValues = z.infer<typeof webhookSchema>
 
@@ -88,26 +100,27 @@ function WebhookHeadersFields({
   form: UseFormReturn<WebhookFormValues>
   prefix: string
 }) {
+  const { t } = useTranslation('webhooks')
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'headers' })
   const [showSecret, setShowSecret] = useState(false)
   const secret = form.watch('secret')
   return (
     <div className="grid gap-3">
-      <Label htmlFor={`${prefix}-secret`}>Segredo do webhook (opcional)</Label>
+      <Label htmlFor={`${prefix}-secret`}>{t('secret.label')}</Label>
       <div className="flex flex-wrap gap-2">
         <Input
           id={`${prefix}-secret`}
           type={showSecret ? 'text' : 'password'}
           autoComplete="new-password"
           className="min-w-0 flex-1"
-          placeholder="Informe um segredo"
+          placeholder={t('secret.placeholder')}
           {...form.register('secret')}
         />
         <Button
           type="button"
           variant="outline"
           size="icon"
-          aria-label={showSecret ? 'Ocultar segredo' : 'Mostrar segredo'}
+          aria-label={showSecret ? t('secret.hide') : t('secret.show')}
           onClick={() => setShowSecret(!showSecret)}
         >
           {showSecret ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
@@ -117,8 +130,8 @@ function WebhookHeadersFields({
           type="button"
           variant="outline"
           size="icon"
-          aria-label="Gerar novo segredo"
-          title="Gerar novo segredo"
+          aria-label={t('secret.generate')}
+          title={t('secret.generate')}
           onClick={() => {
             form.setValue('secret', generateWebhookSecret(), { shouldValidate: true })
           }}
@@ -126,34 +139,34 @@ function WebhookHeadersFields({
           <RefreshCwIcon className="size-4" />
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">Enviado no header X-Zappaz-Webhook-Secret.</p>
+      <p className="text-xs text-muted-foreground">{t('secret.help')}</p>
       {form.formState.errors.secret && (
         <p className="text-sm text-destructive">{form.formState.errors.secret.message}</p>
       )}
       {fields.map((field, index) => (
         <div key={field.id} className="grid gap-2 rounded-md border p-3">
           <div className="flex items-center justify-between">
-            <Label>Header personalizado {index + 1}</Label>
+            <Label>{t('headers.title', { number: index + 1 })}</Label>
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              aria-label={`Remover header ${index + 1}`}
+              aria-label={t('headers.remove', { number: index + 1 })}
               onClick={() => remove(index)}
             >
               <Trash2Icon className="size-4" />
             </Button>
           </div>
           <Input
-            aria-label={`Nome do header ${index + 1}`}
-            placeholder="Nome do header"
+            aria-label={t('headers.name', { number: index + 1 })}
+            placeholder={t('headers.namePlaceholder')}
             {...form.register(`headers.${index}.name`)}
           />
           <Input
-            aria-label={`Valor do header ${index + 1}`}
+            aria-label={t('headers.value', { number: index + 1 })}
             type="password"
             autoComplete="off"
-            placeholder="Valor do header"
+            placeholder={t('headers.valuePlaceholder')}
             {...form.register(`headers.${index}.value`)}
           />
           {(form.formState.errors.headers?.[index]?.name ||
@@ -179,13 +192,14 @@ function WebhookHeadersFields({
         onClick={() => append({ name: '', value: '' })}
       >
         <PlusIcon className="size-4" />
-        Adicionar header personalizado
+        {t('headers.add')}
       </Button>
     </div>
   )
 }
 
 export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation(['webhooks', 'common'])
   const [open, setOpen] = useAtom(createWebhookModalOpenAtom)
   const [{ isPending, error, mutate: createWebhook }] = useAtom(createWebhookAtom)
 
@@ -246,18 +260,16 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
           className="grid max-h-[calc(90dvh-3rem)] gap-6 overflow-y-auto"
         >
           <DialogHeader>
-            <DialogTitle>Criar Webhook</DialogTitle>
-            <DialogDescription>
-              Crie um webhook para comecar a enviar eventos para a sua aplicação.
-            </DialogDescription>
+            <DialogTitle>{t('create.title')}</DialogTitle>
+            <DialogDescription>{t('create.description')}</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-6">
             <div className="grid gap-3">
-              <Label htmlFor="displayName">Nome</Label>
+              <Label htmlFor="displayName">{t('form.name')}</Label>
               <Input
                 id="displayName"
-                placeholder="Nome do webhook"
+                placeholder={t('form.namePlaceholder')}
                 {...form.register('displayName')}
               />
               {form.formState.errors.displayName && (
@@ -268,15 +280,15 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
             <WebhookHeadersFields form={form} prefix="create" />
 
             <div className="grid gap-3">
-              <Label htmlFor="url">Webhook URL</Label>
-              <Input id="url" placeholder="https://example.com/webhook" {...form.register('url')} />
+              <Label htmlFor="url">{t('form.url')}</Label>
+              <Input id="url" placeholder={exampleUrl} {...form.register('url')} />
               {form.formState.errors.url && (
                 <p className="text-sm text-red-500">{form.formState.errors.url.message}</p>
               )}
             </div>
 
             <div className="grid gap-3">
-              <Label>Selecione os eventos</Label>
+              <Label>{t('form.events')}</Label>
               <Controller
                 control={form.control}
                 name="events"
@@ -300,11 +312,11 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
               type="button"
               onClick={() => setOpen(false)}
             >
-              Cancelar
+              {t('common:cancel')}
             </Button>
             <Button className="w-full sm:max-w-fit" type="submit" disabled={isPending}>
               {isPending ? <Loader2Icon size={18} className="animate-spin mr-2" /> : null}
-              Salvar
+              {t('common:save')}
             </Button>
           </DialogFooter>
         </form>
@@ -314,6 +326,7 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
 }
 
 export function EditWebhookModal({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation(['webhooks', 'common'])
   const [open, setOpen] = useAtom(editWebhookModalOpenAtom)
   const [selectedWebhook, setSelectedWebhook] = useAtom(selectedWebhookAtom)
   const [{ isPending, error, mutate: updateWebhook }] = useAtom(updateWebhookAtom)
@@ -395,18 +408,16 @@ export function EditWebhookModal({ sessionId }: { sessionId: string }) {
           className="grid max-h-[calc(90dvh-3rem)] gap-6 overflow-y-auto"
         >
           <DialogHeader>
-            <DialogTitle>Editar Webhook</DialogTitle>
-            <DialogDescription>
-              Edite um webhook existente para atualizar os eventos
-            </DialogDescription>
+            <DialogTitle>{t('edit.title')}</DialogTitle>
+            <DialogDescription>{t('edit.description')}</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-6">
             <div className="grid gap-3">
-              <Label htmlFor="edit-displayName">Nome</Label>
+              <Label htmlFor="edit-displayName">{t('form.name')}</Label>
               <Input
                 id="edit-displayName"
-                placeholder="Nome do webhook"
+                placeholder={t('form.namePlaceholder')}
                 {...form.register('displayName')}
               />
               {form.formState.errors.displayName && (
@@ -417,19 +428,15 @@ export function EditWebhookModal({ sessionId }: { sessionId: string }) {
             <WebhookHeadersFields form={form} prefix="edit" />
 
             <div className="grid gap-3">
-              <Label htmlFor="edit-url">Webhook URL</Label>
-              <Input
-                id="edit-url"
-                placeholder="https://example.com/webhook"
-                {...form.register('url')}
-              />
+              <Label htmlFor="edit-url">{t('form.url')}</Label>
+              <Input id="edit-url" placeholder={exampleUrl} {...form.register('url')} />
               {form.formState.errors.url && (
                 <p className="text-sm text-red-500">{form.formState.errors.url.message}</p>
               )}
             </div>
 
             <div className="grid gap-3">
-              <Label>Selecione os eventos</Label>
+              <Label>{t('form.events')}</Label>
               <Controller
                 control={form.control}
                 name="events"
@@ -456,11 +463,11 @@ export function EditWebhookModal({ sessionId }: { sessionId: string }) {
                 setSelectedWebhook(null)
               }}
             >
-              Cancelar
+              {t('common:cancel')}
             </Button>
             <Button className="w-full sm:max-w-fit" type="submit" disabled={isPending}>
               {isPending ? <Loader2Icon size={18} className="animate-spin" /> : null}
-              Salvar
+              {t('common:save')}
             </Button>
           </DialogFooter>
         </form>
@@ -470,6 +477,7 @@ export function EditWebhookModal({ sessionId }: { sessionId: string }) {
 }
 
 export function DeleteWebhookModal({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation(['webhooks', 'common'])
   const [open, setOpen] = useAtom(deleteWebhookModalOpenAtom)
   const [selectedWebhook, setSelectedWebhook] = useAtom(selectedWebhookAtom)
   const [{ isPending, mutate: deleteWebhook }] = useAtom(deleteWebhookAtom)
@@ -497,10 +505,9 @@ export function DeleteWebhookModal({ sessionId }: { sessionId: string }) {
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Você tem certeza?</DialogTitle>
+          <DialogTitle>{t('delete.title')}</DialogTitle>
           <DialogDescription>
-            Esta ação não pode ser desfeita. Isso irá deletar permanentemente o webhook &quot;
-            {selectedWebhook?.displayName}&quot;.
+            {t('delete.confirm', { name: selectedWebhook?.displayName })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-4 gap-2">
@@ -512,11 +519,11 @@ export function DeleteWebhookModal({ sessionId }: { sessionId: string }) {
             }}
             disabled={isPending}
           >
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button variant="destructive" onClick={handleDelete} disabled={isPending}>
             {isPending ? <Loader2Icon size={18} className="animate-spin mr-2" /> : null}
-            Deletar
+            {t('delete.submit')}
           </Button>
         </DialogFooter>
       </DialogContent>

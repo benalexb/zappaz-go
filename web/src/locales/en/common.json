@@ -6,5 +6,11 @@
     "notSaved": "Language applied, but the browser did not allow saving the preference.",
     "loadFailed": "Could not load the language. Try again."
   },
-  "tooLong": "Use at most {{max}} characters."
+  "tooLong": "Use at most {{max}} characters.",
+  "cancel": "Cancel",
+  "save": "Save",
+  "pagination": {
+    "summary": "<label>Showing</label> <size/> <total>of {{total, number}}</total>",
+    "pageSize": "Items per page"
+  }
 }

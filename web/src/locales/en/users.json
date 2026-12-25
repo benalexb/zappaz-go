@@ -1,0 +1,60 @@
+{
+  "title": "Users",
+  "description": "Manage users and their roles in the system.",
+  "loadFailed": "Could not load the users.",
+  "empty": "No users found.",
+  "table": {
+    "name": "Name",
+    "email": "Email",
+    "role": "Role",
+    "actions": "Actions",
+    "edit": "Edit {{name}}",
+    "delete": "Delete {{name}}"
+  },
+  "role": {
+    "admin": "Administrator",
+    "user": "User"
+  },
+  "create": {
+    "title": "Add user",
+    "description": "Fill in the details to create a new account.",
+    "submit": "Create user",
+    "busy": "Creating...",
+    "done": "User created.",
+    "failed": "Could not create the user."
+  },
+  "edit": {
+    "title": "Edit user",
+    "description": "Update this user's details and credentials.",
+    "submit": "Save changes",
+    "busy": "Updating...",
+    "done": "User updated.",
+    "failed": "Could not update the user."
+  },
+  "delete": {
+    "title": "Delete user?",
+    "confirm": "This action cannot be undone. The user {{name}} ({{email}}) will be permanently removed.",
+    "submit": "Delete user",
+    "done": "User deleted.",
+    "failed": "Could not delete the user."
+  },
+  "form": {
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "Email",
+    "phone": "Phone (optional)",
+    "role": "Role",
+    "rolePlaceholder": "Select a role",
+    "password": "Password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "firstNameRequired": "First name is required",
+    "lastNameRequired": "Last name is required",
+    "emailInvalid": "Enter a valid email.",
+    "phoneInvalid": "Invalid phone number",
+    "passwordRequired": "Password is required",
+    "passwordTooShort": "Use at least 8 characters.",
+    "confirmRequired": "Password confirmation is required",
+    "mismatch": "The passwords do not match"
+  }
+}

@@ -1,14 +1,16 @@
 'use client'
 
+import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
 const items = Array.from({ length: 6 }).map((_, i, a) => `card-sekleton-${a.length - i}`)
 
 export default function SessionSkeletonCards() {
+  const { t } = useTranslation('sessions')
   return (
     <div role="status" className="flex w-full flex-col gap-6">
-      <span className="sr-only">Carregando sessões</span>
+      <span className="sr-only">{t('loading')}</span>
       <Skeleton className="h-8 w-28" />
       <div
         aria-hidden="true"

@@ -9,7 +9,8 @@
   },
   "phone": {
     "selectCountry": "Selecionar país",
-    "countryPlaceholder": "Selecione um país"
+    "countryPlaceholder": "Selecione um país",
+    "label": "Telefone"
   },
   "sidebar": {
     "title": "Barra lateral",
@@ -19,5 +20,24 @@
     "close": "Fechar menu",
     "collapse": "Recolher menu",
     "expand": "Expandir menu"
+  },
+  "copy": {
+    "action": "Copiar para área de transferência",
+    "hint": "Clique para copiar",
+    "done": "Copiado",
+    "failed": "Não foi possível copiar. Tente novamente."
+  },
+  "multiselect": {
+    "create": "Criar \"{{value}}\"",
+    "remove": "Remover {{name}}",
+    "clear": "Limpar tudo"
+  },
+  "pagination": {
+    "label": "Paginação",
+    "previous": "Anterior",
+    "previousLabel": "Ir para a página anterior",
+    "next": "Próxima",
+    "nextLabel": "Ir para a próxima página",
+    "more": "Mais páginas"
   }
 }

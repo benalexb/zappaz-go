@@ -3,6 +3,7 @@
 import { useAtom, useSetAtom } from 'jotai'
 import { Loader2Icon, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { removeSessionAtom } from '@/atoms/session'
 import { clearChatSessionDraftsAtom } from '@/atoms/ui'
@@ -19,6 +20,7 @@ import {
 import type { SessionSchema } from '@/services/types'
 
 export default function DeleteSession({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation(['sessions', 'common'])
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const [{ isPending, mutate: removeSession }] = useAtom(removeSessionAtom)
@@ -38,39 +40,35 @@ export default function DeleteSession({ session }: { session: SessionSchema }) {
   return (
     <div>
       <div className="mb-6 flex flex-col gap-4">
-        <h2 className="font-semibold text-lg">Deletar Sessão</h2>
+        <h2 className="font-semibold text-lg">{t('delete.title')}</h2>
         <div className="border border-destructive rounded-lg p-4 flex max-w-140 gap-2">
           <div>
             <TriangleAlert className="text-destructive" />
           </div>
           <div>
-            <p className="text-muted-foreground text-sm">
-              Esta ação exclui permanentemente a sessão, conversas, mensagens, contatos e mídias
-              armazenadas. Não pode ser desfeita.
-            </p>
+            <p className="text-muted-foreground text-sm">{t('delete.warning')}</p>
           </div>
         </div>
       </div>
       <div className="flex items-center gap-2">
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button variant="destructive">Deletar Sessão</Button>
+            <Button variant="destructive">{t('delete.submit')}</Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Você tem certeza absoluta?</DialogTitle>
+              <DialogTitle>{t('delete.confirmTitle')}</DialogTitle>
               <DialogDescription>
-                Esta ação não pode ser desfeita. Isso irá deletar permanentemente a sessão &quot;
-                {session?.displayName}&quot; e remover todos os dados associados.
+                {t('delete.confirm', { name: session.displayName })}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter className="mt-4 gap-2">
               <Button variant="outline" onClick={() => setOpen(false)} disabled={isPending}>
-                Cancelar
+                {t('common:cancel')}
               </Button>
               <Button variant="destructive" onClick={handleDelete} disabled={isPending}>
                 {isPending ? <Loader2Icon className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Deletar Sessão
+                {t('delete.submit')}
               </Button>
             </DialogFooter>
           </DialogContent>

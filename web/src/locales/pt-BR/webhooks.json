@@ -1,0 +1,69 @@
+{
+  "title": "Webhooks",
+  "description": "Envie os eventos desta sessão para sua aplicação.",
+  "loadFailed": "Não foi possível carregar os webhooks.",
+  "empty": {
+    "title": "Conecte sua aplicação aos eventos",
+    "description": "Nenhum webhook configurado. Receba mensagens, mudanças de conexão e outros eventos em uma URL da sua aplicação.",
+    "create": "Criar primeiro webhook"
+  },
+  "card": {
+    "active": "Ativo",
+    "inactive": "Inativo",
+    "enable": "Ativar {{name}}",
+    "delete": "Excluir {{name}}",
+    "edit": "Editar {{name}}"
+  },
+  "create": {
+    "title": "Criar Webhook",
+    "description": "Crie um webhook para começar a enviar eventos para a sua aplicação.",
+    "done": "Webhook criado com sucesso",
+    "failed": "Erro ao criar webhook"
+  },
+  "edit": {
+    "title": "Editar Webhook",
+    "description": "Edite um webhook existente para atualizar os eventos",
+    "done": "Webhook atualizado com sucesso",
+    "failed": "Erro ao atualizar webhook"
+  },
+  "delete": {
+    "title": "Você tem certeza?",
+    "confirm": "Esta ação não pode ser desfeita. Isso irá deletar permanentemente o webhook \"{{name}}\".",
+    "submit": "Deletar",
+    "done": "Webhook deletado com sucesso",
+    "failed": "Erro ao deletar webhook"
+  },
+  "form": {
+    "name": "Nome",
+    "namePlaceholder": "Nome do webhook",
+    "nameRequired": "O nome do webhook é obrigatório",
+    "url": "Webhook URL",
+    "urlRequired": "A URL do webhook é obrigatória",
+    "urlInvalid": "URL inválida",
+    "events": "Selecione os eventos",
+    "eventsPlaceholder": "Selecione os eventos do webhook",
+    "eventsEmpty": "Nenhum resultado encontrado",
+    "eventsRequired": "Selecione pelo menos um evento"
+  },
+  "secret": {
+    "label": "Segredo do webhook (opcional)",
+    "placeholder": "Informe um segredo",
+    "show": "Mostrar segredo",
+    "hide": "Ocultar segredo",
+    "generate": "Gerar novo segredo",
+    "help": "Enviado no header X-Zappaz-Webhook-Secret.",
+    "invalid": "Use caracteres ASCII visíveis, sem espaços"
+  },
+  "headers": {
+    "title": "Header personalizado {{number}}",
+    "remove": "Remover header {{number}}",
+    "name": "Nome do header {{number}}",
+    "namePlaceholder": "Nome do header",
+    "value": "Valor do header {{number}}",
+    "valuePlaceholder": "Valor do header",
+    "add": "Adicionar header personalizado",
+    "nameInvalid": "Nome de header inválido",
+    "valueInvalid": "Valor de header inválido",
+    "namesInvalid": "Use nomes únicos e não reservados"
+  }
+}

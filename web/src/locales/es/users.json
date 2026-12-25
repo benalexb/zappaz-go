@@ -1,0 +1,60 @@
+{
+  "title": "Usuarios",
+  "description": "Administra los usuarios y sus roles de acceso al sistema.",
+  "loadFailed": "No se pudieron cargar los usuarios.",
+  "empty": "No se encontró ningún usuario.",
+  "table": {
+    "name": "Nombre",
+    "email": "Correo electrónico",
+    "role": "Rol",
+    "actions": "Acciones",
+    "edit": "Editar {{name}}",
+    "delete": "Eliminar {{name}}"
+  },
+  "role": {
+    "admin": "Administrador",
+    "user": "Usuario"
+  },
+  "create": {
+    "title": "Agregar usuario",
+    "description": "Completa los datos para crear un nuevo acceso.",
+    "submit": "Crear usuario",
+    "busy": "Creando...",
+    "done": "Usuario creado correctamente.",
+    "failed": "Error al crear el usuario."
+  },
+  "edit": {
+    "title": "Editar usuario",
+    "description": "Actualiza los datos y las credenciales de este usuario.",
+    "submit": "Guardar cambios",
+    "busy": "Actualizando...",
+    "done": "Usuario actualizado correctamente.",
+    "failed": "Error al actualizar el usuario."
+  },
+  "delete": {
+    "title": "¿Eliminar usuario?",
+    "confirm": "Esta acción no se puede deshacer. El usuario {{name}} ({{email}}) se eliminará permanentemente.",
+    "submit": "Eliminar usuario",
+    "done": "Usuario eliminado correctamente.",
+    "failed": "Error al eliminar el usuario."
+  },
+  "form": {
+    "firstName": "Nombre",
+    "lastName": "Apellido",
+    "email": "Correo electrónico",
+    "phone": "Teléfono (opcional)",
+    "role": "Rol",
+    "rolePlaceholder": "Selecciona un rol",
+    "password": "Contraseña",
+    "newPassword": "Contraseña nueva",
+    "confirmPassword": "Confirmar contraseña",
+    "firstNameRequired": "El nombre es obligatorio",
+    "lastNameRequired": "El apellido es obligatorio",
+    "emailInvalid": "Ingresa un correo electrónico válido.",
+    "phoneInvalid": "Número de teléfono no válido",
+    "passwordRequired": "La contraseña es obligatoria",
+    "passwordTooShort": "Usa al menos 8 caracteres.",
+    "confirmRequired": "La confirmación de la contraseña es obligatoria",
+    "mismatch": "Las contraseñas no coinciden"
+  }
+}

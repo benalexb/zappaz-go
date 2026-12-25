@@ -3,6 +3,7 @@ import { useAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
 import { createManagedUserAtom, updateManagedUserAtom } from '@/atoms/users'
@@ -25,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { t } from '@/i18n'
 import type { User } from '@/services/types'
 
 type ManagedUserFormMode = 'create' | 'edit'
@@ -36,23 +38,31 @@ interface ManagedUserFormProps {
 }
 
 function createUserSchema(mode: ManagedUserFormMode) {
-  const phone = z.string().regex(/^\+?\d{7,15}$/, 'Telefone inválido')
+  const phone = z.string().regex(/^\+?\d{7,15}$/, { error: () => t('users:form.phoneInvalid') })
+  const newPassword = z
+    .string()
+    .min(8, { error: () => t('users:form.passwordTooShort') })
+    .max(128, { error: () => t('common:tooLong', { max: 128 }) })
   const password =
-    mode === 'create'
-      ? z.string().min(8, 'Use pelo menos 8 caracteres.').max(128)
-      : z
-          .union([z.literal(''), z.string().min(8, 'Use pelo menos 8 caracteres.').max(128)])
-          .optional()
+    mode === 'create' ? newPassword : z.union([z.literal(''), newPassword]).optional()
   const confirmPassword =
     mode === 'create'
-      ? z.string().min(1, 'A confirmação de senha é obrigatória')
+      ? z.string().min(1, { error: () => t('users:form.confirmRequired') })
       : z.string().optional()
 
   return z
     .object({
-      firstName: z.string().trim().min(1, 'O nome é obrigatório').max(100),
-      lastName: z.string().trim().min(1, 'O sobrenome é obrigatório').max(100),
-      email: z.email('Insira um email válido.'),
+      firstName: z
+        .string()
+        .trim()
+        .min(1, { error: () => t('users:form.firstNameRequired') })
+        .max(100, { error: () => t('common:tooLong', { max: 100 }) }),
+      lastName: z
+        .string()
+        .trim()
+        .min(1, { error: () => t('users:form.lastNameRequired') })
+        .max(100, { error: () => t('common:tooLong', { max: 100 }) }),
+      email: z.email({ error: () => t('users:form.emailInvalid') }),
       phone: z.union([z.literal(''), phone]),
       password,
       confirmPassword,
@@ -64,7 +74,7 @@ function createUserSchema(mode: ManagedUserFormMode) {
         return data.password === data.confirmPassword
       },
       {
-        message: 'As senhas não coincidem',
+        error: () => t('users:form.mismatch'),
         path: ['confirmPassword'],
       },
     )
@@ -73,6 +83,7 @@ function createUserSchema(mode: ManagedUserFormMode) {
 type ManagedUserFormValues = z.infer<ReturnType<typeof createUserSchema>>
 
 export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFormProps) {
+  const { t } = useTranslation('users')
   const [{ mutateAsync: createUser, isPending: isCreating }] = useAtom(createManagedUserAtom)
   const [{ mutateAsync: updateUser, isPending: isUpdating }] = useAtom(updateManagedUserAtom)
   const isPending = isCreating || isUpdating
@@ -106,7 +117,7 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
     try {
       if (mode === 'create') {
         if (!data.password) {
-          form.setError('password', { message: 'A senha é obrigatória' })
+          form.setError('password', { message: t('form.passwordRequired') })
           return
         }
         await createUser({
@@ -144,9 +155,9 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="firstName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Nome</FormLabel>
+              <FormLabel>{t('form.firstName')}</FormLabel>
               <FormControl>
-                <Input placeholder="Nome" {...field} />
+                <Input placeholder={t('form.firstName')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -157,9 +168,9 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="lastName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Sobrenome</FormLabel>
+              <FormLabel>{t('form.lastName')}</FormLabel>
               <FormControl>
-                <Input placeholder="Sobrenome" {...field} />
+                <Input placeholder={t('form.lastName')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -170,9 +181,9 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="email"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('form.email')}</FormLabel>
               <FormControl>
-                <Input type="email" placeholder="Email" {...field} />
+                <Input type="email" placeholder={t('form.email')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -183,7 +194,7 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="phone"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Telefone (opcional)</FormLabel>
+              <FormLabel>{t('form.phone')}</FormLabel>
               <FormControl>
                 <PhoneInput
                   placeholder="00 00000-0000"
@@ -201,16 +212,16 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
             name="role"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Perfil</FormLabel>
+                <FormLabel>{t('form.role')}</FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
                     <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Selecione um perfil" />
+                      <SelectValue placeholder={t('form.rolePlaceholder')} />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    <SelectItem value="USER">Usuário</SelectItem>
-                    <SelectItem value="ADMIN">Administrador</SelectItem>
+                    <SelectItem value="USER">{t('role.user')}</SelectItem>
+                    <SelectItem value="ADMIN">{t('role.admin')}</SelectItem>
                   </SelectContent>
                 </Select>
                 <FormMessage />
@@ -223,9 +234,11 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="password"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{mode === 'create' ? 'Senha' : 'Nova senha'}</FormLabel>
+              <FormLabel>
+                {mode === 'create' ? t('form.password') : t('form.newPassword')}
+              </FormLabel>
               <FormControl>
-                <PasswordInput placeholder="Senha" {...field} />
+                <PasswordInput placeholder={t('form.password')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -236,9 +249,9 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
           name="confirmPassword"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Confirmação de senha</FormLabel>
+              <FormLabel>{t('form.confirmPassword')}</FormLabel>
               <FormControl>
-                <PasswordInput placeholder="Confirmação de senha" {...field} />
+                <PasswordInput placeholder={t('form.confirmPassword')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -251,13 +264,13 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
         >
           {isPending ? (
             <>
-              <span>{mode === 'create' ? 'Criando...' : 'Atualizando...'}</span>
+              <span>{mode === 'create' ? t('create.busy') : t('edit.busy')}</span>
               <Loader2Icon className="ml-2 size-4 animate-spin" />
             </>
           ) : mode === 'create' ? (
-            'Criar usuário'
+            t('create.submit')
           ) : (
-            'Salvar alterações'
+            t('edit.submit')
           )}
         </Button>
       </form>

@@ -3,6 +3,7 @@ import { useAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
 import { useEffect } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
+import { Trans, useTranslation } from 'react-i18next'
 import * as z from 'zod'
 import { updateSessionAtom } from '@/atoms/session'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useServerIssues } from '@/hooks/use-server-issues'
+import { t } from '@/i18n'
 import type { SessionSchema } from '@/services/types'
 
 const settingsSchema = z
@@ -18,17 +20,19 @@ const settingsSchema = z
     signatureName: z
       .string()
       .trim()
-      .max(100, 'Use até 100 caracteres')
-      .regex(/^[^\r\n]*$/, 'Use uma única linha'),
+      .max(100, { error: () => t('sessions:settings.tooLong', { max: 100 }) })
+      .regex(/^[^\r\n]*$/, { error: () => t('sessions:settings.signature.singleLine') }),
     syncFullHistory: z.boolean(),
     ignoreGroups: z.boolean(),
     markOnlineOnConnect: z.boolean(),
     rejectCalls: z.boolean(),
-    messageOnCall: z.string().max(4096, 'Use até 4096 caracteres'),
+    messageOnCall: z
+      .string()
+      .max(4096, { error: () => t('sessions:settings.tooLong', { max: 4096 }) }),
   })
   .refine((data) => !data.signatureEnabled || !!data.signatureName, {
     path: ['signatureName'],
-    message: 'Informe um nome para ativar a assinatura',
+    error: () => t('sessions:settings.signature.required'),
   })
 
 type SettingsFormValues = z.infer<typeof settingsSchema>
@@ -36,23 +40,23 @@ type SettingsFormValues = z.infer<typeof settingsSchema>
 const connectionSettings = [
   {
     name: 'syncFullHistory',
-    label: 'Sincronizar histórico',
-    description:
-      'Importa o histórico disponível na próxima conexão, sem salvar contatos na agenda.',
+    label: 'settings.connection.sync',
+    description: 'settings.connection.syncDescription',
   },
   {
     name: 'ignoreGroups',
-    label: 'Ignorar grupos',
-    description: 'Não processa os eventos recebidos de grupos.',
+    label: 'settings.connection.groups',
+    description: 'settings.connection.groupsDescription',
   },
   {
     name: 'markOnlineOnConnect',
-    label: 'Marcar como online',
-    description: 'Mostra a sessão como online ao conectar ao WhatsApp.',
+    label: 'settings.connection.online',
+    description: 'settings.connection.onlineDescription',
   },
 ] as const
 
 export default function SessionSettings({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation('sessions')
   const [{ isPending: loading, error, mutate: updateSession }] = useAtom(updateSessionAtom)
   const form = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
@@ -98,10 +102,8 @@ export default function SessionSettings({ session }: { session: SessionSchema })
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
       <header>
-        <h2 className="text-lg font-semibold">Configurações da sessão</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Personalize os envios e o comportamento do WhatsApp.
-        </p>
+        <h2 className="text-lg font-semibold">{t('settings.title')}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t('settings.description')}</p>
       </header>
 
       <fieldset disabled={loading} className="min-w-0 space-y-6 disabled:opacity-70">
@@ -111,16 +113,15 @@ export default function SessionSettings({ session }: { session: SessionSchema })
         >
           <div>
             <h3 id="signature-heading" className="text-sm font-medium">
-              Assinatura de mensagens
+              {t('settings.signature.title')}
             </h3>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-              Identifique quem está falando. Aplicada somente a mensagens de texto, nunca a mídias
-              ou legendas.
+              {t('settings.signature.description')}
             </p>
           </div>
           <div className="min-w-0 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="signature-enabled">Assinar mensagens por padrão</Label>
+              <Label htmlFor="signature-enabled">{t('settings.signature.enabled')}</Label>
               <Controller
                 control={form.control}
                 name="signatureEnabled"
@@ -138,7 +139,7 @@ export default function SessionSettings({ session }: { session: SessionSchema })
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="signature-name">Nome da assinatura</Label>
+              <Label htmlFor="signature-name">{t('settings.signature.name')}</Label>
               <Controller
                 control={form.control}
                 name="signatureName"
@@ -146,7 +147,7 @@ export default function SessionSettings({ session }: { session: SessionSchema })
                   <Input
                     {...field}
                     id="signature-name"
-                    placeholder="Ex.: Lucas - Financeiro"
+                    placeholder={t('settings.signature.placeholder')}
                     maxLength={100}
                     aria-invalid={!!form.formState.errors.signatureName}
                     aria-describedby={
@@ -163,17 +164,17 @@ export default function SessionSettings({ session }: { session: SessionSchema })
                 </p>
               ) : (
                 <p id="signature-name-help" className="text-xs text-muted-foreground">
-                  O mesmo nome será usado em todas as conversas desta sessão.
+                  {t('settings.signature.help')}
                 </p>
               )}
             </div>
             {signatureName.trim() && (
               <div className="space-y-2 rounded-md bg-muted/50 p-3">
-                <p className="text-xs text-muted-foreground">Prévia da assinatura</p>
+                <p className="text-xs text-muted-foreground">{t('settings.signature.preview')}</p>
                 <p className="break-words text-sm">
-                  <strong>{signatureName.trim()}:</strong>
+                  <strong>{`${signatureName.trim()}:`}</strong>
                   <br />
-                  Olá, como posso te ajudar?
+                  {t('settings.signature.previewText')}
                 </p>
               </div>
             )}
@@ -186,19 +187,19 @@ export default function SessionSettings({ session }: { session: SessionSchema })
         >
           <div>
             <h3 id="connection-heading" className="text-sm font-medium">
-              Conexão e recebimento
+              {t('settings.connection.title')}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Preferências de presença e sincronização da sessão.
+              {t('settings.connection.description')}
             </p>
           </div>
           <div className="min-w-0 space-y-5">
             {connectionSettings.map((setting) => (
               <div key={setting.name} className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <Label htmlFor={setting.name}>{setting.label}</Label>
+                  <Label htmlFor={setting.name}>{t(setting.label)}</Label>
                   <p id={`${setting.name}-description`} className="text-xs text-muted-foreground">
-                    {setting.description}
+                    {t(setting.description)}
                   </p>
                 </div>
                 <Controller
@@ -228,15 +229,13 @@ export default function SessionSettings({ session }: { session: SessionSchema })
         >
           <div>
             <h3 id="calls-heading" className="text-sm font-medium">
-              Chamadas recebidas
+              {t('settings.calls.title')}
             </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Defina como responder a quem ligar para esta sessão.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('settings.calls.description')}</p>
           </div>
           <div className="min-w-0 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="reject-calls">Rejeitar chamadas</Label>
+              <Label htmlFor="reject-calls">{t('settings.calls.reject')}</Label>
               <Controller
                 control={form.control}
                 name="rejectCalls"
@@ -255,8 +254,11 @@ export default function SessionSettings({ session }: { session: SessionSchema })
             </div>
             <div className="space-y-2">
               <Label htmlFor="messageOnCall">
-                Mensagem automática{' '}
-                <span className="font-normal text-muted-foreground">(opcional)</span>
+                <Trans
+                  t={t}
+                  i18nKey="settings.calls.message"
+                  components={{ optional: <span className="font-normal text-muted-foreground" /> }}
+                />
               </Label>
               <Controller
                 control={form.control}
@@ -265,14 +267,14 @@ export default function SessionSettings({ session }: { session: SessionSchema })
                   <Input
                     {...field}
                     id="messageOnCall"
-                    placeholder="Ex.: Não atendemos chamadas. Envie uma mensagem."
+                    placeholder={t('settings.calls.placeholder')}
                     maxLength={4096}
                     aria-describedby="call-message-help"
                   />
                 )}
               />
               <p id="call-message-help" className="text-xs text-muted-foreground">
-                Enviada ao receber uma chamada. Deixe em branco para não responder.
+                {t('settings.calls.help')}
               </p>
               {form.formState.errors.messageOnCall && (
                 <p role="alert" className="text-xs text-destructive">
@@ -286,7 +288,7 @@ export default function SessionSettings({ session }: { session: SessionSchema })
 
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
         <p role="status" className="mr-auto text-xs text-muted-foreground">
-          {form.formState.isDirty ? 'Alterações não salvas' : 'Nenhuma alteração pendente'}
+          {form.formState.isDirty ? t('settings.dirty') : t('settings.clean')}
         </p>
         <Button
           type="button"
@@ -294,11 +296,11 @@ export default function SessionSettings({ session }: { session: SessionSchema })
           disabled={!form.formState.isDirty || loading}
           onClick={() => reset()}
         >
-          Descartar
+          {t('settings.discard')}
         </Button>
         <Button type="submit" disabled={!form.formState.isDirty || loading}>
           {loading && <Loader2Icon aria-hidden="true" className="motion-safe:animate-spin" />}
-          {loading ? 'Salvando…' : 'Salvar alterações'}
+          {loading ? t('settings.saving') : t('settings.save')}
         </Button>
       </footer>
     </form>

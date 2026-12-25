@@ -1,6 +1,8 @@
 import { Webhook } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export function RealtimeEmptyState() {
+  const { t } = useTranslation('logs')
   return (
     <div className="flex flex-1 min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-2xl ">
       <div className="flex flex-col items-center gap-5 px-6 text-center">
@@ -13,10 +15,8 @@ export function RealtimeEmptyState() {
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-sm font-medium text-foreground">Aguardando evento</h3>
-          <p className="max-w-sm text-xs text-muted-foreground">
-            Assim que um webhook receber um novo evento, o log será exibido aqui em tempo real.
-          </p>
+          <h3 className="text-sm font-medium text-foreground">{t('live.waiting')}</h3>
+          <p className="max-w-sm text-xs text-muted-foreground">{t('live.waitingDescription')}</p>
         </div>
       </div>
     </div>

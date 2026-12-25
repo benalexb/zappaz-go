@@ -1,0 +1,74 @@
+{
+  "title": "Logs",
+  "filters": {
+    "webhook": "Webhook",
+    "selectWebhook": "Select a webhook",
+    "loadingWebhooks": "Loading webhooks...",
+    "webhooksFailed": "Could not load the webhooks",
+    "noWebhooks": "No webhooks"
+  },
+  "refresh": {
+    "title": "Refresh",
+    "label": "Refresh logs",
+    "busy": "Refreshing logs"
+  },
+  "table": {
+    "status": "Status",
+    "webhook": "Webhook",
+    "event": "Event",
+    "date": "Date",
+    "view": "View",
+    "viewDetails": "View details of {{event}}",
+    "failed": "Could not load this webhook's logs.",
+    "noResponse": "No response"
+  },
+  "start": {
+    "title": "Follow your webhooks' events",
+    "description": "Select a session and a webhook in the filters above to see events, responses and the details of each delivery."
+  },
+  "empty": {
+    "title": "No logs here yet",
+    "description": "No logs found for the selected filters. They will appear here when this webhook has events."
+  },
+  "updates": {
+    "available": "New logs available",
+    "show": "Refresh and go back to the first page"
+  },
+  "detail": {
+    "title": "Log details",
+    "webhook": "Webhook:",
+    "event": "Event:",
+    "date": "Date:",
+    "webhookId": "Webhook ID:",
+    "url": "Destination URL:",
+    "payload": "Payload",
+    "response": "Response",
+    "copyPayload": "Copy payload",
+    "copyResponse": "Copy response",
+    "items_zero": "{{count, number}} items",
+    "items_one": "{{count, number}} item",
+    "items_other": "{{count, number}} items"
+  },
+  "resend": {
+    "submit": "Resend",
+    "busy": "Sending...",
+    "done": "Webhook event resent",
+    "failed": "Could not resend the webhook event"
+  },
+  "live": {
+    "open": "View real-time logs",
+    "openTitle": "Real-time logs",
+    "title": "Real-time logs",
+    "waiting": "Waiting for an event",
+    "waitingDescription": "When a webhook receives a new event, its log will appear here in real time.",
+    "recentFailed": "Could not get the recent logs",
+    "historyFailed": "Could not load the history",
+    "status": {
+      "idle": "Waiting",
+      "connecting": "Connecting",
+      "open": "Connected",
+      "closed": "Closed",
+      "error": "Error"
+    }
+  }
+}

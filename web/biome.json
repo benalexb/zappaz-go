@@ -30,10 +30,22 @@
         "src/components/account/**",
         "src/components/auth/**",
         "src/components/layout/**",
+        "src/components/logs/**",
+        "src/components/sessions/**",
+        "src/components/use/**",
+        "src/components/users/**",
         "src/layouts/**",
+        "src/pages/api-keys-page.tsx",
+        "src/pages/api-keys/**",
+        "src/pages/logs-page.tsx",
         "src/pages/not-found-page.tsx",
+        "src/pages/session-detail-page.tsx",
+        "src/pages/session-detail/**",
+        "src/pages/sessions-page.tsx",
         "src/pages/settings-page.tsx",
-        "src/pages/sign-in-page.tsx"
+        "src/pages/sign-in-page.tsx",
+        "src/pages/use-page.tsx",
+        "src/pages/users-page.tsx"
       ],
       "linter": {
         "rules": {

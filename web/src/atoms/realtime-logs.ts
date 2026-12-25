@@ -2,6 +2,7 @@ import { atom } from 'jotai'
 import { atomEffect } from 'jotai-effect'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import { logEventSchema, logSubscriptionAckSchema, webhookLogSchema } from '@/lib/realtime-schemas'
 import type { WebhookLog } from '@/services/types'
@@ -69,8 +70,8 @@ export const realtimeLogsEffectAtom = atomEffect((get, set) => {
         } catch (error: unknown) {
           if (!disposed && current === generation && subscribed) {
             set(realtimeLogsStatusAtom, 'error')
-            toast.error('Não foi possível recuperar os logs recentes', {
-              description: errorText(error, 'Falha ao carregar histórico'),
+            toast.error(t('logs:live.recentFailed'), {
+              description: errorText(error, t('logs:live.historyFailed')),
               id: `logs:${sessionId}:${webhookId}:snapshot`,
             })
           }

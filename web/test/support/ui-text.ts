@@ -6,11 +6,13 @@ const textNames = new Set([
   'aria-valuetext', 'description', 'label', 'placeholder', 'title', 'tooltip',
 ])
 // Names that hold text in a constant or an object.
-const textName = /(?:label|title|text|message|description|placeholder|tooltip|heading)$/i
+const textName = /(?:label|title|text|message|description|placeholder|tooltip|heading|caption|address|firstName|lastName|fileName)$/i
 // Names such as '--normal-text' are CSS variables.
 const isTextName = (name: string) => (textName.test(name) && !name.startsWith('--')) || name === 'name' || name === 'error'
 // `label: 'nav.sessions'` is a catalog key, translated where it is rendered.
 const isKey = (text: string) => /^(?:[a-z]+:)?[a-zA-Z]+(?:\.[a-zA-Z]+)+$/.test(text)
+// `name: 'webhookId'` is a form field.
+const isFieldName = (name: string, text: string) => name === 'name' && /^[a-z][a-zA-Z]*$/.test(text)
 const zodChecks = new Set([
   'email', 'gt', 'gte', 'int', 'length', 'lt', 'lte', 'max', 'min', 'multipleOf', 'negative', 'nonempty',
   'nonnegative', 'nonoptional', 'number', 'positive', 'refine', 'regex', 'string', 'url', 'uuid',
@@ -54,8 +56,10 @@ export function hardCodedText(fileName: string, source: string): string[] {
   }
   const inFunction = (node: ts.Node) => !!ts.findAncestor(node, ts.isFunctionLike)
   const visit = (node: ts.Node) => {
-    if ((ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) && node.initializer && isTextName(node.name.getText().replace(/^['"]|['"]$/g, '')))
-      report(node, literals(node.initializer).filter((text) => !isKey(text)))
+    if ((ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) && node.initializer) {
+      const name = node.name.getText().replace(/^['"]|['"]$/g, '')
+      if (isTextName(name)) report(node, literals(node.initializer).filter((text) => !isKey(text) && !isFieldName(name, text)))
+    }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && zodChecks.has(node.expression.name.text))
       report(node, node.arguments.flatMap(literals))
     if (ts.isCallExpression(node) && node.expression.getText() === 'errorText') report(node, node.arguments.flatMap(literals))

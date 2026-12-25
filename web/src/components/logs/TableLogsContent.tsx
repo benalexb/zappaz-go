@@ -1,9 +1,11 @@
 'use client'
 
 import { Eye, FileSearch } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/empty-state'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
+import { useFormat } from '@/hooks/use-format'
 import type { WebhookLog } from '@/services/types'
 import LogStatus from './LogStatus'
 
@@ -13,14 +15,16 @@ interface TableLogsContentProps {
 }
 
 export default function TableLogsContent({ logs, onViewDetails }: TableLogsContentProps) {
+  const { t } = useTranslation('logs')
+  const format = useFormat()
   if (!logs || logs.length === 0) {
     return (
       <TableRow>
         <TableCell colSpan={5} className="p-0 whitespace-normal">
           <EmptyState
             icon={FileSearch}
-            title="Nenhum log por aqui ainda"
-            description="Nenhum log encontrado para os filtros selecionados. Os registros aparecerão aqui quando houver eventos para este webhook."
+            title={t('empty.title')}
+            description={t('empty.description')}
             className="rounded-none border-0"
           />
         </TableCell>
@@ -37,11 +41,13 @@ export default function TableLogsContent({ logs, onViewDetails }: TableLogsConte
           </TableCell>
           <TableCell>{item.webhookDisplayName}</TableCell>
           <TableCell>{item.event}</TableCell>
-          <TableCell>
-            {item.createdAt ? new Date(item.createdAt).toLocaleString('pt-BR') : ''}
-          </TableCell>
+          <TableCell>{item.createdAt ? format.dateTime(item.createdAt) : ''}</TableCell>
           <TableCell className="text-end">
-            <Button onClick={() => onViewDetails(item)} variant="outline">
+            <Button
+              onClick={() => onViewDetails(item)}
+              variant="outline"
+              aria-label={t('table.viewDetails', { event: item.event })}
+            >
               <Eye />
             </Button>
           </TableCell>

@@ -2,6 +2,7 @@
 
 import { useAtom } from 'jotai'
 import { RotateCcw } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import {
   realtimeLogsEffectAtom,
   realtimeLogsStatusAtom,
@@ -23,6 +24,7 @@ interface RealTimeLogsProps {
 }
 
 export default function RealTimeLogs({ open, onOpenChange }: RealTimeLogsProps) {
+  const { t } = useTranslation('logs')
   const [selectedLog, setSelectedLog] = useAtom(selectedLogAtom)
   const [webhookLogs] = useAtom(webhookLogsAtom)
   const [realtimeLogsStatus] = useAtom(realtimeLogsStatusAtom)
@@ -52,7 +54,7 @@ export default function RealTimeLogs({ open, onOpenChange }: RealTimeLogsProps) 
         <DrawerHeader className="cursor-s-resize px-4 py-1" onMouseDown={onResizeStart}>
           <div className="flex items-center justify-between gap-3 px-2 h-10 rounded-md">
             <div className="flex items-center gap-3">
-              <p>Logs em tempo real</p>
+              <p>{t('live.title')}</p>
               <RealtimeStatusBadge status={realtimeLogsStatus} />
             </div>
             <Button
@@ -63,12 +65,12 @@ export default function RealTimeLogs({ open, onOpenChange }: RealTimeLogsProps) 
               disabled={isPending || !selectedLog?.sessionId}
             >
               <RotateCcw className="h-4 w-4" />
-              {isPending ? 'Enviando...' : 'Reenviar'}
+              {isPending ? t('resend.busy') : t('resend.submit')}
             </Button>
           </div>
         </DrawerHeader>
         <DrawerTitle className="hidden justify-between items-center">
-          <span>Detalhes do Log</span>
+          <span>{t('detail.title')}</span>
         </DrawerTitle>
 
         <div className="flex min-h-0 w-full flex-1 gap-2 p-4">

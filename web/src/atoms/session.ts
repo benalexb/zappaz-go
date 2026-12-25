@@ -2,6 +2,7 @@ import { atomFamily } from 'jotai-family'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { connectSessionIdAtom } from '@/atoms/ui'
+import { t } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import {
   connectSession,
@@ -98,10 +99,10 @@ export const createSessionAtom = atomWithMutation((get) => ({
   onSuccess: () => {
     const queryClient = get(queryClientAtom)
     queryClient.invalidateQueries({ queryKey: sessionKeys.list() })
-    toast.success('Sessão criada com sucesso')
+    toast.success(t('sessions:create.created'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Erro ao criar sessão'))
+    toast.error(errorText(error, t('sessions:create.failed')))
   },
 }))
 
@@ -116,10 +117,10 @@ export const updateSessionAtom = atomWithMutation((get) => ({
       queryClient.invalidateQueries({ queryKey: sessionKeys.list() }),
       queryClient.invalidateQueries({ queryKey: sessionKeys.detail(variables.id) }),
     ])
-    toast.success('Sessão atualizada com sucesso')
+    toast.success(t('sessions:update.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Falha ao atualizar sessão'))
+    toast.error(errorText(error, t('sessions:update.failed')))
   },
 }))
 
@@ -134,7 +135,7 @@ export const connectSessionAtom = atomWithMutation((get) => ({
     queryClient.invalidateQueries({ queryKey: sessionKeys.list() })
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Falha ao conectar sessão'))
+    toast.error(errorText(error, t('sessions:connect.requestFailed')))
   },
 }))
 
@@ -149,10 +150,10 @@ export const logoutSessionAtom = atomWithMutation((get) => ({
       queryClient.invalidateQueries({ queryKey: sessionKeys.list() }),
       queryClient.invalidateQueries({ queryKey: sessionKeys.detail(variables) }),
     ])
-    toast.success('Sessão desconectada com sucesso')
+    toast.success(t('sessions:disconnect.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Falha ao desconectar sessão'))
+    toast.error(errorText(error, t('sessions:disconnect.failed')))
   },
 }))
 
@@ -165,9 +166,9 @@ export const removeSessionAtom = atomWithMutation((get) => ({
     const queryClient = get(queryClientAtom)
     queryClient.invalidateQueries({ queryKey: sessionKeys.list() })
     queryClient.invalidateQueries({ queryKey: sessionKeys.detail(variables) })
-    toast.success('Sessão excluída permanentemente')
+    toast.success(t('sessions:delete.done'))
   },
   onError: (error: Error) => {
-    toast.error(errorText(error, 'Falha ao excluir sessão'))
+    toast.error(errorText(error, t('sessions:delete.failed')))
   },
 }))

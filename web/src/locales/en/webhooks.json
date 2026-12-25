@@ -1,0 +1,69 @@
+{
+  "title": "Webhooks",
+  "description": "Send this session's events to your application.",
+  "loadFailed": "Could not load the webhooks.",
+  "empty": {
+    "title": "Connect your application to the events",
+    "description": "No webhooks yet. Receive messages, connection changes and other events at a URL in your application.",
+    "create": "Create first webhook"
+  },
+  "card": {
+    "active": "Active",
+    "inactive": "Inactive",
+    "enable": "Enable {{name}}",
+    "delete": "Delete {{name}}",
+    "edit": "Edit {{name}}"
+  },
+  "create": {
+    "title": "Create webhook",
+    "description": "Create a webhook to start sending events to your application.",
+    "done": "Webhook created",
+    "failed": "Could not create the webhook"
+  },
+  "edit": {
+    "title": "Edit webhook",
+    "description": "Edit an existing webhook to update its events",
+    "done": "Webhook updated",
+    "failed": "Could not update the webhook"
+  },
+  "delete": {
+    "title": "Are you sure?",
+    "confirm": "This action cannot be undone. It will permanently delete the webhook \"{{name}}\".",
+    "submit": "Delete",
+    "done": "Webhook deleted",
+    "failed": "Could not delete the webhook"
+  },
+  "form": {
+    "name": "Name",
+    "namePlaceholder": "Webhook name",
+    "nameRequired": "The webhook name is required",
+    "url": "Webhook URL",
+    "urlRequired": "The webhook URL is required",
+    "urlInvalid": "Invalid URL",
+    "events": "Select the events",
+    "eventsPlaceholder": "Select the webhook events",
+    "eventsEmpty": "No results found",
+    "eventsRequired": "Select at least one event"
+  },
+  "secret": {
+    "label": "Webhook secret (optional)",
+    "placeholder": "Enter a secret",
+    "show": "Show secret",
+    "hide": "Hide secret",
+    "generate": "Generate new secret",
+    "help": "Sent in the X-Zappaz-Webhook-Secret header.",
+    "invalid": "Use visible ASCII characters, without spaces"
+  },
+  "headers": {
+    "title": "Custom header {{number}}",
+    "remove": "Remove header {{number}}",
+    "name": "Header {{number}} name",
+    "namePlaceholder": "Header name",
+    "value": "Header {{number}} value",
+    "valuePlaceholder": "Header value",
+    "add": "Add custom header",
+    "nameInvalid": "Invalid header name",
+    "valueInvalid": "Invalid header value",
+    "namesInvalid": "Use unique names that are not reserved"
+  }
+}

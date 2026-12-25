@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 import { Webhook } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { logRevisionAtom } from '@/atoms/log-updates'
 import { getWebhookLogsAtom } from '@/atoms/webhook'
 import { EmptyState } from '@/components/empty-state'
@@ -30,6 +31,7 @@ interface LogsFilterValues {
 }
 
 export default function WebhookLogsTable() {
+  const { t } = useTranslation('logs')
   const { control, setValue } = useFormContext<LogsFilterValues>()
   const [sessionId, webhookId, watchedPage, watchedPageSize] = useWatch({
     control,
@@ -74,11 +76,7 @@ export default function WebhookLogsTable() {
 
   if (!sessionId || !webhookId) {
     return (
-      <EmptyState
-        icon={Webhook}
-        title="Acompanhe os eventos dos seus webhooks"
-        description="Selecione uma sessão e um webhook nos filtros acima para consultar eventos, respostas e detalhes de cada envio."
-      />
+      <EmptyState icon={Webhook} title={t('start.title')} description={t('start.description')} />
     )
   }
 
@@ -86,9 +84,9 @@ export default function WebhookLogsTable() {
     <div className="flex min-w-0 flex-col gap-3">
       {hasUpdates && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>Novos logs disponíveis</span>
+          <span>{t('updates.available')}</span>
           <Button variant="outline" size="sm" onClick={() => setValue('page', 1)}>
-            Atualizar e voltar à primeira página
+            {t('updates.show')}
           </Button>
         </div>
       )}
@@ -96,11 +94,11 @@ export default function WebhookLogsTable() {
         <Table aria-busy={isPending || isFetching}>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>Status</TableHead>
-              <TableHead>Webhook</TableHead>
-              <TableHead>Evento</TableHead>
-              <TableHead>Data</TableHead>
-              <TableHead className="text-right">Visualizar</TableHead>
+              <TableHead>{t('table.status')}</TableHead>
+              <TableHead>{t('table.webhook')}</TableHead>
+              <TableHead>{t('table.event')}</TableHead>
+              <TableHead>{t('table.date')}</TableHead>
+              <TableHead className="text-right">{t('table.view')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -109,7 +107,7 @@ export default function WebhookLogsTable() {
             ) : isError ? (
               <TableRow>
                 <TableCell colSpan={5} className="h-24 text-center">
-                  Não foi possível carregar os logs deste webhook.
+                  {t('table.failed')}
                 </TableCell>
               </TableRow>
             ) : (

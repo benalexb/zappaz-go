@@ -3,6 +3,7 @@
 import { useAtom } from 'jotai'
 import { Loader2Icon, PencilIcon } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { updateSessionAtom } from '@/atoms/session'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import type { SessionSchema } from '@/services/types'
 
 function EditSessionNameModal({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation(['sessions', 'common'])
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(session.displayName)
   const [{ isPending, mutate: updateSession }] = useAtom(updateSessionAtom)
@@ -41,32 +43,32 @@ function EditSessionNameModal({ session }: { session: SessionSchema }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button aria-label="Editar nome da sessão" variant="ghost" size="icon">
+        <Button aria-label={t('rename.open')} variant="ghost" size="icon">
           <PencilIcon className="w-4 h-4 text-muted-foreground" />
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Editar Nome da Sessão</DialogTitle>
-          <DialogDescription>Escolha um nome para identificar esta sessão.</DialogDescription>
+          <DialogTitle>{t('rename.title')}</DialogTitle>
+          <DialogDescription>{t('rename.description')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <Label htmlFor="name">Nome da Sessão</Label>
+            <Label htmlFor="name">{t('rename.name')}</Label>
             <Input
               id="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Minha Sessão"
+              placeholder={t('rename.placeholder')}
             />
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={isPending}>
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button onClick={handleSave} disabled={isPending || !name.trim()}>
-            {isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : 'Salvar'}
+            {isPending ? <Loader2Icon className="h-4 w-4 animate-spin" /> : t('common:save')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -75,6 +77,7 @@ function EditSessionNameModal({ session }: { session: SessionSchema }) {
 }
 
 export default function SessionConfigCard({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation('sessions')
   return (
     <div className="flex w-full min-w-0 items-center p-4 border rounded-lg gap-3 sm:w-fit hover:bg-secondary/50 dark:hover:bg-secondary/50">
       <Avatar className="size-12 border">
@@ -90,7 +93,9 @@ export default function SessionConfigCard({ session }: { session: SessionSchema 
           </h2>
           <EditSessionNameModal session={session} />
         </div>
-        <p className="break-all text-sm text-muted-foreground">ID: {session?.id}</p>
+        <p className="break-all text-sm text-muted-foreground">
+          {t('detail.id', { id: session.id })}
+        </p>
       </div>
       <CopyButton copyValue={session.id} variant="ghost" />
     </div>

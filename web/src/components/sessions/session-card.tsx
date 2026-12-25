@@ -2,6 +2,7 @@
 
 import { Settings } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { BorderBeam } from '@/components/magicui/border-beam'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -11,6 +12,7 @@ import type { SessionSchema } from '@/services/types'
 import SessionCardButtons from './session-card-buttons'
 
 export default function SessionCard({ session }: { session: SessionSchema }) {
+  const { t } = useTranslation('sessions')
   const navigate = useNavigate()
   const [hovered, setHovered] = useState(false)
 
@@ -50,7 +52,7 @@ export default function SessionCard({ session }: { session: SessionSchema }) {
 
         <span
           role="img"
-          aria-label={session.status === 'open' ? 'Conectada' : 'Desconectada'}
+          aria-label={session.status === 'open' ? t('status.connected') : t('status.disconnected')}
           className="flex shrink-0 justify-center text-center items-center h-5 w-5 relative"
         >
           <span
@@ -69,7 +71,7 @@ export default function SessionCard({ session }: { session: SessionSchema }) {
         <SessionCardButtons session={session} />
         <Button
           id={`config-session-btn-${session.id}`}
-          aria-label={`Configurar ${session.displayName}`}
+          aria-label={t('configure', { name: session.displayName })}
           size="icon"
           onClick={handleClick}
           variant={'outline'}

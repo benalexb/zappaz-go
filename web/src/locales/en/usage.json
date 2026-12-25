@@ -1,0 +1,32 @@
+{
+  "title": "Usage",
+  "filters": {
+    "date": "Date",
+    "placeholder": "Select a period",
+    "period": "Period"
+  },
+  "range": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "lastDays": "Last {{days}} days",
+    "currentMonth": "This month",
+    "currentYear": "This year"
+  },
+  "start": {
+    "title": "Discover the rhythm of your messages",
+    "description": "Select a session above to follow how many messages it sent and how that changed over the chosen period."
+  },
+  "failed": {
+    "title": "Could not load the usage",
+    "description": "Try loading again to see this session's messages."
+  },
+  "chart": {
+    "total": "Total messages: {{total, number}}",
+    "description": "Total messages sent per period",
+    "messages": "Messages"
+  },
+  "empty": {
+    "title": "No messages in this period",
+    "description": "No messages were sent in the selected range. Try another period, or select a different session in the filters above."
+  }
+}

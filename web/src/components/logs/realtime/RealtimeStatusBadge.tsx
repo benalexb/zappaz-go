@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -8,29 +9,30 @@ interface RealtimeStatusBadgeProps {
 }
 
 export function RealtimeStatusBadge({ status }: RealtimeStatusBadgeProps) {
+  const { t } = useTranslation('logs')
   const statusConfig = {
     idle: {
-      label: 'Aguardando',
+      label: t('live.status.idle'),
       dotClassName: 'bg-gray-400',
       glowClassName: 'bg-gray-400/30',
     },
     connecting: {
-      label: 'Conectando',
+      label: t('live.status.connecting'),
       dotClassName: 'bg-yellow-500',
       glowClassName: 'bg-yellow-500/30',
     },
     open: {
-      label: 'Conectado',
+      label: t('live.status.open'),
       dotClassName: 'bg-emerald-500',
       glowClassName: 'bg-emerald-500/30',
     },
     closed: {
-      label: 'Fechado',
+      label: t('live.status.closed'),
       dotClassName: 'bg-gray-500',
       glowClassName: 'bg-gray-500/30',
     },
     error: {
-      label: 'Erro',
+      label: t('live.status.error'),
       dotClassName: 'bg-red-500',
       glowClassName: 'bg-red-500/30',
     },

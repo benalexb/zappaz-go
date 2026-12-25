@@ -1,5 +1,6 @@
 import { useAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { deleteManagedUserAtom } from '@/atoms/users'
 import { Button } from '@/components/ui/button'
@@ -24,6 +25,7 @@ export default function DeleteManagedUserDialog({
   open,
   user,
 }: DeleteManagedUserDialogProps) {
+  const { t } = useTranslation(['users', 'common'])
   const [{ mutateAsync, isPending }] = useAtom(deleteManagedUserAtom)
 
   if (!user) return null
@@ -41,10 +43,12 @@ export default function DeleteManagedUserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Excluir usuário?</DialogTitle>
+          <DialogTitle>{t('delete.title')}</DialogTitle>
           <DialogDescription>
-            Esta ação não pode ser desfeita. O usuário {user.firstName} {user.lastName} (
-            {user.email}) será removido permanentemente.
+            {t('delete.confirm', {
+              name: `${user.firstName} ${user.lastName}`,
+              email: user.email,
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -54,11 +58,11 @@ export default function DeleteManagedUserDialog({
             onClick={() => onOpenChange(false)}
             disabled={isPending}
           >
-            Cancelar
+            {t('common:cancel')}
           </Button>
           <Button type="button" variant="destructive" onClick={handleDelete} disabled={isPending}>
             {isPending && <Loader2Icon className="mr-2 size-4 animate-spin" />}
-            Excluir usuário
+            {t('delete.submit')}
           </Button>
         </DialogFooter>
       </DialogContent>

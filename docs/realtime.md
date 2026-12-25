@@ -58,7 +58,7 @@ The query keys belong to the frontend: the server sends typed resources, not arb
 
 Mutations keep their local update. While connected, the HTTP client sends `X-Realtime-Socket-Id` on writes. The server links that origin to the authenticated user and leaves only that connection out of the redundant invalidations. The origin grants no access. Other tabs receive the events. Independent WhatsApp updates and log notices go to all authorized users.
 
-Sessions, webhooks, labels and quick messages are grouped over 100 ms; usage and logs in 1-second windows. In the log table, pages become stale, but only the active first page is refetched automatically. Later pages keep their rows and show a new logs notice (**Novos logs disponíveis**), whose action goes back to the first page. A running query is not restarted at each event.
+Sessions, webhooks, labels and quick messages are grouped over 100 ms; usage and logs in 1-second windows. In the log table, pages become stale, but only the active first page is refetched automatically. Later pages keep their rows and show a **New logs available** notice, whose action goes back to the first page. A running query is not restarted at each event.
 
 On reconnection, the application revalidates the data it can query; later log pages are still kept, with an offer to refresh. Events have no durable replay, so HTTP queries are the source for reconciliation.
 
