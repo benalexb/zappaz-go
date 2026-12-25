@@ -3559,7 +3559,7 @@ Targets (each a few lines; `.PHONY` all of them):
 
 | Target | Does |
 |---|---|
-| `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d` / `down` |
+| `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d --wait` / `down` |
 | `dev` | Run the Go server (`go run ./cmd/zappaz serve`) and `cd web && bun run dev` together; stop both on Ctrl-C (`trap 'kill 0' INT TERM` in a subshell). |
 | `generate` | `sqlc generate` (§7.6) and `go generate ./internal/openapi` (§21.1). |
 | `web-build` | `cd web && bun install --frozen-lockfile && bun run build`, then `go run ./internal/web/precompress internal/web/dist` (§8.10), then `touch internal/web/dist/.gitkeep` |

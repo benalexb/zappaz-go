@@ -8,7 +8,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD)
 export PATH := $(HOME)/go/bin:$(PATH)
 
 dev-db:
-	docker compose -f docker/docker-compose.dev.yml up -d
+	docker compose -f docker/docker-compose.dev.yml up -d --wait
 
 dev-db-down:
 	docker compose -f docker/docker-compose.dev.yml down

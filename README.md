@@ -2,13 +2,13 @@
 
 Self-hosted WhatsApp API. A single Go binary serves the API, the WebSocket, MCP, the OpenAPI documentation and the React interface.
 
-Zappaz uses the [whatsmeow](https://github.com/tulir/whatsmeow) library and is not affiliated with, authorized by or endorsed by WhatsApp or Meta. The integration does not use the official WhatsApp API and may change or stop working. Consider the applicable terms, data privacy and the risk of account restriction before using the service.
+Zappaz uses the [whatsmeow](https://github.com/tulir/whatsmeow) library and is not affiliated with, authorized by or endorsed by WhatsApp or Meta. The integration does not use the official WhatsApp API and may be subject to changes or interruptions. Assess the applicable terms, data privacy and the risk of account restriction before using the service.
 
 ## Features
 
 - WhatsApp sessions through whatsmeow.
 - Text, image, video, audio, document, contact and location messages.
-- Webhooks, and live logs over the interface's shared WebSocket.
+- Webhooks, with live delivery logs over the interface's shared WebSocket.
 - Authentication with an HttpOnly cookie, and API keys that are global or limited to one session.
 - PostgreSQL, with goose migrations and sqlc queries.
 - Installable PWA, with an update notice and a screen for when the connection is unavailable ([details](docs/frontend.md#pwa-e-instalação)).
@@ -22,7 +22,7 @@ zappaz-go/
 ├── cmd/zappaz/           # binary
 ├── internal/             # API, auth, realtime, database
 ├── web/                  # React 19 + Vite
-├── docker/               # development PostgreSQL and image
+├── docker/               # development PostgreSQL and Docker image
 ├── docs/
 └── Makefile
 ```
@@ -57,14 +57,14 @@ make dev-db       # PostgreSQL 17
 make check        # code generation, lint and tests
 make build        # binary at bin/zappaz, with the interface embedded
 make size         # runs make build and fails if the binary is 40 MB or larger
-make docker       # image
+make docker       # Docker image
 ```
 
 `./bin/zappaz` also accepts `migrate`, `create-admin`, `healthcheck` and `version`.
 
 ### Tests outside CI
 
-Two tests sit behind build tags and do not run in `make check` or in CI.
+The load test and the real WhatsApp test sit behind build tags and do not run in `make check` or in CI.
 
 ```bash
 # Load: 60 s on one session, then 60 s on four sessions at once (target of 1,000/s in total)
@@ -82,7 +82,7 @@ The WhatsApp test is skipped when either variable is missing. Use test accounts 
 
 - Go `1.27.4` (`go 1.26.0` in `go.mod`, toolchain `go1.27.4`)
 - Bun 1.4.x
-- Docker, for PostgreSQL 17 and the image
+- Docker, for PostgreSQL 17 and the production image
 - `ffmpeg` and `ffprobe`
 - gcc or clang, for `go test -race`
 - sqlc v1.31.1
