@@ -1,6 +1,6 @@
 ---
-name: Zappaz Lite
-description: Sistema existente da interface de operação do Zappaz Lite.
+name: Zappaz
+description: The existing system of the Zappaz operations interface.
 colors:
   primary: "oklch(0.707 0.1891 151.2213)"
   primary-foreground: "oklch(0.2626 0.0147 166.4589)"
@@ -39,66 +39,65 @@ components:
     padding: "8px 16px"
 ---
 
-# Design System: Zappaz Lite
+# Design System: Zappaz
 
 ## Overview
 
-Registro descritivo do sistema já presente em `src/global.css`, nas primitivas `src/components/ui/` e no layout autenticado. A tela de chat o estende, sem introduzir uma nova identidade.
+A description of the system already present in `web/src/global.css`, in the `web/src/components/ui/` primitives and in the authenticated layout. The chat screen extends it without adding a new identity.
 
 **Key Characteristics:**
-- Superfícies neutras nos temas claro e escuro.
-- Verde do produto para ações e seleção.
-- Navegação lateral e composição compacta de operação.
+- Neutral surfaces in the light and dark themes.
+- The product's green for actions and selection.
+- Side navigation and a compact layout for operations work.
 
 ## Colors
 
-### Temas
+### Themes
 
-Os temas são gerados com o [tweakcn](https://tweakcn.com/). Para adicionar novos temas, utilize esse site.
+Themes are generated with [tweakcn](https://tweakcn.com/). Use that site to add new ones, then follow the steps in [Appearance](frontend.md#appearance).
 
 ### Primary
 
-O verde do produto sinaliza ações principais, item de navegação ativo e contagens de não lidas. Tons translúcidos do mesmo token distinguem seleções e mensagens enviadas.
+The product's green marks primary actions, the active navigation item and unread counts. Translucent tones of the same token distinguish selections and sent messages.
 
 ### Neutral
 
-Fundo, texto, superfície, texto secundário e borda vêm dos tokens semânticos de `src/global.css`. A classe `.dark` substitui esses papéis; componentes não definem temas próprios.
+Background, text, surface, secondary text and border come from the semantic tokens in `web/src/global.css`. The `.dark` class replaces those roles; components do not define themes of their own.
 
 ## Typography
 
-Títulos de página usam o papel `title`; mensagens e controles usam `body`; metadados usam `label` ou tamanhos menores observados nos horários. Números e horários usam alinhamento tabular quando necessário.
+Page titles use the `title` role. Messages and controls use `body`. Metadata uses `label`, or the smaller sizes seen on timestamps. Numbers and times use tabular figures where needed.
 
-A família declarada no CSS é `Outfit, sans-serif`, mas o carregamento dessa fonte não está estabelecido no entrypoint atual. Esta documentação não transforma o fallback renderizado em uma decisão tipográfica nova.
+The family declared in the CSS is `Outfit, sans-serif`, but nothing loads that font today. This document does not turn the rendered fallback into a new typographic decision.
 
 ## Layout
 
-O dashboard usa sidebar existente e conteúdo com largura máxima de 64rem nas telas gerais. O chat é uma exceção: ocupa toda a largura e altura disponíveis, sem margem externa, limite de largura ou moldura de card. Lista, histórico, cabeçalho e compositor usam o mesmo `bg-background` da aplicação, com divisórias sutis e padding interno nos controles. Lista e histórico mantêm rolagens internas. Em telas abaixo de 768px, lista e conversa aparecem alternadamente; a navegação global continua usando a sidebar mobile existente.
+The dashboard uses the existing sidebar, and general screens have content up to 64rem wide. The chat is an exception: it takes all the available width and height, with no outer margin, width limit or card frame. List, history, header and composer use the application's own `bg-background`, with subtle dividers and inner padding on the controls. List and history scroll on their own. Below 768px, list and conversation alternate; global navigation still uses the existing mobile sidebar.
 
 ## Elevation & Depth
 
-O chat usa separação tonal e bordas, sem sombras adicionais. Primitivas existentes podem usar as sombras baixas do tema para campos e botões outline. Foco visível reutiliza o token `ring`; movimento reduzido é tratado globalmente.
+The chat uses tonal separation and borders, with no extra shadows. Existing primitives may use the theme's low shadows for fields and outline buttons. Visible focus reuses the `ring` token; reduced motion is handled globally.
 
 ## Shapes
 
-Cantoneiras suavemente arredondadas, bordas de um pixel e avatares circulares. Botões e campos usam as primitivas existentes; a área de chat não tem moldura externa nem cantos arredondados.
+Softly rounded corners, one-pixel borders and circular avatars. Buttons and fields use the existing primitives; the chat area has no outer frame or rounded corners.
 
 ## Components
 
-- **Minha conta:** página `/account` no layout padrão de até 64rem, com seções independentes de dados pessoais e senha. Superfícies `bg-background`, iguais ao fundo da aplicação, bordas e cantos `rounded-lg`, padding de 16px no mobile e 24px no desktop. Campos em duas colunas a partir de `sm`, uma no mobile; formulários diretamente na página, sem drawer.
-- **Usuários:** página `/users` exclusiva para administradores, com título, descrição, ação de adicionar, tabela e paginação existentes. Criação/edição usam o Sheet existente e exclusão exige confirmação. O menu marca somente a rota correspondente, sem confundir `/use` e `/users`.
-
-- **Botões:** variantes primary, outline e ghost da primitiva `Button`; foco visível e desabilitado preservados.
-- **Campos:** `Input` e `Textarea`, com rótulos acessíveis, cores semânticas e foco da biblioteca.
-- **Navegação:** sidebar existente; item ativo recebe fundo primary. A navegação mobile não é reimplementada.
-- **Conversas:** linhas clicáveis com avatar, nome, prévia truncada, horário e indicador de não lidas. Seleção usa primary translúcido.
-- **Mensagens:** bolhas recebidas em card e enviadas em primary translúcido; conteúdo extenso quebra sem alargar a tela.
-- **Áudio:** audiocn composto em uma linha compacta, com avatar circular/microfone, play centralizado verticalmente, waveform do arquivo real e tempos abaixo. Reutilize os tokens do tema; sem player nativo do navegador.
-- **Stickers:** imagem transparente sem balão, borda ou fundo; horário/status em uma pequena superfície separada abaixo.
-- **Imagens e vídeos:** moldura compacta com padding de 4px; horário e status no canto inferior direito sobre a mídia, com gradiente escuro para contraste, sem bloquear controles do vídeo. Legendas continuam abaixo da mídia.
-- **Sequências de mídia:** quatro ou mais imagens/vídeos consecutivos do mesmo remetente formam uma grade de duas colunas, com prévias quadradas e espaçamento de 4px. Cada item mantém horário/status e ações próprios.
+- **Account:** the `/account` page in the default layout, up to 64rem wide, with independent sections for personal data, appearance and password. `bg-background` surfaces, the same as the application background, with borders, `rounded-lg` corners, and 16px padding on mobile and 24px on desktop. Fields in two columns from `sm`, one on mobile; forms sit directly on the page, with no drawer.
+- **Users:** the `/users` page, for administrators only, with the existing title, description, add action, table and pagination. Creating and editing use the existing Sheet, and deleting asks for confirmation. The menu marks only the matching route, so `/use` and `/users` are not confused.
+- **Buttons:** the primary, outline and ghost variants of the `Button` primitive, with visible focus and disabled states preserved.
+- **Fields:** `Input` and `Textarea`, with accessible labels, semantic colors and the library's focus style.
+- **Navigation:** the existing sidebar; the active item gets a primary background. Mobile navigation is not reimplemented.
+- **Conversations:** clickable rows with avatar, name, truncated preview, time and unread indicator. Selection uses translucent primary.
+- **Messages:** received bubbles in card, sent bubbles in translucent primary; long content wraps without widening the screen.
+- **Audio:** audiocn composed in one compact row, with a circular avatar or microphone, a vertically centered play button, the waveform of the real file and the times below. Reuse the theme tokens; no native browser player.
+- **Stickers:** a transparent image with no bubble, border or background; time and status sit on a small separate surface below.
+- **Images and videos:** a compact frame with 4px padding; time and status in the bottom right corner over the media, with a dark gradient for contrast that does not block the video controls. Captions stay below the media.
+- **Image runs:** four or more consecutive images without captions from the same sender form a two-column grid, with square previews and 4px gaps. Each item keeps its own time, status and actions.
 
 ## Do's and Don'ts
 
-- **Do** reutilizar tokens semânticos e primitivas existentes, como confirmado no pedido.
-- **Do** oferecer os textos de interface em `en`, `pt-BR` e `es`, inclusive rótulos acessíveis. Até a conversão de uma tela, seu texto em português permanece como está.
-- **Don't** trocar a identidade do produto ao acrescentar uma tela.
+- **Do** reuse the existing semantic tokens and primitives.
+- **Do** offer interface text in `en`, `pt-BR` and `es`, accessible labels included. Until a screen is converted, its Portuguese text stays as it is.
+- **Don't** change the product's identity when you add a screen.

@@ -1,55 +1,61 @@
-# Variáveis de ambiente
+# Environment variables
 
-As configurações são de runtime do backend. O frontend não exige variáveis de ambiente: HTTP e WebSocket usam a mesma origem. Nenhum segredo é exposto pelo Vite.
+These settings are read by the server at runtime. The frontend needs no environment variables: HTTP and WebSocket use the same origin. Vite exposes no secrets.
 
-`internal/config` carrega o ambiente uma vez. Todo código da API consome essa configuração, sem ler variáveis diretamente. Erros de configuração identificam a variável, sem exibir seu valor. Alterações exigem reinício.
+`internal/config` loads the environment once. All application code uses that configuration and never reads variables directly. Configuration errors name the variable without showing its value. Changes need a restart.
 
-`POSTGRES_PASSWORD` é verificado pelo Compose, não pela API. Variáveis do sistema operacional não fazem parte da configuração da aplicação.
+`POSTGRES_PASSWORD` is checked by Compose, not by the server. Operating system variables are not part of the application configuration.
 
-## Backend
+## Server
 
-Arquivo local:
+Local file:
 
 ```text
 .env
 ```
 
-Crie a partir do exemplo:
+Create it from the example:
 
 ```bash
 cp .env.example .env
 ```
 
-Exemplos por cenário:
+Examples by scenario:
 
-| Arquivo | Uso | Configuração do banco |
+| File | Use | Database configuration |
 | --- | --- | --- |
-| `.env.example` | Desenvolvimento local | `DATABASE_URL` local |
-| `docker/.env.compose.example` | Produção com Compose/Dokploy | `POSTGRES_PASSWORD`; o Compose monta `DATABASE_URL` |
-| `docker/.env.dockerfile.example` | Produção com Dockerfile e banco externo | `DATABASE_URL` completa |
+| `.env.example` | Local development | Local `DATABASE_URL` |
+| `docker/.env.compose.example` | Production with Compose/Dokploy | `POSTGRES_PASSWORD`; Compose builds `DATABASE_URL` |
+| `docker/.env.dockerfile.example` | Production with the Dockerfile and an external database | Full `DATABASE_URL` |
 
-Os exemplos não são carregados automaticamente. Para execução local, copie somente o exemplo do cenário escolhido para `.env` na raiz, sem sobrescrever configurações que precise preservar, e entregue esse arquivo ao `docker run` ou ao Compose. No Dokploy, informe os valores em **Environment**. Arquivos reais de ambiente não devem ser versionados nem incluídos na imagem.
+The examples are not loaded automatically. To run locally, copy only the example for your scenario to `.env` in the root, without overwriting settings you need to keep, and pass that file to `docker run` or Compose. In Dokploy, enter the values under **Environment**. Do not commit real environment files or include them in the image.
 
-Para desenvolvimento, somente o segredo e a conexão do banco são necessários à API:
+`.env` is read directly by the server only in development.
+
+For development, the server needs only the secret and the database connection:
 
 ```env
 CLIENT_SECRET=change-me
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
 ```
 
+The first startup of an empty database also needs `ADMIN_EMAIL` and `ADMIN_PASSWORD`; see [below](#admin_email-admin_password-and-admin_reset_password).
+
 ### `CLIENT_SECRET`
 
-Segredo que assina o cookie de sessão e os cursores.
+The secret that signs the session cookie and the cursors.
+
+In production it must have at least 32 characters, at least 10 of them distinct, and no placeholder words such as `change-me`, `replace-me`, `example` or `password`. See [production secret](#production-secret).
 
 ### `DATABASE_URL`
 
-String de conexão PostgreSQL usada pela aplicação. No Compose de produção é montada internamente com a senha do banco; não precisa ser preenchida no Dokploy.
+The PostgreSQL connection string the application uses. Production Compose builds it internally from the database password, so you do not fill it in on Dokploy.
 
-Com **Docker sem Compose**, informe `DATABASE_URL` com a URL completa de um PostgreSQL acessível pelo container; `POSTGRES_PASSWORD` não é necessário. Não há uma variável adicional `DB_URL`. `localhost` dentro do container aponta para o próprio container, não para o host. Veja o [exemplo de execução](deployment.md#docker-sem-compose-banco-externo).
+With **Docker without Compose**, set `DATABASE_URL` to the full URL of a PostgreSQL the container can reach; `POSTGRES_PASSWORD` is not needed. There is no extra `DB_URL` variable. Inside the container, `localhost` is the container itself, not the host. See the [run example](deployment.md#docker-without-compose-external-database).
 
-### Produção / Dokploy
+### Production / Dokploy
 
-Copie os campos de `docker/.env.compose.example` para **Environment** no Dokploy:
+Copy the fields of `docker/.env.compose.example` to **Environment** in Dokploy:
 
 ```env
 APP_URL=https://zappaz.example.com
@@ -60,97 +66,98 @@ ADMIN_PASSWORD=change-me-to-a-strong-password
 # ADMIN_RESET_PASSWORD=true
 ```
 
-- `APP_URL`: origem pública HTTPS da instalação, sem caminho, query, credenciais ou fragmento. A barra final é normalizada. É obrigatória em produção; no desenvolvimento o padrão é `http://localhost:5173`. Em produção, a CSP deriva dessa origem o destino WSS explícito de `connect-src`, inclusive a porta não padrão, mesmo quando o proxy entrega HTTP ao backend. Host e headers `Forwarded`/`X-Forwarded-*` não alteram esse destino. Em desenvolvimento/teste, a CSP usa a origem da requisição para preservar as portas locais dinâmicas.
-- `CLIENT_SECRET`: segredo estável da sessão e dos cursores. Gere com `openssl rand -hex 32`; trocar o valor invalida cookies assinados e cursores. Integrações usam API Keys com escopo explícito.
-- `POSTGRES_PASSWORD`: gere outro valor com `openssl rand -hex 32`. Use apenas caracteres seguros para URL (recomendado: hexadecimal), pois o Compose o inclui na conexão PostgreSQL. Alterar a variável não altera a senha de um banco já inicializado; faça a rotação no banco de forma coordenada.
+- `APP_URL`: the installation's public HTTPS origin, with no path, query, credentials or fragment. A trailing slash is normalized. Required in production; the development default is `http://localhost:5173`. In production, the CSP derives the explicit WSS target of `connect-src` from this origin, including a non-default port, even when the proxy delivers HTTP to the server. The Host and `Forwarded`/`X-Forwarded-*` headers do not change that target. In development and test, the CSP uses the request's origin, to keep dynamic local ports working.
+- `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. Integrations use API keys with an explicit scope.
+- `POSTGRES_PASSWORD`: generate another value with `openssl rand -hex 32`. Use only URL-safe characters (hexadecimal is recommended), because Compose puts it in the PostgreSQL connection string. Changing the variable does not change the password of an initialized database; rotate it in the database at the same time.
 
-`APP_ENV` aceita `development`, `test` ou `production` (padrão: `development`; a imagem define `production`). `PORT` aceita inteiro de 1 a 65535 e tem padrão 3001. Valores vazios/inválidos são rejeitados, sem fallback silencioso. No Compose, a porta é fixada em 3001 e o caminho de mídia em `/app/storage/media`.
+`APP_ENV` accepts `development`, `test` or `production` (default: `development`; the image sets `production`). `PORT` accepts an integer from 1 to 65535 and defaults to 3001. Empty or invalid values are rejected, with no silent fallback. In Compose, the port is fixed at 3001 and the media path at `/app/storage/media`.
 
-Não há token administrativo global: APIs administrativas exigem sessão de usuário com papel `ADMIN`.
+There is no global admin token: the admin APIs require the session of a user with the `ADMIN` role.
 
-`TRUST_PROXY` é opcional e desativado por padrão. Ative somente quando a API aceitar conexões exclusivamente de um proxy confiável que sobrescreva `X-Real-IP`; caso contrário, o rate limit usa o IP da conexão TCP. `X-Forwarded-For` é ignorado.
+`TRUST_PROXY` is optional and off by default. Turn it on only when the server accepts connections exclusively from a trusted proxy that overwrites `X-Real-IP`; otherwise the rate limit uses the IP of the TCP connection. `X-Forwarded-For` is ignored. The current Compose file does not forward this variable; add it to the `app` service's `environment` if you need it.
 
-Todas as flags aceitam somente `true` ou `false`, inclusive `TRUST_PROXY` e `ADMIN_RESET_PASSWORD`.
+Every flag accepts only `true` or `false`, including `TRUST_PROXY` and `ADMIN_RESET_PASSWORD`.
 
-### `ADMIN_EMAIL`, `ADMIN_PASSWORD` e `ADMIN_RESET_PASSWORD`
+### `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `ADMIN_RESET_PASSWORD`
 
-No primeiro startup com banco sem usuários, `ADMIN_EMAIL` e `ADMIN_PASSWORD` criam o administrador e sua conta de administrador. Use senha de 8–128 caracteres; ela é armazenada com argon2id e não aparece nos logs. Após a criação, as variáveis podem ser removidas. Reinícios normais ignoram mudanças nessas credenciais e preservam a senha definida na interface.
+On the first startup with no users in the database, `ADMIN_EMAIL` and `ADMIN_PASSWORD` create the administrator. Without them, that startup fails. Use a password of 8 to 128 characters; it is stored with argon2id and never appears in the logs. You can remove the variables once the account exists. Normal restarts ignore changes to these credentials and keep the password set in the interface.
 
-Credenciais ausentes/vazias são tratadas como não configuradas; se informadas, devem ser válidas mesmo em reinícios normais. A criação inicial e os comandos administrativos exigem ambas. O reset exige ambas já na validação do ambiente.
+Missing or empty credentials count as not configured. If you set them, they must be valid even on normal restarts. The initial creation and the admin commands require both. The reset requires both as early as environment validation.
 
-`ADMIN_RESET_PASSWORD` tem padrão `false`. Para recuperação, defina `true`, informe o email atual de um administrador existente e uma nova senha, e faça redeploy. Isso revoga apenas os logins dessa conta, preservando os dados e integrações WhatsApp. Depois remova/desative a flag e remova a senha do ambiente; enquanto estiver ativa, todo reinício repete o reset. Veja [deploy](deployment.md).
+`ADMIN_RESET_PASSWORD` defaults to `false`. To recover access, set it to `true`, give the current email of an existing administrator and a new password, and redeploy. This revokes that account's logins and API keys, so its integrations need new keys. It keeps the data and the WhatsApp sessions. Then remove or disable the flag and remove the password from the environment; while the flag is on, every restart repeats the reset. See [deployment](deployment.md#administrator-recovery).
 
-**Atenção:** não há seed destrutivo. O primeiro startup cria o administrador somente quando o banco não tem usuários. `ADMIN_RESET_PASSWORD` redefine a senha desse administrador e não apaga usuários nem sessões WhatsApp. `zappaz serve` aplica as migrations antes de aceitar tráfego.
+**Note:** there is no destructive seed. The first startup creates the administrator only when the database has no users. `ADMIN_RESET_PASSWORD` resets that administrator's password and deletes no users or WhatsApp sessions. `zappaz serve` applies the migrations before it accepts traffic.
 
-### Retenção automática
+### Automatic retention
 
 ```env
-# Inteiro positivo de dias ou off para desativar a limpeza automática correspondente.
+# A positive integer of days, or off to turn off that automatic cleanup.
 MESSAGE_RETENTION_DAYS=90
 WEBHOOK_LOG_RETENTION_DAYS=1
 ```
 
-Quando ausentes, os padrões são 90 dias para mensagens e 1 dia para logs de webhook. Use `off` (minúsculo) em qualquer uma para manter esses dados indefinidamente, sem variável adicional. Valores vazios, zero, negativos, fracionários, textos diferentes de `off` e números fora do intervalo de datas suportado impedem a inicialização com erro indicando a variável.
+When unset, the defaults are 90 days for messages and 1 day for webhook logs. Use `off` (lowercase) in either one to keep that data indefinitely, with no extra variable. Empty, zero, negative and fractional values, text other than `off`, and numbers outside the supported date range stop the startup with an error that names the variable.
 
-A limpeza roda a cada hora com `o agendador do processo`, na virada da hora; o prazo é calculado como dias de 24 horas a partir da execução. Alterações exigem reinício/redeploy. O Compose de produção repassa ambas as variáveis em runtime.
+The process scheduler runs the cleanup at the top of every hour. The cutoff is counted in 24-hour days from the time of the run. Changes need a restart or redeploy. Production Compose forwards both variables at runtime.
 
-A retenção de mensagens remove também miniaturas e as mídias correspondentes pelo fluxo de limpeza existente. `off` não impede exclusões manuais, limpeza no logout/exclusão de sessão ou retentativas de remoção de arquivos. A reconciliação de mídias órfãs continua ativa, preservando arquivos de mensagens existentes, e a atualização da foto da própria sessão continua horária. Fotos de contatos são consultadas somente sob demanda, com cache de uma hora; não exigem variável de ambiente.
+Message retention also removes thumbnails and the matching media through the existing cleanup flow. `off` does not stop manual deletions, cleanup on logout or session deletion, or retries of file removal. Orphan media reconciliation stays active while media storage is on and keeps the files of existing messages. The session's own picture still refreshes every hour. Contact pictures are looked up only on demand, with a one-hour cache, and need no environment variable.
 
-### Origens HTTP, MCP e WebSocket
+### HTTP, MCP and WebSocket origins
 
-Em produção, CORS e o WebSocket permitem somente a origem de `APP_URL`. Host e Origin do MCP usam o hostname dessa URL, preservando sua proteção contra DNS rebinding. Clientes MCP sem `Origin` continuam sujeitos à autenticação e à validação de Host. Clientes MCP de navegador em outra origem não são permitidos por essa configuração integrada.
+In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. This built-in configuration does not allow browser MCP clients on another origin.
 
-Em desenvolvimento, são aceitas também as origens localhost/127.0.0.1 nas portas 3001 e 5173; o MCP aceita os hosts locais, incluindo `[::1]`. Não são necessárias allowlists adicionais. Consulte [MCP integrado](mcp.md).
+In development, the localhost and 127.0.0.1 origins on ports 3001 and 5173 are accepted too, and MCP accepts the local hosts, including `[::1]`. No extra allowlists are needed. See [built-in MCP](mcp.md).
 
 ### WebSocket
 
-O WebSocket valida a origem antes do upgrade. A autenticação usa o cookie HttpOnly ou o header `X-Api-Key`, nunca a query. O caminho é `/api/ws`, no mesmo processo. Assinaturas não sobrevivem à reconexão: o cliente reassina e ressincroniza via REST.
+The WebSocket checks the origin before the upgrade. Authentication uses the HttpOnly cookie or the `X-Api-Key` header, never the query string. The path is `/api/ws`, in the same process. Subscriptions do not survive a reconnection: the client subscribes again and resyncs over REST.
 
-### Tamanho máximo dos arquivos
+### Maximum file size
 
 ```env
 MEDIA_MAX_FILE_SIZE_MB=25
 ```
 
-Limite por arquivo para upload e download, em MiB (1 MiB = 1.048.576 bytes). Quando a variável não é passada, o padrão é **25**. Aceita inteiro positivo até 1024; vazio, zero, negativo, fracionário ou acima de 1024 impedem o startup. Reinicie/reimplante após alterar. O Compose repassa a configuração em runtime, sem reconstruir o frontend.
+The limit per file for upload and download, in MiB (1 MiB = 1,048,576 bytes). The default is **25**. It accepts a positive integer up to 1024; an empty, zero, negative or fractional value, or one above 1024, stops the startup. Restart or redeploy after changing it. Compose forwards the setting at runtime, without rebuilding the frontend.
 
-O limite vale para anexos, gravações e imagens editadas, saída da conversão de áudio, fontes base64/URL e recuperação de arquivos do WhatsApp ou do armazenamento. O corpo multipart permite mais 1 MiB de metadados; o teto global HTTP/MCP é `4 × ceil(limiteEmBytes / 3) + 1 MiB`, para comportar base64 e JSON. Ajuste também o limite de corpo do proxy HTTPS, se houver. Limites próprios menores de autenticação, texto, HTML de prévias e respostas de webhook permanecem inalterados.
+The limit applies to attachments, recordings and edited images, the output of audio conversion, base64 and URL sources, and files fetched from WhatsApp or from storage. The multipart body allows 1 MiB more for metadata. The overall HTTP/MCP cap is `4 × ceil(limitInBytes / 3) + 1 MiB`, to fit base64 and JSON. Adjust the body limit of your HTTPS proxy too, if there is one. The smaller limits for authentication, text, preview HTML and webhook responses do not change.
 
-A interface consulta `GET /api/v1/media/limits` autenticado, sem receber segredos ou depender de `VITE_*`. Até a consulta concluir, anexos/gravação ficam indisponíveis; falhas não assumem silenciosamente 25 MiB. No downloader oficial do whatsmeow, a validação ainda ocorre após acumular o arquivo: a variável não implementa cancelamento nem limite durante a transferência. Reduzir o valor não apaga arquivos existentes, mas passa a rejeitar downloads acima do novo limite.
+The interface reads the authenticated `GET /api/v1/media/limits`; it receives no secrets and depends on no `VITE_*` variable. Attachments and recording stay unavailable until that request finishes, and a failure never silently assumes 25 MiB. A WhatsApp download whose declared size is over the limit is refused before it starts, and a transfer that goes past the limit is stopped. Lowering the value does not delete existing files, but downloads above the new limit are then rejected.
 
-### Persistência privada de mídias (backend)
+### Private media persistence
 
-`MEDIA_STORAGE_ENABLED=false` é o padrão: somente metadados/thumbnail ficam no banco; download uso whatsmeow sob demanda da interface, sem download automático durante o sync ou a ingestão de mensagens. Miniaturas recebidas do WhatsApp são preservadas; se uma imagem não tiver miniatura, ela é gerada e salva no banco quando seu arquivo for solicitado. O arquivo completo não é persistido. Quando desativado, nenhuma credencial S3 é exigida e o driver não é criado para downloads/persistência. Booleanos aceitam somente `true` ou `false`.
+`MEDIA_STORAGE_ENABLED=false` is the default. Only metadata and image thumbnails are kept in the database; the file is downloaded through whatsmeow when the interface asks for it, never automatically during sync or message ingestion. An image gets its thumbnail, generated and saved in the database, the first time its file is requested. The full file is not stored. While storage is off, no S3 credentials are required and no driver is created for downloads or persistence. Booleans accept only `true` or `false`.
 
-O `.env.example` habilita explicitamente o armazenamento local (`MEDIA_STORAGE_ENABLED=true`); altere para `false` se não quiser persistir os arquivos.
+`.env.example` explicitly turns on local storage (`MEDIA_STORAGE_ENABLED=true`). Change it to `false` if you do not want to store the files.
 
-O driver (`fs` ou `s3`), caminho e flags são validados mesmo com persistência desativada, pois exclusões explícitas também os utilizam. Campos S3 vazios são considerados ausentes; credenciais só são obrigatórias no startup quando a persistência S3 está ativa. Um endpoint informado deve ser uma URL válida.
+The driver (`fs` or `s3`), the path and the flags are validated even while persistence is off, because explicit deletions use them too. Empty S3 fields count as unset; credentials are required at startup only when S3 persistence is on. An endpoint, when set, must be a valid URL.
 
-Exceção intencional: excluir uma conversa limpa arquivos antigos mesmo com persistência desativada. Essa operação instancia os storages registrados e o driver configurado para remover o prefixo da conversa, incluindo órfãos. Mantenha raiz/bucket e credenciais acessíveis para essa limpeza; falhas deixam `mediaCleanup=pending` e retry durável a cada minuto. Não há novas variáveis para o worker. Não troque a raiz/bucket de um identificador enquanto houver arquivos ou limpezas pendentes.
+One intentional exception: deleting a conversation cleans up old files even while persistence is off. That operation opens the recorded storages and the configured driver to remove the conversation's prefix, orphans included. Keep the root or bucket and its credentials reachable for this cleanup. A failure leaves `mediaCleanup=pending`, with a durable retry every minute. The worker needs no new variables. Do not change the root or bucket behind an identifier while it still has files or pending cleanups.
 
-Para disco: `MEDIA_STORAGE_ENABLED=true`, `MEDIA_STORAGE_DRIVER=fs`, `MEDIA_STORAGE_PATH=./storage/media`. Para S3: driver `s3`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`; `S3_ENDPOINT` é opcional para AWS e obrigatório na configuração do provedor compatível. `S3_FORCE_PATH_STYLE=false` e `S3_SUPPORTS_ACL=false` por padrão.
+For disk: `MEDIA_STORAGE_ENABLED=true`, `MEDIA_STORAGE_DRIVER=fs`, `MEDIA_STORAGE_PATH=./storage/media`. For S3: driver `s3`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `S3_ENDPOINT` is optional for AWS; a compatible provider needs its own endpoint. `S3_FORCE_PATH_STYLE` and `S3_SUPPORTS_ACL` default to `false`.
 
-Mesmo com persistência habilitada, os arquivos só são baixados e salvos na primeira solicitação, não durante o sync. Downloads posteriores reutilizam o arquivo persistido. Veja o [fluxo de mídia sob demanda](chat/media.md#persistência-miniaturas-e-downloads).
+Even with persistence on, files are downloaded and saved only on the first request, not during sync. Later downloads reuse the stored file. See the [on-demand media flow](chat/media.md#persistence-thumbnails-and-downloads).
 
-| Provedor | Endpoint/região | Opções |
+| Provider | Endpoint/region | Options |
 | --- | --- | --- |
-| AWS | Endpoint padrão, região do bucket | Bucket privado; ACL off para buckets com object ownership enforced |
-| Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com`, região `auto` | ACL off; path-style conforme configuração do bucket |
-| Supabase Storage | Endpoint S3 informado no painel, região do projeto | Credenciais S3 (não anon/service-role), path-style true, ACL off; gravação com `PutObject` |
+| AWS | Default endpoint, the bucket's region | Private bucket; ACL off for buckets with object ownership enforced |
+| Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com`, region `auto` | ACL off; path-style according to the bucket's configuration |
+| Supabase Storage | S3 endpoint shown in the dashboard, the project's region | S3 credentials (not anon/service-role), path-style true, ACL off; writes use `PutObject` |
 
-Use raiz/bucket dedicado à aplicação: a reconciliação apaga arquivos órfãos com chaves de três segmentos após 24 horas, repetindo falhas na próxima execução. Arquivos usam `sessionId/conversationId/messageId`, com segmentos codificados e sem nome original. Mudar caminho/bucket mantendo o mesmo identificador (`local`/`s3`) exige migração operacional. Desativar armazenamento não apaga arquivos nem cria backfill; reads voltam o whatsmeow. Downloads obedecem a `MEDIA_MAX_FILE_SIZE_MB` (padrão 25 MiB); o downloader oficial não garante timeout total. Range whatsmeow baixa primeiro o arquivo completo; leitura armazenamento ainda carrega bytes completos antes de recortar o range.
+Use a root or bucket dedicated to the application: while storage is on, the hourly reconciliation deletes orphan files with three-segment keys that are more than 24 hours old, and retries failures on the next run. Files use `sessionId/conversationId/messageId`, with encoded segments and no original name. Changing the path or bucket under the same identifier (`local` or `s3`) needs an operational migration. Turning storage off deletes no files and creates no backfill; reads go back to whatsmeow. Downloads follow `MEDIA_MAX_FILE_SIZE_MB` (default 25 MiB); whatsmeow's downloader does not guarantee a total time limit. For a range request, a file that comes from WhatsApp is downloaded in full first; a stored file is read only in the requested range.
 
 ## Frontend
 
-O cliente usa URLs relativas. No desenvolvimento, o Vite encaminha `/api` (incluindo o upgrade WebSocket), `/admin`, `/mcp`, `/health`, `/docs` e `/openapi.json` para a API local na porta 3001. No Dokploy, todo o domínio aponta para o serviço `app`, porta 3001. Não configure variáveis `VITE_*` nem argumentos de build por domínio.
+The client uses relative URLs. In development, Vite proxies `/api` (including the WebSocket upgrade), `/admin`, `/mcp`, `/health`, `/docs` and `/openapi.json` to the local server on port 3001. In Dokploy, the whole domain points to the `app` service on port 3001. Do not set `VITE_*` variables or per-domain build arguments.
 
-## Segurança
+## Security
 
-- Nunca commite arquivos `.env` reais.
-- Em desenvolvimento, use o `.env` da raiz; no Dokploy, use **Environment**. O Vite não expõe variáveis de ambiente da aplicação ao navegador.
-- Use segredos fortes em produção.
-- Em produção, cookies de autenticação devem usar `HttpOnly` e `Secure`.
-- Quando usar credentials no CORS, a origem precisa ser explícita; não use `*`.
-# Segredo de produção
+- Never commit real `.env` files.
+- In development, use the root `.env`; in Dokploy, use **Environment**. Vite exposes none of the application's environment variables to the browser.
+- Use strong secrets in production.
+- In production, authentication cookies must use `HttpOnly` and `Secure`.
+- When CORS uses credentials, the origin must be explicit; do not use `*`.
 
-Em produção, `CLIENT_SECRET` deve ter pelo menos 32 caracteres, com diversidade e sem placeholders. Gere 32 bytes aleatórios (64 caracteres hexadecimais): `openssl rand -hex 32`. Guarde a saída no gerenciador de segredos; nunca em Git ou logs. Trocar este segredo afeta logins. Senhas de administrador e API Keys são credenciais separadas.
+## Production secret
+
+In production, `CLIENT_SECRET` must have at least 32 characters, at least 10 of them distinct, and no placeholders. Generate 32 random bytes (64 hexadecimal characters) with `openssl rand -hex 32`. Keep the output in your secret manager, never in Git or logs. Changing this secret affects logins. Administrator passwords and API keys are separate credentials.

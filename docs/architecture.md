@@ -1,94 +1,100 @@
-# Arquitetura
+# Architecture
 
-O Zappaz é um binário Go que serve a API, o WebSocket, o MCP, a documentação OpenAPI e a interface React. O WhatsApp entra pela biblioteca [whatsmeow](https://github.com/tulir/whatsmeow).
+Zappaz is a Go binary that serves the API, the WebSocket, MCP, the OpenAPI documentation and the React interface. WhatsApp comes in through the [whatsmeow](https://github.com/tulir/whatsmeow) library.
 
 ```mermaid
 flowchart TD
-    User[Usuário] --> Frontend[Frontend React/Vite]
-    Frontend --> API[Servidor Go]
-    MCPClient[Cliente MCP] -->|Streamable HTTP /mcp| API
+    User[User] --> Frontend[React/Vite frontend]
+    Frontend --> API[Go server]
+    MCPClient[MCP client] -->|Streamable HTTP /mcp| API
     API --> Postgres[(PostgreSQL)]
-    API --> WhatsApp[WhatsApp via whatsmeow]
-    API --> Webhooks[Webhooks externos]
+    API --> WhatsApp[WhatsApp through whatsmeow]
+    API --> Webhooks[External webhooks]
     Frontend -->|WebSocket /api/ws| API
-    API -->|opt-in| Media[Disco privado ou S3]
+    API -->|opt-in| Media[Private disk or S3]
 ```
 
-As tabelas `whatsmeow_*` guardam o estado de pareamento. O restante do produto fica nas tabelas da aplicação, no mesmo PostgreSQL e no mesmo pool.
+The `whatsmeow_*` tables hold the pairing state. The rest of the product lives in the application tables, in the same PostgreSQL database and connection pool.
 
-## Servidor
+## Server
 
-O comando `zappaz serve` carrega a configuração, abre o pool, aplica as migrations, sobe o HTTP e o WebSocket em `/api/ws`. Não há segundo processo para o realtime.
+`zappaz serve` loads the configuration, opens the pool, applies the migrations and starts HTTP and the WebSocket at `/api/ws`. Realtime has no second process.
 
-O servidor autentica a conexão, publica eventos depois do commit e revalida o acesso antes de entregar. Eventos não são replay durável; o estado volta pelas consultas HTTP. Miniaturas ficam no banco independentemente da persistência do arquivo. O armazenamento de mídia é desativado por padrão; quando ativo, usa disco ou S3.
+The server authenticates the connection, publishes events after the commit and checks access again before it delivers them. Events are not a durable replay: state comes back through HTTP queries. Thumbnails stay in the database whether or not the file is stored. Media storage is off by default; when on, it uses disk or S3.
 
-Responsabilidades principais:
+Main responsibilities:
 
-- autenticação por cookie e API Key;
-- gerenciamento de usuários;
-- gerenciamento de sessões WhatsApp;
-- envio de mensagens;
-- configuração de webhooks;
-- persistência em PostgreSQL;
-- publicação de eventos e logs em tempo real;
-- ferramentas MCP no mesmo processo, autenticadas por sessão.
+- authentication by cookie and API key;
+- user management;
+- WhatsApp session management;
+- sending messages;
+- webhook configuration;
+- persistence in PostgreSQL;
+- publishing events and logs in real time;
+- MCP tools in the same process, authenticated per session.
 
-Pacotes principais em `internal/`:
+Main packages in `internal/`:
 
 ```text
 internal/
-├── app/
-├── auth/
-├── chat/
+├── app/         # wiring and shutdown
+├── auth/        # users, login sessions, API keys
+├── chat/        # contacts, conversations, labels, messages
 ├── config/
-├── db/
-├── events/
-├── httpapi/
-├── jobs/
-├── mcp/
-├── media/
-├── openapi/
-├── outbound/
-├── realtime/
-├── sessions/
-├── wa/
+├── db/          # migrations and sqlc queries
+├── events/      # in-process bus
+├── httpapi/     # routes, middleware, headers
+├── jobs/        # periodic tasks
+├── limits/      # rate limits and concurrency slots
+├── logging/
+├── mcpserver/   # MCP tools
+├── media/       # storage, downloads, thumbnails, FFmpeg
+├── openapi/     # embedded OpenAPI document
+├── outbound/    # SSRF-safe HTTP client
+├── realtime/    # WebSocket
+├── sessions/    # session service and cleanup
+├── wa/          # WhatsApp engine
+├── waapi/       # message endpoints of the integration API
 ├── webhooks/
-└── web/
+└── web/         # embedded SPA
 ```
 
 ## Frontend
 
-O frontend fica em `web/` (`src/`, `public/`, `vite.config.ts`). O build vai para `internal/web/dist`. Em seguida, `internal/web/precompress` troca por uma cópia gzip cada arquivo que encolhe pelo menos 5%, e o binário embute o resultado. O servidor envia a cópia gzip a quem aceita `gzip` em `Accept-Encoding` e descomprime para os demais clientes.
+The frontend lives in `web/` (`src/`, `public/`, `vite.config.ts`). The build goes to `internal/web/dist`. Then `internal/web/precompress` replaces every file that shrinks by at least 5% with a gzip copy, and the binary embeds the result. The server sends the gzip copy to clients that accept `gzip` in `Accept-Encoding` and decompresses it for the others.
 
-Responsabilidades principais:
+Main responsibilities:
 
-- interface administrativa;
-- autenticação via cookie HttpOnly;
-- listagem e operação de sessões;
-- visualização de webhooks e logs;
-- uma conexão WebSocket (`@/lib/realtime-socket`) na área autenticada para invalidações, chat e logs.
+- administration interface;
+- authentication by HttpOnly cookie;
+- listing and operating sessions;
+- viewing webhooks and logs;
+- one WebSocket connection (`@/lib/realtime-socket`) in the signed-in area for invalidations, chat and logs.
 
-Estrutura principal:
+Main structure:
 
 ```text
 web/src/
 ├── atoms/
 ├── components/
+├── hooks/
+├── layouts/
 ├── lib/
 ├── pages/
-└── services/
+├── services/
+└── utils/
 ```
 
-## Banco de dados
+## Database
 
-PostgreSQL 17 no desenvolvimento. As migrations são goose, em `internal/db/migrations`. As consultas são sqlc, em `internal/db/dbq`. Não há ORM.
+PostgreSQL 17. Migrations use goose, in `internal/db/migrations`. sqlc generates the queries in `internal/db/dbq`. There is no ORM.
 
-`docker/docker-compose.dev.yml` sobe só o banco local. A imagem de produção inclui `ffmpeg` e o healthcheck `zappaz healthcheck`.
+`docker/docker-compose.dev.yml` starts only the local database. The production image includes `ffmpeg` and the `zappaz healthcheck` health check.
 
-## Comunicação frontend/backend
+## Frontend and backend communication
 
-- O frontend usa URLs relativas na mesma origem da API; o desenvolvimento usa o proxy do Vite para a porta 3001.
-- Requisições autenticadas usam credentials/cookies.
-- Logs em tempo real compartilham o WebSocket da área autenticada, na mesma origem da API, sem variável de frontend. Consulte [Realtime](realtime.md).
+- The frontend uses relative URLs on the API origin; development uses the Vite proxy to port 3001.
+- Authenticated requests use credentials/cookies.
+- Live logs share the WebSocket of the signed-in area, on the API origin, with no frontend variable. See [Realtime](realtime.md).
 
-Os contratos da [API de integração](api.md) são separados da documentação do [chat por domínio](chat/README.md): contatos, conversas, etiquetas, mensagens, mídias e realtime/sincronização. Os guias de frontend e backend descrevem a estrutura técnica, sem duplicar as regras de cada domínio.
+The [integration API](api.md) contracts are separate from the [chat documentation by domain](chat/README.md): contacts, conversations, labels, messages, media and realtime/sync. The frontend and backend guides describe the technical structure and do not repeat the rules of each domain.

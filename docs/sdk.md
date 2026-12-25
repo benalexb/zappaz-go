@@ -1,45 +1,45 @@
-# SDK TypeScript
+# TypeScript SDK
 
-O pacote [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) integra mensagens, mídias, grupos, perfil, privacidade e webhooks da API Zappaz. É um pacote ESM com declarações TypeScript, sem dependências de execução e baseado em `fetch` nativo.
+The [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) package covers messages, media, groups, profile, privacy and webhooks of the Zappaz API. It is an ESM package with TypeScript declarations, no runtime dependencies and native `fetch`.
 
-Este guia usa a versão publicada **0.2.0**. Consulte o [repositório do SDK](https://github.com/viiniolliveira/zappaz-lite-sdk) e as declarações da versão instalada para a referência completa. Os testes do pacote usam fixtures e servidores locais; valide a integração com uma sessão WhatsApp real antes de produção.
+This guide uses the published version **0.3.0**. Do not use an older version with this server: 0.2.0 quotes by `message.id`, which is now the internal UUID. See the [SDK repository](https://github.com/viiniolliveira/zappaz-lite-sdk) and the declarations of the installed version for the full reference. The package tests use fixtures and local servers; check the integration with a real WhatsApp session before production.
 
-## Pré-requisitos
+## Requirements
 
-- API Zappaz acessível, com HTTPS em produção.
-- Sessão existente, habilitada e conectada para operações WhatsApp.
-- API Key autorizada, preferencialmente restrita à sessão.
-- Runtime com Fetch, Web Crypto e AbortController. O SDK foi exercitado com Bun 1.4.3 e Node 25.2.1; outras versões não foram certificadas.
+- A reachable Zappaz API, over HTTPS in production.
+- An existing session, enabled and connected for WhatsApp operations.
+- An authorized API key, preferably restricted to the session.
+- A runtime with Fetch, Web Crypto and AbortController. The SDK was exercised with Bun 1.4.3 and Node 25.2.1; other versions are not certified.
 
-O SDK não inclui o servidor Zappaz nem cria sessões. Não cobre administração, chat, agenda local, WebSocket ou MCP. Use-o somente no servidor, nunca no frontend.
+The SDK does not include the Zappaz server and does not create sessions. It does not cover administration, the local contact list, the WebSocket or MCP. Use it only on a server, never in a frontend.
 
-## Instalação
+## Installation
 
-No projeto consumidor, não neste repositório:
+In the consuming project, not in this repository:
 
 ```sh
 bun add @zappaz/zappaz-lite-sdk
 ```
 
-Configure as variáveis no servidor da integração, sem versionar valores reais:
+Set the variables on the integration's server, without committing real values:
 
 ```dotenv
 ZAPPAZ_BASE_URL=https://zappaz.example.com
-ZAPPAZ_API_KEY=SUBSTITUA_PELA_CHAVE
-ZAPPAZ_SESSION_ID=SUBSTITUA_PELA_SESSAO
-ZAPPAZ_WEBHOOK_SECRET=SUBSTITUA_PELO_SEGREDO
+ZAPPAZ_API_KEY=REPLACE_WITH_THE_KEY
+ZAPPAZ_SESSION_ID=REPLACE_WITH_THE_SESSION
+ZAPPAZ_WEBHOOK_SECRET=REPLACE_WITH_THE_SECRET
 ```
 
-Essas variáveis são do projeto consumidor; não são novas configurações obrigatórias da aplicação Zappaz. `baseUrl` é a origem da API, sem acrescentar `/api/v1`; localmente, use `http://localhost:3001`.
+These variables belong to the consuming project; they are not new required settings of the Zappaz application. `baseUrl` is the API origin, without `/api/v1`; locally, use `http://localhost:3001`.
 
-## Enviar mensagens
+## Send messages
 
 ```ts
 import { Zappaz } from '@zappaz/zappaz-lite-sdk'
 
 function env(name: string): string {
   const value = process.env[name]
-  if (!value) throw new Error(`Variável obrigatória ausente: ${name}`)
+  if (!value) throw new Error(`Missing required variable: ${name}`)
   return value
 }
 
@@ -52,36 +52,36 @@ const zappaz = new Zappaz({
 
 await zappaz.messages.sendText({
   number: '5511999999999',
-  message: 'Seu pedido foi confirmado!',
+  message: 'Your order is confirmed!',
 })
 
 await zappaz.messages.sendDocument({
   number: '5511999999999',
-  source: 'https://example.com/pedido.pdf',
-  fileName: 'pedido.pdf',
+  source: 'https://example.com/order.pdf',
+  fileName: 'order.pdf',
 })
 ```
 
-Use uma instância por sessão. Somente enviar não exige `webhookSecret`. Mídias aceitam URL pública, base64 ou data URL, não caminho local; os limites e a política de saída são aplicados pela API. Um envio aceito não garante entrega ao destinatário.
+Use one instance per session. Sending alone does not need `webhookSecret`. Media accepts a public URL, base64 or a data URL, not a local path; the API applies the limits and the outbound policy. An accepted send does not guarantee delivery to the recipient.
 
-Há também métodos para imagem, vídeo, áudio, contato e localização, edição/exclusão e downloads binário/base64. Edição e download usam o ID WhatsApp, não o UUID interno do chat.
+There are also methods for images, video, audio, contacts and locations, editing and deleting, binary and base64 downloads, and reading stored messages. Editing and downloading use the WhatsApp ID, not the chat's internal UUID.
 
-## Receber mensagens por webhook
+## Receive messages by webhook
 
-O receptor roda no servidor do consumidor. Este exemplo completo usa o `fetch` do runtime:
+The receiver runs on the consumer's server. This complete example uses the runtime's `fetch`:
 
 ```sh
 bun add @zappaz/zappaz-lite-sdk
 ```
 
-Crie `index.ts`:
+Create `index.ts`:
 
 ```ts
 import { Zappaz } from '@zappaz/zappaz-lite-sdk'
 
 function env(name: string): string {
   const value = process.env[name]
-  if (!value) throw new Error(`Variável obrigatória ausente: ${name}`)
+  if (!value) throw new Error(`Missing required variable: ${name}`)
   return value
 }
 
@@ -92,14 +92,14 @@ const zappaz = new Zappaz({
   webhookSecret: env('ZAPPAZ_WEBHOOK_SECRET'),
   timeoutMs: 10000,
   onWebhookError: () => {
-    // Use o logger da integração, sem registrar payloads ou causas sensíveis.
-    console.error('Falha ao processar webhook Zappaz')
+    // Use the integration's logger. Do not log payloads or sensitive causes.
+    console.error('Failed to process a Zappaz webhook')
   },
 })
 
 zappaz.onMessage('text', async (ctx) => {
-  if (ctx.message.text?.trim().toLowerCase() === 'olá') {
-    await ctx.reply('Olá! Como posso ajudar?')
+  if (ctx.message.text?.trim().toLowerCase() === 'hello') {
+    await ctx.reply('Hello! How can I help?')
   }
 })
 
@@ -115,42 +115,42 @@ export default {
 }
 ```
 
-Execute `bun run index.ts`. Cadastre na Zappaz uma URL pública HTTPS que aponte para `/webhooks/zappaz`, com o mesmo segredo, webhook habilitado e evento `inbound-message.upsert` selecionado. Não consuma o corpo antes de `handleWebhook`.
+Run `bun run index.ts`. In Zappaz, register a public HTTPS URL that points to `/webhooks/zappaz`, with the same secret, the webhook enabled and the `inbound-message.upsert` event selected. Do not read the body before `handleWebhook`.
 
-O receptor verifica `X-Zappaz-Webhook-Secret`, tamanho, JSON, envelope e sessão antes de executar handlers. O segredo é compartilhado, não HMAC; use HTTPS e implemente idempotência quando necessário. O SDK não oferece deduplicação, proteção contra replay ou entrega exatamente uma vez.
+The receiver checks `X-Zappaz-Webhook-Secret`, size, JSON, envelope and session before it runs handlers. The secret is shared, not an HMAC; use HTTPS and make your handlers idempotent when it matters. The SDK does not offer deduplication, replay protection or exactly-once delivery.
 
-`onMessage` ignora mensagens próprias e eventos de saída. `ctx.reply(text)` envia na mesma conversa, inclusive em grupos, sem citar por padrão; `{ quote: true }` deve citar usando `message.messageId` (ID WhatsApp). `message.id` agora é o UUID interno e `message.conversationId` identifica a conversa persistida; ambos ficam nulos quando não houver registro. Campos como `text`, `chatId`, `message.messageId` e conteúdo citado podem estar ausentes ou nulos. O SDK deve ser atualizado para este [contrato do webhook](webhook-payloads.md); não use o UUID interno para citar no WhatsApp.
+`onMessage` ignores your own messages and outbound events. `ctx.reply(text)` sends to the same conversation, including groups, without quoting by default; `{ quote: true }` quotes with `message.messageId` (the WhatsApp ID). `message.id` is the internal UUID and `message.conversationId` identifies the stored conversation; both are null when there is no record. Fields such as `text`, `chatId`, `message.messageId` and quoted content can be missing or null. See the [webhook contract](webhook-payloads.md), and never quote on WhatsApp with the internal UUID.
 
-## Debounce de texto e diagnóstico
+## Text debounce and diagnostics
 
-A versão 0.2.0 oferece `onTextDebounced` para acumular mensagens até uma pausa. Use-o **no lugar** do handler imediato de texto quando quiser uma única resposta por lote:
+`onTextDebounced` collects messages until there is a pause. Use it **instead of** the immediate text handler when you want one answer per batch:
 
 ```ts
-const cancelar = zappaz.onTextDebounced({ delayMs: 10000 }, async (ctx) => {
-  const texto = ctx.messages.map((message) => message.text).filter(Boolean).join('\n')
-  await ctx.reply(`Recebi suas mensagens:\n${texto}`)
+const cancel = zappaz.onTextDebounced({ delayMs: 10000 }, async (ctx) => {
+  const text = ctx.messages.map((message) => message.text).filter(Boolean).join('\n')
+  await ctx.reply(`I got your messages:\n${text}`)
 })
 
-// No encerramento da integração, chame cancelar().
+// Call cancel() when the integration shuts down.
 ```
 
-O buffer é em memória e perde mensagens em reinícios; não substitui uma fila durável. O webhook confirma o recebimento antes de processar o lote; falhas posteriores vão para `onWebhookError`, sem retry automático.
+The buffer is in memory and loses messages on restart; it does not replace a durable queue. The webhook acknowledges receipt before the batch is processed; later failures go to `onWebhookError`, with no automatic retry.
 
-Logs de payload são desativados por padrão. As opções `logWebhookPayloads` e `onWebhookPayload` podem expor mensagens e dados pessoais; habilite-as apenas com uma política adequada de proteção de dados.
+Payload logs are off by default. `logWebhookPayloads` and `onWebhookPayload` can expose messages and personal data; turn them on only under a suitable data protection policy.
 
-## Erros e limites
+## Errors and limits
 
-- O SDK envia a chave em `x-api-key` e rejeita redirects para protegê-la.
-- Não há retry automático. Após timeout, uma escrita pode já ter ocorrido; não a repita cegamente.
-- Use `timeoutMs` e `signal` nas opções de chamada; respeite `Retry-After` em respostas 429.
-- Erros HTTP usam `ZappazError`; falhas de rede/timeout usam `ZappazNetworkError`; respostas JSON inválidas usam `ZappazProtocolError`.
-- Não registre credenciais, respostas completas de webhooks, mídias ou causas brutas. Respostas de configuração de webhook contêm segredos e headers adicionais.
+- The SDK sends the key in `x-api-key` and rejects redirects to protect it.
+- There is no automatic retry. After a timeout a write may already have happened; do not repeat it blindly.
+- Use `timeoutMs` and `signal` in the call options; respect `Retry-After` on 429 responses.
+- HTTP errors use `ZappazError`; network failures and timeouts use `ZappazNetworkError`; invalid JSON responses use `ZappazProtocolError`.
+- Do not log credentials, full webhook responses, media or raw causes. Webhook configuration responses contain secrets and extra headers.
 
-## Referências
+## References
 
-- [Pacote no npm](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk)
-- [Código e guia completo](https://github.com/viiniolliveira/zappaz-lite-sdk)
-- [Métodos do SDK](https://github.com/viiniolliveira/zappaz-lite-sdk/blob/main/docs/API.md)
-- [Webhooks do SDK](https://github.com/viiniolliveira/zappaz-lite-sdk/blob/main/WEBHOOKS.md)
-- [API de integração](api.md)
-- [Payloads dos webhooks](webhook-payloads.md)
+- [Package on npm](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk)
+- [Code and full guide](https://github.com/viiniolliveira/zappaz-lite-sdk)
+- [SDK methods](https://github.com/viiniolliveira/zappaz-lite-sdk/blob/main/docs/API.md)
+- [SDK webhooks](https://github.com/viiniolliveira/zappaz-lite-sdk/blob/main/WEBHOOKS.md)
+- [Integration API](api.md)
+- [Webhook payloads](webhook-payloads.md)

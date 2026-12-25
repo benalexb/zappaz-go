@@ -1,21 +1,29 @@
 # Frontend
 
-O frontend fica em `web/` (`src/`, `public/`, `vite.config.ts`) e é uma SPA construída com Vite, React 19, React Router 7 e Tailwind CSS 4. O `.env` da raiz pertence ao servidor Go. O build é embutido no binário.
+The frontend lives in `web/` (`src/`, `public/`, `vite.config.ts`). It is a single-page app built with Vite, React 19, React Router 7 and Tailwind CSS 4. The root `.env` belongs to the Go server. The build is embedded in the binary.
+
+UI labels are in Portuguese for now, so this guide gives them in parentheses where they help you find something on screen.
 
 ## Setup
 
 ```bash
 cp .env.example .env
+(cd web && bun install --frozen-lockfile)
+make dev-db
 make dev
 ```
 
-URL local comum: `http://localhost:5173`.
+Before `make dev`, fill in `.env` as described in the [README setup](../README.md#local-setup).
 
-## Configuração
+Usual local URL: `http://localhost:5173`.
 
-O frontend não exige variáveis de ambiente. HTTP e WebSocket usam a mesma origem. No desenvolvimento, Vite encaminha paths da API à porta 3001, incluindo upgrades WebSocket. Em produção, o servidor Go serve a interface e a API juntas; configure domínio HTTPS no Dokploy e `APP_URL` no backend. Veja [ambiente](environment.md).
+## Configuration
+
+The frontend needs no environment variables. HTTP and WebSocket use the same origin. In development, Vite proxies the API paths to port 3001, including WebSocket upgrades. In production, the Go server serves the interface and the API together: set up the HTTPS domain in Dokploy and `APP_URL` on the server. See [environment](environment.md).
 
 ## Scripts
+
+Run these inside `web/`:
 
 ```bash
 bun run dev
@@ -24,48 +32,54 @@ bun run lint
 bun run preview
 ```
 
-## PWA e instalação
+## PWA and installation
 
-O build gera `manifest.webmanifest`, `sw.js` e o runtime Workbox usando `vite-plugin-pwa`. O aplicativo pode ser instalado pelo menu do Chrome/Edge ("Instalar aplicativo") ou, no Safari do iPhone/iPad, por **Compartilhar → Adicionar à Tela de Início**. Ele abre em janela independente na rota `/chat`, mantendo a autenticação normal. O ícone usa a marca do favicon, com versões PNG de 192/512 px, máscara de ícone adaptável e Apple Touch Icon de 180 px em `public/icons/`.
+The build generates `manifest.webmanifest`, `sw.js` and the Workbox runtime with `vite-plugin-pwa`. Install the app from the Chrome or Edge menu, or in Safari on an iPhone or iPad with **Share → Add to Home Screen**. It opens in its own window at `/`, which goes to `/sessions`, and keeps the normal login. The icon uses the favicon's mark, with 192 px and 512 px PNGs, a maskable icon and a 180 px Apple Touch Icon in `web/public/icons/`.
 
-Service workers exigem HTTPS em produção (localhost é permitido para testes). Não há configuração adicional de ambiente. Em desenvolvimento (`bun run dev`), o service worker fica desabilitado; para testar a instalação local, use `bun run build` e `bun run preview`. O preview não executa a API; para testar login/chat completos, use o servidor Go com o build ou o ambiente HTTPS publicado.
+Service workers need HTTPS in production (localhost is allowed for tests). There is no extra environment configuration. In development (`bun run dev`) the service worker is off. To test the installation locally, use `bun run build` and `bun run preview`. The preview does not run the API, so test login and chat with the Go server serving the build, or on the published HTTPS environment.
 
-O precache contém apenas JS/CSS/fontes do build, ícones, manifest e `public/offline.html`. O HTML da SPA não entra no cache; navegações usam a rede e, se ela falhar, exibem a tela informativa de conexão. Não há cache de API, autenticação, conversas, contatos ou mídias, nem fila de envios offline ou notificações push. Temas não selecionados não são baixados pelo service worker. As preferências e os rascunhos locais já existentes não são alterados por esse mecanismo.
+The precache holds only the build's JS, CSS and fonts, the icons, the manifest and `web/public/offline.html`. The SPA's HTML is not cached: navigations use the network and show the offline page when it fails. There is no cache of the API, authentication, conversations, contacts or media, no offline send queue and no push notifications. The service worker does not download themes that are not selected. Existing local preferences and drafts are not touched.
 
-Atualizações ficam aguardando: o aviso **Nova versão disponível** oferece **Atualizar agora** (recarrega após confirmação) ou **Depois**, sem interromper o chat automaticamente. O cache estático antigo é limpo na ativação da nova versão. O backend serve worker e manifest com `Cache-Control: no-cache`, permitindo revalidação após deploy. Ao atualizar a marca, regenere os PNGs a partir do favicon, preservando a área segura do ícone `maskable`.
+Updates wait for the user. A notice (**Nova versão disponível**) offers to update now, which reloads the page, or later, so the chat is never interrupted on its own. The old static cache is cleared when the new version activates. The server sends the worker and the manifest with `Cache-Control: no-cache`, so they are revalidated after a deploy. When the brand changes, regenerate the PNGs from the favicon and keep the safe area of the `maskable` icon.
 
-Os overrides de segurança de `minimatch` 10 devem permanecer na major 10 (`>=10.2.3 <11`): permitir a major 11 quebra o glob usado pelo Workbox e deixa os assets fora do precache. O teste de produção verifica que todos os chunks estão presentes no worker.
+The `minimatch` and `glob` overrides in `web/package.json` also feed the glob Workbox uses to find assets. A version that breaks it leaves the assets out of the precache. After you change either one, run `web/test/frontend/pwa.test.ts`, which checks that every chunk is in the worker.
 
-## Autenticação
+## Authentication
 
-“Minha conta” (`/account`) apresenta formulários independentes de dados pessoais e senha; troca exige senha atual, nova com pelo menos 8 caracteres e confirmação. A página “Chaves de API” (`/api-keys`) tem item próprio no menu, tabela com busca por nome e criação por modal. Permite escolher validade de 1 hora a 1 ano ou sem expiração; 90 dias é o padrão do formulário. Revogação é individual e confirmada. O segredo é exibido apenas na criação, fora do cache de consultas. Componentes locais ficam em `src/pages/api-keys/components/`; `src/atoms/api-keys.ts` usa os services e o cliente de autenticação próprio (`@/lib/auth-client`). “Usuários” (`/users`) reúne administração, com menu/guard exclusivos para `ADMIN`. Backend mantém autorização própria.
+The account page (**Minha conta**, `/account`) has independent forms for personal data and password. A password change asks for the current password, a new one with at least 8 characters, and its confirmation.
 
-Formulários usam React Hook Form, `zodResolver` e Zod 4. Consultas/alterações passam por `atomWithQuery`/`atomWithMutation`, sem HTTP direto nos componentes. Atualizar perfil sincroniza cache de conta/listagem administrativa; editar/remover usuário administrativamente invalida identidade autenticada.
+The API keys page (**Chaves de API**, `/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`).
 
-Fluxo `atom → services → backend`: domínio em `src/services/`, clientes compartilhados em `src/lib/`. Auth/usuários usam cliente de autenticação próprio (`@/lib/auth-client`), mesma origem em `/api/auth`. Senhas usam argon2id.
+The users page (**Usuários**, `/users`) holds user administration. Its menu item and route guard are for `ADMIN` only, and the server checks authorization on its own.
 
-Demais requisições usam Axios com `withCredentials:true`. Frontend não manipula cookie HttpOnly diretamente; backend cria/expira com `Set-Cookie`. Contratos de conta/admin estão na [API](api.md#autenticação).
+Forms use React Hook Form, `zodResolver` and Zod 4. Queries and changes go through `atomWithQuery` and `atomWithMutation`; components never call HTTP directly. Updating the profile syncs the account cache and the admin list. Editing or removing a user from the admin page invalidates the authenticated identity.
 
-## Aparência
+The flow is `atom → services → server`: domain code in `web/src/services/`, shared clients in `web/src/lib/`. Authentication and users go through the auth client, same origin, under `/api/auth`. Passwords are hashed with argon2id.
 
-“Minha conta” (`/account`) contém a seção **Aparência**, com temas e modos claro, escuro e sistema. O modo continua usando `next-themes`; a paleta é independente e seu ID fica na chave `zappaz-theme` do `localStorage`. A preferência é do navegador, não da conta no banco, e não sincroniza entre dispositivos.
+Every other request uses Axios with `withCredentials: true`. The frontend never handles the HttpOnly cookie directly; the server creates and expires it with `Set-Cookie`. The account and admin contracts are in the [API](api.md#authentication).
 
-A seleção de paleta usa um botão com o tema atual e suas amostras de cores. Ele abre um Popover com Command do shadcn, busca por nome, indicação do tema atual e estado “Nenhum tema encontrado.”. A seleção funciona por mouse ou teclado e fecha o popover; o botão fica desabilitado enquanto o CSS é aplicado. Claro/Escuro/Sistema permanecem separados.
+## Appearance
 
-O catálogo estático fica em `public/themes/themes.json`, com `id`, `name`, `file` (caminho local `/themes/<nome>.css`) e `preview`. A prévia contém `light` e `dark`, cada um com quatro cores CSS na ordem `primary`, `secondary`, `accent`, `muted`, extraídas das respectivas variáveis do arquivo. As amostras aparecem junto ao nome e acompanham o modo resolvido, inclusive Sistema, sem carregar os CSS de temas não selecionados. Ao alterar uma paleta, atualize também suas cores no JSON. Para adicionar um tema do tweakcn:
+The account page has an appearance section (**Aparência**) with themes and the light, dark and system modes. The mode uses `next-themes`. The palette is independent, and its ID is stored under the `zappaz-theme` key in `localStorage`. The preference belongs to the browser, not to the account in the database, and does not sync between devices.
 
-O catálogo inclui os 43 temas nativos exibidos no seletor do [tweakcn](https://tweakcn.com/editor/theme), com variantes clara/escura obtidas do registro público `https://tweakcn.com/r/themes/<id>.json`. O “default” nativo está como **Basic**, preservando o arquivo **Padrão** personalizado do projeto. Também inclui **Fallout**, **Shopify**, **Terminal** e **WhatsApp**, adicionados localmente, totalizando 48 opções. Temas pessoais salvos na conta do tweakcn não são importados automaticamente. Os arquivos são locais: o aplicativo não depende do tweakcn em tempo de execução.
+A button shows the current theme and its color samples. It opens a shadcn Popover with a Command list, search by name, a mark on the current theme and an empty state. Selection works with mouse or keyboard and closes the popover. The button is disabled while the CSS is applied. Light, dark and system stay separate from it.
 
-1. Salve seu CSS em `public/themes/`, mantendo somente `:root { ... }` e `:root.dark { ... }` com os tokens claros/escuros. Não inclua `@import`, `@custom-variant`, `@theme`, `@layer` ou `@apply`: essas diretivas continuam no `src/global.css`, processado no build.
-2. Mantenha os mesmos tokens dos outros temas e adicione o registro ao catálogo, com ID único e as quatro cores de prévia para cada modo. Preserve o registro `default`.
-3. Publique o build normalmente. Fontes declaradas nos tokens precisam estar disponíveis no navegador; os temas não baixam fontes externas automaticamente.
+The static catalog is `web/public/themes/themes.json`, with `id`, `name`, `file` (the local path `/themes/<name>.css`) and `preview`. The preview has `light` and `dark`, each with four CSS colors in the order `primary`, `secondary`, `accent`, `muted`, taken from the same variables in the file. The samples appear next to the name and follow the resolved mode, system included, without loading the CSS of themes that are not selected.
 
-A aplicação consulta o catálogo por service, valida os IDs/caminhos e restaura apenas temas presentes nele. Um ID removido volta ao tema padrão. A interface aguarda a paleta inicial para evitar mostrar o conteúdo com outro tema. Cada seleção carrega um `<link>` após o CSS principal, mantendo o tema anterior até o novo terminar; falhas apresentam erro e não substituem a preferência salva. O CSS dinâmico é público, sem dados de usuário ou segredos. O CSS base continua disponível se o carregamento inicial falhar.
+The catalog has 48 options. One is the project's own default (**Padrão**). 43 are the native themes in the [tweakcn](https://tweakcn.com/editor/theme) picker, with light and dark variants from the public registry `https://tweakcn.com/r/themes/<id>.json`; tweakcn's native "default" is listed as **Basic**. **Fallout**, **Shopify**, **Terminal** and **WhatsApp** were added locally. Personal themes saved in a tweakcn account are not imported. The files are local, so the app does not depend on tweakcn at runtime.
 
-## Realtime da aplicação
+To add a tweakcn theme:
 
-Área autenticada mantém WebSocket compartilhado por sessões, chat e logs. Modal de conexão não faz polling. Eventos globais invalidam queries específicas; logs ao vivo atualizam lista diretamente. Na tabela paginada, agrupamento de 1 segundo refaz só primeira página ativa; demais oferecem “Novos logs disponíveis”. Veja [realtime](realtime.md).
+1. Save its CSS in `web/public/themes/` with only `:root { ... }` and `:root.dark { ... }` and the light and dark tokens. Leave out `@import`, `@custom-variant`, `@theme`, `@layer` and `@apply`: those directives stay in `web/src/global.css`, which the build processes.
+2. Keep the same tokens as the other themes and add the entry to the catalog, with a unique ID and the four preview colors for each mode. Keep the `default` entry. When you change a palette, update its colors in the JSON too.
+3. Publish the build as usual. Fonts named in the tokens must be available in the browser; themes do not download external fonts.
 
-## Documentação do chat
+The app reads the catalog through a service, validates the IDs and paths, and restores only themes that are in it. A removed ID falls back to the default theme. The interface waits for the initial palette, so content never flashes in another theme. Each selection loads a `<link>` after the main CSS and keeps the previous theme until the new one is ready. A failure shows an error and does not replace the saved preference. The dynamic CSS is public and has no user data or secrets. The base CSS still applies if the initial load fails.
 
-Regras, endpoints e comportamento da interface ficam no [índice do chat](chat/README.md), separados por [contatos](chat/contacts.md), [conversas](chat/conversations.md), [etiquetas](chat/labels.md), [mensagens](chat/messages.md), [mídias](chat/media.md) e [realtime/sincronização](chat/realtime.md). Este guia mantém somente setup e estrutura geral do frontend.
+## Application realtime
+
+The authenticated area keeps one WebSocket, shared by sessions, chat and logs. The connection modal does not poll. Global events invalidate specific queries, and live logs update the list directly. In the paginated table, events are grouped for 1 second and only the active first page is fetched again; other pages offer a "new logs" notice (**Novos logs disponíveis**). See [realtime](realtime.md).
+
+## Chat documentation
+
+The chat's rules, endpoints and interface behavior are in the [chat index](chat/README.md), split into [contacts](chat/contacts.md), [conversations](chat/conversations.md), [labels](chat/labels.md), [messages](chat/messages.md), [media](chat/media.md) and [realtime and sync](chat/realtime.md). This guide covers only the setup and the general structure of the frontend.

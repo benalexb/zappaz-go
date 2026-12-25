@@ -1,25 +1,25 @@
-# MCP integrado
+# Built-in MCP server
 
-O MCP usa o SDK oficial de Go no mesmo processo, porta 3001, em **Streamable HTTP**. O nome do servidor é `zappaz`. Não usa Mastra, subprocesso ou servidor adicional.
+The MCP server uses the official Go SDK in the same process, on port 3001, over **Streamable HTTP**. The server name is `zappaz`. There is no subprocess or additional server.
 
-## Conexão
+## Connection
 
 ```text
 http://localhost:3001/mcp
-x-api-key: SUA_CHAVE
+x-api-key: YOUR_API_KEY
 x-zappaz-preset: session
-x-zappaz-session-id: ID_DA_SESSAO
+x-zappaz-session-id: SESSION_ID
 ```
 
-No preset `session`, use `x-api-key: SUA_CHAVE` com uma chave restrita à sessão ou global autorizada. O header `x-zappaz-session-id` vincula as ferramentas à sessão indicada. Cookies também são aceitos, exigindo Origin confiável nas escritas. JWTs não são aceitos.
+In the `session` preset, use `x-api-key: YOUR_API_KEY` with a key restricted to the session or an authorized global key. The `x-zappaz-session-id` header ties the tools to that session. Cookies are also accepted and require a trusted `Origin` on writes.
 
-No preset `user`, envie `x-zappaz-preset: user` e uma chave global em `x-api-key` ou cookie autenticado. Não envie o header de sessão: ferramentas recebem `sessionId`, e ferramentas adicionais gerenciam sessões acessíveis. Chaves restritas não autorizam este preset. Cada requisição revalida autenticação e permissões; o servidor MCP é criado por request. Repita os headers em todas as chamadas.
+In the `user` preset, send `x-zappaz-preset: user` and either a global key in `x-api-key` or an authenticated cookie. Do not send the session header: the tools take `sessionId`, and additional tools manage the sessions you can access. Restricted keys do not authorize this preset. Each request checks authentication and permissions again, and the MCP server is created per request. Repeat the headers on every call.
 
-Envie uma única mensagem MCP por POST. Batches JSON-RPC (arrays) retornam `400` antes da criação do servidor ou execução de ferramentas, evitando multiplicar operações sob uma única admissão HTTP. O endpoint aceita apenas POST; GET e DELETE em `/mcp` respondem 405, pois o servidor não mantém sessões nem stream SSE separado. Chamadas individuais continuam usando o SDK oficial. Os limites de corpo, concorrência de leitura e prazo são compartilhados com HTTP; consulte [proteções e limites da API](api.md#segurança-das-urls-externas).
+Send one MCP message per POST. JSON-RPC batches (arrays) return `400` before any tool runs, which avoids multiplying operations under a single HTTP admission. The endpoint accepts only POST; GET and DELETE on `/mcp` return 405, because the server keeps no sessions and has no separate SSE stream. The limits on body size, concurrent reads and read time are shared with HTTP; see the [API protections and limits](api.md#external-url-safety).
 
-A sintaxe varia por cliente. Use os exemplos abaixo, também disponíveis no Scalar em `/docs`. Em produção use HTTPS e guarde a chave como segredo do cliente. Não há descoberta OAuth ou registro dinâmico de clientes: configure `x-api-key` explicitamente.
+The syntax varies by client. Use the examples below, which are also in Scalar at `/docs`. In production, use HTTPS and store the key as a client secret. There is no OAuth discovery or dynamic client registration: configure `x-api-key` explicitly.
 
-Para o preset `user`, configure os headers `x-zappaz-preset: user` e `x-api-key: SUA_CHAVE`, sem header de sessão. Por exemplo, no OpenCode v2:
+For the `user` preset, set the headers `x-zappaz-preset: user` and `x-api-key: YOUR_API_KEY`, without the session header. For example, in OpenCode v2:
 
 ```json
 {
@@ -32,30 +32,30 @@ Para o preset `user`, configure os headers `x-zappaz-preset: user` e `x-api-key:
 }
 ```
 
-## Antes de configurar
+## Before you configure
 
-1. Inicie a aplicação pelo [setup do README](../README.md#local-setup) ou pelo Docker Compose.
-2. Na página **Chaves de API**, crie uma chave global ou selecione uma sessão no campo Acesso. Copie a chave, exibida apenas uma vez.
-3. Substitua `ID_DA_SESSAO` e `SUA_CHAVE` pelos valores correspondentes; use `ZAPPAZ_API_KEY` no ambiente dos clientes com suporte a variáveis.
-4. Use a origem da API, normalmente `http://localhost:3001`. Em produção, use `https://zappaz.example.com/mcp`, com o domínio configurado em `APP_URL`; as proteções de Host/Origin são derivadas dele.
+1. Start the application with the [README setup](../README.md#local-setup) or with Docker Compose.
+2. On the API keys page (**Chaves de API**), create a global key or select a session in the access field (**Acesso**). Copy the key, which is shown only once.
+3. Replace `SESSION_ID` and `YOUR_API_KEY` with your values; use `ZAPPAZ_API_KEY` in the environment of clients that support variables.
+4. Use the API origin, normally `http://localhost:3001`. In production, use `https://zappaz.example.com/mcp`, with the domain set in `APP_URL`; the Host and Origin protections are derived from it.
 
-Os exemplos abaixo contêm placeholders, nunca credenciais reais. Não commite configurações com tokens preenchidos. Quando o cliente permitir, use variáveis de ambiente ou armazenamento de segredos. Variáveis do cliente devem estar disponíveis no processo do editor/CLI; o `.env` da API não é automaticamente carregado por esses programas.
+The examples below contain placeholders, never real credentials. Do not commit configurations with filled-in tokens. When the client allows it, use environment variables or secret storage. Client variables must be available in the editor's or CLI's process; these programs do not load the API's `.env` automatically.
 
-## Configuração por cliente
+## Configuration by client
 
 - [OpenCode v2](#opencode-v2)
-- [Codex CLI e extensão IDE](#codex-cli-e-extensão-ide)
+- [Codex CLI and IDE extension](#codex-cli-and-ide-extension)
 - [Cursor](#cursor)
 - [Antigravity](#antigravity)
 - [VS Code](#vs-code)
 - [Claude Code](#claude-code)
-- [Claude web e Desktop com conector remoto](#claude-web-e-desktop-com-conector-remoto)
-- [Claude Desktop e clientes stdio](#claude-desktop-e-clientes-stdio)
+- [Claude web and Desktop with a remote connector](#claude-web-and-desktop-with-a-remote-connector)
+- [Claude Desktop and stdio clients](#claude-desktop-and-stdio-clients)
 - [Windsurf](#windsurf)
 
 ### OpenCode v2
 
-Adicione em `opencode.json` ou `opencode.jsonc`, preservando as demais configurações. Defina `ZAPPAZ_API_KEY` no ambiente que inicia o OpenCode:
+Add this to `opencode.json` or `opencode.jsonc` and keep your other settings. Define `ZAPPAZ_API_KEY` in the environment that starts OpenCode:
 
 ```json
 {
@@ -70,7 +70,7 @@ Adicione em `opencode.json` ou `opencode.jsonc`, preservando as demais configura
         "headers": {
           "x-api-key": "{env:ZAPPAZ_API_KEY}",
           "x-zappaz-preset": "session",
-          "x-zappaz-session-id": "ID_DA_SESSAO"
+          "x-zappaz-session-id": "SESSION_ID"
         }
       }
     }
@@ -78,24 +78,24 @@ Adicione em `opencode.json` ou `opencode.jsonc`, preservando as demais configura
 }
 ```
 
-Para uso pessoal em todos os projetos, o arquivo global é `~/.config/opencode/opencode.json(c)`. Verifique com `opencode mcp list` ou `/mcps`. O OpenCode recarrega a configuração ao salvar, sem reinício; `/reload` força uma recarga completa. O exemplo usa o formato **v2** (`mcp.servers`), não nomes de servidores diretamente em `mcp`; `oauth: false` evita tentar um login OAuth inexistente neste servidor. `protocol: "auto"` negocia a revisão suportada pelo SDK v2 e permite fallback para o handshake anterior. Variáveis usam `{env:NOME}`, não `$NOME` ou `${NOME}`.
+For personal use in every project, the global file is `~/.config/opencode/opencode.json(c)`. Check with `opencode mcp list` or `/mcps`. OpenCode reloads the configuration when you save it, without a restart; `/reload` forces a full reload. The example uses the **v2** format (`mcp.servers`), not server names directly under `mcp`; `oauth: false` avoids an OAuth login attempt, which this server does not have. `protocol: "auto"` negotiates the revision supported by the v2 SDK and allows fallback to the earlier handshake. Variables use `{env:NAME}`, not `$NAME` or `${NAME}`.
 
-### Codex CLI e extensão IDE
+### Codex CLI and IDE extension
 
-Adicione a tabela a `~/.codex/config.toml` para uso pessoal ou `.codex/config.toml` para um projeto confiável. Preserve as outras tabelas e defina `ZAPPAZ_API_KEY` no ambiente do cliente:
+Add the table to `~/.codex/config.toml` for personal use or to `.codex/config.toml` for a trusted project. Keep the other tables and define `ZAPPAZ_API_KEY` in the client's environment:
 
 ```toml
 [mcp_servers.zappaz]
 url = "http://localhost:3001/mcp"
 env_http_headers = { "x-api-key" = "ZAPPAZ_API_KEY" }
-http_headers = { "x-zappaz-preset" = "session", "x-zappaz-session-id" = "ID_DA_SESSAO" }
+http_headers = { "x-zappaz-preset" = "session", "x-zappaz-session-id" = "SESSION_ID" }
 ```
 
-`env_http_headers` associa o header ao nome da variável. Não grave a chave no arquivo. Confira com `codex mcp list` e `/mcp`. Não execute `codex mcp login zappaz`, pois esse comando é para OAuth.
+`env_http_headers` maps the header to the variable's name. Do not write the key to the file. Check with `codex mcp list` and `/mcp`. Do not run `codex mcp login zappaz`, because that command is for OAuth.
 
 ### Cursor
 
-Adicione ao arquivo `.cursor/mcp.json` do projeto ou a `~/.cursor/mcp.json` para uso pessoal:
+Add this to the project's `.cursor/mcp.json`, or to `~/.cursor/mcp.json` for personal use:
 
 ```json
 {
@@ -103,20 +103,20 @@ Adicione ao arquivo `.cursor/mcp.json` do projeto ou a `~/.cursor/mcp.json` para
     "zappaz": {
       "url": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "SUA_CHAVE",
+        "x-api-key": "YOUR_API_KEY",
         "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "ID_DA_SESSAO"
+        "x-zappaz-session-id": "SESSION_ID"
       }
     }
   }
 }
 ```
 
-Abra as configurações de MCP do Cursor e confira o estado da conexão. Se preencher o token em um arquivo de projeto, mantenha esse arquivo fora do controle de versão.
+Open Cursor's MCP settings and check the connection status. If you put the token in a project file, keep that file out of version control.
 
 ### Antigravity
 
-No painel do agente, abra **MCP Servers → Manage MCP Servers → View raw config** e adicione a entrada abaixo. O campo da URL neste formato é `serverUrl`:
+In the agent panel, open **MCP Servers → Manage MCP Servers → View raw config** and add the entry below. In this format the URL field is `serverUrl`:
 
 ```json
 {
@@ -124,20 +124,20 @@ No painel do agente, abra **MCP Servers → Manage MCP Servers → View raw conf
     "zappaz": {
       "serverUrl": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "SUA_CHAVE",
+        "x-api-key": "YOUR_API_KEY",
         "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "ID_DA_SESSAO"
+        "x-zappaz-session-id": "SESSION_ID"
       }
     }
   }
 }
 ```
 
-Esse é o formato de configuração utilizado no [repositório Python de referência](https://github.com/ellion-agency/zappaz-mcp#configuracao-no-antigravity); os nomes dos menus podem variar conforme a versão do cliente.
+This is the configuration format used in the [Python reference repository](https://github.com/ellion-agency/zappaz-mcp#configuracao-no-antigravity); menu names can vary with the client version.
 
 ### VS Code
 
-Para o formato de workspace do VS Code, crie `.vscode/mcp.json`. Defina `ZAPPAZ_API_KEY` no ambiente do VS Code; em WSL, SSH ou containers, disponibilize-a no ambiente remoto.
+For the VS Code workspace format, create `.vscode/mcp.json`. Define `ZAPPAZ_API_KEY` in the VS Code environment; in WSL, SSH or containers, make it available in the remote environment.
 
 ```json
 {
@@ -148,30 +148,30 @@ Para o formato de workspace do VS Code, crie `.vscode/mcp.json`. Defina `ZAPPAZ_
       "headers": {
         "x-api-key": "${env:ZAPPAZ_API_KEY}",
         "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "ID_DA_SESSAO"
+        "x-zappaz-session-id": "SESSION_ID"
       }
     }
   }
 }
 ```
 
-Use **MCP: List Servers** na Command Palette para iniciar/verificar a conexão. O tipo correto é `http`, não `remote`.
+Use **MCP: List Servers** in the Command Palette to start or check the connection. The correct type is `http`, not `remote`.
 
-Para o formato portátil `.mcp.json` (por exemplo, Copilot), use a entrada HTTP sob `mcpServers` e `${ZAPPAZ_API_KEY}` no header, em vez de `servers` e `${env:ZAPPAZ_API_KEY}`. Não use prompts `${input:...}` nesse formato.
+For the portable `.mcp.json` format (for example, Copilot), put the HTTP entry under `mcpServers` and use `${ZAPPAZ_API_KEY}` in the header, instead of `servers` and `${env:ZAPPAZ_API_KEY}`. Do not use `${input:...}` prompts in that format.
 
 ### Claude Code
 
-No terminal, registre o endpoint HTTP:
+In the terminal, register the HTTP endpoint:
 
 ```bash
 claude mcp add --transport http --scope user zappaz \
   'http://localhost:3001/mcp' \
   --header 'x-api-key: ${ZAPPAZ_API_KEY}' \
   --header 'x-zappaz-preset: session' \
-  --header 'x-zappaz-session-id: ID_DA_SESSAO'
+  --header 'x-zappaz-session-id: SESSION_ID'
 ```
 
-O comando salva a configuração do usuário, disponível em todos os projetos (`--scope local` limita ao projeto; `--scope project` escreve em `.mcp.json`). As aspas simples preservam a referência sem expandir a chave no comando. Não insira credenciais reais no histórico do shell. Como alternativa, use `.mcp.json` com `ZAPPAZ_API_KEY` no ambiente do Claude Code:
+The command saves the user configuration, available in every project (`--scope local` limits it to the project; `--scope project` writes to `.mcp.json`). The single quotes keep the reference without expanding the key in the command. Do not put real credentials in the shell history. Alternatively, use `.mcp.json` with `ZAPPAZ_API_KEY` in Claude Code's environment:
 
 ```json
 {
@@ -182,30 +182,30 @@ O comando salva a configuração do usuário, disponível em todos os projetos (
       "headers": {
         "x-api-key": "${ZAPPAZ_API_KEY}",
         "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "ID_DA_SESSAO"
+        "x-zappaz-session-id": "SESSION_ID"
       }
     }
   }
 }
 ```
 
-Aprove a confiança no projeto e a configuração MCP quando solicitado. Confira com `claude mcp list`, `claude mcp get zappaz` ou `/mcp`. `type: "http"` é obrigatório. O Claude Code expande `${ZAPPAZ_API_KEY}`. Escolha o comando de usuário ou o arquivo de projeto para evitar definições concorrentes.
+Approve the project trust and the MCP configuration when asked. Check with `claude mcp list`, `claude mcp get zappaz` or `/mcp`. `type: "http"` is required. Claude Code expands `${ZAPPAZ_API_KEY}`. Choose either the user command or the project file, to avoid competing definitions.
 
-### Claude web e Desktop com conector remoto
+### Claude web and Desktop with a remote connector
 
-Este fluxo é diferente do Claude Code e da configuração stdio local do Desktop. Em **Customize → Connectors → Add custom connector** (ou **Organization settings → Connectors** em Team/Enterprise), adicione uma URL HTTPS pública, por exemplo `https://api.example.com/mcp`.
+This flow is different from Claude Code and from Desktop's local stdio configuration. In **Customize → Connectors → Add custom connector** (or **Organization settings → Connectors** on Team/Enterprise), add a public HTTPS URL, for example `https://api.example.com/mcp`.
 
-Se houver **Request headers**, selecione **No sign-in** e configure `x-api-key: SUA_CHAVE`, `x-zappaz-preset: session` e `x-zappaz-session-id: ID_DA_SESSAO`. No sign-in desativa OAuth, não a autenticação exigida pelo Zappaz.
+If **Request headers** is available, select **No sign-in** and set `x-api-key: YOUR_API_KEY`, `x-zappaz-preset: session` and `x-zappaz-session-id: SESSION_ID`. No sign-in turns off OAuth, not the authentication that Zappaz requires.
 
-**Request headers está em beta e disponível somente para algumas organizações**, segundo a documentação oficial. Se a opção não aparecer, esse fluxo remoto não tem como fornecer a credencial exigida pelo Zappaz; use Claude Code com HTTP direto ou a ponte local do Desktop descrita abaixo. Não coloque o token na URL como alternativa.
+**Request headers is in beta and available only to some organizations**, according to the official documentation. If the option does not appear, this remote flow has no way to provide the credential that Zappaz requires; use Claude Code over direct HTTP or the local Desktop bridge described below. Do not put the token in the URL instead.
 
-Conectores remotos são acessados pela infraestrutura da Anthropic, inclusive no Claude Desktop/Cowork: `localhost`, VPN e endereços privados não são acessíveis apenas porque funcionam na sua máquina. Publique com HTTPS, configure `APP_URL` e ajuste o firewall. Clientes com Origin devem usar o domínio da instalação. Credenciais organizacionais podem ser compartilhadas: prefira uma chave restrita à sessão com o menor acesso necessário. A configuração stdio local do Desktop não é compartilhada com claude.ai/Cowork.
+Remote connectors are reached from Anthropic's infrastructure, also in Claude Desktop and Cowork: `localhost`, VPN and private addresses are not reachable just because they work on your machine. Publish over HTTPS, set `APP_URL` and adjust the firewall. Clients that send an Origin must use the installation's domain. Organization credentials can be shared: prefer a key restricted to the session, with the least access needed. Desktop's local stdio configuration is not shared with claude.ai or Cowork.
 
-### Claude Desktop e clientes stdio
+### Claude Desktop and stdio clients
 
-Se a versão do cliente não permitir um endpoint remoto com header `Authorization`, use uma ponte **local** como [`mcp-remote`](https://github.com/geelen/mcp-remote). Isso não adiciona outro servidor à API: é um processo auxiliar iniciado pelo cliente para converter stdio em Streamable HTTP.
+If your client version does not allow a remote endpoint with custom headers such as `x-api-key`, use a **local** bridge such as [`mcp-remote`](https://github.com/geelen/mcp-remote). This does not add another server to the API: it is a helper process that the client starts to convert stdio into Streamable HTTP.
 
-No Claude Desktop, abra **Settings → Developer → Edit Config** e adicione a entrada em `claude_desktop_config.json`:
+In Claude Desktop, open **Settings → Developer → Edit Config** and add the entry to `claude_desktop_config.json`:
 
 ```json
 {
@@ -224,165 +224,165 @@ No Claude Desktop, abra **Settings → Developer → Edit Config** e adicione a 
         "--header",
         "x-zappaz-preset:session",
         "--header",
-        "x-zappaz-session-id:ID_DA_SESSAO"
+        "x-zappaz-session-id:SESSION_ID"
       ],
       "env": {
-        "ZAPPAZ_API_KEY": "SUA_CHAVE"
+        "ZAPPAZ_API_KEY": "YOUR_API_KEY"
       }
     }
   }
 }
 ```
 
-O cliente precisa encontrar `bunx` no PATH. A ponte pode exigir Node.js. Reinicie o Claude Desktop após salvar. O arquivo com `env` preenchido contém um segredo: mantenha-o privado; também é possível fornecer `ZAPPAZ_API_KEY` pelo ambiente e omitir `env`.
+The client must be able to find `bunx` in the PATH. The bridge may require Node.js. Restart Claude Desktop after you save. A file with `env` filled in contains a secret: keep it private. You can also provide `ZAPPAZ_API_KEY` through the environment and omit `env`.
 
-Prefira a conexão HTTP direta quando o cliente oferecer suporte a headers personalizados. Não copie os campos `type: "remote"` e `servers` indiscriminadamente entre clientes: os schemas não são iguais.
+Prefer the direct HTTP connection when the client supports custom headers. Do not copy the `type: "remote"` and `servers` fields between clients: their schemas are not the same.
 
 ### Windsurf
 
-Em versões do Windsurf que usam `~/.codeium/windsurf/mcp_config.json`, adicione a entrada `mcpServers.zappaz` do exemplo de ponte stdio acima e recarregue os servidores MCP. A ponte envia o header exigido mesmo em versões sem configuração HTTP autenticada nativa.
+In Windsurf versions that use `~/.codeium/windsurf/mcp_config.json`, add the `mcpServers.zappaz` entry from the stdio bridge example above and reload the MCP servers. The bridge sends the required header even in versions without native authenticated HTTP configuration.
 
-Em versões mais recentes com outra interface de configuração, selecione uma conexão **Streamable HTTP**, informe a URL e o header do início deste guia, ou use a opção de comando stdio com a ponte. A localização e o formato da configuração variam por versão.
+In newer versions with another configuration interface, select a **Streamable HTTP** connection and enter the URL and headers from the start of this guide, or use the stdio command option with the bridge. The location and format of the configuration vary by version.
 
-## Testar a conexão
+## Testing the connection
 
-Depois de conectar, peça ao agente: **“Use a ferramenta list_groups do Zappaz para listar meus grupos, sem enviar mensagens.”** Os grupos retornam sem participantes; para um grupo específico, peça `get_group_participants` com `groupId`. Essa consulta exige que o WhatsApp esteja conectado; para apenas verificar o catálogo MCP, use `tools/list` abaixo.
+After you connect, ask the agent: **"Use the Zappaz list_groups tool to list my groups, without sending messages."** Groups come back without participants; for a specific group, ask for `get_group_participants` with `groupId`. This query needs a connected WhatsApp; to check only the MCP catalog, use `tools/list` below.
 
-Para inspecionar as ferramentas:
+To inspect the tools:
 
 ```bash
 curl 'http://localhost:3001/mcp' \
-  -H 'x-api-key: SUA_CHAVE' \
+  -H 'x-api-key: YOUR_API_KEY' \
   -H 'x-zappaz-preset: session' \
-  -H 'x-zappaz-session-id: ID_DA_SESSAO' \
+  -H 'x-zappaz-session-id: SESSION_ID' \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-O SDK controla a negociação do protocolo, JSON-RPC e respostas HTTP/SSE. Não é o transporte SSE legado com endpoints `/sse` e `/messages`.
+The SDK handles protocol negotiation, JSON-RPC and the HTTP/SSE responses. This is not the legacy SSE transport with `/sse` and `/messages` endpoints.
 
-### Solução de problemas
+### Troubleshooting
 
-| Sintoma | Verifique |
+| Symptom | Check |
 | --- | --- |
-| `400` / preset ou sessão inválidos | Informe `x-zappaz-preset` e, no preset `session`, `x-zappaz-session-id` em todas as requisições. |
-| `401` / acesso negado | Confira o ID, a chave e o header `x-api-key`. O escopo e as permissões atuais do proprietário devem autorizar a sessão. |
-| `403` | Confira se `APP_URL` corresponde ao domínio HTTPS da instalação. Host e Origin do cliente devem usar esse domínio; clientes sem Origin ainda precisam de Host válido e autenticação. |
-| `Session not enabled` / `Session not connected` | Habilite e conecte a sessão WhatsApp pela interface. O MCP pode listar ferramentas mesmo com WhatsApp offline. |
-| Cliente tenta abrir login OAuth | Configure autenticação por header; no OpenCode use `oauth: false`. |
-| Conexão recusada | Confira se a API está rodando e a porta está acessível. Em clientes na nuvem/containers, `localhost` aponta para o próprio cliente, não para sua máquina. |
-| Resposta HTML ou `404` | Use a origem da API e o path `/mcp`, sem acrescentar `/sse` ou `/messages`. Confira o roteamento do proxy. |
-| Ponte não inicia | Verifique `bunx` no PATH do aplicativo e os requisitos de runtime do `mcp-remote`. |
+| `400` / invalid preset or session | Send `x-zappaz-preset` and, in the `session` preset, `x-zappaz-session-id` on every request. Do not send the session header in the `user` preset, or `sessionId` in the URL. |
+| `401` / access denied | Check the ID, the key and the `x-api-key` header. The scope and the owner's current permissions must authorize the session. |
+| `403` | Check that `APP_URL` matches the installation's HTTPS domain. The client's Host and Origin must use that domain; clients without an Origin still need a valid Host and authentication. A key restricted to a session also gets `403` in the `user` preset. |
+| `Session not enabled` / `Session not connected` | Enable and connect the WhatsApp session in the app. MCP can list tools even while WhatsApp is offline. |
+| The client tries to open an OAuth login | Configure header authentication; in OpenCode, use `oauth: false`. |
+| Connection refused | Check that the API is running and the port is reachable. In cloud or container clients, `localhost` points to the client itself, not to your machine. |
+| HTML response or `404` | Use the API origin and the `/mcp` path, without adding `/sse` or `/messages`. Check the proxy's routing. |
+| The bridge does not start | Check `bunx` in the application's PATH and the runtime requirements of `mcp-remote`. |
 
-As instruções de Claude, Codex e OpenCode V2 foram revisadas nas fontes oficiais em **02/11/2026**. Os exemplos são modelos de configuração, não uma certificação de conexão real em todas as versões desses clientes. Referências: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuração](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude e autenticação por request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [requisitos de rede do Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) e [mcp-remote](https://github.com/geelen/mcp-remote).
+The Claude, Codex and OpenCode V2 instructions were checked against the official sources on **November 2, 2026**. The examples are configuration templates, not proof of a real connection in every version of these clients. References: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuration](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude and request header authentication](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [Claude network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [mcp-remote](https://github.com/geelen/mcp-remote).
 
-## Ferramentas
+## Tools
 
-O preset `session` expõe 34 ferramentas de WhatsApp e webhooks. O preset `user` adiciona sete ferramentas de gerenciamento de sessões, totalizando 41; consulte `tools/list` para os schemas de entrada.
+The `session` preset exposes 34 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 41 in total; see `tools/list` for the input schemas.
 
-| Área | Ferramentas MCP | `user` | `session` |
+| Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |
-| Mensagens | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message` | Sim | Sim |
-| Grupos | `list_groups`, `get_group_participants`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Sim | Sim |
-| Ações WhatsApp | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name`, `is_on_whatsapp`, `get_about`, `block_contact`, `unblock_contact` | Sim | Sim |
-| Webhooks de sessão | `get_webhooks`, `create_webhook`, `update_webhook`, `delete_webhook` | Sim | Sim |
-| Logs de webhooks | `get_webhook_logs`, `get_webhook_log`, `retry_webhook_log` | Sim | Sim |
-| Gerenciamento de sessões | `list_sessions`, `create_session`, `get_session`, `update_session`, `delete_session`, `connect_session`, `logout_session` | Sim | Não |
+| Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message` | Yes | Yes |
+| Groups | `list_groups`, `get_group_participants`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
+| WhatsApp actions | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name`, `is_on_whatsapp`, `get_about`, `block_contact`, `unblock_contact` | Yes | Yes |
+| Session webhooks | `get_webhooks`, `create_webhook`, `update_webhook`, `delete_webhook` | Yes | Yes |
+| Webhook logs | `get_webhook_logs`, `get_webhook_log`, `retry_webhook_log` | Yes | Yes |
+| Session management | `list_sessions`, `create_session`, `get_session`, `update_session`, `delete_session`, `connect_session`, `logout_session` | Yes | No |
 
-Esses nomes são ferramentas MCP, não endpoints HTTP individuais: todas são chamadas pelo endpoint `/mcp`. A disponibilidade no catálogo não substitui as verificações de autenticação, acesso e estado da sessão.
+These names are MCP tools, not separate HTTP endpoints: all of them are called through `/mcp`. Being in the catalog does not replace the checks on authentication, access and session state.
 
-### Editar mensagens
+### Editing messages
 
-`edit_message` reutiliza o serviço da [API de edição](api.md#editar-mensagem-de-texto). No preset `session`, recebe `{"messageId":"ID_WHATSAPP_ORIGINAL","data":{"text":"Texto atualizado"}}`; a sessão vem do header autenticado e não aceita `sessionId` nos argumentos. No preset `user`, acrescente `sessionId` no nível superior; respeita propriedade e escopo da API Key.
+`edit_message` reuses the service behind the [edit API](api.md#editing-a-text-message). In the `session` preset it takes `{"messageId":"ORIGINAL_WHATSAPP_ID","data":{"text":"Updated text"}}`; the session comes from the authenticated header and the arguments do not accept `sessionId`. In the `user` preset, add `sessionId` at the top level; the tool respects the API key's ownership and scope.
 
-Permite somente textos próprios e respostas de texto já persistidos, preservando a citação e o horário original. `data.text` tem 1–65.536 caracteres, não apenas espaços, e substitui o texto completo sem reaplicar assinatura. Exige sessão habilitada/conectada; não aceita mídias, legendas, templates interativos ou mensagens removidas. Retorna o `MessageDTO` atualizado serializado em `content[].text`, com `editedAt`, sem duplicar a mensagem, e notifica o chat via realtime. É uma operação de escrita (`readOnlyHint=false`, `destructiveHint=true`) com efeito no WhatsApp. Em falhas, retorna `isError=true`; consulte o histórico antes de tentar novamente, sem repetição automática.
+It edits only your own stored texts and text replies, and keeps the quote and the original time. `data.text` has 1–65,536 characters, not just whitespace, and replaces the whole text without reapplying the signature. The session must be enabled and connected; media, captions, interactive templates and deleted messages are not accepted. It returns the updated `MessageDTO` serialized in `content[].text`, with `editedAt`, does not duplicate the message, and notifies the chat over realtime. It is a write operation (`readOnlyHint=false`, `destructiveHint=true`) that acts on WhatsApp. On failure it returns `isError=true`; check the history before you try again, and do not retry automatically.
 
-### Ações WhatsApp por preset
+### WhatsApp actions by preset
 
-As oito ações exigem sessão habilitada e WhatsApp conectado. No preset `session`, a sessão vem exclusivamente da autenticação/header e `sessionId` nos argumentos é rejeitado. No preset `user`, `sessionId` é obrigatório: usuários acessam somente suas sessões e administradores podem acessar qualquer sessão.
+The eight actions need an enabled session and a connected WhatsApp. In the `session` preset, the session comes only from the authentication and header, and `sessionId` in the arguments is rejected. In the `user` preset, `sessionId` is required: users reach only their own sessions, and administrators can reach any session.
 
-| Ferramenta | Argumentos no preset `session` | Resultado |
+| Tool | Arguments in the `session` preset | Result |
 | --- | --- | --- |
-| `get_display_picture` | `{ "identifier": "5511999999999" }` | Foto retornada pelo mesmo serviço da API HTTP |
-| `update_display_picture` | `{ "data": { "identifier": "5511999999999", "source": "https://example.com/photo.jpg" } }` | Confirmação da alteração; `source` aceita URL ou base64 |
-| `update_profile_status` | `{ "data": { "status": "Disponível" } }` | Confirmação da alteração do recado da sessão |
-| `update_profile_name` | `{ "data": { "name": "Zappaz" } }` | Confirmação da alteração do nome da sessão |
-| `is_on_whatsapp` | `{ "jid": "5511999999999" }` | `{ "isOnWhatsApp": true }` ou `false`, conforme o serviço |
-| `get_about` | `{ "jid": "5511999999999" }` | Recado do contato retornado pelo serviço |
-| `block_contact` | `{ "jid": "5511999999999" }` | Confirmação do bloqueio no WhatsApp |
-| `unblock_contact` | `{ "jid": "5511999999999" }` | Confirmação do desbloqueio no WhatsApp |
+| `get_display_picture` | `{ "identifier": "5511999999999" }` | Picture returned by the same service as the HTTP API |
+| `update_display_picture` | `{ "data": { "identifier": "5511999999999", "source": "https://example.com/photo.jpg" } }` | Confirmation of the change; `source` accepts a URL or base64 |
+| `update_profile_status` | `{ "data": { "status": "Available" } }` | Confirmation that the session's about text changed |
+| `update_profile_name` | `{ "data": { "name": "Zappaz" } }` | Confirmation that the session's name changed |
+| `is_on_whatsapp` | `{ "jid": "5511999999999" }` | `{ "isOnWhatsApp": true }` or `false`, as the service reports |
+| `get_about` | `{ "jid": "5511999999999" }` | The contact's about text returned by the service |
+| `block_contact` | `{ "jid": "5511999999999" }` | Confirmation of the block in WhatsApp |
+| `unblock_contact` | `{ "jid": "5511999999999" }` | Confirmation of the unblock in WhatsApp |
 
-No preset `user`, acrescente `sessionId` no nível superior desses argumentos. As consultas `get_display_picture`, `is_on_whatsapp` e `get_about` têm `readOnlyHint=true`; as demais são operações de escrita. `update_group_picture` permanece disponível com seu contrato atual. As ações alteram o WhatsApp, não a agenda local do Zappaz.
+In the `user` preset, add `sessionId` at the top level of these arguments. The queries `get_display_picture`, `is_on_whatsapp` and `get_about` have `readOnlyHint=true`; the others are write operations. The actions change WhatsApp, not the local Zappaz address book.
 
-### Webhooks por preset
+### Webhooks by preset
 
-Os dois presets disponibilizam `get_webhooks`, `create_webhook`, `update_webhook` e `delete_webhook` para os webhooks da sessão. Eles funcionam com o WhatsApp desconectado e não gerenciam webhooks globais de administrador.
+Both presets offer `get_webhooks`, `create_webhook`, `update_webhook` and `delete_webhook` for the session's webhooks. They work while WhatsApp is disconnected and do not manage the administrator's global webhooks.
 
-Também expõem as operações dos endpoints HTTP existentes de logs, reutilizando os mesmos serviços e o escopo de sessão/webhook:
+They also expose the operations of the HTTP log endpoints, with the same services and the same session and webhook scope:
 
-| Ferramenta | Argumentos no preset `session` | Efeito |
+| Tool | Arguments in the `session` preset | Effect |
 | --- | --- | --- |
-| `get_webhook_logs` | `webhookId`, `page` (1–10.000, padrão 1), `pageSize` (1–100, padrão 100), filtros opcionais `event`, `status`, `startDate`, `endDate` | Retorna `{ data, page, pageSize, total }`; paginação numérica na entrada, strings no resultado como na API HTTP. |
-| `get_webhook_log` | `webhookId`, `logId` | Retorna o log com payload e resposta registrados. |
-| `retry_webhook_log` | `webhookId`, `logId` | Reenvia o payload ao destino registrado e retorna o novo log. Pode duplicar efeitos no destinatário; o cliente deve solicitar aprovação antes de executá-lo. |
+| `get_webhook_logs` | `webhookId`, `page` (1–10,000, default 1), `pageSize` (1–100, default 100), optional filters `event`, `status`, `startDate`, `endDate` | Returns `{ status, data, page, pageSize, total }`; pagination is numeric in the input and uses strings in the result, as in the HTTP API. |
+| `get_webhook_log` | `webhookId`, `logId` | Returns the log with the recorded payload and response. |
+| `retry_webhook_log` | `webhookId`, `logId` | Sends the payload again to the recorded destination and returns the new log. It can duplicate effects at the recipient; the client should ask for approval before it runs. |
 
-No preset `user`, acrescente `sessionId`. As consultas têm `readOnlyHint=true`; o reenvio tem `destructiveHint=true`. Essas anotações orientam o cliente MCP, mas não implementam uma confirmação adicional no servidor. Nenhuma dessas ferramentas exige WhatsApp conectado; o reenvio depende da sessão carregada no serviço. Elas não consultam nem reenviam logs de webhooks globais.
+In the `user` preset, add `sessionId`. The queries have `readOnlyHint=true`; the retry has `destructiveHint=true`. These annotations guide the MCP client but add no confirmation on the server. None of these tools needs a connected WhatsApp; the retry needs the session to be loaded in the service. Global webhooks have no stored logs.
 
-Os filtros de listagem seguem a API HTTP: `status` é uma string com o código HTTP, e as datas são strings ISO 8601, incluindo os dias inicial/final completos. Sem datas, a consulta abrange os últimos 30 dias até o fim do dia atual. Exemplo de diagnóstico no preset `user`, sem reenviar eventos:
-
-```json
-{ "name": "get_webhook_logs", "arguments": { "sessionId": "ID_DA_SESSAO", "webhookId": "ID_DO_WEBHOOK", "event": "presence.update", "page": 1, "pageSize": 100 } }
-```
-
-Após obter o `id` de um log, consulte seus detalhes no preset `session` (a sessão vem dos headers):
+The listing filters follow the HTTP API: `status` is a string with the HTTP code, and the dates are ISO 8601 strings that include the full first and last days. Without dates, the query covers the last 30 days through the end of today. Diagnosis example in the `user` preset, without resending events:
 
 ```json
-{ "name": "get_webhook_log", "arguments": { "webhookId": "ID_DO_WEBHOOK", "logId": "ID_DO_LOG" } }
+{ "name": "get_webhook_logs", "arguments": { "sessionId": "SESSION_ID", "webhookId": "WEBHOOK_ID", "event": "presence.update", "page": 1, "pageSize": 100 } }
 ```
 
-Somente depois de confirmar que é seguro repetir a entrega, solicite o reenvio:
+After you have a log's `id`, read its details in the `session` preset (the session comes from the headers):
 
 ```json
-{ "name": "retry_webhook_log", "arguments": { "webhookId": "ID_DO_WEBHOOK", "logId": "ID_DO_LOG" } }
+{ "name": "get_webhook_log", "arguments": { "webhookId": "WEBHOOK_ID", "logId": "LOG_ID" } }
 ```
 
-Os exemplos representam os parâmetros de `tools/call`. O resultado é serializado como JSON em `content[].text`; falhas de acesso, validação ou recurso indisponível são devolvidas como erro MCP, sem detalhes internos.
+Only after you confirm that repeating the delivery is safe, request the retry:
 
-Um log comprova uma tentativa de entrega ao webhook, não a exibição de `chat.typing` no chat. A ausência de logs não comprova ausência de presença no whatsmeow: o webhook e o evento `presence.update` precisam estar habilitados, e a retenção pode ter removido logs antigos.
+```json
+{ "name": "retry_webhook_log", "arguments": { "webhookId": "WEBHOOK_ID", "logId": "LOG_ID" } }
+```
 
-| Preset | Seleção da sessão | Credenciais |
+The examples show the parameters of `tools/call`. The result is serialized as JSON in `content[].text`; access, validation and missing-resource failures come back as an MCP error, without internal details.
+
+A log proves a delivery attempt to the webhook, not that the chat showed `chat.typing`. The absence of logs does not prove the absence of presence in whatsmeow: the webhook and the `presence.update` event must be enabled, and retention may have removed old logs.
+
+| Preset | Session selection | Credentials |
 | --- | --- | --- |
-| `user` | Informe `sessionId` nos argumentos de cada ferramenta. O usuário comum acessa apenas as próprias sessões; administradores podem acessar qualquer sessão. | `x-api-key` ou cookie de usuário autorizado. |
-| `session` | Informe `x-zappaz-session-id` em todas as requisições; não inclua `sessionId` nos argumentos. | Chave restrita à sessão, chave global autorizada ou cookie autorizado. |
+| `user` | Pass `sessionId` in each tool's arguments. Regular users reach only their own sessions; administrators can reach any session. | A global key in `x-api-key`, or an authorized user's cookie. |
+| `session` | Send `x-zappaz-session-id` on every request; do not include `sessionId` in the arguments. | A key restricted to the session, an authorized global key or an authorized cookie. |
 
-Por exemplo, para listar webhooks no preset `user`:
-
-```json
-{ "name": "get_webhooks", "arguments": { "sessionId": "ID_DA_SESSAO", "page": 1, "pageSize": 100 } }
-```
-
-No preset `session`, a chamada equivalente usa `{ "page": 1, "pageSize": 100 }`, pois a sessão já está no header. Para criar um webhook, envie `data` com `url`, `events` e, opcionalmente, `displayName`, `enabled` e `headers`. Para atualizar ou excluir, informe `webhookId`; inclua `sessionId` também no preset `user`. Por padrão, um webhook criado sem `enabled` fica desativado.
-
-Os envios e criações/edições recebem `{ "data": { ... } }`. No preset `user`, inclua também `sessionId` nos argumentos das operações vinculadas a uma sessão. Operações em grupo usam `groupId`, exclusão de mensagem usa `messageId`, e atualização/exclusão de webhook usa `webhookId`. Participantes usam `{ "groupId": "grupo@g.us", "data": ["5511999999999"] }`. `update_group_picture` recebe `{ "data": { "identifier": "grupo@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` aceita `page` e `pageSize` numéricos (padrão 1/100, máximo 100 por página).
-
-Nas ferramentas `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message` e `update_group_picture`, `data.source` aceita uma **URL da mídia** ou o **conteúdo do arquivo codificado em base64**. A mídia precisa ser válida e seu tipo precisa ser reconhecido. Por exemplo, os argumentos de `send_image_message` podem ser:
+For example, to list webhooks in the `user` preset:
 
 ```json
-{ "data": { "number": "5511999999999", "source": "https://example.com/imagem.jpg", "caption": "Olá!" } }
+{ "name": "get_webhooks", "arguments": { "sessionId": "SESSION_ID" } }
 ```
 
-Ou, com base64 (substitua o valor pelo conteúdo completo do arquivo):
+In the `session` preset, the equivalent call uses empty arguments (`{}`), because the session is already in the header. To create a webhook, send `data` with `url`, `events` and, optionally, `displayName`, `enabled`, `secret` and `headers`. To update or delete one, pass `webhookId`; in the `user` preset, include `sessionId` too. A webhook created without `enabled` is disabled.
+
+Sends, creations and edits take `{ "data": { ... } }`. In the `user` preset, also include `sessionId` in the arguments of operations tied to a session. Group operations use `groupId`, message deletion uses `messageId`, and webhook updates and deletions use `webhookId`. Participants use `{ "groupId": "group@g.us", "data": ["5511999999999"] }`. `update_group_picture` takes `{ "data": { "identifier": "group@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` accepts `page` and `pageSize` but always returns the first page of up to 100, which covers the limit of 20 webhooks per session.
+
+In `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message` and `update_group_picture`, `data.source` accepts a **media URL** or the **file content encoded in base64**. The media must be valid and its type must be recognized. For example, the arguments of `send_image_message` can be:
 
 ```json
-{ "data": { "number": "5511999999999", "source": "BASE64_DO_ARQUIVO", "fileName": "imagem.jpg" } }
+{ "data": { "number": "5511999999999", "source": "https://example.com/image.jpg", "caption": "Hello!" } }
 ```
 
-Vídeos também aceitam `gifPlayback`, e áudios aceitam `asVoiceNote`. Os campos opcionais e seus padrões estão disponíveis no schema de cada ferramenta em `tools/list`.
+Or, with base64 (replace the value with the full file content):
 
-`list_groups` omite o campo `participants` para reduzir o payload. Para consultar os participantes de um grupo específico, chame `get_group_participants` com `{ "groupId": "grupo@g.us" }`.
+```json
+{ "data": { "number": "5511999999999", "source": "FILE_BASE64", "fileName": "image.jpg" } }
+```
 
-Exemplo de `tools/call`:
+Videos also accept `gifPlayback`, and audio accepts `asVoiceNote`. The optional fields and their defaults are in each tool's schema in `tools/list`.
+
+`list_groups` omits the `participants` field to reduce the payload. To read the participants of a specific group, call `get_group_participants` with `{ "groupId": "group@g.us" }`.
+
+Example of `tools/call`:
 
 ```json
 {
@@ -391,19 +391,19 @@ Exemplo de `tools/call`:
   "method": "tools/call",
   "params": {
     "name": "send_text_message",
-    "arguments": { "data": { "number": "5511999999999", "message": "Olá!" } }
+    "arguments": { "data": { "number": "5511999999999", "message": "Hello!" } }
   }
 }
 ```
 
-As ferramentas chamam os serviços existentes diretamente. Mensagens/grupos exigem sessão habilitada e conectada; gerenciamento de webhooks funciona mesmo com WhatsApp desconectado. Listagem de ferramentas e negociação não exigem conexão WhatsApp. Resultados são JSON serializado em conteúdo textual MCP. Falhas de domínio são resultados `isError: true`; erros inesperados têm mensagem genérica. Falhas de autenticação ocorrem antes do handler e retornam o contrato HTTP de erro da API.
+The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results, except that `delete_message` returns only `{"status":"success"}` when WhatsApp did not confirm the deletion; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
-Enviar, apagar, gerenciar sessões e membros e alterar webhooks tem efeito real; configure aprovações no cliente MCP. A anotação de ferramenta não substitui autorização ou confirmação.
+Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 
-## Proteções e deploy
+## Protections and deployment
 
-- Validação oficial de Host e Origin e rate limit antes da execução. Os hosts são derivados de `APP_URL` em produção; o desenvolvimento inclui hosts locais. Veja [ambiente](environment.md).
-- Requests sem Origin (clientes não-browser) são aceitos; isso não dispensa token ou validação de Host.
-- `/mcp` e seus subpaths são reservados e não recebem o HTML da SPA.
-- O mesmo build/imagem Docker inclui o módulo. No Dokploy, faça redeploy do Compose de produção; nenhuma migration ou seed específica do MCP é necessária.
-- Execute `go test -count=1 ./internal/mcpserver/` para os testes isolados, sem WhatsApp, banco ou rede reais.
+- Host and Origin validation and the rate limit run before the tools. The hosts are derived from `APP_URL` in production; development includes local hosts. See [environment](environment.md).
+- Requests without an Origin (non-browser clients) are accepted; they still need a credential and a valid Host.
+- `/mcp` and its subpaths are reserved and do not receive the SPA's HTML.
+- The same build and Docker image include the module. In Dokploy, redeploy the production Compose; MCP needs no migration or seed of its own.
+- Run `go test -count=1 ./internal/mcpserver/` for the isolated tests, without a real WhatsApp, database or network.

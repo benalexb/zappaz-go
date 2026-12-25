@@ -1,53 +1,53 @@
-# Etiquetas de conversas
+# Conversation labels
 
 [← Chat](README.md)
 
-## Regras
+## Rules
 
-Etiquetas são locais ao Zappaz e pertencem à sessão. O vínculo é com a **conversa**, nunca com o contato ou WhatsApp; uma conversa aceita várias etiquetas. Excluir uma conversa remove seus vínculos e preserva catálogo e contato; uma nova conversa começa sem etiquetas. A agenda não é afetada.
+Labels are local to Zappaz and belong to the session. They are linked to the **conversation**, never to the contact or to WhatsApp, and a conversation can have several. Deleting a conversation removes its links and keeps the catalog and the contact; a new conversation starts with no labels. The address book is not affected.
 
-## Endpoints e contrato
+## Endpoints and contract
 
 Base: `/api/v1/session/:sessionId`.
 
-| Método e rota | Contrato |
+| Method and route | Contract |
 | --- | --- |
-| `GET /conversation-labels` | `{status:'success',data:LabelDTO[]}`, ordenado por nome/ID. |
-| `POST /conversation-labels` | Cria e retorna etiqueta (201). |
-| `PATCH /conversation-labels/:labelId` | Atualiza etiqueta. |
-| `DELETE /conversation-labels/:labelId` | Exclui etiqueta e vínculos, preservando conversas, contatos e mensagens; retorna `{status:'success',data:{labelId}}`. |
-| `PUT /conversations/:conversationId/labels` | Substitui vínculos com `{labelIds:string[]}`; até 100 IDs distintos, `[]` remove todos. Exige conversa privada e etiquetas da mesma sessão; retorna `ConversationDTO`. |
+| `GET /conversation-labels` | `{status:'success',data:LabelDTO[]}`, ordered by name and ID. |
+| `POST /conversation-labels` | Creates a label and returns it (201). |
+| `PATCH /conversation-labels/:labelId` | Updates the label. |
+| `DELETE /conversation-labels/:labelId` | Deletes the label and its links; keeps conversations, contacts and messages. Returns `{status:'success',data:{labelId}}`. |
+| `PUT /conversations/:conversationId/labels` | Replaces the links with `{labelIds:string[]}`: up to 100 distinct IDs, and `[]` removes them all. Needs a private conversation and labels of the same session; returns `ConversationDTO`. |
 
-Criação/edição recebem `{name,description,color}`: nome obrigatório, único por sessão, até 60 caracteres; descrição até 500 caracteres (`''` quando ausente); cor hexadecimal `#rrggbb`. `LabelDTO` também inclui `id` e `sessionId`. `ConversationDTO.labelIds: string[]` é obrigatório.
+Create and update both take the three fields `{name,description,color}`. The name is required, unique in the session and up to 60 characters. The description has up to 500 characters; send `""` when there is none. The color is hexadecimal, `#rrggbb`. A repeated name returns 409. `LabelDTO` also includes `id` and `sessionId`. `ConversationDTO.labelIds: string[]` is always present.
 
-As rotas usam a autorização de sessão existente e funcionam sem conexão ativa com o WhatsApp.
+The routes use the existing session authorization and work without an active WhatsApp connection.
 
-## Seletores e gerenciamento
+## Selectors and management
 
-O seletor no cabeçalho permite várias etiquetas, mantém o menu aberto e salva cada alteração imediatamente. Exibe cor/nome para uma etiqueta e “N selecionadas” para várias. Os detalhes também mostram os vínculos atuais.
+The selector in the header allows several labels, keeps the menu open and saves each change at once. It shows the color and name of a single label, or a count for several. The details panel shows the current labels too.
 
-O menu do card abre “Escolher etiquetas”: lista com cores e checkboxes à direita, criação no topo e Cancelar/Confirmar no rodapé. Mudanças só persistem ao confirmar; cancelar descarta a seleção temporária.
+The card's menu opens a dialog to choose labels (**Escolher etiquetas**): a list with colors, checkboxes on the right, creation at the top, and cancel and confirm in the footer. Changes are saved only on confirm; cancel discards the temporary selection.
 
-Os seletores oferecem criação e gerenciamento. O formulário usa React Hook Form e Zod, com nome, descrição opcional, 16 cores prontas e input de cor personalizada. Seletores de etiquetas usam checkboxes. Excluir pede confirmação e preserva conversas. Botões, modal e dropdown seguem o arredondamento global dos componentes shadcn, sem sobrescrita local.
+The selectors offer creation and management. The form uses React Hook Form and Zod, with a name, an optional description, 16 ready-made colors and a custom color input. Label selectors use checkboxes. Deleting asks for confirmation and keeps the conversations. Buttons, modal and dropdown follow the global corner radius of the shadcn components, with no local override.
 
-## Filtro e apresentação
+## Filter and display
 
-`GET /conversations?labelId=UUID` filtra por **uma** etiqueta antes da paginação, combinado com `q`. O filtro participa da chave de cache e do escopo do cursor; não se reutiliza cursor com outra etiqueta.
+`GET /conversations?labelId=UUID` filters by **one** label before pagination, combined with `q`. The filter is part of the cache key and of the cursor's scope; a cursor cannot be reused with another label.
 
-Ao lado de “Todas / Não lidas”, marcar outra etiqueta substitui a anterior; “Todas as etiquetas” limpa o filtro. Esse filtro não aparece na agenda.
+Next to the all and unread buttons, choosing another label replaces the previous one, and **Todas as etiquetas** (all labels) clears the filter. This filter does not appear in the address book.
 
-Cards exibem etiquetas passivas, até duas tags compactas em uma linha abaixo da prévia, nomes truncados e “+N” para as restantes. Nomes completos ficam disponíveis ao passar o mouse. Não há dropdown nem bolinhas substituindo as tags; edição fica no cabeçalho e menu de ações.
+Cards show passive labels: up to two compact tags on one line below the preview, with truncated names and "+N" for the rest. Hovering shows the full names. There is no dropdown and no dots in place of the tags; editing is in the header and the actions menu.
 
-## Operações em lote
+## Batch operations
 
-“Alterar etiquetas” abre uma lista de checkboxes, sem menu de operação. Ao abrir, a interface consulta todas as conversas selecionadas no servidor, inclusive as que estão fora da página ou busca atual. Cada etiqueta aparece marcada se estiver em todas, com traço (estado parcial) se estiver em algumas, ou desmarcada se não estiver em nenhuma.
+The change labels action (**Alterar etiquetas**) opens a checkbox list, with no operation menu. On opening, the interface asks the server for every selected conversation, including those outside the current page or search. Each label is checked if all the conversations have it, shows a dash (partial state) if some do, or is unchecked if none do.
 
-Marcar aplica a etiqueta a todas; desmarcar remove de todas. Somente as etiquetas alteradas são aplicadas: estados parciais não tocados e outros vínculos são preservados. Cancelar descarta as mudanças; Confirmar só é habilitado após uma alteração. Falha no carregamento bloqueia edição e oferece nova tentativa, sem agregar dados incompletos.
+Checking applies the label to all; unchecking removes it from all. Only the labels you change are applied: untouched partial states and other links are kept. Cancel discards the changes; confirm is enabled only after a change. If loading fails, editing is blocked and a retry is offered, with no incomplete data aggregated.
 
-Ao confirmar, a interface consulta novamente cada conversa e aplica as alterações sobre os vínculos atuais, reutilizando o endpoint individual sequencialmente pelo fluxo `atom → service → backend`. Não envia atualização quando os vínculos já correspondem ao pedido. Sucessos atualizam cache; falhas parciais mantêm somente as conversas malsucedidas selecionadas, recarregando a agregação para nova tentativa.
+On confirm, the interface reads each conversation again and applies the changes to its current links, one at a time, through the individual endpoint and the `atom → service → server` flow. It sends no update when the links already match. Successes update the cache. After a partial failure, only the conversations that failed stay selected, and the aggregation is loaded again for another attempt.
 
-## Realtime e isolamento
+## Realtime and isolation
 
-Mudanças no catálogo publicam `app.invalidate` com `resource:'conversation-labels'` após commit. Vínculos incrementam a revisão e publicam `chat.conversation.upserted` com `labelIds`; excluir uma etiqueta também publica as conversas que perderam o vínculo. A interface invalida os caches locais.
+Catalog changes publish `app.invalidate` with `resource:'conversation-labels'` after the commit. Links raise the revision and publish `chat.conversation.upserted` with `labelIds`; deleting a label also publishes the conversations that lost it. The interface invalidates the local caches.
 
-Troca de sessão, perda de acesso e saída do chat limpam filtros e superfícies de edição. Catálogo e vínculos usam o [WebSocket compartilhado](realtime.md), sem sincronização de etiquetas com WhatsApp.
+Changing the session, losing access and leaving the chat clear the filters and editing surfaces. Catalog and links use the [shared WebSocket](realtime.md). Labels are not synced with WhatsApp.

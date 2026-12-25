@@ -1,68 +1,68 @@
-# Contatos do chat
+# Chat contacts
 
 [← Chat](README.md)
 
-## Agenda e identidade
+## Address book and identity
 
-A agenda é local e pertence à sessão, separada das [conversas](conversations.md). Receber mensagens ou sincronizar contatos cria somente identidades internas (`isSaved: false`); salvar na agenda exige ação explícita. Nenhum CRUD de contato modifica a agenda ou o chat do WhatsApp.
+The address book is local and belongs to the session, separate from [conversations](conversations.md). Receiving messages or syncing contacts creates only internal identities (`isSaved: false`); saving to the address book is always an explicit action. No contact operation changes the address book or the chat in WhatsApp.
 
-`ContactDTO` inclui `isSaved: boolean`, `localName: string | null`, `email: string | null`, `annotations: string | null` e `lid: string | null`, separado de `phoneNumber`. `displayName` prioriza `localName`, seguido de nome/pushName do WhatsApp, telefone e JID. A sincronização não altera os campos locais.
+`ContactDTO` includes `isSaved: boolean`, `localName: string | null`, `email: string | null`, `annotations: string | null` and `lid: string | null`, separate from `phoneNumber`. `displayName` uses `localName` first, then the WhatsApp name or push name, the phone number and the JID. Sync does not change the local fields.
 
-PN e LID explicitamente associados no payload resolvem o mesmo contato e conversa dentro da sessão, mantendo UUIDs e identificadores conhecidos quando ausentes em eventos parciais. Não se infere telefone de um LID nem se associa por nome. Associações contraditórias ou históricos separados geram `CONTACT_IDENTITY_CONFLICT`; veja [diagnóstico do sync](realtime.md#diagnóstico-de-falhas-no-sync).
+A phone number (PN) and a LID that the payload links explicitly resolve to the same contact and conversation in the session, and known UUIDs and identifiers are kept when a partial event leaves them out. A phone number is never inferred from a LID, and nothing is matched by name. Contradictory links, or separate histories, produce `CONTACT_IDENTITY_CONFLICT`; see [sync diagnostics](realtime.md#diagnosing-sync-failures).
 
-## Fotos de perfil
+## Profile pictures
 
-`avatarUrl` é uma URL externa do WhatsApp; não são criados arquivos locais. `WaContact.avatarCheckedAt` guarda a última consulta bem-sucedida, inclusive quando não há foto, e é retornado como ISO string ou `null` no contato aninhado do GET de conversas e nos demais ContactDTOs. O cache dura uma hora e não usa `updatedAt`, pois outras alterações do contato não devem renovar esse prazo.
+`avatarUrl` is an external WhatsApp URL; no local files are created. The `wa_contacts.avatar_checked_at` column records the last successful lookup. It is returned as `avatarCheckedAt`, an ISO string or `null`, in the contact nested in the conversations GET and in every other `ContactDTO`. The cache lasts one hour. It does not use `updatedAt`, because other changes to the contact must not extend it.
 
-O card usa IntersectionObserver: somente ao entrar na área visível da lista a interface verifica a data recebida, sem chamar o backend para verificar validade. Data vazia ou com uma hora ou mais autoriza `POST /api/v1/session/:sessionId/contacts/:contactId/avatar`, sem corpo. O backend exige acesso à sessão e um contato vinculado a conversa privada com mensagens, confirma a validade do cache e deduplica consultas simultâneas por sessão/contato no processo. Retorna `{status:'success',data:ContactDTO}`; o resultado atualiza o cache local e o WebSocket propaga o contato/revisão após o commit. URL igual também renova a data; ausência de foto ou erro 404 do WhatsApp salva `null` com a data, impedindo repetição por uma hora.
+The card uses IntersectionObserver. Only when it enters the visible area of the list does the interface check the date it already has, without asking the server whether the cache is still valid. An empty date, or one an hour old or more, triggers `POST /api/v1/session/:sessionId/contacts/:contactId/avatar`, with no body. The server requires access to the session and a contact linked to a private conversation with messages, checks the cache itself, and shares simultaneous lookups of the same session and contact within the process. It returns `{status:'success',data:ContactDTO}`. The result updates the local cache, and the WebSocket sends the contact and its revision after the commit. An unchanged URL still renews the date. For a contact with no picture, or with a hidden one, the route currently returns 503 `PROFILE_PICTURE_UNAVAILABLE` and stores nothing, so the lookup can repeat the next time the card appears.
 
-Erros temporários retornam 503 `PROFILE_PICTURE_UNAVAILABLE` sem apagar URL nem alterar `avatarCheckedAt`. A interface preserva foto/iniciais, não faz retry automático em loop e permite nova tentativa quando o card voltar a entrar em tela. Sessão desconectada/desabilitada retorna 409 para cache vencido; cache fresco pode ser servido sem WhatsApp conectado. Contatos de outra sessão ou sem conversa privada com mensagens retornam 404. Não há polling nem varredura geral de contatos ao conectar, receber sync/eventos de contatos ou no agendamento horário. O sinal `imgUrl: "changed"` não dispara consulta; `"removed"` continua removendo a URL fornecida pelo sync. As identidades internas sem mensagens permanecem salvas, mas não geram consultas de fotos nem viram entradas da agenda.
+Temporary errors return 503 `PROFILE_PICTURE_UNAVAILABLE` without clearing the URL or changing `avatarCheckedAt`. The interface keeps the picture or the initials, does not retry in a loop, and tries again when the card comes back into view. A disconnected or disabled session returns 409 when the cache has expired; a fresh cache can be served without a WhatsApp connection. Contacts of another session, or without a private conversation with messages, return 404. There is no polling and no sweep over all contacts on connect, on sync, on contact events or in the hourly task. A picture event with `imgUrl: "changed"` triggers no lookup; `"removed"` clears the stored URL. Internal identities without messages stay stored, but cause no picture lookups and do not become address book entries.
 
-Regressão da interface, em `web/`: `bun test --max-concurrency 1 ./test/chat/avatar-browser.test.ts`. O teste de navegador usa React em Chrome headless e um IntersectionObserver simulado; sem `google-chrome`, ele é ignorado. A regressão do servidor é `go test -count=1 ./internal/chat/ -run TestRefreshAvatar`.
+Interface regression test, in `web/`: `bun test --max-concurrency 1 ./test/chat/avatar-browser.test.ts`. The browser test uses React in headless Chrome and a simulated IntersectionObserver, and is skipped without `google-chrome`. The server regression test is `go test -count=1 ./internal/chat/ -run TestRefreshAvatar`.
 
 ## Endpoints
 
 Base: `/api/v1/session/:sessionId`.
 
-| Método e rota | Contrato |
+| Method and route | Contract |
 | --- | --- |
-| `GET /contacts` | Lista apenas contatos salvos, com busca `q` e paginação por cursor. Nome local participa da busca e ordenação. |
-| `POST /contacts` | `{name,phoneNumber,email?,annotations?}`; cria contato (201), reutilizando identidade e conversa existentes, sem criar conversa nem enviar mensagem. Telefone já salvo na sessão retorna 409. |
-| `PUT /contacts/:contactId` | `{name,email?,annotations?}`; salva uma identidade interna na agenda, inclusive quando só há LID. |
-| `PATCH /contacts/:contactId` | `{name,email?,annotations?}`; edita dados locais de um contato salvo. Telefone não é editável, pois identifica o histórico. |
-| `DELETE /contacts/:contactId` | Define `isSaved: false` e limpa `localName`, `email` e `annotations`; preserva identidade, conversa, mensagens e mídias. |
+| `GET /contacts` | Lists saved contacts only, with search `q` and cursor pagination. The local name is part of the search and the ordering. |
+| `POST /contacts` | `{name,phoneNumber,email?,annotations?}`; creates a contact (201), reusing an existing identity and conversation. It creates no conversation and sends no message. A phone number already saved in the session returns 409. |
+| `PUT /contacts/:contactId` | `{name,email?,annotations?}`; saves an internal identity to the address book, even one with only a LID. |
+| `PATCH /contacts/:contactId` | `{name,email?,annotations?}`; edits the local data of a saved contact. The phone number cannot be edited, because it identifies the history. |
+| `DELETE /contacts/:contactId` | Sets `isSaved: false` and clears `localName`, `email` and `annotations`; keeps the identity, conversation, messages and media. |
 
-Nome é obrigatório, com até 200 caracteres. Email é opcional, válido e limitado a 254 caracteres; anotações são opcionais, até 5.000 caracteres. Valores são aparados; `""` ou `null` limpam campos opcionais, e omitir um campo no PATCH preserva seu valor. Telefone deve incluir país e DDD; espaços, `+`, parênteses e hífens são removidos.
+The name is required, up to 200 characters. The email is optional, must be valid and has up to 254 characters; annotations are optional, up to 5,000 characters. Values are trimmed. `""` or `null` clears an optional field, and leaving a field out of a PATCH or PUT keeps its value. The phone number must include the country and area codes; spaces, `+`, parentheses and hyphens are removed.
 
-Mutations retornam `{status:'success',data:ContactDTO}`. Novas mensagens não fazem um contato removido reaparecer na agenda. Excluir uma conversa também preserva a agenda.
+Mutations return `{status:'success',data:ContactDTO}`. New messages do not bring a removed contact back to the address book. Deleting a conversation keeps the address book too.
 
-## Paginação
+## Pagination
 
-`limit` aceita 1–100 (default 50), `q` até 200 caracteres. Exemplo:
+`limit` accepts 1–100 (default 50) and `q` up to 200 characters. Example:
 
 ```text
-GET /api/v1/session/ID_DA_SESSAO/contacts?limit=50&q=Maria
-GET /api/v1/session/ID_DA_SESSAO/contacts?limit=50&q=Maria&cursor=CURSOR_CODIFICADO
+GET /api/v1/session/SESSION_ID/contacts?limit=50&q=Maria
+GET /api/v1/session/SESSION_ID/contacts?limit=50&q=Maria&cursor=ENCODED_CURSOR
 ```
 
 ```json
 {"status":"success","data":[],"page":{"nextCursor":null,"hasMore":false}}
 ```
 
-Enquanto `hasMore=true`, envie `nextCursor`, preservando filtros e sessão. Cursores são opacos e assinados: não use IDs, não os fabrique nem reutilize entre escopos. Codifique o cursor na URL.
+While `hasMore=true`, send `nextCursor` with the same filters and session. Cursors are opaque and signed: do not use IDs, build them yourself or reuse them across scopes. URL-encode the cursor.
 
-As buscas de contatos e conversas mantêm digitação imediata, mas aplicam filtro local e consulta após 500 ms sem alterações. O hook `src/hooks/use-debounce.ts` cancela o timer ao desmontar; a sincronização dos filtros reinicia por sessão. O multiselect reutiliza esse hook.
+The contact and conversation searches show what you type at once, but apply the local filter and the request after 500 ms without changes. The `web/src/hooks/use-debounce.ts` hook cancels the timer on unmount, and the filter sync restarts for each session. The multiselect reuses this hook.
 
 ## Interface
 
-A lista lateral não usa abas. “Nova conversa” abre a agenda; “Voltar para conversas” retorna à lista e devolve o foco ao botão. O seletor de sessão permanece nas duas telas; buscas e filtro de não lidas são preservados ao alternar. Abrir um contato seleciona sua conversa e retorna à lista.
+The side list has no tabs. The new conversation button (**Nova conversa**) opens the address book; the back button returns to the list and gives focus back to the first button. The session picker stays on both screens, and the searches and the unread filter survive switching between them. Opening a contact selects its conversation and returns to the list.
 
-Clicar no avatar ou nome do cabeçalho abre `contact-details-panel.tsx`, com foto, nome, telefone, email e anotações locais. Em telas amplas, aparece à direita; em telas menores ocupa a área da conversa sem desmontar o histórico. O lápis abre `contact-form.tsx` no próprio painel; voltar/cancelar ou salvar retorna às informações. Os formulários usam o mesmo `PhoneInput` de `/account`.
+Clicking the avatar or name in the header opens `contact-details-panel.tsx`, with the picture, name, phone number, email and local annotations. On wide screens it appears on the right; on smaller ones it takes over the conversation area without unmounting the history. The pencil opens `contact-form.tsx` in the panel itself; back, cancel or save returns to the details. The forms use the same `PhoneInput` as `/account`.
 
-Identidades não salvas oferecem “Salvar contato”, inclusive quando só há LID. Menus da lista de contatos mantêm exclusão, mas não edição. As ações de editar/salvar na lista de conversas também abrem o painel. Trocar sessão/conversa ou perder acesso descarta painel e seleção de mídia. As prévias do painel estão em [mídias](media.md#galeria-e-painel-do-contato).
+Unsaved identities offer to save the contact (**Salvar contato**), even with only a LID. The menus in the contact list offer delete, but not edit. The edit and save actions in the conversation list open the panel too. Changing the session or conversation, or losing access, discards the panel and the media selection. The panel's previews are described in [media](media.md#gallery-and-contact-panel).
 
-Cards de contato compartilhado consultam a agenda pelo telefone, independentemente da busca/página da sidebar. Contatos salvos exibem apenas “Enviar mensagem”; os demais também exibem “Salvar contato”. Após salvar, essa ação é ocultada. Os telefones do vCard não associam PN/LID do remetente; veja [mensagens](messages.md#conteúdo-normalizado).
+Shared contact cards look the phone number up in the address book, whatever the search or page of the sidebar. Saved contacts show only the send message action (**Enviar mensagem**); the others also show the save action, which disappears after saving. The phone numbers in a vCard do not link the sender's PN and LID; see [messages](messages.md#normalized-content).
 
 ## Realtime
 
-Alterações publicam `chat.contact.upserted` e atualizam as conversas vinculadas via `chat.conversation.upserted`. Inscrição e reconciliação estão em [realtime](realtime.md).
+Changes publish `chat.contact.upserted` and update the linked conversations through `chat.conversation.upserted`. Subscription and reconciliation are in [realtime](realtime.md).
