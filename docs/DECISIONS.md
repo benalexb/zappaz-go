@@ -215,3 +215,10 @@ The block used to share one transaction with the whole removal, so a failure und
 - **The reference is now the fork `benalexb/zappaz-lite@3eaffca`.** It has the group message route and tool, which the original does not.
 - **Route parameters are decoded for every API route, not only the new one.** chi hands them out escaped when a client escapes more than Go would, and `encodeURIComponent` escapes the `@` of a JID. The new route would have refused every such client. The routes that already took a JID got the escaped text too.
 - **A cursor sent with an empty `before` or `after` counts as not sent**, as in the other message lists. With an empty `before`, zappaz-lite ignores the `after` cursor and returns the oldest messages.
+
+## 2026-12-25 — more than 100 sessions for one user (§6.2, §14.10, §19.2, §29.7)
+
+`SESSION_QUOTA_PER_USER` lets one user pass the 100 sessions of a page. zappaz-lite kept two problems that this exposes.
+
+- **The web app reads every page of the session list.** It asked for the first page only, so the sessions after the 100th were missing from the sessions page and the pickers.
+- **The list is ordered by name and then by `id`.** The name can repeat, and without a second key PostgreSQL can put a session on two pages and leave another one out.

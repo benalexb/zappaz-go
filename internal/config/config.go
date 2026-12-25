@@ -160,8 +160,8 @@ func parse(env map[string]string) (*Config, error) {
 		Port:                    p.port(),
 		TrustProxy:              p.boolean("TRUST_PROXY", false),
 		MediaMaxFileSizeMB:      p.mediaMB(),
-		SessionQuotaPerUser:     p.sessionQuota(),
 		MessageRetentionDays:    p.retention("MESSAGE_RETENTION_DAYS", 90),
+		SessionQuotaPerUser:     p.sessionQuota(),
 		WebhookLogRetentionDays: p.retention("WEBHOOK_LOG_RETENTION_DAYS", 1),
 		AdminResetPassword:      p.boolean("ADMIN_RESET_PASSWORD", false),
 	}

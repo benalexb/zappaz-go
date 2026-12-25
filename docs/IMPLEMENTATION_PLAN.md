@@ -8,7 +8,7 @@
 
 | Reference | Pin | Notes |
 |---|---|---|
-| zappaz-lite (behaviour reference) | `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a` | MIT licence. A fork of `viiniolliveira/zappaz-lite`. Until 2026-12-25 the pin was `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`; the fork adds two features to it: stored group messages (§14.7) and a configurable session limit per user (`SESSION_QUOTA_PER_USER`, not in Go yet: [#52](https://github.com/benalexb/zappaz-go/issues/52)). 960 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
+| zappaz-lite (behaviour reference) | `benalexb/zappaz-lite@3eaffca3f00afcfd796990790b6b2d0b76b1b13a` | MIT licence. A fork of `viiniolliveira/zappaz-lite`. Until 2026-12-25 the pin was `viiniolliveira/zappaz-lite@7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`; the fork adds two features to it: stored group messages (§14.7) and a configurable session limit per user (`SESSION_QUOTA_PER_USER`, §6.2). 960 files: `server/src` ≈17.6k LOC, `src` (React) ≈31.8k LOC. |
 | whatsmeow | `go.mau.fi/whatsmeow v0.0.0-20261130232652-189ca997a8a8` (commit `189ca997a8a8`, 2026-11-30) | `go.mod` needs `go 1.26.0`, toolchain `go1.27.4`. |
 | Go toolchain | `go1.27.5` | whatsmeow uses Go 1.26 language features, such as `new(expr)`. |
 
@@ -2032,7 +2032,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 
 | Operation | Rules |
 |---|---|
-| list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
+| list | `where id = <scope session>` for session-scoped keys, `user_id = caller` for non-admins, `archived`; order `display_name`, `id`; offset paging; `{status, data, page, pageSize, total}` with `page`/`pageSize` echoed as strings |
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: caller blocked or gone → 401 "Access denied"; ≥ `SESSION_QUOTA_PER_USER` sessions (§6.2) → 429 `SESSION_LIMIT_REACHED` "Maximum <n> sessions per user", with the configured number; insert session (`status 'close'`) and config; `engine.Load`; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then: not loaded and now enabled → `engine.Load`, `WaitForQR`, respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
@@ -4094,6 +4094,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 62 | Archiving a disconnected session kept its login, messages and media, and a cleanup failure while archiving was ignored | archiving always deletes them; a cleanup failure is returned and the session is not archived ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §12.7, §14.10 |
 | 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
 | 64 | Message lists: an empty `before` next to an `after` cursor returned the oldest messages and ignored the cursor | an empty cursor counts as not sent, so `after` applies | Fix | §14.7 |
+| 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

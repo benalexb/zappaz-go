@@ -116,7 +116,7 @@ LEFT JOIN wa_configs c ON c.session_id = s.id
 WHERE s.archived = sqlc.arg(archived)
   AND (NOT sqlc.arg(filter_user)::boolean OR s.user_id = sqlc.arg(user_id))
   AND (NOT sqlc.arg(filter_id)::boolean OR s.id = sqlc.arg(id))
-ORDER BY s.display_name ASC
+ORDER BY s.display_name ASC, s.id ASC
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: GetPublicSession :one

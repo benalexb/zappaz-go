@@ -112,6 +112,8 @@ The most WhatsApp sessions one user can have, administrators included. The defau
 
 Archived sessions count too. At the limit, creating a session returns 429 `SESSION_LIMIT_REACHED`. Lowering the value removes no sessions: a user above the new limit keeps them and cannot create more.
 
+The other limits do not grow with this one. A user can have 100 webhooks in total, and a WebSocket holds up to 100 session subscriptions. See [the limits of the API](api.md#external-url-safety) and [realtime](realtime.md).
+
 ### HTTP, MCP and WebSocket origins
 
 In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. This built-in configuration does not allow browser MCP clients on another origin.

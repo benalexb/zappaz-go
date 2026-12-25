@@ -1,6 +1,5 @@
-import { request } from '@/lib/api-client'
 import { authClient, unwrapAuthResult } from '@/lib/auth-client'
-import type { PaginatedResponse, SessionSchema } from './types'
+import { getAllSessions } from './session'
 
 export async function getApiKeys(signal?: AbortSignal) {
   return unwrapAuthResult(
@@ -20,20 +19,7 @@ export async function createApiKey(input: {
 }
 
 export async function getApiKeySessions(signal?: AbortSignal) {
-  const sessions: SessionSchema[] = []
-  for (const archived of ['false', 'true']) {
-    let page = 1
-    let result: PaginatedResponse<SessionSchema>
-    do {
-      result = await request<PaginatedResponse<SessionSchema>>(
-        `/api/v1/session?archived=${archived}&page=${page}&pageSize=100`,
-        { signal },
-      )
-      sessions.push(...result.data)
-      page++
-    } while ((page - 1) * 100 < Number(result.total))
-  }
-  return sessions
+  return [...(await getAllSessions(false, signal)), ...(await getAllSessions(true, signal))]
 }
 
 export async function revokeApiKey(keyId: string) {

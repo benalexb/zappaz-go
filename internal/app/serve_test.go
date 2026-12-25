@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 // TestServeStartAndShutdownOrder runs serve in-process against an empty database
 // and cancels it like SIGTERM does (§7.5, §9.7, §8.12, §22.3).
 func TestServeStartAndShutdownOrder(t *testing.T) {
+	t.Setenv("SESSION_QUOTA_PER_USER", "1")
 	dsn, port, cfg := serveConfig(t)
 	logs := logging.Capture(t)
 
@@ -53,6 +55,13 @@ func TestServeStartAndShutdownOrder(t *testing.T) {
 
 	// A realtime socket is open when the shutdown starts.
 	cookie := serveSignIn(t, base)
+	// The limit from the environment reaches the session service.
+	if status, body := serveCreateSession(t, base, cookie); status != http.StatusOK {
+		t.Fatalf("first session %d %s", status, body)
+	}
+	if status, body := serveCreateSession(t, base, cookie); status != http.StatusTooManyRequests || !strings.Contains(body, "Maximum 1 sessions per user") {
+		t.Fatalf("second session %d %s", status, body)
+	}
 	header := http.Header{}
 	header.Set("Cookie", cookie)
 	header.Set("Origin", base)
@@ -167,6 +176,28 @@ func serveSignIn(t *testing.T, base string) string {
 	}
 	c := res.Cookies()[0]
 	return c.Name + "=" + c.Value
+}
+
+// serveCreateSession creates a disabled session, so nothing dials WhatsApp.
+func serveCreateSession(t *testing.T, base, cookie string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/admin/session", strings.NewReader(`{"enabled":false,"config":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", base)
+	req.Header.Set("Cookie", cookie)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
 }
 
 func freePort(t *testing.T) int {
