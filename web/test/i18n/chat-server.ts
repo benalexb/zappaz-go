@@ -14,6 +14,7 @@ function conversations(now: Date) {
       mockMessage(221, conversation.id, { type: 'poll', text: null, poll: { name: 'Quando?', selectableOptionsCount: 1, options: [{ name: 'Segunda', hash: 'a', votes: 1 }, { name: 'Sexta', hash: 'b', votes: 0 }], votes: [{ voterId: 'x', fromMe: false, selectedOptions: ['a'], timestamp: null }] } }),
       mockMessage(222, conversation.id, { type: 'text', text: 'Pedido', interactive: { title: null, footer: null, buttons: [], payment: { referenceId: 'A1', currency: 'BRL', totalAmount: { value: 123_456, offset: 100 }, items: [{ name: 'Camisa', quantity: 2 }], pixCode: '000201' } } }),
       mockMessage(223, conversation.id, { type: 'text', text: 'Escolha', interactive: { title: null, footer: null, buttons: [], list: { buttonText: 'Ver', sections: [{ title: null, rows: [{ id: '1', title: 'Um', description: null }] }] } } }),
+      mockMessage(224, conversation.id, { type: 'text', text: 'https://youtu.be/dQw4w9WgXcQ' }),
     ]
     const messages = [...conversation.messages, ...extra].map((message, position) => ({ ...message, orderAt: index === 0 && position === 0 ? before : new Date(now.getTime() + position).toISOString() }))
     return { ...conversation, labelIds: index ? [] : [label.id], contact: conversation.contact && { ...conversation.contact, isSaved: index < 3 }, lastMessage: messages.at(-1) ?? null, lastActivityAt: messages.length ? today : null, messages }

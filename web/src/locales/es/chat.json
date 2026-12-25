@@ -74,8 +74,8 @@
     "filter": "Filtrar conversaciones",
     "all": "Todas",
     "unread": "No leídas",
-    "unreadCount_one": "{{count}} mensaje no leído",
-    "unreadCount_other": "{{count}} mensajes no leídos",
+    "unreadCount_one": "{{count, number}} mensaje no leído",
+    "unreadCount_other": "{{count, number}} mensajes no leídos",
     "draft": "Borrador:",
     "photoFailed": "No se pudo actualizar la foto de perfil",
     "loading": "Cargando conversaciones",
@@ -101,9 +101,9 @@
     "selection": {
       "region": "Selección de conversaciones",
       "close": "Cerrar selección de conversaciones",
-      "count_zero": "{{count}} seleccionadas",
-      "count_one": "{{count}} seleccionada",
-      "count_other": "{{count}} seleccionadas",
+      "count_zero": "{{count, number}} seleccionadas",
+      "count_one": "{{count, number}} seleccionada",
+      "count_other": "{{count, number}} seleccionadas",
       "actions": "Acciones de las conversaciones seleccionadas",
       "labels": "Cambiar etiquetas",
       "delete": "Eliminar seleccionadas",
@@ -113,28 +113,28 @@
   },
   "read": {
     "markedRead_one": "Conversación marcada como leída en Zappaz.",
-    "markedRead_other": "{{count}} conversaciones marcadas como leídas en Zappaz.",
+    "markedRead_other": "{{count, number}} conversaciones marcadas como leídas en Zappaz.",
     "markedUnread_one": "Conversación marcada como no leída en Zappaz.",
-    "markedUnread_other": "{{count}} conversaciones marcadas como no leídas en Zappaz.",
+    "markedUnread_other": "{{count, number}} conversaciones marcadas como no leídas en Zappaz.",
     "failed": "No se pudo actualizar el estado de lectura.",
     "failedMany_one": "{{reason}}",
-    "failedMany_other": "{{count}} conversaciones no se actualizaron. {{reason}}",
+    "failedMany_other": "{{count, number}} conversaciones no se actualizaron. {{reason}}",
     "markFailed": "No se pudo marcar como leída"
   },
   "deleteConversation": {
     "title": "¿Eliminar conversación?",
-    "titleMany_one": "¿Eliminar {{count}} conversación?",
-    "titleMany_other": "¿Eliminar {{count}} conversaciones?",
+    "titleMany_one": "¿Eliminar {{count, number}} conversación?",
+    "titleMany_other": "¿Eliminar {{count, number}} conversaciones?",
     "named": "El historial y todos los archivos multimedia de {{name}} se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "selected": "El historial y todos los archivos multimedia de la conversación seleccionada se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "many_one": "El historial y todos los archivos multimedia de la conversación seleccionada se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
-    "many_other": "El historial y todos los archivos multimedia de las {{count}} conversaciones seleccionadas se eliminarán permanentemente de Zappaz. Los contactos se conservarán y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
+    "many_other": "El historial y todos los archivos multimedia de las {{count, number}} conversaciones seleccionadas se eliminarán permanentemente de Zappaz. Los contactos se conservarán y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "done_one": "Conversación, historial y archivos multimedia eliminados de Zappaz.",
-    "done_other": "{{count}} conversaciones eliminadas de Zappaz.",
+    "done_other": "{{count, number}} conversaciones eliminadas de Zappaz.",
     "cleanupPending": "Conversaciones eliminadas. La limpieza de los archivos se reintentará automáticamente.",
     "failed": "No se pudo eliminar la conversación.",
     "failedMany_one": "{{reason}}",
-    "failedMany_other": "{{count}} conversaciones no se eliminaron. {{reason}}",
+    "failedMany_other": "{{count, number}} conversaciones no se eliminaron. {{reason}}",
     "failedConnection": "No se pudo eliminar la conversación. Verifica la conexión e inténtalo de nuevo."
   },
   "contacts": {
@@ -191,7 +191,7 @@
     "media": "Multimedia, enlaces y documentos",
     "allMedia": "Ver multimedia de todas las conversaciones",
     "localOnly": "Datos guardados solo en Zappaz. No se cambiará nada en WhatsApp.",
-    "phoneMissing": "No informado por WhatsApp",
+    "phoneMissing": "No proporcionado por WhatsApp",
     "emailMissing": "No informado",
     "notesMissing": "Sin notas",
     "openingMedia": "Abriendo archivo…",
@@ -203,15 +203,15 @@
   },
   "labels": {
     "title": "Etiquetas",
-    "more_one": "{{count}} etiqueta más",
-    "more_other": "{{count}} etiquetas más",
+    "more_one": "{{count, number}} etiqueta más",
+    "more_other": "{{count, number}} etiquetas más",
     "create": "Crear etiqueta",
     "edit": "Editar etiqueta",
     "manage": "Administrar etiquetas",
     "choose": "Elegir etiquetas",
     "add": "Agregar etiquetas",
-    "selected_one": "{{count}} seleccionada",
-    "selected_other": "{{count}} seleccionadas",
+    "selected_one": "{{count, number}} seleccionada",
+    "selected_other": "{{count, number}} seleccionadas",
     "editConversation": "Editar etiquetas de la conversación",
     "ofConversation": "Etiquetas de la conversación",
     "filterBy": "Filtrar por etiqueta",
@@ -265,17 +265,17 @@
     "deleted": "Etiqueta eliminada. Las conversaciones se conservaron.",
     "updateFailed": "No se pudieron actualizar las etiquetas",
     "bulk": {
-      "description_zero": "{{count}} conversaciones seleccionadas. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
-      "description_one": "{{count}} conversación seleccionada. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
-      "description_other": "{{count}} conversaciones seleccionadas. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
+      "description_zero": "{{count, number}} conversaciones seleccionadas. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
+      "description_one": "{{count, number}} conversación seleccionada. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
+      "description_other": "{{count, number}} conversaciones seleccionadas. Un guion indica etiquetas presentes solo en algunas conversaciones. Solo se aplicarán las etiquetas que cambies.",
       "empty": "Crea una etiqueta en “Administrar etiquetas” antes de cambiar las conversaciones.",
       "invalid": "No se pudo validar la selección de etiquetas.",
       "loading": "Cargando etiquetas de las conversaciones…",
       "failed": "No se pudieron cambiar las etiquetas",
-      "failedMany_one": "{{count}} conversación no se actualizó. {{reason}}",
-      "failedMany_other": "{{count}} conversaciones no se actualizaron. {{reason}}",
-      "done_one": "Etiquetas actualizadas en {{count}} conversación.",
-      "done_other": "Etiquetas actualizadas en {{count}} conversaciones."
+      "failedMany_one": "{{count, number}} conversación no se actualizó. {{reason}}",
+      "failedMany_other": "{{count, number}} conversaciones no se actualizaron. {{reason}}",
+      "done_one": "Etiquetas actualizadas en {{count, number}} conversación.",
+      "done_other": "Etiquetas actualizadas en {{count, number}} conversaciones."
     }
   },
   "document": "Documento",
@@ -418,8 +418,8 @@
     "loadOlder": "Cargar mensajes anteriores",
     "noMessages": "Esta conversación aún no tiene mensajes. Envía el primero.",
     "typing": "{{name}} está escribiendo",
-    "imageGroup_one": "{{count}} imagen sin leyenda en secuencia",
-    "imageGroup_other": "{{count}} imágenes sin leyenda en secuencia"
+    "imageGroup_one": "{{count, number}} imagen sin leyenda en secuencia",
+    "imageGroup_other": "{{count, number}} imágenes sin leyenda en secuencia"
   },
   "message": {
     "fileUnavailable": "Archivo no disponible",
@@ -442,8 +442,8 @@
       "uncertain": "Resultado incierto. Revisa el historial antes de reenviar."
     },
     "reactions": "Reacciones",
-    "reactionCount_one": "{{emoji}}: {{count}} reacción",
-    "reactionCount_other": "{{emoji}}: {{count}} reacciones",
+    "reactionCount_one": "{{emoji}}: {{count, number}} reacción",
+    "reactionCount_other": "{{emoji}}: {{count, number}} reacciones",
     "openLink": "Abrir enlace: {{title}}"
   },
   "actions": {
@@ -555,9 +555,9 @@
     "multiple": "Varias opciones",
     "results": "Resultados recibidos",
     "yourChoice": "Tu elección",
-    "voters_zero": "{{count}} participantes · Votos recibidos. Para votar, usa WhatsApp.",
-    "voters_one": "{{count}} participante · Votos recibidos. Para votar, usa WhatsApp.",
-    "voters_other": "{{count}} participantes · Votos recibidos. Para votar, usa WhatsApp."
+    "voters_zero": "{{count, number}} participantes · Votos recibidos. Para votar, usa WhatsApp.",
+    "voters_one": "{{count, number}} participante · Votos recibidos. Para votar, usa WhatsApp.",
+    "voters_other": "{{count, number}} participantes · Votos recibidos. Para votar, usa WhatsApp."
   },
   "quote": {
     "fallback": "Mensaje citado",
@@ -571,7 +571,6 @@
     "loadFailed": "No se pudo cargar el mensaje citado."
   },
   "youtube": {
-    "title": "Video de YouTube",
     "open": "Abrir en YouTube"
   },
   "composer": {
@@ -650,7 +649,6 @@
       "unconfirmed": "Envío no confirmado. Revisa el historial antes de grabar y enviar de nuevo para evitar duplicados.",
       "send": "No se pudo confirmar el envío. Revisa el historial antes de reenviar.",
       "release": "No se pudo liberar el procesador de audio. Recarga la página antes de grabar de nuevo.",
-      "limit": "Límite de archivos no disponible. Recarga la página para intentarlo de nuevo.",
       "unsupported": "Este navegador no permite grabar audio. Usa un navegador actualizado con HTTPS o localhost.",
       "format": "No hay ningún formato de grabación compatible disponible en este navegador.",
       "tooLarge": "La grabación superó {{max}} MiB. Graba un audio más corto.",
@@ -666,8 +664,8 @@
     "region": "Preparar envío de archivos",
     "cancel": "Cancelar envío de archivos",
     "title": "Preparar envío",
-    "pages_one": "{{count}} página",
-    "pages_other": "{{count}} páginas",
+    "pages_one": "{{count, number}} página",
+    "pages_other": "{{count, number}} páginas",
     "pdf": "PDF",
     "restore": "Restaurar imagen original",
     "edit": "Editar",
@@ -681,13 +679,13 @@
     "unconfirmed": "Envío no confirmado",
     "add": "Agregar archivos",
     "addMore": "Agregar más archivos",
-    "send_one": "Enviar {{count}} archivo",
-    "send_other": "Enviar {{count}} archivos",
-    "sending_one": "Enviando… {{count}} archivo restante",
-    "sending_other": "Enviando… {{count}} archivos restantes",
+    "send_one": "Enviar {{count, number}} archivo",
+    "send_other": "Enviar {{count, number}} archivos",
+    "sending_one": "Enviando… {{count, number}} archivo restante",
+    "sending_other": "Enviando… {{count, number}} archivos restantes",
     "unavailable": "Envío no disponible · los archivos se conservan mientras esta conversación esté abierta",
-    "summary_one": "{{count}} archivo · hasta {{max}} MiB por archivo · leyenda individual",
-    "summary_other": "{{count}} archivos · hasta {{max}} MiB por archivo · leyenda individual",
+    "summary_one": "{{count, number}} archivo · hasta {{max}} MiB por archivo · leyenda individual",
+    "summary_other": "{{count, number}} archivos · hasta {{max}} MiB por archivo · leyenda individual",
     "discardEditTitle": "¿Descartar esta edición?",
     "discardTitle": "¿Descartar archivos?",
     "discardEditDescription": "Se perderán los cambios no aplicados. El archivo anterior se conservará.",
@@ -744,7 +742,7 @@
     "commandTooLong": "Usa hasta 40 caracteres.",
     "commandInvalid": "Usa letras sin acentos, números, guiones o guiones bajos, sin /.",
     "messageRequired": "Ingresa el mensaje.",
-    "messageTooLong": "Usa hasta 4096 caracteres."
+    "messageTooLong": "Usa hasta 4,096 caracteres."
   },
   "video": {
     "label": "Video de la conversación",

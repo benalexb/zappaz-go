@@ -26,6 +26,9 @@ type Tree = { [key: string]: string | Tree }
 const texts = (tree: Tree): string[] => Object.values(tree).flatMap((value) => typeof value === 'string' ? [value] : texts(value))
 const portuguese = new Set(texts(ptBR.catalog))
 
+// A 1×1 PNG.
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
 // What a person reads or hears on the page.
 const collect = `(() => {
   const found = new Set()
@@ -61,8 +64,11 @@ test.skipIf(!chrome).each([
     history: ['Message deleted', 'Quoted message', 'Edited', 'Contact: ', '1 participant · Votes received. To vote, use WhatsApp.', 'Quantity: 2', 'R$1,234.56'],
     day: /^[A-Z][a-z]+ \d{1,2}, \d{4}$/,
     composer: ['Write a message…', 'Select attachment', 'Record audio', 'Quick messages', 'Send message'],
+    dog: 'dog',
     empty: 'Files that are empty or larger than 1 MiB cannot be added. Select other files.',
     prepare: ['Prepare to send', '1 file · up to 1 MiB per file · one caption each', 'Add a caption…'],
+    tools: ['Filter', 'Sticker', 'Watermark'],
+    cancelEdit: 'Cancel',
     gallery: ['Media from Marina Costa', 'Conversation thumbnails', 'Download file', 'Next media'],
   }],
   ['es', {
@@ -72,8 +78,11 @@ test.skipIf(!chrome).each([
     history: ['Mensaje eliminado', 'Mensaje citado', 'Editado', 'Contacto: ', '1 participante · Votos recibidos. Para votar, usa WhatsApp.', 'Cantidad: 2', 'BRL 1,234.56'],
     day: /^\d{1,2} de [a-z]+ de \d{4}$/,
     composer: ['Escribe un mensaje…', 'Seleccionar adjunto', 'Grabar audio', 'Mensajes rápidos', 'Enviar mensaje'],
+    dog: 'perro',
     empty: 'No se pueden agregar archivos vacíos o de más de 1 MiB. Selecciona otros archivos.',
     prepare: ['Preparar envío', '1 archivo · hasta 1 MiB por archivo · leyenda individual', 'Agrega una leyenda…'],
+    tools: ['Filtros', 'Stickers', 'Marca de agua'],
+    cancelEdit: 'Cancelar',
     gallery: ['Multimedia de Marina Costa', 'Miniaturas de la conversación', 'Descargar archivo', 'Archivo siguiente'],
   }],
 ] as const)('the list, the history, the composer and the gallery speak %s', async (language, expected) => {
@@ -89,9 +98,9 @@ test.skipIf(!chrome).each([
     expect(found.filter((value) => portuguese.has(value) && !own.has(value))).toEqual([])
     return found
   }
-  const attach = (content: string) => `(() => {
+  const attach = (content: string, name = 'notes.txt', type = 'text/plain') => `(() => {
     const files = new DataTransfer()
-    files.items.add(new File([${JSON.stringify(content)}], 'notes.txt', { type: 'text/plain' }))
+    files.items.add(new File([${content}], '${name}', { type: '${type}' }))
     const input = document.querySelector('input[type="file"]')
     input.files = files.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -113,11 +122,39 @@ test.skipIf(!chrome).each([
     // The first message is two days older, so there are two day separators.
     expect(history.filter((value) => expected.day.test(value))).toHaveLength(2)
 
-    await page.evaluate(attach(''))
+    // The dialog gives the focus back to the button that opened it, whatever its label says.
+    await page.click(expected.catalog.ui.youtube.expand)
+    await page.click(expected.catalog.ui.youtube.minimize)
+    await page.until(`!document.querySelector('dialog[open]')`)
+    await page.until(`document.activeElement.getAttribute('aria-label') === ${JSON.stringify(expected.catalog.ui.youtube.expand)}`)
+
+    // The search knows the words of the language, not only the labels of the picker.
+    await page.click(chat.emoji.select)
+    await page.until(`!!document.querySelector('[data-epr-part="search-input"]') && ${text('😀')}`)
+    expect(await page.evaluate(text('🐶'))).toBe(false)
+    await page.evaluate(`(() => {
+      const search = document.querySelector('[data-epr-part="search-input"]')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '${expected.dog}')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      return true })()`)
+    await page.until(text('🐶'))
+    await page.click(chat.emoji.select)
+
+    await page.evaluate(attach(`''`))
     await page.until(text(expected.empty))
-    await page.evaluate(attach('hello'))
+    await page.evaluate(attach(`'hello'`))
     await page.until(attribute('placeholder', chat.attachments.captionPlaceholder))
     await reads(expected.prepare)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+
+    await page.evaluate(attach(`Uint8Array.from(atob('${pixel}'), (item) => item.charCodeAt(0))`, 'pixel.png', 'image/png'))
+    await page.click(chat.attachments.edit)
+    await page.until(`!!document.querySelector('.iu-rail__label')`)
+    await reads(expected.tools)
+    // The first press asks to discard the edit, and then the files.
+    await page.click(expected.cancelEdit)
+    await page.click(chat.attachments.discard)
     await page.click(chat.attachments.cancel)
     await page.click(chat.attachments.discard)
 

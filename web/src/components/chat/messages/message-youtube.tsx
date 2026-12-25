@@ -6,10 +6,10 @@ import MessageFormattedText from './message-formatted-text'
 const linkHost = 'youtu.be'
 
 export default function MessageYouTube({ videoId, text }: { videoId: string; text?: string }) {
-  const { t } = useTranslation('chat')
+  const { t } = useTranslation(['chat', 'ui'])
   const lines = text?.split('\n').filter((line) => line.trim()) ?? []
   const hasHeading = lines.length > 1 && !/https?:\/\//i.test(lines[0])
-  const title = hasHeading ? lines[0] : t('youtube.title')
+  const title = hasHeading ? lines[0] : t('ui:youtube.title')
   const description = hasHeading ? lines.slice(1).join('\n') : text
   return (
     <div

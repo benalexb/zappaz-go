@@ -74,8 +74,8 @@
     "filter": "Filter conversations",
     "all": "All",
     "unread": "Unread",
-    "unreadCount_one": "{{count}} unread message",
-    "unreadCount_other": "{{count}} unread messages",
+    "unreadCount_one": "{{count, number}} unread message",
+    "unreadCount_other": "{{count, number}} unread messages",
     "draft": "Draft:",
     "photoFailed": "Could not update the profile photo",
     "loading": "Loading conversations",
@@ -101,9 +101,9 @@
     "selection": {
       "region": "Conversation selection",
       "close": "Close conversation selection",
-      "count_zero": "{{count}} selected",
-      "count_one": "{{count}} selected",
-      "count_other": "{{count}} selected",
+      "count_zero": "{{count, number}} selected",
+      "count_one": "{{count, number}} selected",
+      "count_other": "{{count, number}} selected",
       "actions": "Actions for the selected conversations",
       "labels": "Change labels",
       "delete": "Delete selected",
@@ -113,28 +113,28 @@
   },
   "read": {
     "markedRead_one": "Conversation marked as read in Zappaz.",
-    "markedRead_other": "{{count}} conversations marked as read in Zappaz.",
+    "markedRead_other": "{{count, number}} conversations marked as read in Zappaz.",
     "markedUnread_one": "Conversation marked as unread in Zappaz.",
-    "markedUnread_other": "{{count}} conversations marked as unread in Zappaz.",
+    "markedUnread_other": "{{count, number}} conversations marked as unread in Zappaz.",
     "failed": "Could not update the read status.",
     "failedMany_one": "{{reason}}",
-    "failedMany_other": "{{count}} conversations were not updated. {{reason}}",
+    "failedMany_other": "{{count, number}} conversations were not updated. {{reason}}",
     "markFailed": "Could not mark as read"
   },
   "deleteConversation": {
     "title": "Delete conversation?",
-    "titleMany_one": "Delete {{count}} conversation?",
-    "titleMany_other": "Delete {{count}} conversations?",
+    "titleMany_one": "Delete {{count, number}} conversation?",
+    "titleMany_other": "Delete {{count, number}} conversations?",
     "named": "The history and all media from {{name}} will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "selected": "The history and all media from the selected conversation will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "many_one": "The history and all media from the selected conversation will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
-    "many_other": "The history and all media from the {{count}} selected conversations will be permanently deleted from Zappaz. The contacts will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
+    "many_other": "The history and all media from the {{count, number}} selected conversations will be permanently deleted from Zappaz. The contacts will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "done_one": "Conversation, history, and media deleted from Zappaz.",
-    "done_other": "{{count}} conversations deleted from Zappaz.",
+    "done_other": "{{count, number}} conversations deleted from Zappaz.",
     "cleanupPending": "Conversations deleted. The file cleanup will be retried automatically.",
     "failed": "Could not delete the conversation.",
     "failedMany_one": "{{reason}}",
-    "failedMany_other": "{{count}} conversations were not deleted. {{reason}}",
+    "failedMany_other": "{{count, number}} conversations were not deleted. {{reason}}",
     "failedConnection": "Could not delete the conversation. Check your connection and try again."
   },
   "contacts": {
@@ -203,15 +203,15 @@
   },
   "labels": {
     "title": "Labels",
-    "more_one": "{{count}} more label",
-    "more_other": "{{count}} more labels",
+    "more_one": "{{count, number}} more label",
+    "more_other": "{{count, number}} more labels",
     "create": "Create label",
     "edit": "Edit label",
     "manage": "Manage labels",
     "choose": "Choose labels",
     "add": "Add labels",
-    "selected_one": "{{count}} selected",
-    "selected_other": "{{count}} selected",
+    "selected_one": "{{count, number}} selected",
+    "selected_other": "{{count, number}} selected",
     "editConversation": "Edit conversation labels",
     "ofConversation": "Conversation labels",
     "filterBy": "Filter by label",
@@ -265,17 +265,17 @@
     "deleted": "Label deleted. The conversations were kept.",
     "updateFailed": "Could not update the labels",
     "bulk": {
-      "description_zero": "{{count}} conversations selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
-      "description_one": "{{count}} conversation selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
-      "description_other": "{{count}} conversations selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
+      "description_zero": "{{count, number}} conversations selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
+      "description_one": "{{count, number}} conversation selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
+      "description_other": "{{count, number}} conversations selected. A dash marks labels that only some conversations have. Only the labels you change will be applied.",
       "empty": "Create a label in “Manage labels” before changing the conversations.",
       "invalid": "Could not validate the selected labels.",
       "loading": "Loading the labels of the conversations…",
       "failed": "Could not change the labels",
-      "failedMany_one": "{{count}} conversation was not updated. {{reason}}",
-      "failedMany_other": "{{count}} conversations were not updated. {{reason}}",
-      "done_one": "Labels updated in {{count}} conversation.",
-      "done_other": "Labels updated in {{count}} conversations."
+      "failedMany_one": "{{count, number}} conversation was not updated. {{reason}}",
+      "failedMany_other": "{{count, number}} conversations were not updated. {{reason}}",
+      "done_one": "Labels updated in {{count, number}} conversation.",
+      "done_other": "Labels updated in {{count, number}} conversations."
     }
   },
   "document": "Document",
@@ -418,8 +418,8 @@
     "loadOlder": "Load earlier messages",
     "noMessages": "This conversation has no messages yet. Send the first one.",
     "typing": "{{name}} is typing",
-    "imageGroup_one": "{{count}} image without a caption in a row",
-    "imageGroup_other": "{{count}} images without captions in a row"
+    "imageGroup_one": "{{count, number}} image in a row, without a caption",
+    "imageGroup_other": "{{count, number}} images in a row, without captions"
   },
   "message": {
     "fileUnavailable": "File unavailable",
@@ -442,8 +442,8 @@
       "uncertain": "Uncertain result. Check the history before sending again."
     },
     "reactions": "Reactions",
-    "reactionCount_one": "{{emoji}}: {{count}} reaction",
-    "reactionCount_other": "{{emoji}}: {{count}} reactions",
+    "reactionCount_one": "{{emoji}}: {{count, number}} reaction",
+    "reactionCount_other": "{{emoji}}: {{count, number}} reactions",
     "openLink": "Open link: {{title}}"
   },
   "actions": {
@@ -555,9 +555,9 @@
     "multiple": "Multiple options",
     "results": "Results received",
     "yourChoice": "Your choice",
-    "voters_zero": "{{count}} participants · Votes received. To vote, use WhatsApp.",
-    "voters_one": "{{count}} participant · Votes received. To vote, use WhatsApp.",
-    "voters_other": "{{count}} participants · Votes received. To vote, use WhatsApp."
+    "voters_zero": "{{count, number}} participants · Votes received. To vote, use WhatsApp.",
+    "voters_one": "{{count, number}} participant · Votes received. To vote, use WhatsApp.",
+    "voters_other": "{{count, number}} participants · Votes received. To vote, use WhatsApp."
   },
   "quote": {
     "fallback": "Quoted message",
@@ -571,7 +571,6 @@
     "loadFailed": "Could not load the quoted message."
   },
   "youtube": {
-    "title": "YouTube video",
     "open": "Open on YouTube"
   },
   "composer": {
@@ -650,10 +649,9 @@
       "unconfirmed": "Sending not confirmed. Check the history before recording and sending again to avoid sending it twice.",
       "send": "Could not confirm that it was sent. Check the history before sending again.",
       "release": "Could not release the audio processor. Reload the page before recording again.",
-      "limit": "File size limit unavailable. Reload the page to try again.",
       "unsupported": "This browser does not allow recording audio. Use an up-to-date browser with HTTPS or localhost.",
       "format": "No compatible recording format is available in this browser.",
-      "tooLarge": "The recording exceeded {{max}} MiB. Record a shorter audio.",
+      "tooLarge": "The recording exceeded {{max}} MiB. Record a shorter message.",
       "empty": "The recording is empty. Record again.",
       "interrupted": "The browser interrupted the recording. Record again.",
       "disconnected": "The microphone was disconnected. Check the audio before sending it.",
@@ -666,8 +664,8 @@
     "region": "Prepare files to send",
     "cancel": "Cancel sending files",
     "title": "Prepare to send",
-    "pages_one": "{{count}} page",
-    "pages_other": "{{count}} pages",
+    "pages_one": "{{count, number}} page",
+    "pages_other": "{{count, number}} pages",
     "pdf": "PDF",
     "restore": "Restore original image",
     "edit": "Edit",
@@ -681,13 +679,13 @@
     "unconfirmed": "Sending not confirmed",
     "add": "Add files",
     "addMore": "Add more files",
-    "send_one": "Send {{count}} file",
-    "send_other": "Send {{count}} files",
-    "sending_one": "Sending… {{count}} file left",
-    "sending_other": "Sending… {{count}} files left",
+    "send_one": "Send {{count, number}} file",
+    "send_other": "Send {{count, number}} files",
+    "sending_one": "Sending… {{count, number}} file left",
+    "sending_other": "Sending… {{count, number}} files left",
     "unavailable": "Sending unavailable · files are kept while this conversation is open",
-    "summary_one": "{{count}} file · up to {{max}} MiB per file · one caption each",
-    "summary_other": "{{count}} files · up to {{max}} MiB per file · one caption each",
+    "summary_one": "{{count, number}} file · up to {{max}} MiB per file · one caption each",
+    "summary_other": "{{count, number}} files · up to {{max}} MiB per file · one caption each",
     "discardEditTitle": "Discard this edit?",
     "discardTitle": "Discard files?",
     "discardEditDescription": "Changes that were not applied will be lost. The previous file will be kept.",
@@ -744,7 +742,7 @@
     "commandTooLong": "Use up to 40 characters.",
     "commandInvalid": "Use letters without accents, numbers, hyphens, or underscores, without /.",
     "messageRequired": "Enter the message.",
-    "messageTooLong": "Use up to 4096 characters."
+    "messageTooLong": "Use up to 4,096 characters."
   },
   "video": {
     "label": "Video from the conversation",

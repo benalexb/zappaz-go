@@ -121,6 +121,7 @@ await check('workspace selection, cancel confirmation and discard', async () => 
   await act(async () => element<HTMLButtonElement>('[aria-label="Cancelar envio de arquivos"]').click())
   await act(async () => button('Descartar').click())
   assert(!document.querySelector('[aria-label="Preparar envio de arquivos"]') && document.body.textContent?.includes('Conversation header'), 'discard failed')
+  assert(document.activeElement?.getAttribute('aria-label') === 'Selecionar anexo', 'focus did not return to the attachment button')
 })
 await check('invalid-only attachment selection reports the validation error', async () => {
   const input = element<HTMLInputElement>('input[aria-label="Anexar arquivo"]')
