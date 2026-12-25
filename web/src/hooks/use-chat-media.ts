@@ -20,7 +20,7 @@ async function download(
     const cancel = () => {
       const index = waiting.indexOf(start)
       if (index >= 0) waiting.splice(index, 1)
-      reject(new DOMException('Download cancelado', 'AbortError'))
+      reject(new DOMException('Download cancelled', 'AbortError'))
     }
     if (signal.aborted) {
       cancel()

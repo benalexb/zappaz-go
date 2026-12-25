@@ -31,7 +31,7 @@ export const chatLibraryAtom = atomFamily(
       initialPageParam: undefined as string | undefined,
       queryFn: ({ signal, pageParam }) => {
         if (pageParam !== undefined && typeof pageParam !== 'string')
-          throw new Error('Cursor da biblioteca inválido')
+          throw new Error('Invalid library cursor')
         return getChatLibrary(
           sessionId,
           { conversationId: conversationId ?? undefined, kind, limit: 24, cursor: pageParam },

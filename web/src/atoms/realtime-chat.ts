@@ -58,12 +58,12 @@ export const acknowledgeChatSyncErrorAtom = atom(
   async (get, _set, input: { sessionId: string; errorId: string }) => {
     const socket = get(appSocketAtom)
     try {
-      if (!socket?.connected) throw new Error('Chat desconectado')
+      if (!socket?.connected) throw new Error('Chat is disconnected')
       const result: unknown = await socket
         .timeout(10000)
         .emitWithAck('chat.sync.acknowledge', input)
       if (!z.object({ ok: z.literal(true) }).safeParse(result).success) {
-        throw new Error('Confirmação recusada')
+        throw new Error('Acknowledgement rejected')
       }
     } catch {
       toast.error('Não foi possível dispensar o aviso de sincronização. Tente novamente.')

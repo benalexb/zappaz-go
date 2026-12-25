@@ -50,13 +50,13 @@ func TestContract(t *testing.T) {
 			{SenderJID: "5511888880000@s.whatsapp.net", FromMe: true, Emoji: "❤️"},
 		},
 	})), nil)
-	sim, nao := optionHash("Sim"), optionHash("Não")
+	yes, no := optionHash("Sim"), optionHash("Não")
 	poll := MessageDTOOf(contractMessage(13, "poll", false, str("Almoço"), i32(3), contractJSON(t, map[string]any{
 		"poll": normalize.Poll{
 			Name: "Almoço", SelectableOptionsCount: 1,
-			Options: []normalize.PollOption{{Name: "Sim", Hash: sim, Votes: 1}, {Name: "Não", Hash: nao, Votes: 0}},
+			Options: []normalize.PollOption{{Name: "Sim", Hash: yes, Votes: 1}, {Name: "Não", Hash: no, Votes: 0}},
 			Votes: []normalize.PollVote{{
-				VoterID: "5511999990000@s.whatsapp.net", FromMe: false, SelectedOptions: []string{sim}, Timestamp: &stamp,
+				VoterID: "5511999990000@s.whatsapp.net", FromMe: false, SelectedOptions: []string{yes}, Timestamp: &stamp,
 			}},
 		},
 	})), nil)

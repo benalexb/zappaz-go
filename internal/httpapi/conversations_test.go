@@ -208,12 +208,12 @@ func TestLabelAndQuickMessageUpdates(t *testing.T) {
 		t.Fatalf("label dup %d %s", res.Code, res.Body)
 	}
 
-	oi := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Oi","command":"oi","message":"olá"}`, cookie, "")
-	tchau := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Tchau","command":"tchau","message":"até"}`, cookie, "")
-	if oi.Code != http.StatusCreated || tchau.Code != http.StatusCreated {
-		t.Fatalf("quick create %d %d", oi.Code, tchau.Code)
+	hi := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Oi","command":"oi","message":"olá"}`, cookie, "")
+	bye := sessionCall(t, srv, http.MethodPost, base+"/quick-messages", `{"name":"Tchau","command":"tchau","message":"até"}`, cookie, "")
+	if hi.Code != http.StatusCreated || bye.Code != http.StatusCreated {
+		t.Fatalf("quick create %d %d", hi.Code, bye.Code)
 	}
-	quickID := conversationIDFrom(t, oi.Body.String())
+	quickID := conversationIDFrom(t, hi.Body.String())
 	mu.Lock()
 	resources = nil
 	mu.Unlock()

@@ -37,7 +37,7 @@ CREATE TABLE api_keys (
   key_hash             text NOT NULL,                -- base64url(sha256(plaintext)), no padding
   enabled              boolean NOT NULL DEFAULT true,
   scope                text NOT NULL CHECK (scope IN ('global', 'session')),
-  scope_session_id     text,                         -- no FK: a key outlives its session (UI shows "Sessão indisponível")
+  scope_session_id     text,                         -- no FK: a key outlives its session (the UI shows it as unavailable)
   rate_limit_window_ms integer NOT NULL DEFAULT 60000,
   rate_limit_max       integer NOT NULL DEFAULT 120,
   request_count        integer NOT NULL DEFAULT 0,

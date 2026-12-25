@@ -1,11 +1,11 @@
 # AGENTS.md — `src/layouts/`
 
-Cascas de rota: `AuthLayout` (login) e `DashboardLayout` (app autenticado).
+Route shells: `AuthLayout` (sign-in), `DashboardLayout` (authenticated app) and `AdminLayout` (ADMIN-only routes).
 
-## Como trabalhar
+## How to work
 
-- `DashboardLayout` faz o guard de autenticação consultando `sessionsAtom`; em `401`, redirecione para `/sign-in` com `Navigate`.
-- Layouts renderizam `<Outlet />`, chrome de navegação e estados globais (loading/erro). Não implementem telas nem busquem dados além do necessário ao guard.
-- Novas rotas privadas entram como filhas do layout em `App.tsx`; rotas públicas ficam sob `AuthLayout`.
-- Mantenha acessibilidade dos estados (texto `sr-only`, `role="alert"`).
-- Evite duplicar `SidebarProvider`/providers: providers globais ficam em `components/app-providers.tsx`.
+- `DashboardLayout` guards authentication by querying `sessionsAtom`; on `401`, redirect to `/sign-in` with `Navigate`.
+- Layouts render `<Outlet />`, the navigation chrome and global states (loading/error). They do not implement screens or fetch data beyond what the guard needs.
+- New private routes are children of the layout in `App.tsx`; public routes go under `AuthLayout`.
+- Keep the states accessible (`sr-only` text, `role="alert"`).
+- Avoid duplicating `SidebarProvider` or other providers: global providers live in `components/app-providers.tsx`.

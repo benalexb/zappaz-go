@@ -217,7 +217,7 @@ export default function ApiKeysTable() {
                   await revoke.mutateAsync(target.id)
                   setTarget(null)
                 } catch {
-                  // O átomo apresenta o erro e mantém a confirmação aberta.
+                  // The atom shows the error; the confirmation stays open.
                 }
               }}
             >

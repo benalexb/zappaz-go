@@ -1,8 +1,8 @@
 # AGENTS.md — `src/services/`
 
-## Padrão
+## Pattern
 
-- Siga o fluxo `atom → services → backend`; mantenha os átomos responsáveis por estado/cache e os services pelas chamadas.
-- Organize os services por domínio. Use `authClient` de `@/lib/auth-client` para autenticação, conta e administração de usuários; use `request` de `@/lib/api-client` para as APIs Zappaz.
-- Propague falhas para os átomos; não use React, Jotai ou `toast` nos services.
-- Use a mesma origem e os clientes compartilhados; não replique o transporte do cliente de autenticação próprio (`@/lib/auth-client`).
+- Follow the `atom → services → backend` flow; atoms own state and cache, services own the calls.
+- Organize services by domain. Use `authClient` from `@/lib/auth-client` for authentication, the account and user administration; use `request` from `@/lib/api-client` for the Zappaz APIs.
+- Let failures propagate to the atoms; do not use React, Jotai or `toast` in services.
+- Use the same origin and the shared clients; do not duplicate the transport of our own authentication client (`@/lib/auth-client`).

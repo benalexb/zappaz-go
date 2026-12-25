@@ -42,7 +42,7 @@ async function run() {
     let requests = 0
     api.defaults.adapter = async config => {
       requests++
-      if (!recovered && failure !== 'broken-file') throw new Error('Arquivo indisponível')
+      if (!recovered && failure !== 'broken-file') throw new Error('File unavailable')
       const data = !recovered
         ? new Blob(['not an image'], { type: 'image/jpeg' })
         : new Blob([Uint8Array.from(atob(sentVideoThumbnail), char => char.charCodeAt(0))], { type: 'image/jpeg' })

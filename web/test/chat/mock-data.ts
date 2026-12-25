@@ -16,7 +16,7 @@ export function mockMessage(value: number, conversationId: string, overrides: Pa
   })
 }
 
-// Fixture local: IDs e conteúdo fictícios, sem envio real ao WhatsApp.
+// Local fixture: made-up IDs and content, never sent to WhatsApp.
 const names = ['Marina Costa', 'Rafael Almeida', 'Beatriz Santos', 'Lucas Ferreira', 'Camila Oliveira', 'Contato sem histórico']
 export const mockConversations: ChatConversation[] = names.map((displayName, index) => {
   const id = uuid(index + 1)

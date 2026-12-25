@@ -1,6 +1,6 @@
 /** Reduce decoded channels to bounded, normalized peak amplitudes. */
 export function computeAudioPeaks(channels: readonly Float32Array[], samples = 160): Float32Array {
-  if (!Number.isInteger(samples) || samples < 1) throw new Error('Quantidade de amostras inválida')
+  if (!Number.isInteger(samples) || samples < 1) throw new Error('Invalid sample count')
   const length = channels[0]?.length ?? 0
   if (!length) return new Float32Array(0)
   const count = Math.min(samples, length)

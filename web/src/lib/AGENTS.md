@@ -1,26 +1,26 @@
 # AGENTS.md — `src/lib/`
 
-Utilitários e infraestrutura do frontend que não são componentes.
+Frontend utilities and infrastructure that are not components.
 
-## Como trabalhar
+## How to work
 
-- `utils.ts` expõe `cn()` (clsx + tailwind-merge); use-o para classes condicionais.
-- `query-client.ts` é o `QueryClient` padrão; configurações globais de cache ficam nele.
-- Não importe React nem átomos nesta pasta; mantenha funções pequenas, tipadas e sem efeitos colaterais.
+- `utils.ts` exposes `cn()` (clsx + tailwind-merge); use it for conditional classes.
+- `query-client.ts` is the default `QueryClient`; global cache settings live there.
+- Do not import React or atoms in this folder; keep functions small, typed and free of side effects.
 
-## Áreas
+## Areas
 
-### Clientes HTTP e autenticação
+### HTTP clients and authentication
 
-- `api-client.ts` e `api-error.ts` implementam o transporte das APIs Zappaz; `auth-client.ts` é o cliente de autenticação próprio (`@/lib/auth-client`), com `fetch` para `/api/auth`.
-- Mantenha os clientes HTTP e o cliente de autenticação próprio (`@/lib/auth-client`) em `lib/` e as chamadas de domínio em `src/services/`, no fluxo `atom → services → backend`. Os services de autenticação, perfil, senha e usuários usam `authClient`; os demais usam o cliente HTTP compartilhado.
-- `API_URL` é vazio: use paths relativos na mesma origem, sem variáveis `VITE_*`. Em dev, o proxy do Vite encaminha HTTP e o upgrade WebSocket à API. Não use `fetch` direto nem hardcode host nos consumidores.
-- Services exportam funções finas por domínio; `src/services/types.ts` espelha os contratos Zappaz. Ao mudar uma rota, atualize consumidores e o guia correspondente: `docs/api.md` para integrações ou `docs/chat/` para contatos, conversas, etiquetas, mensagens, mídias e realtime do chat.
-- Não dispare `toast` aqui — isso é responsabilidade dos átomos. Trate erro por `ApiError.status`.
+- `api-client.ts` and `api-error.ts` implement the transport of the Zappaz APIs; `auth-client.ts` is our own authentication client (`@/lib/auth-client`), which uses `fetch` for `/api/auth`.
+- Keep the HTTP clients and our own authentication client (`@/lib/auth-client`) in `lib/` and the domain calls in `src/services/`, following the `atom → services → backend` flow. The authentication, profile, password and user services use `authClient`; the others use the shared HTTP client.
+- `API_URL` is empty: use relative paths on the same origin, without `VITE_*` variables. In development, the Vite proxy forwards HTTP and the WebSocket upgrade to the API. Do not use `fetch` directly or hardcode a host in consumers.
+- Services export thin functions by domain; `src/services/types.ts` mirrors the Zappaz contracts. When a route changes, update its consumers and the matching guide: `docs/api.md` for integrations, or `docs/chat/` for the chat's contacts, conversations, labels, messages, media and realtime.
+- Do not call `toast` here; that is the atoms' responsibility. Handle errors by `ApiError.status`.
 
-### `utils/` — helpers puros
+### `utils/` — pure helpers
 
-- Helpers de formatação/cálculo (hoje filtros de data), sem React, estado ou I/O.
-- `getDateRangeFromFilter` usa chaves em pt-BR (`hoje`, `ontem`, `ultimos-7-dias`, ...); ao adicionar uma chave, atualize o componente de filtro correspondente.
-- O retorno segue `{ startDate, endDate, granularity }` no formato aceito pela API; não altere o contrato sem ajustar `components/use` e o backend.
-- Os formatos manuais de data são intencionais; preserve o comportamento ao refatorar e prefira `luxon` para cálculos novos.
+- Formatting and calculation helpers (date filters today), without React, state or I/O.
+- `getDateRangeFromFilter` takes keys such as `today`, `yesterday` and `last-7-days`; when you add a key, update the matching filter component.
+- The return value is `{ startDate, endDate, granularity }` in the format the API accepts; do not change the contract without adjusting `components/use` and the backend.
+- The manual date formats are intentional; preserve the behaviour when refactoring and prefer `luxon` for new calculations.

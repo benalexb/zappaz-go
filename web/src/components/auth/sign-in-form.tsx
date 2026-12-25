@@ -46,7 +46,7 @@ export default function SignInForm({ className, ...props }: React.ComponentProps
       navigate('/sessions')
     } catch (error) {
       // The atom's onError toast will display the error automatically
-      console.error('Login falhou:', error)
+      console.error('Sign-in failed:', error)
     }
   }
 

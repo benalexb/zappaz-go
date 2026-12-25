@@ -305,7 +305,7 @@ func TestLogoutAfterStreamReplacedDeletesDevice(t *testing.T) {
 	}
 }
 
-// Conectar pressed while a logout of a replaced session is running must not dial. The logout would
+// Connect pressed while a logout of a replaced session is running must not dial. The logout would
 // otherwise drop the new client without disconnecting it and delete the device under it.
 func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
 	t.Parallel()
@@ -339,7 +339,7 @@ func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
 	}
 }
 
-// A logout that starts while Conectar is still dialing must wait for the dial and then log out the client it
+// A logout that starts while Connect is still dialing must wait for the dial and then log out the client it
 // opened. Otherwise the logout sees no client, and the dial then brings the session back to open.
 func TestLogoutDuringDialLogsOutNewClient(t *testing.T) {
 	t.Parallel()
@@ -382,7 +382,7 @@ func TestLogoutDuringDialLogsOutNewClient(t *testing.T) {
 	}
 }
 
-// Deleting a session while Conectar is still dialing must not leave the new client connected after the
+// Deleting a session while Connect is still dialing must not leave the new client connected after the
 // runtime is gone.
 func TestDeleteDuringDialDropsNewClient(t *testing.T) {
 	t.Parallel()

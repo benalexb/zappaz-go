@@ -1,20 +1,20 @@
 # AGENTS.md — `src/`
 
-Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). Em produção o binário Go embute o build; em dev roda no Vite (5173) contra a API em 3001.
+Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). In production the Go binary embeds the build; in development it runs on Vite (5173) against the API on 3001.
 
-## Como trabalhar
+## How to work
 
-- Use o alias `@/` para imports internos (`@/components/...`, `@/lib/...`). Imports relativos só para vizinhos do mesmo diretório.
-- Rotas ficam em `App.tsx`. Páginas do dashboard são carregadas com `lazy()` + `Suspense`; telas simples (login, 404) podem ser importadas direto. Toda nova tela precisa de: página em `pages/`, rota em `App.tsx` e entrada na sidebar quando fizer sentido.
-- Siga o fluxo `atom → services → backend`: átomos Jotai em `atoms/` chamam a camada de serviços em `services/`, que utiliza os clientes compartilhados de `lib/`. Não chame Axios direto em componentes ou átomos.
-- Implemente todos os formulários com React Hook Form e validação Zod via `zodResolver`; consulte dados com `atomWithQuery` e envie alterações com `atomWithMutation` de `jotai-tanstack-query`.
-- UI é composta com primitivas de `components/ui/`; estilos usam tokens do `global.css` e `cn()`.
-- Use `bg-background` nos cards para manter o mesmo fundo da aplicação, sem contraste de superfície com `bg-card`.
-- Textos de interface em português (pt-BR). Mantenha rótulos `aria-*` e estados de loading/erro/vazio.
-- Não crie outro `package.json` nem lockfile: as dependências do frontend ficam em `web/package.json`.
-- Verificação: `bun run lint` e `bun run build` em `web/`.
-- `'use client'` é herança de shadcn e não tem efeito no Vite; não introduza esse padrão em arquivos novos.
+- Use the `@/` alias for internal imports (`@/components/...`, `@/lib/...`). Use relative imports only for neighbours in the same directory.
+- Routes live in `App.tsx`. Dashboard pages load with `lazy()` + `Suspense`; simple screens (sign-in, 404) may be imported directly. Every new screen needs a page in `pages/`, a route in `App.tsx` and a sidebar entry when it makes sense.
+- Follow the `atom → services → backend` flow: Jotai atoms in `atoms/` call the service layer in `services/`, which uses the shared clients in `lib/`. Do not call Axios directly from components or atoms.
+- Build every form with React Hook Form and Zod validation through `zodResolver`; read data with `atomWithQuery` and send changes with `atomWithMutation` from `jotai-tanstack-query`.
+- Compose UI from the primitives in `components/ui/`; styles use the tokens in `global.css` and `cn()`.
+- Use `bg-background` on cards so they keep the application background, without the surface contrast of `bg-card`.
+- Write code, comments, console messages and test titles in English. Interface text supports `en`, `pt-BR` and `es`; until a screen is converted, its Portuguese text stays as it is. Keep the `aria-*` labels and the loading, error and empty states.
+- Do not add another `package.json` or lockfile: frontend dependencies live in `web/package.json`.
+- Checks: `bun run lint` and `bun run build` in `web/`.
+- `'use client'` is a shadcn leftover and has no effect in Vite; do not introduce it in new files.
 
-## Diretórios
+## Directories
 
-`atoms/` estado e cache · `services/` chamadas ao backend · `components/` UI por domínio · `hooks/` hooks reutilizáveis · `layouts/` cascas de rota · `lib/` clientes e utilitários · `pages/` entrada das rotas · `utils/` helpers puros.
+`atoms/` state and cache · `services/` backend calls · `components/` UI by domain · `hooks/` reusable hooks · `layouts/` route shells · `lib/` clients and utilities · `pages/` route entries · `utils/` pure helpers.

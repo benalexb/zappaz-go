@@ -1,16 +1,16 @@
 # AGENTS.md — `src/atoms/`
 
-Estado global com Jotai. Cada arquivo cobre um domínio (`auth`, `session`, `users`, `webhook`, `message`, `ui`, `realtime-logs`).
+Global state with Jotai. Each file covers one domain (`auth`, `session`, `users`, `webhook`, `message`, `ui`, `realtime-logs`).
 
-## Como trabalhar
+## How to work
 
-- Use `atomWithQuery` / `atomWithMutation` de `jotai-tanstack-query`; o `queryClientAtom` é hidratado em `components/query-client-provider.tsx`.
-- Mantenha `retry: false` no `sessionsAtom`, usado pelo guard de autenticação.
-- Exporte um objeto de chaves por domínio (`sessionKeys`, `authKeys`) e monte queries com `queryKey` derivado dele. Invalide essas mesmas chaves em `onSuccess` de mutations.
-- Use `atomFamily` para estados parametrizados (por id de sessão, filtros de histórico) e passe a função de igualdade quando os parâmetros forem objeto.
-- Siga o fluxo `atom → services → backend`: os átomos orquestram estado, cache e mensagens; os services realizam as chamadas. Para autenticação, conta e gestão de usuários, os services usam o cliente de autenticação próprio (`@/lib/auth-client`).
-- Estado puramente de UI (modais abertos, drawer, id selecionado) vai em `ui.ts` como `atom()` simples.
-- Mantenha um único WebSocket (`@/lib/realtime-socket`) por aba durante toda a área autenticada, gerenciado por `realtime-app.ts` com `atomEffect`; encerre no logout. Chat e logs compartilham o socket e removem somente suas inscrições ao sair da tela ou fechar o modal.
-- Receba eventos tipados `app.invalidate` após alterações confirmadas no backend, inclusive pela API externa e pelo WhatsApp; invalide somente as queries do recurso afetado. Preserve invalidação local de mutations e exclua somente a conexão de origem autenticada das notificações redundantes.
-- Insira logs ao vivo diretamente na lista. Agrupe atualizações da tabela paginada em janelas de 1 segundo, refazendo somente a primeira página ativa; nas demais páginas, preserve os dados e ofereça voltar à primeira página quando houver atualizações. Agrupe também as invalidações de uso.
-- Não coloque JSX aqui e não importe componentes.
+- Use `atomWithQuery` / `atomWithMutation` from `jotai-tanstack-query`; `queryClientAtom` is hydrated in `components/query-client-provider.tsx`.
+- Keep `retry: false` on `sessionsAtom`, which the authentication guard uses.
+- Export one key object per domain (`sessionKeys`, `authKeys`) and derive each `queryKey` from it. Invalidate those same keys in the `onSuccess` of mutations.
+- Use `atomFamily` for parameterized state (by session id, history filters) and pass the equality function when the parameters are an object.
+- Follow the `atom → services → backend` flow: atoms orchestrate state, cache and messages; services make the calls. For authentication, the account and user management, services use our own authentication client (`@/lib/auth-client`).
+- Pure UI state (open modals, drawer, selected id) goes in `ui.ts` as a simple `atom()`.
+- Keep a single WebSocket (`@/lib/realtime-socket`) per tab across the whole authenticated area, managed by `realtime-app.ts` with `atomEffect`; close it on sign-out. The chat and the logs share the socket and remove only their own subscriptions when the user leaves the screen or closes the modal.
+- Receive typed `app.invalidate` events after changes confirmed in the backend, including those made through the external API and WhatsApp; invalidate only the queries of the affected resource. Keep the local invalidation of mutations, and exclude only the authenticated originating connection from redundant notifications.
+- Insert live logs straight into the list. Group updates to the paginated table in 1-second windows, refetching only the active first page; on other pages, keep the data and offer a way back to the first page when there are updates. Group usage invalidations too.
+- Do not put JSX here and do not import components.

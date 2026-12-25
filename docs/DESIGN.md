@@ -100,5 +100,5 @@ Cantoneiras suavemente arredondadas, bordas de um pixel e avatares circulares. B
 ## Do's and Don'ts
 
 - **Do** reutilizar tokens semânticos e primitivas existentes, como confirmado no pedido.
-- **Do** manter textos de interface em pt-BR, inclusive rótulos acessíveis.
+- **Do** oferecer os textos de interface em `en`, `pt-BR` e `es`, inclusive rótulos acessíveis. Até a conversão de uma tela, seu texto em português permanece como está.
 - **Don't** trocar a identidade do produto ao acrescentar uma tela.

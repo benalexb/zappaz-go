@@ -241,7 +241,7 @@ describe('frontend chat REST client', () => {
     respond(page)
     await expect(
       getChatMessages(mockSessionId, conversation.id, { before: 'a', after: 'b' }),
-    ).rejects.toThrow('Use somente before ou after')
+    ).rejects.toThrow('Use either before or after, not both')
     expect(requests).toHaveLength(0)
     await getChatMessages(mockSessionId, conversation.id, { after: 'b', limit: 2 })
     expect(requests[0].params).toEqual({ after: 'b', limit: 2 })
@@ -297,7 +297,7 @@ describe('frontend chat REST client', () => {
       `${media.contentPath}?x=1`,
     ]) {
       await expect(getChatMediaContent({ ...media, contentPath }, signal)).rejects.toThrow(
-        'fora do escopo',
+        'outside the conversation scope',
       )
     }
     expect(requests).toHaveLength(1)

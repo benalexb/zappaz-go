@@ -27,14 +27,14 @@ const chartConfig = {
 
 export function Chart() {
   const { control } = useFormContext()
-  const [sessionId, dateFilter = 'ultimos-30-dias'] = useWatch({
+  const [sessionId, dateFilter = 'last-30-days'] = useWatch({
     control,
     name: ['sessionId', 'dateFilter'],
   })
 
   const { startDate, endDate, granularity } = getDateRangeFromFilter(dateFilter)
 
-  // Se não tem sessão, não chamamos a query (o enabled do atom já lida com false se string vazia)
+  // Without a session the id is empty, and the atom's `enabled` keeps the query from running.
   const historyAtom = getSessionHistoryAtom({
     id: sessionId || '',
     granularity,

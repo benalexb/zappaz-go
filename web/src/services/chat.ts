@@ -136,7 +136,7 @@ export async function getChatMessages(
   params: { before?: string; after?: string; limit?: number } = {},
   signal?: AbortSignal,
 ) {
-  if (params.before && params.after) throw new Error('Use somente before ou after')
+  if (params.before && params.after) throw new Error('Use either before or after, not both')
   return messagePageSchema.parse(
     await request<unknown>(`${conversationPath(sessionId, conversationId)}/messages`, {
       params,
@@ -275,6 +275,6 @@ export async function getChatMediaContent(
 ): Promise<Blob> {
   const expectedPath = `${conversationPath(media.sessionId, media.conversationId)}/media/${encodeURIComponent(media.id)}/content`
   if (media.contentPath !== expectedPath)
-    throw new Error('Caminho de mídia fora do escopo da conversa')
+    throw new Error('Media path is outside the conversation scope')
   return request<Blob>(expectedPath, { signal, responseType: 'blob' })
 }

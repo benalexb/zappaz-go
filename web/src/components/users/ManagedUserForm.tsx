@@ -132,7 +132,7 @@ export default function ManagedUserForm({ mode, onSuccess, user }: ManagedUserFo
 
       onSuccess()
     } catch {
-      // A mutação já exibe a mensagem de erro ao usuário.
+      // The mutation already shows the error to the user.
     }
   }
 

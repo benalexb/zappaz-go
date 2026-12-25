@@ -22,7 +22,7 @@ describe('computeAudioPeaks', () => {
 
   test('rejects invalid sample counts even for empty channels', () => {
     for (const samples of [0, -1, 1.5, NaN, Infinity]) {
-      expect(() => computeAudioPeaks([], samples)).toThrow('Quantidade de amostras inválida')
+      expect(() => computeAudioPeaks([], samples)).toThrow('Invalid sample count')
     }
   })
 })

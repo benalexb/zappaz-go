@@ -31,17 +31,17 @@ function statuses(keys: Key[]) {
 const past = new Date(Date.now() - 60_000).toISOString()
 const future = new Date(Date.now() + 3_600_000).toISOString()
 
-describe('status das chaves de API', () => {
-  test('mostra Expirada, Ativa e Desativada conforme expiração e estado', () => {
+describe('API key status', () => {
+  test('shows expired, active or disabled from the expiry and the enabled flag', () => {
     expect(statuses([
-      { name: 'vencida', enabled: true, expiresAt: past },
-      { name: 'ativa', enabled: true, expiresAt: future },
-      { name: 'sem expiração', enabled: true, expiresAt: null },
-      { name: 'desligada', enabled: false, expiresAt: null },
+      { name: 'expired', enabled: true, expiresAt: past },
+      { name: 'active', enabled: true, expiresAt: future },
+      { name: 'no expiry', enabled: true, expiresAt: null },
+      { name: 'disabled', enabled: false, expiresAt: null },
     ])).toEqual(['Expirada', 'Ativa', 'Ativa', 'Desativada'])
   })
 
-  test('uma chave vencida e desativada aparece como Expirada', () => {
-    expect(statuses([{ name: 'ambas', enabled: false, expiresAt: past }])).toEqual(['Expirada'])
+  test('a key that is both expired and disabled shows as expired', () => {
+    expect(statuses([{ name: 'both', enabled: false, expiresAt: past }])).toEqual(['Expirada'])
   })
 })

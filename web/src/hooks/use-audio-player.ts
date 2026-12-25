@@ -195,7 +195,7 @@ const tryPlay = async (audio: HTMLAudioElement) => {
   try {
     await audio.play()
   } catch (error) {
-    console.warn('Não foi possível iniciar a reprodução do áudio.', error)
+    console.warn('Could not start audio playback.', error)
     // Surface rejected play promises through the same error state as media failures.
     audio.dispatchEvent(new Event('error'))
   }
