@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import {
@@ -12,8 +13,11 @@ import {
 } from '@/atoms/chat-cache'
 import { acknowledgeChatSyncErrorAtom } from '@/atoms/realtime-chat'
 import { chatSessionIdAtom } from '@/atoms/ui'
+import { useErrorText } from '@/hooks/use-error-text'
 
 function SessionStatusToasts({ sessionId }: { sessionId: string }) {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const status = useAtomValue(chatConnectionStatusAtom)
   const state = useAtomValue(chatSessionStateAtom)
   const subscribedSessionId = useAtomValue(chatSubscribedSessionIdAtom)
@@ -177,10 +181,10 @@ function SessionStatusToasts({ sessionId }: { sessionId: string }) {
     toast.error('Erro ao carregar histórico', {
       id: historyId,
       duration: Infinity,
-      description: error.message,
+      description: errorText(error, t('loadFailed')),
       action: { label: 'Recarregar histórico', onClick: () => reloadHistory() },
     })
-  }, [error, status, historyId])
+  }, [error, status, historyId, errorText, t])
 
   return null
 }

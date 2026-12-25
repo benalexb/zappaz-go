@@ -2,6 +2,7 @@
 
 import { useAtom, useAtomValue } from 'jotai'
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { connectSessionAtom, connectSessionQueryAtom } from '@/atoms/session'
 import {
   connectSessionIdAtom,
@@ -10,9 +11,12 @@ import {
 } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useErrorText } from '@/hooks/use-error-text'
 import ConnectSteps from './connect-steps'
 
 function ConnectSessionContent({ sessionId }: { sessionId: string }) {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const [{ data, error: queryError }] = useAtom(connectSessionQueryAtom)
   const [{ isPending, error, variables, mutate: connectSession }] = useAtom(connectSessionAtom)
   const [, setConnectModalOpen] = useAtom(isConnectSessionModalOpenAtom)
@@ -45,7 +49,9 @@ function ConnectSessionContent({ sessionId }: { sessionId: string }) {
         {connectionError && !isPending ? (
           <div role="alert" className="flex max-w-70 flex-col items-center gap-3 p-4 text-center">
             <p className="text-sm">Não foi possível conectar a sessão.</p>
-            <p className="text-xs text-muted-foreground">{connectionError.message}</p>
+            <p className="text-xs text-muted-foreground">
+              {errorText(connectionError, t('actionFailed'))}
+            </p>
             <Button
               onClick={() => {
                 setPersistentQr(null)

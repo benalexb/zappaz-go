@@ -1,6 +1,7 @@
 import { atomFamily } from 'jotai-family'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { errorText } from '@/lib/error-text'
 import type { CreateUserRequest, GetUsersParams, UpdateUserRequest } from '@/services/types'
 import { createUser, deleteManagedUser, getUsers, updateManagedUser } from '@/services/users'
 import { authKeys } from './auth-keys'
@@ -28,7 +29,7 @@ export const createManagedUserAtom = atomWithMutation((get) => ({
     toast.success('Usuário criado com sucesso.')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao criar usuário.')
+    toast.error(errorText(error, 'Erro ao criar usuário.'))
   },
 }))
 
@@ -43,7 +44,7 @@ export const updateManagedUserAtom = atomWithMutation((get) => ({
   },
   onSuccess: () => toast.success('Usuário atualizado com sucesso.'),
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao atualizar usuário.')
+    toast.error(errorText(error, 'Erro ao atualizar usuário.'))
   },
 }))
 
@@ -57,6 +58,6 @@ export const deleteManagedUserAtom = atomWithMutation((get) => ({
     toast.success('Usuário excluído com sucesso.')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao excluir usuário.')
+    toast.error(errorText(error, 'Erro ao excluir usuário.'))
   },
 }))

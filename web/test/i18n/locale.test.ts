@@ -85,7 +85,7 @@ test('a number inside a message is formatted like every other number', () => {
 })
 
 test('text outside React follows the active language', async () => {
-  expect(t('auth:sessionExpired')).toBe('Sessão expirada, faça login novamente')
+  expect(t('common:language.notRead')).toBe('O navegador não permitiu ler sua preferência de idioma.')
   await use('es')
-  expect(t('auth:sessionExpired')).toBe('La sesión expiró, inicia sesión de nuevo')
+  expect(t('common:language.notRead')).toBe('El navegador no permitió leer tu preferencia de idioma.')
 })

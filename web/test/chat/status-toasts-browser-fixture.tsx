@@ -91,7 +91,7 @@ await check('history errors are independent and hidden while transport is offlin
   expect(query, 'missing conversation query')
   await act(async () => { query.setState({ status: 'error', error: new Error('History failed') }); await new Promise(resolve => setTimeout(resolve, 50)) })
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
-  expect(current(id('history'))?.description === 'History failed', 'history error missing')
+  expect(current(id('history'))?.description === 'Não foi possível carregar os dados.', 'history error missing')
    expect(current(id('sync'))?.type === 'warning', 'sync error replaced by history error')
   await act(async () => store.set(chatConnectionStatusAtom, 'closed'))
   expect(!toast.getToasts().some(item => item.id === id('history')), 'history error remains offline')

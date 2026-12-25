@@ -58,7 +58,7 @@ export function hardCodedText(fileName: string, source: string): string[] {
       report(node, literals(node.initializer).filter((text) => !isKey(text)))
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && zodChecks.has(node.expression.name.text))
       report(node, node.arguments.flatMap(literals))
-    if (ts.isNewExpression(node) && node.expression.getText() === 'ApiError') report(node, node.arguments?.flatMap(literals) ?? [])
+    if (ts.isCallExpression(node) && node.expression.getText() === 'errorText') report(node, node.arguments.flatMap(literals))
     if (ts.isCallExpression(node) && translators.has(node.expression.getText()) && !inFunction(node))
       report(node, [`${node.getText()} at module level`])
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'style') return

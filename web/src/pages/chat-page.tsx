@@ -18,6 +18,7 @@ import ChatStatusToasts from '@/components/chat/chat-status-toasts'
 import ConversationList from '@/components/chat/conversation-list'
 import ConversationPanel from '@/components/chat/conversation-panel'
 import EditMessageDialog from '@/components/chat/messages/edit-message-dialog'
+import { errorText } from '@/lib/error-text'
 
 export default function ChatPage() {
   const conversations = useAtomValue(apiChatConversationsAtom)
@@ -39,7 +40,7 @@ export default function ChatPage() {
     (messageId: string) => {
       if (!selectedId) return
       void markApiRead({ conversationId: selectedId, messageId }).catch((error) =>
-        toast.error(error instanceof Error ? error.message : 'Não foi possível marcar leitura'),
+        toast.error(errorText(error, 'Não foi possível marcar leitura')),
       )
     },
     [selectedId, markApiRead],

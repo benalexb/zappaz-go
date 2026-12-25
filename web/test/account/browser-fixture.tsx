@@ -72,7 +72,7 @@ async function main() {
     if (url.includes('/api/auth/admin/set-role')) return Response.json({ user: { ...user, name: user.firstName } })
     if (url.includes('/api/auth/change-password')) {
       passwordRequests.push(body)
-      if (passwordFails) return Response.json({ message: 'Senha incorreta' }, { status: 400 })
+      if (passwordFails) return Response.json({ message: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 400 })
       return Response.json({ status: true })
     }
     if (url.includes('/api/auth/update-user')) {
@@ -111,14 +111,14 @@ async function main() {
   check(text().includes('Alterar senha'), 'account password section missing')
   fill('firstName', 'Alterado')
   submit('firstName')
-  await wait(() => profileRequests === 1 && text().includes('Save failed'), 'profile error not displayed')
+  await wait(() => profileRequests === 1 && text().includes('Erro ao atualizar informações.'), 'profile error not displayed')
   check(input('firstName').value === 'Alterado', 'profile values lost after error')
   profileFails = false
   submit('firstName')
   await wait(() => profileRequests === 2 && input('firstName').closest('form')!.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled, 'profile success did not reset dirty state')
   fill('currentPassword', 'old-password'); fill('password', 'new-password'); fill('confirmPassword', 'new-password')
   submit('currentPassword')
-  await wait(() => passwordRequests.length === 1 && text().includes('Senha incorreta'), 'password error not displayed')
+  await wait(() => passwordRequests.length === 1 && text().includes('A senha atual está incorreta.'), 'password error not displayed')
   check(input('currentPassword').value === 'old-password' && input('password').value === 'new-password', 'passwords lost after failed request')
   passwordFails = false
   submit('currentPassword')

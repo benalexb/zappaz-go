@@ -1,5 +1,7 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
+import { errorText } from '@/lib/error-text'
 import { createApiKey, getApiKeySessions, getApiKeys, revokeApiKey } from '@/services/api-keys'
 
 export const apiKeyKeys = { all: ['account', 'api-keys'] as const }
@@ -22,7 +24,7 @@ export const createApiKeyAtom = atomWithMutation((get) => ({
     void get(queryClientAtom).invalidateQueries({ queryKey: apiKeyKeys.all })
     toast.success('Chave criada. Copie e guarde em um local seguro.')
   },
-  onError: (error: Error) => toast.error(error.message),
+  onError: (error: Error) => toast.error(errorText(error, t('errors:actionFailed'))),
 }))
 
 export const revokeApiKeyAtom = atomWithMutation((get) => ({
@@ -31,5 +33,5 @@ export const revokeApiKeyAtom = atomWithMutation((get) => ({
     void get(queryClientAtom).invalidateQueries({ queryKey: apiKeyKeys.all })
     toast.success('Chave revogada.')
   },
-  onError: (error: Error) => toast.error(error.message),
+  onError: (error: Error) => toast.error(errorText(error, t('errors:actionFailed'))),
 }))

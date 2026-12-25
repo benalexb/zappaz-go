@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import type { SessionSchema } from '@/services/types'
 
 const settingsSchema = z
@@ -52,7 +53,7 @@ const connectionSettings = [
 ] as const
 
 export default function SessionSettings({ session }: { session: SessionSchema }) {
-  const [{ isPending: loading, mutate: updateSession }] = useAtom(updateSessionAtom)
+  const [{ isPending: loading, error, mutate: updateSession }] = useAtom(updateSessionAtom)
   const form = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
     mode: 'onChange',
@@ -66,6 +67,7 @@ export default function SessionSettings({ session }: { session: SessionSchema })
       messageOnCall: session.config.messageOnCall ?? '',
     },
   })
+  useServerIssues(form, error)
   const { reset } = form
   const signatureName = useWatch({ control: form.control, name: 'signatureName' })
 

@@ -1,5 +1,6 @@
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { errorText } from '@/lib/error-text'
 import {
   sendAudio,
   sendContact,
@@ -37,7 +38,7 @@ export const sendTextAtom = atomWithMutation((get) => ({
     toast.success('Mensagem de texto enviada com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao enviar mensagem de texto')
+    toast.error(errorText(error, 'Erro ao enviar mensagem de texto'))
   },
 }))
 
@@ -54,7 +55,7 @@ export const sendAudioAtom = atomWithMutation((get) => ({
     toast.success('Audio message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send audio message')
+    toast.error(errorText(error, 'Failed to send audio message'))
   },
 }))
 
@@ -71,7 +72,7 @@ export const sendImageAtom = atomWithMutation((get) => ({
     toast.success('Image message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send image message')
+    toast.error(errorText(error, 'Failed to send image message'))
   },
 }))
 
@@ -88,7 +89,7 @@ export const sendVideoAtom = atomWithMutation((get) => ({
     toast.success('Video message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send video message')
+    toast.error(errorText(error, 'Failed to send video message'))
   },
 }))
 
@@ -111,7 +112,7 @@ export const sendDocumentAtom = atomWithMutation((get) => ({
     toast.success('Document message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send document message')
+    toast.error(errorText(error, 'Failed to send document message'))
   },
 }))
 
@@ -128,7 +129,7 @@ export const sendContactAtom = atomWithMutation((get) => ({
     toast.success('Contact message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send contact message')
+    toast.error(errorText(error, 'Failed to send contact message'))
   },
 }))
 
@@ -151,7 +152,7 @@ export const sendLocationAtom = atomWithMutation((get) => ({
     toast.success('Location message sent successfully')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Failed to send location message')
+    toast.error(errorText(error, 'Failed to send location message'))
   },
 }))
 
@@ -167,6 +168,6 @@ export const sendTestMessageAtom = atomWithMutation((get) => ({
     toast.success('Mensagem de teste enviada com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao enviar mensagem de teste')
+    toast.error(errorText(error, 'Erro ao enviar mensagem de teste'))
   },
 }))

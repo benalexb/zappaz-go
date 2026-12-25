@@ -3,6 +3,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Check, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { chatLabelMutationAtom, chatLabelsAtom, manageChatLabelAtom } from '@/atoms/chat-labels'
 import { chatLabelManagerAtom, chatSessionIdAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -16,16 +17,19 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { useErrorText } from '@/hooks/use-error-text'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import { type ChatLabel, type LabelInput, labelColors, labelFormSchema } from '@/lib/chat/labels'
 import { cn } from '@/lib/utils'
 
 function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => void }) {
   const mutate = useSetAtom(manageChatLabelAtom)
-  const pending = useAtomValue(chatLabelMutationAtom).isPending
+  const { isPending: pending, error } = useAtomValue(chatLabelMutationAtom)
   const form = useForm<LabelInput>({
     resolver: zodResolver(labelFormSchema),
     defaultValues: label ?? { name: '', description: '', color: labelColors[0].value },
   })
+  useServerIssues(form, error)
   const color = form.watch('color')
   return (
     <form
@@ -134,6 +138,8 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
 }
 
 function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const labels = useAtomValue(chatLabelsAtom)
   const mutate = useSetAtom(manageChatLabelAtom)
   const pending = useAtomValue(chatLabelMutationAtom).isPending
@@ -186,7 +192,7 @@ function ManagerContent({ initialCreate }: { initialCreate: boolean }) {
             </p>
           ) : labels.error ? (
             <div role="alert">
-              <p className="text-sm text-destructive">{labels.error.message}</p>
+              <p className="text-sm text-destructive">{errorText(labels.error, t('loadFailed'))}</p>
               <Button
                 variant="outline"
                 onClick={() => {

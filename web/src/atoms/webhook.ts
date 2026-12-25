@@ -1,5 +1,6 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
+import { errorText } from '@/lib/error-text'
 import type { CreateWebhookRequest, UpdateWebhookRequest, Webhook } from '@/services/types'
 import {
   createWebhook,
@@ -97,7 +98,7 @@ export const createWebhookAtom = atomWithMutation((get) => ({
     toast.success('Webhook criado com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao criar webhook')
+    toast.error(errorText(error, 'Erro ao criar webhook'))
   },
 }))
 
@@ -122,7 +123,7 @@ export const updateWebhookAtom = atomWithMutation((get) => ({
     toast.success('Webhook atualizado com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao atualizar webhook')
+    toast.error(errorText(error, 'Erro ao atualizar webhook'))
   },
 }))
 
@@ -139,7 +140,7 @@ export const deleteWebhookAtom = atomWithMutation((get) => ({
     toast.success('Webhook deletado com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao deletar webhook')
+    toast.error(errorText(error, 'Erro ao deletar webhook'))
   },
 }))
 
@@ -160,7 +161,7 @@ export const retryWebhookEventAtom = atomWithMutation(() => ({
     toast.success('Webhook evento reenviado com sucesso')
   },
   onError: (error: Error) => {
-    toast.error(error.message || 'Erro ao retentar webhook evento')
+    toast.error(errorText(error, 'Erro ao retentar webhook evento'))
   },
 }))
 

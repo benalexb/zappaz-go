@@ -4,7 +4,10 @@ import { strict as assert } from 'node:assert'
 import { QueryClient } from '@tanstack/react-query'
 import { createStore } from 'jotai/vanilla'
 import { queryClientAtom } from 'jotai-tanstack-query'
+import { activateLocale } from '../../src/i18n/index.ts'
 import { api } from '../../src/lib/api-client.ts'
+import es from '../../src/locales/es/index.ts'
+import ptBR from '../../src/locales/pt-BR/index.ts'
 import { mockConversations, mockSessionId } from './mock-data.ts'
 
 const notices: string[] = []
@@ -30,6 +33,7 @@ store.set(ui.chatSessionIdAtom, mockSessionId)
 store.set(cache.chatLiveCacheAtom, { contacts: [], conversations: [first, second], messages: [] })
 const calls: { method: string | undefined; url: string | undefined; body: unknown }[] = []
 let failId: string | null = null
+let failure = new Error('Request failed')
 let delay: (() => Promise<void>) | null = null
 api.defaults.adapter = async (config) => {
   const id = config.url?.split('/conversations/')[1]?.split('/')[0]
@@ -38,7 +42,7 @@ api.defaults.adapter = async (config) => {
   const body = config.data ? JSON.parse(config.data) : null
   calls.push({ method: config.method, url: config.url, body })
   if (delay) await delay()
-  if (id === failId) throw new Error('Request failed')
+  if (id === failId) throw failure
   return {
     config,
     status: 200,
@@ -98,7 +102,19 @@ assert.equal(
   false,
 )
 assert.deepEqual(store.get(ui.chatConversationSelectionAtom)?.ids, [second.id])
-assert.ok(notices.some((notice) => notice.startsWith('error:')))
+assert.equal(notices.at(-1), 'error:Não foi possível atualizar a leitura.')
+
+// A failed item keeps its error, so its text is in the language of the moment.
+failure = Object.assign(new Error('Request failed'), {
+  response: {
+    status: 404,
+    data: { error: { code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found' } },
+  },
+})
+activateLocale('es', es)
+await store.set(read.setChatReadStateAtom, { conversationIds: [second.id], read: true })
+assert.equal(notices.at(-1), 'error:No se encontró esta conversación.')
+activateLocale('pt-BR', ptBR)
 
 // Partial deletions remove only successful conversations and preserve failed targets.
 store.set(ui.chatDeleteConversationIdsAtom, ids)

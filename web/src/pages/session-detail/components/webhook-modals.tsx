@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import MultiSelectWebhook, { webhookEvents } from './multiselect-webhooks'
 
 const webhookSchema = z.object({
@@ -186,7 +187,7 @@ function WebhookHeadersFields({
 
 export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useAtom(createWebhookModalOpenAtom)
-  const [{ isPending, mutate: createWebhook }] = useAtom(createWebhookAtom)
+  const [{ isPending, error, mutate: createWebhook }] = useAtom(createWebhookAtom)
 
   const form = useForm<WebhookFormValues>({
     resolver: zodResolver(webhookSchema),
@@ -198,6 +199,8 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
       events: [],
     },
   })
+
+  useServerIssues(form, error)
 
   // Reset form when modal opens/closes
   useEffect(() => {
@@ -313,7 +316,7 @@ export function CreateWebhookModal({ sessionId }: { sessionId: string }) {
 export function EditWebhookModal({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useAtom(editWebhookModalOpenAtom)
   const [selectedWebhook, setSelectedWebhook] = useAtom(selectedWebhookAtom)
-  const [{ isPending, mutate: updateWebhook }] = useAtom(updateWebhookAtom)
+  const [{ isPending, error, mutate: updateWebhook }] = useAtom(updateWebhookAtom)
 
   const form = useForm<WebhookFormValues>({
     resolver: zodResolver(webhookSchema),
@@ -325,6 +328,7 @@ export function EditWebhookModal({ sessionId }: { sessionId: string }) {
       events: [],
     },
   })
+  useServerIssues(form, error)
 
   useEffect(() => {
     if (open && selectedWebhook) {

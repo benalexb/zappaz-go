@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
+import { errorText } from '@/lib/error-text'
 
 export interface PendingAttachment {
   id: string
@@ -93,8 +94,7 @@ export function useAttachmentQueue(
         try {
           confirmed = await onSend(item.caption, item.file)
         } catch (cause) {
-          failureMessage =
-            cause instanceof Error ? cause.message : 'Não foi possível confirmar o envio.'
+          failureMessage = errorText(cause, 'Não foi possível confirmar o envio.')
         }
         if (!active.current) break
         if (!confirmed) {

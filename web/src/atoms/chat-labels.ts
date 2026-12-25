@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { BulkLabelsInput, LabelInput } from '@/lib/chat/labels'
 import { chatKeys } from '@/lib/chat/merge'
 import type { ConversationDTO } from '@/lib/chat/schemas'
+import { errorText } from '@/lib/error-text'
 import { getChatConversation } from '@/services/chat'
 import {
   deleteChatLabel,
@@ -105,9 +106,7 @@ export const manageChatLabelAtom = atom(
         )
       return true
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Não foi possível atualizar as etiquetas',
-      )
+      toast.error(errorText(error, 'Não foi possível atualizar as etiquetas'))
       return false
     }
   },
@@ -135,7 +134,7 @@ type BulkLabelsMutationInput = BulkLabelsInput & {
   sessionId: string
   conversationIds: string[]
 }
-type BulkLabelsResult = { updated: ConversationDTO[]; failed: { id: string; message: string }[] }
+type BulkLabelsResult = { updated: ConversationDTO[]; failed: { id: string; error: unknown }[] }
 export const chatBulkLabelsMutationAtom = atomWithMutation((get) => ({
   mutationKey: ['chat', 'bulk-labels'],
   retry: false,
@@ -159,10 +158,7 @@ export const chatBulkLabelsMutationAtom = atomWithMutation((get) => ({
             : conversation,
         )
       } catch (error) {
-        failed.push({
-          id,
-          message: error instanceof Error ? error.message : 'Não foi possível alterar as etiquetas',
-        })
+        failed.push({ id, error })
       }
     }
     return { updated, failed }
@@ -218,13 +214,11 @@ export const applyChatBulkLabelsAtom = atom(
         )
       if (result.failed.length)
         toast.error(
-          `${result.failed.length} conversas não foram atualizadas. ${result.failed[0].message}`,
+          `${result.failed.length} conversas não foram atualizadas. ${errorText(result.failed[0].error, 'Não foi possível alterar as etiquetas')}`,
         )
       return !result.failed.length
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Não foi possível atualizar as etiquetas',
-      )
+      toast.error(errorText(error, 'Não foi possível atualizar as etiquetas'))
       return false
     }
   },

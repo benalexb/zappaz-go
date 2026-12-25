@@ -1,7 +1,9 @@
 import { Zap } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandItem, CommandList } from '@/components/ui/command'
+import { useErrorText } from '@/hooks/use-error-text'
 import type { QuickMessage } from '@/lib/chat/quick-messages'
 
 export default function QuickMessageMenu({
@@ -23,6 +25,8 @@ export default function QuickMessageMenu({
   onRetry: () => void
   onActiveItemChange: (listId: string, optionId: string | undefined) => void
 }) {
+  const errorText = useErrorText()
+  const { t } = useTranslation('errors')
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const item = root.current?.querySelector(`[data-value="${CSS.escape(selected)}"]`)
@@ -53,7 +57,7 @@ export default function QuickMessageMenu({
             </p>
           ) : error ? (
             <div role="alert" className="space-y-2 p-4 text-sm">
-              <p className="text-destructive">{error.message}</p>
+              <p className="text-destructive">{errorText(error, t('loadFailed'))}</p>
               <Button
                 type="button"
                 variant="outline"

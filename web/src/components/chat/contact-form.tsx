@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { PhoneInput } from '@/components/ui/phone-input/phone-input'
 import { Textarea } from '@/components/ui/textarea'
+import { useServerIssues } from '@/hooks/use-server-issues'
 import { contactNameSchema, saveChatContactSchema } from '@/services/chat'
 
 const existingContactSchema = contactNameSchema.extend({ phoneNumber: z.string() })
@@ -25,7 +26,7 @@ const existingContactSchema = contactNameSchema.extend({ phoneNumber: z.string()
 export default function ContactForm() {
   const [target, setTarget] = useAtom(chatContactFormAtom)
   const submit = useSetAtom(submitChatContactAtom)
-  const { isPending } = useAtomValue(chatContactMutationAtom)
+  const { isPending, error } = useAtomValue(chatContactMutationAtom)
   const form = useForm({
     resolver: zodResolver(target?.contactId ? existingContactSchema : saveChatContactSchema),
     defaultValues: {
@@ -35,6 +36,7 @@ export default function ContactForm() {
       annotations: target?.annotations ?? '',
     },
   })
+  useServerIssues(form, error)
   return (
     <Form {...form}>
       <form

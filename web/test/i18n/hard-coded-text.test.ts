@@ -8,6 +8,7 @@ import { hardCodedText } from '../support/ui-text'
 const converted = biome.overrides.find((override) => 'style' in override.linter.rules)?.includes ?? []
 const convertedModules = [
   'src/atoms/appearance.ts', 'src/atoms/auth.ts', 'src/atoms/locale.ts', 'src/i18n/start.ts', 'src/lib/auth-client.ts',
+  'src/hooks/use-error-text.ts', 'src/hooks/use-server-issues.ts', 'src/lib/error-text.ts',
   'src/lib/chat/message-text.ts', 'src/components/chat/messages/message-notice.tsx', 'src/components/chat/messages/message-group-invite.tsx',
 ]
 // Primitives that still wait for their screens. Remove a file from here when you convert it.
@@ -57,7 +58,7 @@ test('the scan finds text that is held in a constant or a schema', () => {
     const docsLabel = translate('layout:nav.docs')
     const schema = z.object({ kind: z.literal('text'), name: z.string().min(1, 'Informe seu nome.').max(9, { error: () => translate('tooLong') }) })
       .refine(check, { path: ['name'], message: 'Não coincidem.' })
-    function Toggle() { const label = dark ? 'Claro' : translate('theme.dark'); throw new ApiError(message ?? 'Erro', 500) }`
+    function Toggle() { const label = dark ? 'Claro' : translate('theme.dark'); return errorText(error, 'Erro') }`
   expect(hardCodedText('x.tsx', source).map((text) => text.replace(/^\d+: /, ''))).toEqual([
     'Uso', "translate('layout:nav.docs') at module level", 'Informe seu nome.', 'Não coincidem.', 'Claro', 'Erro',
   ])

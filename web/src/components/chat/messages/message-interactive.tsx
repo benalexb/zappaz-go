@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { sendApiChatTextAtom } from '@/atoms/chat-send'
 import { Button } from '@/components/ui/button'
 import type { MessageDTO } from '@/lib/chat/schemas'
+import { errorText } from '@/lib/error-text'
 import MessageList from './message-list'
 import MessagePayment from './message-payment'
 import MessageText from './message-text'
@@ -32,7 +33,7 @@ export default function MessageInteractive({
       const sent = await send({ conversationId: message.conversationId, text, replyTo: message })
       if (!sent) toast.error('Não foi possível enviar a resposta. Verifique a conexão da sessão.')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Não foi possível enviar a resposta.')
+      toast.error(errorText(error, 'Não foi possível enviar a resposta.'))
     } finally {
       setSending(false)
     }
