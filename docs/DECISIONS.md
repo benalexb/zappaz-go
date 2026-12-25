@@ -208,4 +208,4 @@ The block used to share one transaction with the whole removal, so a failure und
 
 ## 2026-12-25 — chat constraint tests moved to Go (§24.8)
 
-`web/test/chat/schema.test.ts` came from zappaz-lite, used its Prisma table names and always skipped, so it could not pass against this schema. The §24.8 import check selected it because it reached the database through `pg` and not through server code. It is deleted together with the `pg` devDependency. `TestChatConstraints` in `internal/db` checks the same rules on the current tables, and `TestPruneMessages` in `internal/chat` covers the media row deleted with its message.
+`web/test/chat/schema.test.ts` came from zappaz-lite and used its Prisma table names, so it could not pass against this schema. It skipped unless `CHAT_TEST_DATABASE_URL` was set, and nothing set it. The §24.8 import check selected it because it reached the database through `pg` and not through server code. It is deleted together with the `pg` devDependency. `TestChatConstraints` in `internal/db` checks the same rules on the current tables, and `TestPruneMessages` in `internal/chat` covers the media row deleted with its message.

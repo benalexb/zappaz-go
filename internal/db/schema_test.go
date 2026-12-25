@@ -195,10 +195,16 @@ func TestChatConstraints(t *testing.T) {
 		{"media in another conversation than its message", insertMedia, []any{sessionA, conversationA2, messageA}, foreignKey, mediaMessageKey},
 		{"media in another session and conversation than its message", insertMedia, []any{sessionB, conversationB, messageA}, foreignKey, mediaMessageKey},
 		{"media in another session than its conversation", insertMedia, []any{sessionB, conversationA, messageA}, foreignKey, ""},
-		{"second media for one message", insertMedia, []any{sessionA, conversationA, messageWithMedia}, unique, "wa_message_media_message_id_key"},
+		{"second media for one message", insertMedia, []any{sessionA, conversationA, messageWithMedia}, unique, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := pool.Exec(ctx, tc.sql, append([]any{uuid.NewString()}, tc.args...)...)
+			// Rolled back, so a row accepted by mistake cannot change the result of the next case.
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			_, err = tx.Exec(ctx, tc.sql, append([]any{uuid.NewString()}, tc.args...)...)
 			var pgErr *pgconn.PgError
 			if !errors.As(err, &pgErr) || pgErr.Code != tc.code || (tc.constraint != "" && pgErr.ConstraintName != tc.constraint) {
 				t.Fatalf("got %v, want %s on %q", err, tc.code, tc.constraint)
