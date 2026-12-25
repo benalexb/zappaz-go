@@ -2205,6 +2205,8 @@ Routes:
 3. Success → `sink.UpdateMessage(ctx, sessionID, storedKey, chat.MessageUpdate{Deleted: true}, ownJID)` so the chat shows the tombstone. TS skipped this because of `emitOwnEvents: false`, which left a deleted message visible in its own UI (§29). Update errors are logged, not returned.
 4. Respond 200 `{status:"success", deleted: <SendResponseJSON of the revoke envelope, §15.10>}`.
 
+`chat.APIDeleteResult` also carries the reason (`Err`) whenever `deleted` is null. HTTP does not send it; the MCP tool `delete_message` returns it as its error (§20.3, §29): 404 `MESSAGE_NOT_FOUND` "Message not found" (also for a row whose key a cleared chat removed), 409 `AMBIGUOUS_MESSAGE_ID`, 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed" for a failed revoke, and any other lookup error as it is.
+
 **Delete for everyone, chat** (`DELETE /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}`, TS `deleteChatMessage`):
 
 1. The conversation must be non-group (404 `CONVERSATION_NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
@@ -3067,7 +3069,7 @@ Then:
 | `delete_session` | sessions remove | user only, offline, destructive | |
 | `connect_session`, `logout_session` | sessions connect / logout | user only, offline | first check enabled → "Session not enabled" |
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
-| `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted` (or `{status:"success"}` when null) |
+| `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
 | `edit_message` | §15.6 API edit `{messageId, data:{text}}` | connected, destructive | result `MessageDTO` |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
@@ -3093,6 +3095,7 @@ The session preset has the 34 tools from `send_text_message` onwards; the user p
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
+- `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
 
@@ -4081,6 +4084,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 58 | Portuguese defaults where WhatsApp sent no value: the caption and name of a group invite, a list's button text and a button's label (an empty string for a template quick reply), plus a fixed caption for an ended live location | `null` (`text` is left out of webhooks), and `ended: true` in `location`; the UI supplies the default. Migration `00003` clears the values saved before, except the ones that are in the original message | Product | §13.4, §13.5, §13.7 |
 | 59 | Error messages partly in Portuguese and shown in the UI as they came; generic codes such as `NOT_FOUND` for most situations; `/api/auth/*` errors without a `code`, or with an empty body | messages in English; a specific code for each situation that a person can act on; every error has a `code` and a `message`, `/api/auth/*` included; the UI translates the code. Statuses are unchanged | Product | §8.4, §9.4, Appendix B |
 | 61 | Contact picture lookup: a refusal from WhatsApp with 404 (no picture) or 401 (hidden) answered 503 `PROFILE_PICTURE_UNAVAILABLE` and stored nothing. TS accepted only 404, and looked for it in the Boom status, but Baileys puts the code in `data`. No answer in time, or an answer without a picture element or URL, was stored as "no picture" | 404 and 401 are "no picture": 200, `avatarUrl` cleared, `avatar_checked_at` stored, so the one-hour cache applies. No answer or an incomplete one is a failure: 503, nothing stored ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §14.8 |
+| 63 | The MCP tool `delete_message` answered `{"status":"success"}` when the message was not found or WhatsApp did not confirm the deletion | an error result with the reason. HTTP still answers `deleted: null` ([#37](https://github.com/benalexb/zappaz-go/issues/37)) | Fix | §15.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

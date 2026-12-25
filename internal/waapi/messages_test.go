@@ -283,7 +283,8 @@ func TestEditUnknownKeyAndDeleteNil(t *testing.T) {
 	_, err = EditMessage(context.Background(), "sess", "missing", map[string]any{"text": "novo"}, sender, store)
 	requireApp(t, err, 404, apperr.CodeMessageNotFound, "Message not found")
 
-	h := Handler{Sender: sender, Store: &fakeStore{}}
+	// HTTP tells an unconfirmed deletion by "deleted": null, so the reason does not become an error.
+	h := Handler{Sender: sender, Store: &fakeStore{deleted: chat.APIDeleteResult{Err: errors.New("revoke-down")}}}
 	rec := serve(h, http.MethodDelete, "/api/v1/session/sess/message/wamid", "")
 	if rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body.String())

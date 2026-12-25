@@ -842,7 +842,7 @@
   },
   {
     "name": "delete_message",
-    "description": "Deletes the message identified by messageId for everyone. Requires WhatsApp to be connected.",
+    "description": "Deletes the message identified by messageId for everyone. Requires WhatsApp to be connected. Returns an error if the message is not found or WhatsApp does not confirm the deletion.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
