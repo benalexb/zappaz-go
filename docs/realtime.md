@@ -1,83 +1,83 @@
-# Realtime da interface autenticada
+# Realtime for the authenticated interface
 
-Cada aba mantém um único WebSocket em `/api/ws`, criado pelo `realtimeAppEffectAtom` no layout autenticado e encerrado ao sair dele. Navegar, fechar modais ou sair do chat não encerra a conexão global nem a sessão WhatsApp. A interface usa cookie de sessão. Integrações enviam o header `X-Api-Key`. Credenciais na query são recusadas com HTTP 403. JWTs não são aceitos. Nunca envie credenciais na URL. Cada revalidação consome o limite da chave; revogação ou expiração bloqueia novas entregas e inscrições.
+Each tab keeps a single WebSocket at `/api/ws`, created by `realtimeAppEffectAtom` in the authenticated layout and closed when you leave it. Navigating, closing modals or leaving the chat ends neither the global connection nor the WhatsApp session. The interface uses the session cookie. Integrations send the `X-Api-Key` header. Credentials in the query string are refused with HTTP 403, and JWTs are not accepted. Never send credentials in the URL. Each authorization recheck counts against the key's rate limit; revocation or expiry blocks new deliveries and subscriptions.
 
-## Limites de entrada
+## Input limits
 
-O orçamento é compartilhado por usuário, incluindo cookies e chaves diferentes do mesmo proprietário: até cinco conexões simultâneas e 30 tentativas de operações em cada janela de 10 segundos, sem renovar o orçamento ao reconectar. Handshakes autenticados também consomem esse orçamento. Há até quatro operações solicitadas pelo cliente em voo por usuário; inscrições de chat/logs, presença e reconhecimento de erros de sync passam pelo controle antes de consultar o banco. Unsubscribe consome tentativas, mas não ocupa um slot de consulta, permitindo cancelar uma inscrição pendente mesmo sob concorrência máxima.
+The budget is shared per user, across cookies and different keys of the same owner: up to five simultaneous connections, and 30 operation attempts in each 10-second window. Reconnecting does not renew it. Authenticated handshakes use this budget too. Each user can have up to four client-requested operations in flight; chat and log subscriptions, presence and sync error acknowledgements go through this control before they query the database. An unsubscribe uses an attempt but no query slot, so you can cancel a pending subscription even at maximum concurrency.
 
-Antes da autenticação, handshakes também têm orçamento por IP, usando o mesmo resolvedor de HTTP. Por padrão, somente o endereço do transporte é considerado. `x-real-ip` é aceito somente quando `TRUST_PROXY=true` e contém um IP válido; `Forwarded` e `X-Forwarded-For` não são fontes de identidade. O operador deve garantir que o proxy sobrescreve o header e que clientes não confiáveis não alcançam diretamente o backend antes de habilitar essa opção. Conexões recusadas não recebem acesso a eventos. O estado de orçamento é limitado a 10 mil identidades por processo; identidades sem conexões ou operações pendentes expiram após 60 segundos ociosas, com limpeza sob demanda. Os controles são locais ao processo, não quotas distribuídas entre réplicas.
+Before authentication, handshakes also have a budget per IP address, with the same resolver as HTTP: the address of the connection or, when `TRUST_PROXY=true`, an `X-Real-IP` that holds a valid IP. `Forwarded` and `X-Forwarded-For` are never used as identity. Without a resolved IP, the address budget uses the identity `unknown`. Before you turn this option on, make sure that the proxy overwrites the header and that untrusted clients cannot reach the server directly. Refused connections receive no events. The budget state is limited to 10,000 identities per process; identities without connections or pending operations expire after 60 idle seconds, cleaned on demand. These controls are local to the process, not quotas shared between replicas.
 
-IDs arbitrários recebidos em unsubscribe não criam estado persistente no socket. Tokens de inscrição são mantidos somente enquanto a operação está pendente e são invalidados ao cancelar ou desconectar. A revalidação periódica de 15 segundos permanece ativa, sem sobrepor execuções no mesmo socket. Excesso é recusado no handshake ou pelo acknowledgement do evento, sem executar a consulta correspondente.
+A socket can hold up to 100 session subscriptions and one log subscription. Arbitrary IDs in an unsubscribe create no persistent state on the socket. Subscription tokens are kept only while the operation is pending, and are invalidated on cancel or disconnect. The periodic recheck every 15 seconds stays active and never overlaps on the same socket. Excess is refused in the handshake or in the event's acknowledgement, without running the query.
 
-O endereço IP é o mesmo do HTTP: o da conexão, ou `X-Real-IP` quando `TRUST_PROXY=true` e o valor é um IP válido. Sem IP resolvido, o orçamento de endereço usa a identidade `unknown`.
+## Closing
 
-## Encerramento
-
-| Código | Significado | Cliente |
+| Code | Meaning | Client |
 | --- | --- | --- |
-| 4401 | `UNAUTHORIZED`, acesso negado | não reconecta sozinho |
-| 4429 | `RATE_LIMITED`, `retryAfterMs` 10000 | a interface tenta de novo no próprio timer |
-| 4408 | sem `pong` dentro de 10 s | trata como timeout e reconecta |
-| 4000 | credencial revogada; motivo `server disconnect` | o socket não reconecta sozinho |
-| 1001 | desligamento do processo | reconecta |
-| 1003 | frame binário | encerra |
-| 1008 | frame inválido | encerra |
+| 4401 | `UNAUTHORIZED`, access denied | does not reconnect by itself |
+| 4429 | `RATE_LIMITED`, `retryAfterMs` 10000 | the interface tries again on its own timer |
+| 4408 | no `pong` within 10 s | treats it as a timeout and reconnects |
+| 4000 | credential revoked; reason `server disconnect` | the socket does not reconnect by itself |
+| 1001 | process shutdown | reconnects |
+| 1003 | binary frame | closes |
+| 1008 | invalid frame | closes |
 
-O servidor envia `ping` a cada 15 s. O cliente responde `pong`. Sem `ping` por 25 s, o cliente trata a queda como timeout. A área autenticada, ao ver o motivo de desconexão do servidor, abre de novo e recebe 4401 se a sessão não existir mais.
+The server sends a `ping` every 15 s and the client answers with a `pong`. After 25 s without a `ping`, the client treats the connection as timed out. When the authenticated area sees the server disconnect reason, it opens again, and receives 4401 if the session no longer exists.
 
-Notificações de chat, logs e invalidações globais, assim como a revalidação periódica, compartilham os quatro slots de trabalho por usuário sem consumir as 30 tentativas reservadas à entrada do cliente. Não há fila ilimitada de notificações: sob saturação, notificações podem ser descartadas, mas a conexão recebe um sinal `app.resync` com `{ version: 1 }`, coalescido no máximo uma vez por segundo. O sinal não carrega IDs ou dados privados; sua pendência é removida ao desconectar. Ele solicita reconciliação HTTP, não replay das mensagens descartadas.
+Chat, log and global invalidation notices share the user's four work slots with the periodic recheck, without using the 30 attempts reserved for client input. There is no unlimited notice queue. When the slots are full, notices can be dropped, but the connection receives an `app.resync` signal with `{ version: 1 }`, merged to at most one per second. The signal carries no IDs or private data, and a pending one is removed on disconnect. It asks for an HTTP reconciliation, not a replay of the dropped messages.
 
-Capacidade ou orçamento temporariamente esgotados no handshake retornam `RATE_LIMITED`, com `retryAfterMs: 10000`, não `UNAUTHORIZED`. Autenticação inválida permanece um erro de autorização: indisponibilidade temporária não deve bloquear permanentemente a reconexão nem apagar rascunhos.
+When capacity or budget runs out temporarily in the handshake, the server returns `RATE_LIMITED` with `retryAfterMs: 10000`, not `UNAUTHORIZED`. Invalid authentication is still an authorization error. A temporary outage must not block reconnection permanently or delete drafts.
 
-A conexão compartilhada da interface tenta novamente após `RATE_LIMITED`, com um único timer e backoff de 10, 20 e até 30 segundos. Sucesso, falha real de autenticação ou saída da área autenticada cancelam o timer. `app.resync` é validado por versão e recompõe consultas HTTP sem exigir reconexão; sinais durante uma consulta em andamento são coalescidos em uma atualização posterior, sem reiniciar continuamente a mesma consulta. A tabela de logs preserva a paginação e refaz automaticamente somente a primeira página ativa.
+The interface's shared connection tries again after `RATE_LIMITED`, with a single timer and a backoff of 10, 20 and at most 30 seconds. Success, a real authentication failure or leaving the authenticated area cancels the timer. `app.resync` is checked by version and refreshes HTTP queries without a reconnection. Signals that arrive during a running query are merged into one later refresh, so the same query is not restarted again and again. The log table keeps its pagination and automatically refetches only the active first page.
 
-## Invalidações globais
+## Global invalidations
 
-O backend publica `app.invalidate` depois de confirmar alterações feitas pelos serviços, inclusive por API externa, eventos whatsmeow e tarefas internas. Não há monitoramento de SQL executado diretamente no banco. O QR Code é um estado temporário e publica depois de ser gerado.
+The server publishes `app.invalidate` after it commits changes made by the services, including those from the external API, whatsmeow events and internal tasks. SQL run directly on the database is not watched. The QR code is a temporary state, published after it is generated.
 
 ```json
 {
   "version": 1,
   "eventId": "00000000-0000-4000-8000-000000000001",
   "resource": "sessions",
-  "sessionId": "ID_DA_SESSAO",
+  "sessionId": "SESSION_ID",
   "webhookId": null,
   "deleted": false
 }
 ```
 
-| Recurso | Produtores | Consumidores |
+| Resource | Producers | Consumers |
 | --- | --- | --- |
-| `sessions` | Criação, edição, arquivo/desarquivo, exclusão, status persistido e renovação do QR | Lista, detalhe e modal |
-| `webhooks` | CRUD de webhook de sessão | Lista/configuração de webhooks da sessão |
-| `usage` | Registro persistido de envio | Histórico e gráficos de uso da sessão |
-| `logs` | Registro persistido de entrega de webhook | Tabela paginada do webhook (`webhookId` preenchido) |
-| `conversation-labels` | Criação, edição e exclusão de etiquetas locais | Catálogo de etiquetas, listas e detalhes de conversas da sessão |
+| `sessions` | Create, edit, archive and unarchive, delete, stored status and QR renewal | List, detail and modal |
+| `webhooks` | Session webhook create, update and delete | The session's webhook list and settings |
+| `usage` | Stored send record | The session's usage history and charts |
+| `logs` | Stored webhook delivery record | The webhook's paginated table (`webhookId` filled in) |
+| `conversation-labels` | Create, edit and delete of local labels | The label catalog and the session's conversation lists and details |
+| `quick-messages` | Create, edit and delete of quick messages | The session's quick message catalog |
 
-As query keys pertencem ao frontend. O servidor envia recursos tipados, não comandos arbitrários de cache. Cada entrega revalida o usuário e o escopo: somente proprietário/admin autorizado recebe eventos; chaves restritas recebem apenas os da sessão selecionada, nunca eventos globais ou de outras sessões.
+The query keys belong to the frontend: the server sends typed resources, not arbitrary cache commands. Delivery checks the user and the scope, so only the owner or an authorized admin receives an event. Restricted keys receive only the events of their session, never global events or those of other sessions. A successful check is reused for up to 5 seconds on the same socket.
 
-Mutations preservam a atualização local. Enquanto conectado, o cliente HTTP envia `X-Realtime-Socket-Id` em escritas; o backend associa a origem ao usuário autenticado e exclui somente aquela conexão das invalidações redundantes. A origem não autoriza acesso. Outras abas recebem os eventos. Atualizações independentes do WhatsApp e notificações de logs são distribuídas a todos os usuários autorizados.
+Mutations keep their local update. While connected, the HTTP client sends `X-Realtime-Socket-Id` on writes. The server links that origin to the authenticated user and leaves only that connection out of the redundant invalidations. The origin grants no access. Other tabs receive the events. Independent WhatsApp updates and log notices go to all authorized users.
 
-Sessões/webhooks/etiquetas são agrupados em 100 ms. Uso/logs são agrupados em janelas de 1 segundo. Na tabela de logs, as páginas ficam stale, mas somente a primeira página ativa refaz a consulta automaticamente. Páginas seguintes preservam as linhas e mostram “Novos logs disponíveis”; a ação volta à primeira página. Uma consulta em andamento não é reiniciada a cada evento.
+Sessions, webhooks, labels and quick messages are grouped over 100 ms; usage and logs in 1-second windows. In the log table, pages become stale, but only the active first page is refetched automatically. Later pages keep their rows and show a new logs notice (**Novos logs disponíveis**), whose action goes back to the first page. A running query is not restarted at each event.
 
-Ao reconectar, o app revalida os dados consultáveis; páginas seguintes de logs continuam preservadas e oferecem atualização. Eventos não têm replay durável, portanto as consultas HTTP são a fonte de reconciliação.
+On reconnection, the application revalidates the data it can query; later log pages are still kept, with an offer to refresh. Events have no durable replay, so HTTP queries are the source for reconciliation.
 
 ## Chat
 
-Inscrições, cache, reconexão e sincronização específicos do chat estão em [Realtime do chat](chat/realtime.md). Eventos de cada domínio ficam nos guias de [contatos](chat/contacts.md#realtime), [conversas](chat/conversations.md#realtime) e [etiquetas](chat/labels.md#realtime-e-isolamento).
+The chat's own subscriptions, cache, reconnection and sync are in [chat realtime](chat/realtime.md). Each domain's events are in the [contacts](chat/contacts.md#realtime), [conversations](chat/conversations.md#realtime) and [labels](chat/labels.md#realtime-and-isolation) guides.
 
-## Logs ao vivo
+## Live logs
 
-O SSE de logs foi substituído. Use `logs.subscribe` e `logs.unsubscribe` com `{ sessionId, webhookId }` e callback de confirmação. O backend valida a sessão e o vínculo do webhook, revalida acesso antes de entregar cada log e limpa listeners ao cancelar a inscrição ou desconectar. `logs.revoked` informa a perda de acesso ao recurso.
+There is no SSE endpoint for logs. Use `logs.subscribe` and `logs.unsubscribe` with `{ sessionId, webhookId }` and a confirmation callback. The server checks the session and that the webhook belongs to it, checks access again before it delivers each log, and cleans up listeners when you cancel the subscription or disconnect. `logs.revoked` reports lost access to the resource.
 
-`logs.entry` carrega `{ version: 1, type: "webhook-log.created", data: WebhookLog }`. O drawer recebe registros diretamente, deduplica por ID e mantém até 500 itens. Após confirmar a inscrição, busca até 100 registros persistidos mais recentes no período padrão de 30 dias e combina com eventos recebidos durante a consulta. Ao abrir, seleciona o log mais recente disponível e exibe seus detalhes. O snapshot também é buscado na reconexão; não representa replay ilimitado. O histórico completo continua acessível pela tabela paginada HTTP.
+`logs.entry` carries `{ version: 1, type: "webhook-log.created", data: WebhookLog }`. The drawer receives records directly, removes duplicates by ID and keeps up to 500 items. After it confirms the subscription, it fetches up to 100 of the newest stored records in the default 30-day period and merges them with events received during the query. On opening, it selects the newest log available and shows its details. The snapshot is also fetched on reconnection; it is not an unlimited replay. The full history is still available in the paginated HTTP table.
 
-Com o drawer aberto, `app.resync` também solicita o snapshot limitado de 100 registros, preservando deduplicação, isolamento da sessão/webhook e limite de 500 itens. Respostas antigas são ignoradas após mudança de inscrição ou fechamento; sinais repetidos não criam consultas simultâneas ilimitadas. A chegada de um snapshot não substitui uma seleção feita pelo usuário ou por um evento ao vivo durante a consulta.
+With the drawer open, `app.resync` also asks for the 100-record snapshot, with the same deduplication, session and webhook isolation and 500-item limit. Old responses are ignored after the subscription changes or closes, and repeated signals do not create unlimited simultaneous queries. A snapshot does not replace a selection made by the user, or by a live event, during the query.
 
-O modal de conexão usa consulta inicial e invalidações globais, sem polling. O detalhe de sessão retorna `qrCodeBase64` atual ou `null`; fechar o modal não chama logout.
-# Revogação de integrações
+The connection modal uses an initial query and global invalidations, with no polling. The session detail returns the current `qrCodeBase64` or `null`; closing the modal does not log out.
 
-A autorização verifica a chave, o escopo, as permissões e o bloqueio do proprietário. Revogação, expiração e alteração/reset de senha bloqueiam a conexão na próxima revalidação (15 segundos); HTTP/MCP rejeitam a próxima requisição.
+## Integration revocation
 
-Regressão com autenticação e PostgreSQL reais: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. O teste cria um PostgreSQL descartável, abre o WebSocket em loopback, apaga a sessão de login e espera o encerramento. Não espera os 15 segundos de produção nem substitui a validação do proxy.
+Authorization checks the key, its scope and permissions, and whether the owner is banned. Revocation, expiry and a password change or reset close the connection at the next recheck (within 15 seconds). HTTP and MCP reject the next request.
+
+Regression test with real authentication and PostgreSQL: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. The test creates a disposable PostgreSQL, opens the WebSocket on loopback, deletes the login session and waits for the socket to close. It does not wait the 15 seconds of production, and does not replace checking your proxy.

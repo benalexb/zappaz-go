@@ -1,26 +1,26 @@
 # Chat
 
-O chat é a interface privada do Zappaz para conversar por uma sessão WhatsApp. Seus contratos REST continuam sob `/api/v1/session/:sessionId`; esta organização separa a documentação por domínio, não altera as rotas nem suas permissões.
+The chat is Zappaz's private interface for talking through a WhatsApp session. Its REST contracts stay under `/api/v1/session/:sessionId`; these guides only split the documentation by domain and change neither the routes nor their permissions.
 
-## Guias por domínio
+## Guides by domain
 
-| Guia | Conteúdo |
+| Guide | Content |
 | --- | --- |
-| [Contatos](contacts.md) | Agenda local, identidade PN/LID, CRUD e painel de detalhes |
-| [Conversas](conversations.md) | Visibilidade, busca, abertura, paginação, leitura e exclusão |
-| [Etiquetas](labels.md) | Catálogo, vínculos, filtros e operações em lote |
-| [Mensagens](messages.md) | Histórico, DTOs, citações, envio, mensagens rápidas e exclusão no WhatsApp |
-| [Mídias](media.md) | Upload, gravação, miniaturas, downloads, galeria e persistência |
-| [Realtime e sincronização](realtime.md) | Inscrições, revisão, reconexão, progresso e diagnóstico do sync |
+| [Contacts](contacts.md) | Local address book, PN/LID identity, CRUD and the details panel |
+| [Conversations](conversations.md) | Visibility, search, opening, pagination, read state and deletion |
+| [Labels](labels.md) | Catalog, links, filters and batch operations |
+| [Messages](messages.md) | History, DTOs, quotes, sending, quick messages and deletion in WhatsApp |
+| [Media](media.md) | Upload, recording, thumbnails, downloads, gallery and persistence |
+| [Realtime and sync](realtime.md) | Subscriptions, revisions, reconnection, progress and sync diagnostics |
 
-A [API de integração](../api.md) documenta sessões, mensagens enviadas por número, grupos, webhooks e autenticação. Os contratos do chat também aparecem no Scalar em `/docs` e no `/openapi.json`, ambos autenticados. Os schemas da interface ficam em `web/src/lib/chat`.
+The [integration API](../api.md) documents sessions, messages sent by phone number, groups, webhooks and authentication. The chat contracts also appear in Scalar at `/docs` and in `/openapi.json`, both authenticated. The interface schemas are in `web/src/lib/chat`.
 
-## Interface e organização técnica
+## Interface and technical layout
 
-A rota privada `/chat`, acessível pela sidebar, usa somente sessões reais. Sem sessão selecionada, inicia vazia; não há demonstração local nem envios simulados. No celular, lista e conversa alternam com botão para voltar. A tela usa toda a área disponível, sem barra superior própria; o seletor de sessão compartilhado com `/use` fica acima de “Conversas”.
+The private `/chat` route, reached from the sidebar, uses only real sessions. With no session selected it starts empty; there is no local demo and no simulated sending. On phones, the list and the conversation alternate, with a back button. The screen uses all the available area, with no top bar of its own. The session picker sits above the conversations title (**Conversas**); the `/use` page has its own.
 
-A coluna lateral ocupa 320 px em `md` e 360 px em `lg` (`w-90`), mantendo largura total no celular. O painel de detalhes também ocupa 360 px ao lado da conversa (`xl` em diante), sem aumentar em `2xl`.
+The side column is 320 px wide at `md` and 360 px at `lg` (`w-90`), and full width on phones. The details panel is also 360 px, next to the conversation from `xl` up, and does not grow at `2xl`.
 
-Schemas Zod 4 e merge por revisão ficam em `web/src/lib/chat/`; componentes por domínio em `web/src/components/chat/`, com balões compostos em `messages/`. A página conecta componentes e átomos. O fluxo é `atom → services → backend`, sem HTTP direto nos componentes. Fixtures fictícias da interface ficam em `web/test/chat/`; os testes usam transporte simulado, sem afirmar aceite do WhatsApp ou downloads reais.
+The Zod 4 schemas and the merge by revision are in `web/src/lib/chat/`. Components by domain are in `web/src/components/chat/`, with composed bubbles in `messages/`. The page connects components and atoms. The flow is `atom → services → server`, with no direct HTTP in components. The interface's made-up fixtures are in `web/test/chat/`; the tests use a simulated transport and do not prove that WhatsApp accepts a message or that real downloads work.
 
-Setup e estrutura geral estão nos guias de [frontend](../frontend.md), [backend](../backend.md) e [arquitetura](../architecture.md). Configuração de armazenamento fica em [variáveis de ambiente](../environment.md#persistência-privada-de-mídias-backend).
+The setup and general structure are in the [frontend](../frontend.md), [backend](../backend.md) and [architecture](../architecture.md) guides. Storage configuration is in [environment variables](../environment.md#private-media-persistence).

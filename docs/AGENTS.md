@@ -1,6 +1,6 @@
 # AGENTS.md — `docs/`
 
-Technical documentation in Markdown and English: architecture, backend, frontend, API, environment and deployment. Some guides are still in Portuguese until [#26](https://github.com/benalexb/zappaz-go/issues/26) translates them.
+Technical documentation in Markdown and English: architecture, backend, frontend, API, environment and deployment.
 
 ## How to work
 

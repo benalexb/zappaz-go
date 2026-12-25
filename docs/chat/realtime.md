@@ -1,55 +1,49 @@
-# Realtime e sincronização do chat
+# Chat realtime and sync
 
 [← Chat](README.md)
 
-## Conexão e cache
+## Connection and cache
 
-Cada aba usa o WebSocket compartilhado em `/api/ws`, com cookie HttpOnly; integrações usam API Key global ou restrita à sessão. Transporte, autorização e invalidações estão em [realtime da aplicação](../realtime.md).
+Each tab uses the shared WebSocket at `/api/ws`, with an HttpOnly cookie; integrations use a global or session API key. Transport, authorization and invalidations are in [application realtime](../realtime.md).
 
-Selecionar sessão real ativa REST (`src/services/chat.ts`) e listeners únicos de `realtimeChatEffectAtom`. `chat.session.subscribe`/`chat.session.unsubscribe` mantêm só sessão selecionada. Carregamento inicial espera ack; reconexão reinscreve e refaz snapshots/páginas carregadas. Cache combina HTTP/eventos por ID e revisão. Eventos não têm replay durável; HTTP reconcilia os dados.
+Selecting a real session turns on REST (`web/src/services/chat.ts`) and the single set of listeners in `realtimeChatEffectAtom`. `chat.session.subscribe` and `chat.session.unsubscribe` keep only the selected session. The initial load waits for the acknowledgement; a reconnection subscribes again and refetches the snapshots and pages already loaded. The cache merges HTTP and events by ID and revision. Events have no durable replay; HTTP reconciles the data.
 
-Quando a capacidade de notificações é excedida, o controle compartilhado `app.resync` solicita nova reconciliação mesmo com o socket conectado. O chat refaz todas as páginas já carregadas e descarta o overlay antigo de eventos para não ressuscitar registros ausentes no snapshot; conversas removidas são tratadas sem manter uma seleção inválida. Rascunhos e envios otimistas pendentes não são apagados por saturação temporária. Sinais repetidos durante uma consulta são coalescidos, sem fila de mensagens ou cancelamento/reinício contínuo do snapshot. Detalhes de admissão, sinal e retry ficam em [realtime da aplicação](../realtime.md#limites-de-entrada).
+When the notice capacity is exceeded, the shared `app.resync` control asks for a new reconciliation even with the socket connected. The chat refetches every page already loaded and drops the old event overlay, so records missing from the snapshot do not come back; removed conversations do not leave an invalid selection. Drafts and pending optimistic sends are not deleted by a temporary overload. Repeated signals during a query are merged, with no message queue and no constant canceling and restarting of the snapshot. Admission, signal and retry details are in [application realtime](../realtime.md#input-limits).
 
-Eventos de contato, conversa, mensagem, mídia e sync atualizam cache diretamente. `chat.session.revoked` remove acesso ao chat da sessão sem desconectar outros recursos. Regras específicas estão em [contatos](contacts.md#realtime), [conversas](conversations.md#realtime) e [etiquetas](labels.md#realtime-e-isolamento).
+Contact, conversation, message, media and sync events update the cache directly. `chat.session.revoked` removes access to the session's chat without disconnecting other resources. The specific rules are in [contacts](contacts.md#realtime), [conversations](conversations.md#realtime) and [labels](labels.md#realtime-and-isolation).
 
-O chat não tem rodapé de status. Indicador compacto permanece no seletor; toasts Sonner com `richColors` informam conexão WebSocket, WhatsApp, sync e falhas de consulta, com IDs independentes por sessão. Ações de reconectar, recarregar histórico, abrir sessão ou entrar novamente aparecem quando aplicáveis. Recarregar consulta persistência, não força sync WhatsApp. Avisos somem ao trocar sessão/sair; sem sessão não são criados.
+The chat has no status footer. A compact indicator stays in the picker. Sonner toasts with `richColors` report the WebSocket and WhatsApp connections, sync and failed queries, with separate IDs per session. Actions to reconnect, reload the history, open the session or log in again appear when they apply. Reloading queries the stored data; it does not force a WhatsApp sync. Notices disappear when you change the session or leave, and none are created without a session.
 
-## Indicador de digitação recebida
+## Incoming typing indicator
 
-O backend converte `presence.update` com presença `composing` em `chat.typing`, no envelope padrão do chat, com `data: { conversationId }`. Somente conversas privadas existentes com mensagens persistidas são consideradas; PN e LID usam a identidade da sessão. Eventos próprios e de grupos são ignorados. A entrega exige inscrição e autorização na sessão, independentemente da configuração de webhooks.
+The server turns a `composing` presence update into `chat.typing`, in the chat's standard envelope, with `data: { conversationId }`. Only existing private conversations with stored messages count; PN and LID use the session's identity. Your own events and group events are ignored. Delivery needs a subscription and authorization in the session, whatever the webhook configuration.
 
-Ao abrir uma conversa, a interface envia `chat.presence.subscribe` com `{ sessionId, conversationId }` pelo WebSocket compartilhado, após a inscrição da sessão e com o WhatsApp conectado. O backend valida o acesso à sessão e busca o JID da conversa privada dentro dela antes de chamar `presenceSubscribe(jid)` no whatsmeow; a resposta é `{ ok: boolean }`. A assinatura é renovada ao reconectar o WebSocket ou o WhatsApp, se a conversa continuar aberta. Não há assinatura automática de todos os chats. O whatsmeow não fornece uma operação de cancelamento dessa assinatura: ao fechar/trocar de conversa, o Zappaz não faz novas solicitações para a anterior, mas o WhatsApp pode continuar enviando eventos dela. Eventos recebidos continuam seguindo as configurações normais dos webhooks.
+When you open a conversation, the interface sends `chat.presence.subscribe` with `{ sessionId, conversationId }` over the shared WebSocket, after the session subscription and with WhatsApp connected. The server checks access to the session, looks up the private conversation's JID in it and calls whatsmeow's `SubscribePresence`; the response is `{ ok: boolean }`. The subscription is renewed when the WebSocket or WhatsApp reconnects, if the conversation is still open. Chats are not all subscribed automatically. whatsmeow offers no way to cancel this subscription: after you close or change the conversation, Zappaz makes no new requests for the previous one, but WhatsApp may keep sending its events. Events received still follow the normal webhook settings.
 
-A interface exibe um bubble com três pontos ondulando no fim do histórico da conversa correspondente. Cada evento renova o prazo de 5 segundos. Uma nova mensagem recebida ao vivo remove o indicador; histórico, recibos e mensagens enviadas não o removem. Presença não é persistida e é limpa ao desconectar, perder acesso, excluir a conversa ou trocar/sair da sessão. A animação respeita movimento reduzido e não força rolagem de quem está lendo mensagens anteriores.
+The interface shows a bubble with three waving dots at the end of the conversation's history. Each event renews the 5-second deadline. A new message received live removes the indicator; history, receipts and sent messages do not. Presence is not stored, and is cleared when you disconnect, lose access, delete the conversation, or change or leave the session. The animation respects reduced motion and does not force scrolling for someone reading earlier messages.
 
-Digitar no compositor do Zappaz não emite presença. Não há indicador no cabeçalho nem na lista de conversas.
+Typing in Zappaz's composer sends no presence. There is no indicator in the header or in the conversation list.
 
-## Sincronização de histórico
+## History sync
 
-`syncFullHistory` é `false` por padrão. Usuário ativa em Detalhes da sessão → Configurações para a próxima conexão; isso não obriga WhatsApp a reenviar histórico. A conexão mantém o perfil Chrome também com histórico completo; o perfil macOS Desktop apresentou falha na geração do QR code e loop de reconexão nos testes de uso. Não existe botão de ressincronização completa forçada.
+`syncFullHistory` is `false` by default. You turn it on in the session's settings (**Sincronizar histórico**) for the next connection; this does not make WhatsApp send the history again. The connection keeps the Chrome profile even with full history, because the macOS Desktop profile failed to generate the QR code and entered a reconnection loop in real use. There is no button to force a full resync.
 
-Backend processa fila por sessão independente da página aberta. Toast persistente acompanha carregamento/espera, quantidade de mensagens processadas (incluindo reprocessamentos), conclusão ou falha. `chat.session.state` entrega progresso. Reabrir recupera estado atual sem anunciar conclusão antiga.
+The server processes a queue per session, whatever page is open. A persistent toast follows the import: saving, waiting for more data, done or failed, with the number of messages processed, reprocessed ones included. `chat.session.state` delivers the progress. Reopening restores the current state without announcing an old completion.
 
-Progresso vive no processo; reiniciar não restaura contadores/lotes pendentes. Mensagens persistidas permanecem. Falhas preservam dados e aparecem no chat. Contatos sincronizados não viram agenda automaticamente; conversas sem mensagens não entram na lista, conforme [visibilidade](conversations.md#modelo-e-visibilidade).
+Progress lives in the process: a restart does not restore counters or pending batches. Stored messages stay. Failures keep the data and appear in the chat. Synced contacts do not join the address book automatically, and conversations without messages do not enter the list, as described in [visibility](conversations.md#model-and-visibility).
 
-## Diagnóstico de falhas no sync
+## Diagnosing sync failures
 
-`CONTACT_IDENTITY_CONFLICT` rejeita só item conflitante: loops de contatos, resumos e mensagens continuam e histórico avança nas etapas do lote. Associação/histórico existentes são preservados; cada mensagem valida identidade. Isolamento inclui `contacts.upsert`, `contacts.update`, `chats.upsert`, `chats.update` e `messages.upsert`; rejeitada não publica sucesso.
+`CONTACT_IDENTITY_CONFLICT` rejects only the conflicting item: the contact, chat summary and message steps go on, and the history moves through the rest of the batch. Existing links and history are kept, and each message checks its identity. A rejected item publishes no success.
 
-`WhatsApp batch processed with identity conflicts` resume sessão, evento e quantidades `processed`/`conflicts` por etapa em um aviso por lote com rejeições. Progresso conta itens processados sem conflito, não necessariamente novos registros: duplicados/ignorados também podem ter processamento. Itens ignorados antes da persistência de contato/conversa não incrementam contadores.
+A batch with rejections logs the warning `WhatsApp batch processed with identity conflicts`, with the `sessionId`. Progress counts items processed without a conflict, which are not necessarily new records: duplicates and ignored items can count too.
 
-Sync com rejeições continua outros itens/lotes, permanece `saving` durante trabalho e termina `error` indicando resultado parcial. Outros erros (como banco indisponível) interrompem lote e geram `WhatsApp event processing failed`.
+A sync with rejections continues with the other items and batches, stays in `saving` while it works, and ends in `error` to show a partial result. Other errors, such as an unavailable database, stop the batch and log `history sync batch failed`.
 
-Falhas de mídia têm detalhe de download em `debug` e aviso de background com sessão/conversa/mídia/mensagem do erro. `MEDIA_UNAVAILABLE` classifica download sem bytes localmente, não confirma expiração no WhatsApp.
-# Confirmação de falhas de sincronização
+A failed media download logs one `debug` line with the session and message. `MEDIA_UNAVAILABLE` means the download returned no bytes here; it does not prove that the file expired in WhatsApp.
 
-Quando houver uma falha de importação, `chat.session.state.data.syncProgress.errorId`
-identifica o erro atual. Fechar o aviso ou selecionar “Recarregar histórico” envia
-`chat.sync.acknowledge` com `{ sessionId, errorId }`, com resposta `{ ok: boolean }`.
-O socket deve estar inscrito e autorizado na sessão.
+## Acknowledging sync failures
 
-A confirmação limpa somente a falha correspondente na memória do backend e publica
-o estado atualizado para os clientes, sem apagar dados ou reiniciar a importação.
-Uma falha posterior recebe outro ID; confirmações antigas não a removem. Se houver
-trabalho pendente, a sincronização continua. “Recarregar histórico” também refaz
-as consultas de conversas e mensagens habilitadas na interface.
+After an import failure, `chat.session.state.data.syncProgress.errorId` identifies the current error. Closing the notice, or choosing to reload the history (**Recarregar histórico**), sends `chat.sync.acknowledge` with `{ sessionId, errorId }`, and the response is `{ ok: boolean }`. The socket must be subscribed and authorized in the session.
+
+The acknowledgement clears only the matching failure in the server's memory and publishes the updated state to clients, without deleting data or restarting the import. A later failure gets another ID, and old acknowledgements do not remove it. If there is pending work, the sync continues. Reloading the history also refetches the conversation and message queries that are active in the interface.

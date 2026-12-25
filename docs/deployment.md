@@ -1,26 +1,29 @@
-# Deploy
+# Deployment
 
-O Zappaz é um binário estático. Em desenvolvimento o Vite fica separado; em produção o mesmo processo serve a interface e a API.
+Zappaz is a static binary. In development Vite runs separately; in production the same process serves the interface and the API.
 
-## Desenvolvimento
+## Development
 
-Pré-requisitos: Go, Bun, Docker e um compilador C para `go test -race`.
+Requirements: Go, Bun, Docker and a C compiler for `go test -race`.
 
 ```bash
 cp .env.example .env
+(cd web && bun install --frozen-lockfile)
 make dev-db
 make dev
 ```
 
-`make dev-db` sobe PostgreSQL 17 em `127.0.0.1:5432` com usuário, senha e banco `postgres`. Não há gateway de banco. `make dev-db-down` para o serviço e preserva o volume.
+Before `make dev`, fill in `.env` as described in the [README setup](../README.md#local-setup).
 
-`make dev` sobe a API em `http://localhost:3001` e o Vite em `http://localhost:5173`. O proxy do Vite encaminha `/api`, `/admin`, `/mcp`, `/health`, `/docs` e `/openapi.json`.
+`make dev-db` starts PostgreSQL 17 on `127.0.0.1:5432` with user, password and database `postgres`. There is no database gateway. `make dev-db-down` stops the service and keeps the volume.
 
-O primeiro startup com banco vazio cria o administrador a partir de `ADMIN_EMAIL` e `ADMIN_PASSWORD`. Depois, altere a senha pela interface. Para recuperar o acesso, configure a nova senha, ative `ADMIN_RESET_PASSWORD=true` e reinicie; em seguida remova a flag. Não há seed destrutivo.
+`make dev` starts the API at `http://localhost:3001` and Vite at `http://localhost:5173`. The Vite proxy forwards `/api`, `/admin`, `/mcp`, `/health`, `/docs` and `/openapi.json`.
 
-## Imagem
+The first startup with an empty database creates the administrator from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Change the password in the interface afterwards. To recover access, set the new password, turn on `ADMIN_RESET_PASSWORD=true` and restart; then remove the flag. There is no destructive seed.
 
-`make docker` constrói a imagem de produção com `docker/Dockerfile`. O Compose de produção está em `docker/docker-compose.prod.yml`. O de desenvolvimento já está em `docker/docker-compose.dev.yml`. A imagem final é Alpine, com `ffmpeg`, `ffprobe`, certificados e o usuário não-root `zappaz`. O healthcheck é `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` com timeout de 3 segundos, sem `curl`, e `start_period` de 30 segundos.
+## Image
+
+`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`.
 
 ```text
 APP_ENV=production
@@ -28,24 +31,24 @@ PORT=3001
 MEDIA_STORAGE_PATH=/app/storage/media
 ```
 
-`zappaz serve` aplica as migrations antes de aceitar tráfego. O `.env` não entra na imagem. Segredos vêm do ambiente do orquestrador.
+`zappaz serve` applies the migrations before it accepts traffic. `.env` does not go into the image. Secrets come from the orchestrator's environment.
 
-A imagem de runtime inclui `ffmpeg` porque o envio de áudio e vídeo converte mídia no processo.
+The runtime image includes `ffmpeg` because the server converts voice recordings before it sends them.
 
-## Produção
+## Production
 
-Use HTTPS na frente da porta 3001. `APP_URL` é a origem pública, sem caminho. `CLIENT_SECRET` assina o cookie de sessão e os cursores; gere com `openssl rand -hex 32` e não o troque sem invalidar sessões.
+Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins.
 
-O Compose de produção usa PostgreSQL 17, a rede interna `backend`, a rede externa `dokploy-network`, volume para mídia e o healthcheck `zappaz healthcheck` com `start_period` de 30 segundos. `APP_ENV` é `production`. `DATABASE_URL` é montada com `POSTGRES_PASSWORD`. Não defina `MASTERPASS`.
+The production Compose file uses PostgreSQL 17, the internal network `backend`, the external network `dokploy-network`, a volume for media and the `zappaz healthcheck` health check with a 30-second `start_period`. `APP_ENV` is `production`. `DATABASE_URL` is built from `POSTGRES_PASSWORD`.
 
-### Docker sem Compose (banco externo)
+### Docker without Compose (external database)
 
-Fora do Compose, informe `DATABASE_URL` completa de um PostgreSQL acessível pelo container. `localhost` dentro do container é o próprio container.
+Outside Compose, set `DATABASE_URL` to the full URL of a PostgreSQL server the container can reach. `localhost` inside the container is the container itself.
 
-Cookies de sessão em produção usam `HttpOnly` e `Secure`. A CSP, `X-Frame-Options: DENY`, `nosniff` e a política de referenciador saem do próprio servidor. O WebSocket fica na mesma origem.
+Session cookies in production use `HttpOnly` and `Secure`. The server itself sends the CSP, `X-Frame-Options: DENY`, `nosniff` and the referrer policy. The WebSocket is on the same origin.
 
-## Recuperação do administrador
+## Administrator recovery
 
-`ADMIN_RESET_PASSWORD=true` com `ADMIN_EMAIL` de um administrador existente e uma nova `ADMIN_PASSWORD` redefine só essa senha, revoga os logins dessa conta e preserva sessões WhatsApp. Remova a flag depois. Enquanto estiver ativa, todo reinício repete o reset.
+`ADMIN_RESET_PASSWORD=true` with the `ADMIN_EMAIL` of an existing administrator and a new `ADMIN_PASSWORD` resets only that password. It revokes that account's logins and API keys and keeps the WhatsApp sessions. Remove the flag afterwards. While it is on, every restart repeats the reset.
 
-`zappaz create-admin` cria um administrador adicional e rejeita email já existente.
+`zappaz create-admin` creates an additional administrator and rejects an email that already exists.

@@ -1,12 +1,12 @@
-# Payloads dos webhooks WhatsApp
+# WhatsApp webhook payloads
 
-Os exemplos também estão disponíveis na seção **Payloads dos webhooks** da referência interativa em `/docs` (acesso autenticado), incluindo envelopes completos de respostas a mensagens (`replyTo`), status, reações e recibos.
+The examples are also in the webhook payloads section of the interactive reference at `/docs` (authenticated access), including full envelopes for message replies (`replyTo`), statuses, reactions and receipts.
 
-Os eventos de mensagens usam um contrato próprio da API, sem estruturas internas do whatsmeow. Os formatos abaixo são estáveis.
+Message events use the API's own contract, without internal whatsmeow structures. The formats below are stable.
 
-## Mensagens recebidas e enviadas
+## Received and sent messages
 
-`inbound-message.upsert`, `outbound-message.upsert` e `messages.send` usam o mesmo conteúdo:
+`inbound-message.upsert`, `outbound-message.upsert` and `messages.send` use the same content:
 
 ```json
 {
@@ -27,57 +27,56 @@ Os eventos de mensagens usam um contrato próprio da API, sem estruturas interna
       },
       "timestamp": "2026-10-30T23:20:00.000Z",
       "type": "text",
-      "text": "Olá!"
+      "text": "Hello!"
     }
   },
   "session": {
-    "id": "sessao-123",
+    "id": "session-123",
     "status": "open",
     "jid": "5511888888888@s.whatsapp.net"
   }
 }
 ```
 
-- `timestamp`: ISO 8601 UTC, ou `null` quando indisponível/inválido.
-- `id`: UUID interno da mensagem persistida; `conversationId`: UUID interno da conversa. Sempre presentes, mas `null` quando o evento não gera um registro (por exemplo, reação ou envelope de controle). Obtidos do resultado da persistência confirmada, sem consulta adicional. Não são o ID WhatsApp.
-- `messageId`: ID WhatsApp da mensagem, antes exposto em `message.id`; `null` quando indisponível. O conteúdo continua normalizado, não é uma cópia do DTO REST. Os contratos de `replyTo`, atualizações, reações e recibos não mudam: seus campos `id` continuam sendo IDs WhatsApp.
-- `chatId`, `sender.id`: `null` se não disponíveis. JIDs são preservados completos; `@lid` **não é um número de telefone**. Em grupos, `chatId` identifica o grupo e `sender.id` identifica o participante. Em mensagens próprias, o remetente é o JID da sessão, quando conhecido.
-- `sender.name`: nome de exibição recebido, quando disponível.
-- `remoteJid` e `lid`: campos sempre presentes, com posições/semântica fixas. `remoteJid` contém apenas o JID com telefone (`@s.whatsapp.net`); `lid` contém apenas o JID `@lid`. A normalização combina `key.remoteJid`/`key.remoteJidAlt` e valida `key.addressingMode` quando fornecido, sem inverter os campos conforme o modo. Remove sufixos de dispositivo nessas duas referências. `chatId` e `sender.id` mantêm os valores e o significado anteriores.
-- Um identificador ausente no payload fica `null`; o webhook não consulta o banco para completar referências e nunca deduz telefone do LID. Em grupos, broadcasts e outros chats não privados, ambos ficam `null`: use `chatId` para o chat e `sender.id` para o participante. Não confundir `participantAlt` com identificador da conversa privada.
-- `type`: `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`, `reaction`, `poll`, `album`, `group_invite`, `system`, `unavailable` ou `unknown`. Tipos não suportados não expõem conteúdo bruto.
-- `status`: opcional, `error`, `pending`, `sent`, `delivered`, `read` ou `played`. Não é inferido quando ausente.
-- `text`: texto ou legenda da mídia, quando disponível.
-- `replyTo`: referência e conteúdo normalizado da mensagem citada, quando fornecido pelo whatsmeow. Exemplo: `{ "id": "mensagem-original", "senderId": "jid-opcional", "type": "text", "text": "Podemos marcar amanhã?" }`. Para mídia, inclui `type`, legenda em `text`, metadados em `media` e `media.thumbnail` quando houver JPEG válido; localização, contatos e reações seguem os mesmos campos da mensagem principal. Não inclui `downloadPath`, pois a mensagem citada pode não estar armazenada. A normalização é limitada a um nível, sem `replyTo` aninhado, `contextInfo` bruto, base64 do arquivo completo ou chaves de mídia. Se o conteúdo citado não vier no evento, mantém somente a referência (sem consultar o banco).
-- `mentions`: lista opcional dos JIDs mencionados.
-- `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Nome opcional", "address": "Endereço opcional", "url": "www.google.com" }`. Todos os campos são opcionais. Mensagens `locationMessage` e `liveLocationMessage` preservam os dados disponíveis mesmo sem coordenadas; latitude/longitude ausentes são omitidas, nunca inferidas como `0,0`. A URL é preservada como recebida, podendo não ter protocolo; valide-a antes de criar links.
+- `timestamp`: ISO 8601 UTC, or `null` when missing or invalid.
+- `id`: internal UUID of the stored message; `conversationId`: internal UUID of the conversation. Always present, but `null` when the event does not create a record (for example, a reaction or a control envelope). They come from the confirmed storage result, without another query. They are not the WhatsApp ID.
+- `messageId`: WhatsApp ID of the message; `null` when unavailable. In `replyTo`, updates, reactions and receipts, the `id` fields are WhatsApp IDs. The content is normalized and is not a copy of the REST DTO.
+- `chatId`, `sender.id`: `null` when unavailable. JIDs are kept whole; an `@lid` **is not a phone number**. In groups, `chatId` identifies the group and `sender.id` identifies the participant. In your own messages, the sender is the session's JID, when known.
+- `sender.name`: the display name received, when available.
+- `remoteJid` and `lid`: always present, each with a fixed meaning. `remoteJid` holds only the phone number JID (`@s.whatsapp.net`); `lid` holds only the `@lid` JID. Normalization combines the chat's main and alternative JIDs and never swaps the two fields according to the addressing mode. It removes device suffixes from these two references. `chatId` and `sender.id` keep the received values.
+- When a message carries only one of the two, the server looks for the other in whatsmeow's own LID mapping (the phone number for received and sent messages, and the LID for sent ones). An identifier that is still unknown stays `null`; the server never derives a phone number from the LID itself. In groups, broadcasts and other non-private chats, both are `null`: use `chatId` for the chat and `sender.id` for the participant.
+- `type`: `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`, `reaction`, `poll`, `album`, `group_invite`, `system`, `unavailable` or `unknown`. Unsupported types do not expose raw content.
+- `status`: optional; `error`, `pending`, `sent`, `delivered`, `read` or `played`. It is not inferred when missing.
+- `text`: the text, or the media caption, when available.
+- `replyTo`: reference and normalized content of the quoted message, when whatsmeow provides it. Example: `{ "id": "original-message", "senderId": "optional-jid", "type": "text", "text": "Can we meet tomorrow?" }`. For media, it includes `type`, the caption in `text`, metadata in `media`, and `media.thumbnail` when there is a valid JPEG; locations, contacts and reactions use the same fields as the main message. It has no `downloadPath`, because the quoted message may not be stored. Normalization goes one level deep, without a nested `replyTo`, raw `contextInfo`, base64 of the full file or media keys. If the event does not carry the quoted content, only the reference is kept (without querying the database).
+- `mentions`: optional list of the mentioned JIDs.
+- `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Optional name", "address": "Optional address", "url": "www.google.com" }`. Every field is optional. `locationMessage` and `liveLocationMessage` keep the available data even without coordinates; a missing latitude or longitude is omitted, never inferred as `0,0`. The URL is kept as received and may have no protocol; validate it before you create links.
+- `contacts`: list of `{ "name": "Name", "vcard": "original vCard", "parsed": { ... } }`. The three fields are always present in each contact and are `null` when missing or unreadable. The original is kept and the extracted data is sent with it; `parsed` is `null` when the content cannot be read.
+- `reaction`: `{ "messageId": "target-message", "emoji": "👍" }`. An empty emoji means removal.
 
-- `contacts`: lista de `{ "name": "Nome", "vcard": "vCard original", "parsed": { ... } }`. Os três campos são obrigatórios em cada contato e aceitam `null` quando ausentes ou não interpretáveis. O original é preservado e os dados extraídos são enviados junto; `parsed: null` quando não for possível interpretar o conteúdo.
-- `reaction`: `{ "messageId": "mensagem-alvo", "emoji": "👍" }`. Emoji vazio significa remoção.
-
-| Tipo normalizado | Campos próprios | Observações |
+| Normalized type | Own fields | Notes |
 | --- | --- | --- |
-| `text` | `text`, `interactive`, `selection`, `templateReply` | Os campos interativos aparecem somente quando fornecidos. |
-| `image`, `video`, `audio`, `document`, `sticker` | `media`, `text` | A legenda e os metadados de mídia são opcionais. |
-| `location`, `contact`, `reaction` | `location`, `contacts`, `reaction` | Cada campo corresponde ao respectivo tipo. |
-| `poll` | `poll` | Pergunta, opções e votos recebidos. |
-| `album`, `group_invite` | `album`, `groupInvite` | Agrupamento de mídias ou convite para grupo. |
-| `system`, `unavailable`, `unknown` | `system`, `unavailable` | Avisos, conteúdo indisponível ou não reconhecido. |
+| `text` | `text`, `interactive`, `selection`, `templateReply` | The interactive fields appear only when provided. |
+| `image`, `video`, `audio`, `document`, `sticker` | `media`, `text` | The caption and the media metadata are optional. |
+| `location`, `contact`, `reaction` | `location`, `contacts`, `reaction` | Each field belongs to the matching type. |
+| `poll` | `poll` | Question, options and votes received. |
+| `album`, `group_invite` | `album`, `groupInvite` | A media group or a group invite. |
+| `system`, `unavailable`, `unknown` | `system`, `unavailable` | Notices, and content that is unavailable or not recognized. |
 
-Mensagens efêmeras, view-once e documentos com legenda são desembrulhados para o mesmo contrato. Nenhuma chave criptográfica, `contextInfo` bruto ou base64 do arquivo completo é incluído nesses eventos. A miniatura JPEG é a exceção: quando fornecida pelo WhatsApp e validada, aparece em `media.thumbnail` e/ou `replyTo.media.thumbnail` como `{ "mimeType": "image/jpeg", "base64": "...", "width": 80, "height": 60 }`. Prévias ausentes, inválidas ou maiores que 256 KiB são omitidas. Não há download para gerar thumbnails. Isso vale para `inbound-message.upsert`, `outbound-message.upsert` e `messages.send`, tanto nos webhooks da sessão quanto nos globais e seus logs/retries.
+Ephemeral messages, view-once messages and documents with captions are unwrapped into the same contract. These events never include cryptographic keys, raw `contextInfo` or base64 of the full file. The JPEG thumbnail is the exception: when WhatsApp provides one and it is valid, it appears in `media.thumbnail` and/or `replyTo.media.thumbnail` as `{ "mimeType": "image/jpeg", "base64": "...", "width": 80, "height": 60 }`. Previews that are missing, invalid or larger than 256 KiB are omitted. Nothing is downloaded to generate thumbnails. This applies to `inbound-message.upsert`, `outbound-message.upsert` and `messages.send`, in session and global webhooks and in their logs and retries.
 
-### Contatos compartilhados (vCard)
+### Shared contacts (vCard)
 
-`contactMessage` (contato único) e `contactsArrayMessage` (lista) são normalizados como `type: "contact"` e `contacts: [...]`. Cada item mantém o `vcard` exato, sem corrigir nem substituir seu conteúdo, junto com os dados interpretados:
+`contactMessage` (one contact) and `contactsArrayMessage` (a list) are normalized as `type: "contact"` and `contacts: [...]`. Each item keeps the exact `vcard`, without correcting or replacing its content, together with the parsed data:
 
 ```json
 {
-  "name": "Contato de teste Zappaz",
-  "vcard": "BEGIN:VCARD\nVERSION:3.0\nN:de teste Zappaz;Contato;;;\nFN:undefined\nTEL;type=CELL;type=VOICE;waid=5511999999999:+5511999999999\nEND:VCARD",
+  "name": "Zappaz Test Contact",
+  "vcard": "BEGIN:VCARD\nVERSION:3.0\nN:Test Contact;Zappaz;;;\nFN:undefined\nTEL;type=CELL;type=VOICE;waid=5511999999999:+5511999999999\nEND:VCARD",
   "parsed": {
-    "name": "Contato de teste Zappaz",
-    "firstName": "Contato",
-    "lastName": "de teste Zappaz",
+    "name": "Zappaz Test Contact",
+    "firstName": "Zappaz",
+    "lastName": "Test Contact",
     "phones": [
       { "number": "+5511999999999", "waid": "5511999999999", "types": ["CELL", "VOICE"] }
     ],
@@ -87,17 +86,17 @@ Mensagens efêmeras, view-once e documentos com legenda são desembrulhados para
 }
 ```
 
-O nome externo prioriza `contactMessage.displayName`, depois `FN`, depois a composição de `N`. Valores vazios, `undefined` e `null` literais não são nomes válidos. No exemplo fictício recebido com `N:;Maria;;;`, `FN:Maria` e `displayName: "Maria"`, o nome é `Maria`, `firstName` é `Maria`, `lastName` é `null` e o telefone mantém a formatação `+55 11 90000-0000`.
+The outer name prefers `displayName`, then `FN`, then the name composed from `N`. Empty values and the literals `undefined` and `null` are not valid names. In a made-up example received with `N:;Maria;;;`, `FN:Maria` and `displayName: "Maria"`, the name is `Maria`, `firstName` is `Maria`, `lastName` is `null` and the phone number keeps its formatting, `+55 11 90000-0000`.
 
-`parsed` contém `name`, `firstName`, `lastName`, `phones`, `emails` e `organization`. Campos escalares ausentes ficam `null`; listas ficam `[]`. `number` mantém a formatação, removendo somente o prefixo `tel:` quando presente. `waid` vem exclusivamente do parâmetro do vCard, sem inferência pelo telefone. São suportados campos textuais vCard com CRLF, linhas dobradas, escapes e parâmetros `TYPE` repetidos ou separados por vírgula. Valores com `ENCODING` explícito exigem outro decodificador: o parser retorna `parsed: null`, assim como para vCards inválidos ou sem campos interpretáveis, preservando o original e o nome disponível sem interromper a mensagem.
+`parsed` holds `name`, `firstName`, `lastName`, `phones`, `emails` and `organization`. Missing scalar fields are `null`; missing lists are `[]`. `number` keeps its formatting; only a `tel:` prefix is removed. `waid` comes only from the vCard parameter and is never inferred from the phone number. The parser supports text vCard fields with CRLF, folded lines, escapes, and `TYPE` parameters that are repeated or separated by commas. Values with an explicit `ENCODING` need another decoder: the parser returns `parsed: null`, as it does for invalid vCards and those without readable fields. The original and the available name are kept, and the message is not interrupted.
 
-A mesma extração se aplica a `replyTo.contacts`, `inbound-message.upsert`, `outbound-message.upsert`, `messages.send`, webhooks globais e DTOs REST/WebSocket do chat. A normalização acontece na entrada; a leitura do DTO entrega os dados salvos, sem reprocessamento nem adaptação de formatos anteriores. Cada contato sempre inclui `name`, `vcard` e `parsed`, usando `null` quando necessário. No DTO, toda citação inclui `contacts`, com `[]` quando não houver contatos.
+The same extraction applies to `replyTo.contacts`, `inbound-message.upsert`, `outbound-message.upsert`, `messages.send`, global webhooks and the chat's REST and WebSocket DTOs. Normalization happens on arrival; reading the DTO returns the saved data without processing it again. In the DTO, every quote includes `contacts`, which is `[]` when there are none.
 
-Os telefones do contato compartilhado não são a identidade do remetente: nunca associe esses dados ao PN/LID da conversa. Exibir ou receber o card não salva o contato na agenda.
+The phone numbers of a shared contact are not the sender's identity: never associate this data with the conversation's PN/LID. Showing or receiving the card does not save the contact in the address book.
 
-### Localização sem coordenadas
+### Location without coordinates
 
-Um local pode conter apenas nome, endereço e URL. Exemplo de webhook normalizado (sem expor o `rawContent` do WhatsApp):
+A place can hold only a name, address and URL. Example of a normalized webhook (it does not expose WhatsApp's raw content):
 
 ```json
 {
@@ -123,13 +122,13 @@ Um local pode conter apenas nome, endereço e URL. Exemplo de webhook normalizad
       }
     }
   },
-  "session": { "id": "sessao-123", "status": "open", "jid": "5511888888888@s.whatsapp.net" }
+  "session": { "id": "session-123", "status": "open", "jid": "5511888888888@s.whatsapp.net" }
 }
 ```
 
-`inbound-message.upsert` usa o mesmo formato de localização. Quando disponíveis, `latitude` e `longitude` também são incluídas em `location`.
+`inbound-message.upsert` uses the same location format. When available, `latitude` and `longitude` are also included in `location`.
 
-### Mídia
+### Media
 
 ```json
 {
@@ -139,146 +138,159 @@ Um local pode conter apenas nome, endereço e URL. Exemplo de webhook normalizad
     "size": 12345,
     "duration": 12,
     "voice": true,
-    "downloadPath": "/api/v1/session/sessao-123/message/ABC123/media/base64"
+    "downloadPath": "/api/v1/session/session-123/message/ABC123/media/base64"
   }
 }
 ```
 
-Os campos de mídia são opcionais: `fileName`, `mimeType`, `size` (bytes), `duration` (segundos), `voice` (áudio) e `downloadPath` (quando há ID). O caminho é relativo à origem da API, não uma URL pública do WhatsApp. Faça `GET` com autenticação de sessão/usuário/admin. O caminho retorna JSON `{ "status": "success", "data": { "media": "<base64>", "mimeType": "image/jpeg", "fileName": null } }`; para bytes, use a rota `/media/binary`. Mídia sem registro retorna 404. Com persistência armazenamento ativada, arquivo já salvo pode ser lido offline; sem arquivo salvo ou com persistência desativada, a sessão precisa estar habilitada/conectada e a mídia disponível no WhatsApp. IDs WhatsApp ambíguos na mesma sessão retornam 409. O chat usa [rota binária escopada](chat/media.md#persistência-miniaturas-e-downloads) e thumbnails, sem mudar o envelope dos webhooks.
+The media fields are optional: `fileName`, `mimeType`, `size` (bytes), `duration` (seconds), `voice` (audio), `downloadPath` (when there is an ID) and `thumbnail`. The path is relative to the API origin and is not a public WhatsApp URL. Call it with `GET` and session, user or admin authentication. It returns JSON `{ "status": "success", "data": { "media": "<base64>", "mimeType": "image/jpeg", "fileName": null } }`; for the bytes, use the `/media/binary` route. Media without a record returns 404. With media persistence on, a file that is already saved can be read offline; without a saved file, or with persistence off, the session must be enabled and connected and the media must still be available in WhatsApp. WhatsApp IDs that are ambiguous within the session return 409. The chat uses the [scoped binary route](chat/media.md#persistence-thumbnails-and-downloads) and thumbnails, which do not change the webhook envelope.
 
-### Templates e mensagens interativas
+### Templates and interactive messages
 
-Respostas nativas `templateButtonReplyMessage` são normalizadas como `type: "text"`, com `selectedDisplayText` em `text` e a referência/conteúdo do template original em `replyTo`. O campo `templateReply` preserva `{ selectedId: string | null, selectedIndex: number | null }`, inclusive índice zero. Esses dados são salvos em `WaMessage.content` e enviados nos webhooks; o envelope original permanece em `rawContent`. A interface exibe texto com citação, sem outro card de botões.
+Native `templateButtonReplyMessage` replies are normalized as `type: "text"`, with `selectedDisplayText` in `text` and the original template's reference and content in `replyTo`. The `templateReply` field keeps `{ selectedId: string | null, selectedIndex: number | null }`, including index zero. This data is saved in `wa_messages.content` and sent in webhooks; the original envelope stays in `wa_messages.raw_content`. The app shows text with a quote, without another button card.
 
-Templates hidratados, `templateMessage.interactiveMessageTemplate`, `interactiveMessage` e `buttonsMessage` usam o mesmo normalizador dos eventos de mensagem e do chat. O tipo principal permanece `text`, `image`, `video` ou `document`, com texto em `text` e mídia em `media`. O cabeçalho de mídia usa o fluxo existente de download e miniatura; templates só com corpo também são reconhecidos. O campo `interactive` acrescenta título, rodapé e ações:
+Hydrated templates, `templateMessage.interactiveMessageTemplate`, `interactiveMessage` and `buttonsMessage` use the same normalizer as message events and the chat. The main type stays `text`, `image`, `video` or `document`, with the text in `text` and the media in `media`. A media header uses the existing download and thumbnail flow; templates with only a body are recognized too. The `interactive` field adds the title, footer and actions:
 
 ```json
 {
   "type": "text",
-  "text": "Gostaria de receber mais informações?",
+  "text": "Would you like more information?",
   "interactive": {
-    "title": "Atendimento",
+    "title": "Support",
     "footer": null,
     "buttons": [
-      { "kind": "url", "text": "Saiba mais", "id": null, "url": "https://example.com" },
-      { "kind": "reply", "text": "Sim", "id": "yes", "url": null }
+      { "kind": "url", "text": "Learn more", "id": null, "url": "https://example.com" },
+      { "kind": "reply", "text": "Yes", "id": "yes", "url": null }
     ]
   }
 }
 ```
 
-Links usam somente HTTP/HTTPS. Ações não suportadas ou inválidas são classificadas como `unsupported`, sem URL acionável. Mensagens do próprio WhatsApp (`0@s.whatsapp.net`), inclusive vídeos PSA, seguem esse formato. O filtro dos stubs internos é aplicado somente à persistência do chat, não suprime eventos de webhook. Formatos não reconhecidos continuam como `unknown`. No chat, o conteúdo normalizado é salvo em `WaMessage.content`, e o envelope original em `rawContent`.
+Links use only HTTP/HTTPS. Unsupported or invalid actions are classified as `unsupported`, without an actionable URL. An action that arrives without its own text gets a fixed label from the server: `Ação não suportada`, `Abrir link` or `Ligar`. Messages from WhatsApp itself (`0@s.whatsapp.net`), including PSA videos, follow this format. The filter for internal stubs applies only to what the chat stores and does not suppress webhook events. Formats that are not recognized stay `unknown`.
 
-#### Cobranças Pix
+#### Pix charges
 
-Botões nativos `review_and_pay` com `payment_settings[].type: "pix_dynamic_code"` e código válido acrescentam `interactive.payment`, sem gerar um botão `unsupported` para essa ação:
+Native `review_and_pay` buttons with `payment_settings[].type: "pix_dynamic_code"` and a valid code add `interactive.payment`, without producing an `unsupported` button for that action:
 
 ```json
 {
-  "referenceId": "Recarga",
+  "referenceId": "Top-up",
   "currency": "BRL",
   "totalAmount": { "value": 1500, "offset": 100 },
-  "items": [{ "name": "Recarga R$ 15,00", "quantity": 1 }],
-  "pixCode": "codigo-pix-de-exemplo"
+  "items": [{ "name": "R$ 15.00 top-up", "quantity": 1 }],
+  "pixCode": "example-pix-code"
 }
 ```
 
-`referenceId` vem de `reference_id`, `totalAmount` de `total_amount` e `items` de `order.items`. O valor monetário é `value / offset`, não uma divisão fixa por 100. Valores são inteiros seguros não negativos; offset e quantidades são inteiros seguros positivos; moeda usa três letras maiúsculas. Corpo/rodapé continuam em `text`/`interactive.footer`, e outras ações são preservadas. JSON inválido, dados obrigatórios ausentes e pagamentos sem código Pix dinâmico continuam como ações `unsupported`, sem `payment`. Chave, CPF e outros detalhes do recebedor não são expostos em `payment`; o envelope original permanece em `rawContent`.
+`referenceId` comes from `reference_id`, `totalAmount` from `total_amount` and `items` from `order.items`. The amount is `value / offset`, not a fixed division by 100. The value is a non-negative integer, the offset and quantities are positive integers, and the currency has three uppercase letters. The body and footer stay in `text` and `interactive.footer`, and other actions are kept. Invalid JSON, missing required data and payments without a dynamic Pix code stay `unsupported` actions, without `payment`. The recipient's key, CPF and other details are not exposed in `payment`; the original envelope stays in `wa_messages.raw_content`.
 
-#### Listas e respostas
+#### Lists and replies
 
-`listMessage` usa `type: "text"` e acrescenta `interactive.list: { buttonText, sections: [{ title, rows: [{ id, title, description }] }] }`. Títulos/descrições/IDs ausentes ficam `null` quando anuláveis; listas ausentes ficam `[]`. `buttonsResponseMessage` e `listResponseMessage` usam o texto selecionado em `text`, com `selection: { kind: "button" | "list", id: string | null }`. A citação e suas miniaturas são preservadas em `replyTo`. O chat envia opções de listas e respostas rápidas como **texto com citação**, não como seleção nativa de protocolo.
+`listMessage` uses `type: "text"` and adds `interactive.list: { buttonText, sections: [{ title, rows: [{ id, title, description }] }] }`. A missing section title, row `id` or row `description` is `null`; a missing row title is an empty string; missing lists are `[]`. A list without its own button text gets `Ver opções` from the server. `buttonsResponseMessage` and `listResponseMessage` put the selected text in `text`, with `selection: { kind: "button" | "list", id: string | null }`. The quote and its thumbnails are kept in `replyTo`. The chat sends list options and quick replies as **text with a quote**, not as a native protocol selection.
 
-Por exemplo, o conteúdo normalizado de uma lista é:
+For example, the normalized content of a list is:
 
 ```json
 {
   "type": "text",
-  "text": "Escolha um assunto:",
+  "text": "Choose a subject:",
   "interactive": {
-    "title": "Atendimento",
+    "title": "Support",
     "footer": null,
     "buttons": [],
     "list": {
       "buttonText": "Ver opções",
       "sections": [
-        { "title": "Assuntos", "rows": [{ "id": "pedido", "title": "Pedido", "description": null }] }
+        { "title": "Subjects", "rows": [{ "id": "order", "title": "Order", "description": null }] }
       ]
     }
   }
 }
 ```
 
-### Enquetes, álbuns, convites e avisos
+### Polls, albums, invites and notices
 
-- `pollCreationMessage`, V2 e V3: `type: "poll"`, pergunta em `text`, e `poll: { name, selectableOptionsCount, options: [{ name, hash, votes }], votes: [{ voterId, fromMe, selectedOptions, timestamp }] }`. Hashes são SHA-256/base64 dos nomes das opções; seleções recebidas são hashes, não texto. Apenas o voto atual de cada autor conta; uma seleção vazia remove seu voto. O limite `0` permite múltiplas escolhas. Resultados refletem somente votos recebidos, não garantem o total do WhatsApp. Chaves de criptografia não são expostas.
-- `albumMessage`: `type: "album"` e `album: { expectedImageCount, expectedVideoCount }`. É um agrupador, sem arquivo ou caminho de download. Contagens zero não comprovam um álbum vazio. As mídias são mensagens separadas.
-- `groupInviteMessage`: `type: "group_invite"`, legenda em `text` e `groupInvite: { groupJid, name, expiresAt, url, thumbnail }`. O link só existe quando há código de convite válido; não é inferido do JID. A miniatura JPEG é validada. O convite em conversa individual não cria conversa de grupo.
-- `DISAPPEARING_MODE`: `type: "system"`, texto legível e `system: { kind: "disappearing_mode", duration, blocked: null }`. Duração é em segundos; zero desativa. Ausência ou valor inválido resulta em `null`, não em zero.
-- `BLOCK_CONTACT`: `type: "system"` e `system: { kind: "block_contact", duration: null, blocked: boolean | null }`. O aviso não executa uma ação de bloqueio no WhatsApp.
-- Envelope sem mensagem/stub/localização final: `type: "unavailable"`, com `unavailable.reason: "missing_content"`. `placeholderMessage.MASK_LINKED_DEVICES` usa `reason: "linked_device"`. Não há conteúdo recuperável para inventar nesses envelopes.
-- `finalLiveLocation`: `type: "location"`, coordenadas disponíveis em `location` e texto indicando encerramento; coordenadas zero são preservadas.
+The `text` of notices is written by the server and is in Portuguese. Use `system`, `unavailable` and `location` to tell notices apart, not the text.
 
-Reações e recibos anexados ao histórico são preservados como `reactions` e `receipts`. Timestamps de recibo zero representam ausência (`null`), nunca leitura em 1970. Tokens de compartilhamento/reporting, segredos e informações de dispositivos permanecem no envelope bruto interno, sem virar conteúdo visual ou campos públicos normalizados.
+- `pollCreationMessage`, V2 and V3: `type: "poll"`, the question in `text`, and `poll: { name, selectableOptionsCount, options: [{ name, hash, votes }], votes: [{ voterId, fromMe, selectedOptions, timestamp }] }`. Hashes are the base64 SHA-256 of the option names; the selections received are hashes, not text. Only each voter's current vote counts; an empty selection removes the vote. A limit of `0` allows multiple choices. Results reflect only the votes received and do not guarantee WhatsApp's total. Encryption keys are not exposed.
+- `albumMessage`: `type: "album"` and `album: { expectedImageCount, expectedVideoCount }`. It groups media and has no file or download path. Zero counts do not prove an empty album. The media are separate messages.
+- `groupInviteMessage`: `type: "group_invite"`, the caption in `text` and `groupInvite: { groupJid, name, expiresAt, url, thumbnail }`. The link exists only when there is a valid invite code; it is not inferred from the JID. The JPEG thumbnail is validated. An invite in an individual conversation does not create a group conversation.
+- `DISAPPEARING_MODE`: `type: "system"`, readable text and `system: { kind: "disappearing_mode", duration, blocked: null }`. The duration is in seconds; zero turns it off. A missing or invalid value gives `null`, not zero.
+- `BLOCK_CONTACT`: `type: "system"` and `system: { kind: "block_contact", duration: null, blocked: boolean | null }`. The notice does not perform a block in WhatsApp.
+- An envelope without a message, stub or final location: `type: "unavailable"`, with `unavailable.reason: "missing_content"`. `placeholderMessage.MASK_LINKED_DEVICES` uses `reason: "linked_device"`. These envelopes hold no content to recover.
+- `finalLiveLocation`: `type: "location"`, the available coordinates in `location` and text saying that sharing ended; zero coordinates are kept.
 
-Exemplo de conteúdo de enquete antes de receber votos:
+Reactions and receipts attached to the history are kept in the optional `reactions` (`{ senderJid, fromMe, emoji, timestamp }`) and `receipts` (the message reference plus `recipientId`, `deliveredAt`, `readAt` and `playedAt`). A zero receipt timestamp means absence (`null`), never a read in 1970. Sharing and reporting tokens, secrets and device information stay in the internal raw envelope and never become visible content or public normalized fields.
+
+Example of poll content before any votes:
 
 ```json
 {
   "type": "poll",
-  "text": "Você confirma?",
+  "text": "Do you confirm?",
   "poll": {
-    "name": "Você confirma?",
+    "name": "Do you confirm?",
     "selectableOptionsCount": 1,
-    "options": [{ "name": "Sim", "hash": "kxNFXkWqIkMKkv3btw8hMS08lEq1kN+x2oRcGpa2ZP4=", "votes": 0 }],
+    "options": [{ "name": "Yes", "hash": "haOas0XWcv+MqbnGh2863Kz0XufB4tvSQI/TOL1V4H4=", "votes": 0 }],
     "votes": []
   }
 }
 ```
 
-## Status, reações e recibos
+## Statuses, reactions and receipts
 
-- `messages.update`: `payload.messages` contém `{ id, chatId, remoteJid, lid, fromMe, status?, pollVotes?, location? }`. `pollVotes` usa o mesmo formato de voto normalizado acima; `location` contém as coordenadas finais disponíveis. O chat aplica votos por autor e atualiza a localização persistida, invalidando o recurso via WebSocket após o commit. Os campos internos de atualização do whatsmeow não são expostos.
-- `messages.reaction`: `payload.reactions` contém `{ id, chatId, remoteJid, lid, fromMe, sender: { id, fromMe }, emoji, timestamp }`. A referência principal identifica a mensagem alvo; `sender` identifica quem reagiu. `timestamp` é ISO UTC ou `null`; emoji vazio remove a reação.
-- `message-receipt.update`: `payload.receipts` contém `{ id, chatId, remoteJid, lid, fromMe, recipientId, deliveredAt, readAt, playedAt }`. Datas ausentes são `null`.
+These events share a message reference: `{ id, chatId, remoteJid, lid, fromMe }`, where `id` is the WhatsApp ID.
 
-## Outros eventos
+- `messages.update`: `payload.messages` holds the reference plus `status` (a receipt in a private chat) or `pollVotes` (a vote, in the vote format above). An edit or a deletion for everyone sends only the reference; read the message for its current content. The chat applies votes per voter to the stored poll. whatsmeow's internal update fields are not exposed.
+- `messages.reaction`: `payload.reactions` holds the reference plus `sender: { id, fromMe }`, `emoji` and `timestamp`. The reference identifies the target message; `sender` identifies who reacted. `timestamp` is ISO UTC or `null`; an empty emoji removes the reaction.
+- `message-receipt.update`: `payload.receipts` holds the reference plus `recipientId`, `deliveredAt`, `readAt` and `playedAt`. Missing dates are `null`.
 
-Esses eventos são encaminhados sem o contrato normalizado de mensagens, com os formatos estáveis abaixo. Credenciais do WhatsApp são exclusivamente internas e nunca são encaminhadas.
+## Other events
 
-| Evento | Payload | Quando é emitido |
+These events are forwarded outside the normalized message contract, in the stable formats below. WhatsApp credentials are strictly internal and are never forwarded.
+
+| Event | Payload | When it is emitted |
 | --- | --- | --- |
-| `connection.update` | `{connection, qr, isNewLogin?, lastDisconnect}` | mudança de conexão ou QR |
-| `messages.update` | `{messages: [{referência, status?, pollVotes?, location?}]}` | recibos, revogação, edição ou votos |
-| `message-receipt.update` | `{receipts: [{referência, recipientId, deliveredAt, readAt, playedAt}]}` | recibos em grupos e listas |
-| `messages.reaction` | `{reactions: [{referência, sender, emoji, timestamp}]}` | reação |
-| `messages.delete` | `{keys: [...]}` ou `{jid, all: true}` | apagar para mim ou limpar a conversa |
-| `messages.media-update` | `[{key, media, error}]` | nova tentativa de mídia |
-| `messaging-history.set` | `{syncType, progress, chunkOrder, conversations, contacts, messages}` | histórico completo, só com sync integral |
-| `chats.update` | `[{id, archived?, muteEndTime?, pinned?, unreadCount?}]` | estado da conversa |
-| `chats.delete` | `[jid]` | conversa apagada |
-| `contacts.upsert` | `[{id, lid, phoneNumber, name}]` | contato da agenda |
-| `contacts.update` | `[{id, notify}]` ou `[{id, imgUrl}]` | nome ou foto |
-| `groups.upsert` | `[grupo]` | entrada em grupo |
-| `groups.update` | `[{id, author, ...campos alterados}]` | dados do grupo |
-| `group-participants.update` | `{id, author, participants, action}` | `add`, `remove`, `promote` ou `demote` |
-| `presence.update` | `{id, presences}` | presença |
-| `call` | `[chamada]` | chamada |
-| `blocklist.set` | `{blocklist}` | lista de bloqueio |
-| `blocklist.update` | `{blocklist, type}` | `add` ou `remove` |
-| `labels.edit` | `{id, name, color, deleted, predefinedId}` | etiqueta do WhatsApp |
-| `labels.association` | `{association, type}` | vínculo de etiqueta |
+| `connection.update` | `{connection, qr, isNewLogin, lastDisconnect}` | connection change or QR code |
+| `messages.update` | `{messages: [{reference, status?, pollVotes?}]}` | receipts, revocation, edit or votes |
+| `message-receipt.update` | `{receipts: [{reference, recipientId, deliveredAt, readAt, playedAt}]}` | receipts in groups and lists |
+| `messages.reaction` | `{reactions: [{reference, sender, emoji, timestamp}]}` | reaction |
+| `messages.delete` | `{keys: [...]}` or `{jid, all: true}` | delete for me, or clear the conversation |
+| `messages.media-update` | `[{key, media, error}]` | new attempt to fetch media |
+| `messaging-history.set` | `{syncType, progress, chunkOrder, conversations, contacts, messages}` | full history, only with full sync on; the last three are counts |
+| `chats.update` | `[{id, archived?, muteEndTime?, pinned?, unreadCount?}]` | conversation state |
+| `chats.delete` | `[jid]` | conversation deleted |
+| `contacts.upsert` | `[{id, lid, phoneNumber, name}]` | address book contact |
+| `contacts.update` | `[{id, notify}]` or `[{id, imgUrl}]` | name or picture |
+| `groups.upsert` | `[group]` | joined a group |
+| `groups.update` | `[{id, author, ...changed fields}]` | group data |
+| `group-participants.update` | `{id, author, participants, action}` | `add`, `remove`, `promote` or `demote` |
+| `presence.update` | `{id, presences}` | presence |
+| `call` | `[call]` | call |
+| `blocklist.set` | `{blocklist}` | block list |
+| `blocklist.update` | `{blocklist, type}` | `add` or `remove` |
+| `labels.edit` | `{id, name, color, deleted, predefinedId}` | WhatsApp label |
+| `labels.association` | `{association, type}` | label link |
 
-Os eventos `chats.upsert`, `chats.phoneNumberShare` e `group.join-request` continuam aceitos na configuração, mas nunca são emitidos.
+In `messages.media-update`, `media` is `{directPath}` and `error` is `{code, message}`; one of the two is `null`.
 
-Trate payloads e logs como potencialmente sensíveis.
+The `chats.upsert`, `chats.phoneNumberShare` and `group.join-request` events are accepted in the configuration but are never emitted.
 
-## Logs, reenvios e compatibilidade
+Treat payloads and logs as potentially sensitive.
 
-O envelope `event/payload/session`, os nomes dos eventos e os filtros por webhook não mudam. Webhooks da sessão e globais recebem o mesmo conteúdo normalizado para os eventos listados acima. Logs da sessão guardam esse conteúdo, e o retry o reenvia sem nova normalização ou download de mídia. O envelope de sessão continua refletindo o estado atual no momento do reenvio.
+## Session and global webhooks
 
-A inclusão de `remoteJid`/`lid` é aditiva: os consumidores atuais podem continuar usando `chatId`/`sender.id`. Exemplo equivalente em modo LID: `chatId="123456789012345@lid"`, `remoteJid="5511999999999@s.whatsapp.net"`, `lid="123456789012345@lid"`. Em modo PN, os dois últimos campos permanecem exatamente nas mesmas posições. Reenvios de logs anteriores à mudança não recebem os campos novos retroativamente.
+Session and global webhooks receive the same `event`, `payload` and `session` for the events above, with one exception. For `connection.update`, global webhooks:
 
-**Mudança incompatível:** nos eventos `inbound-message.upsert`, `outbound-message.upsert` e `messages.send`, consumidores devem usar `payload.message.messageId` para o ID WhatsApp (antes `payload.message.id`). `payload.message.id` passa a ser o UUID interno, com `conversationId` para identificar a thread junto com `session.id`. Não há alias nem compatibilidade com o formato anterior. Referências aninhadas e eventos de atualização/recibo/reação preservam seus IDs WhatsApp. O conteúdo bruto permanece no armazenamento interno, sem mudar as respostas dos endpoints de envio de mensagens.
+- receive no `payload`; the new state is in `session.status`;
+- are not called while the connection is `connecting`, which includes QR codes.
 
-Logs antigos são reenviados como foram armazenados, sem reconstruir `base64Media`. Por isso consumidores podem receber o formato anterior ao reenviar logs históricos. O evento WebSocket `logs.entry` transmite registros de log; não é um stream de mensagens WhatsApp. Consulte [Realtime](realtime.md).
+## Logs and retries
+
+Session logs store the content that was sent. A retry sends it again as stored, without normalizing it again or downloading media, to the URL recorded in the log. The `session` object reflects the current state at the time of the retry.
+
+`remoteJid` and `lid` do not depend on the addressing mode. In LID mode, for example: `chatId="123456789012345@lid"`, `remoteJid="5511999999999@s.whatsapp.net"`, `lid="123456789012345@lid"`. In PN mode, the last two fields hold exactly the same values.
+
+In `inbound-message.upsert`, `outbound-message.upsert` and `messages.send`, `payload.message.messageId` is the WhatsApp ID and `payload.message.id` is the internal UUID. Early versions sent the WhatsApp ID in `payload.message.id` and had no `remoteJid` or `lid`; there is no alias for that format. Old logs are sent again exactly as they were stored, so a consumer can still receive the earlier format when it retries them.
+
+The `logs.entry` WebSocket event carries log records; it is not a stream of WhatsApp messages. See [Realtime](realtime.md).

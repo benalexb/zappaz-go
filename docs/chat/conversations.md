@@ -1,68 +1,68 @@
-# Conversas do chat
+# Chat conversations
 
 [← Chat](README.md)
 
-## Modelo e visibilidade
+## Model and visibility
 
-Existe uma conversa por contato/JID dentro da sessão, sem tickets ou múltiplos atendimentos. Grupos não aparecem na interface.
+There is one conversation per contact or JID in a session, with no tickets or multiple threads. Groups do not appear in the interface.
 
-A lista, busca, paginação e contagem exibem somente conversas privadas com ao menos uma mensagem persistida, inclusive `unknown` ou marcada como removida. Contatos e resumos sincronizados podem existir internamente sem aparecer na lista; registros vazios não são apagados automaticamente. Envios otimistas, pendentes ou malsucedidos não contam como histórico confirmado.
+The list, search, pagination and count show only private conversations with at least one stored message, including one of type `unknown` or marked as deleted. Synced contacts and summaries can exist internally without appearing in the list; empty records are not deleted automatically. Optimistic, pending or failed sends do not count as confirmed history.
 
-O filtro de existência de mensagens é aplicado no banco antes do limite/cursor, junto da busca. O índice de mensagens por sessão/conversa atende à consulta. O detalhe de uma conversa vazia continua acessível para iniciar um envio.
+The database applies the "has messages" filter before the limit and cursor, together with the search. The message index by session and conversation serves the query. The detail of an empty conversation stays reachable, so you can start a message.
 
-## Abertura e listagem
+## Opening and listing
 
-Antes de gravar cada lote do histórico, os pares explícitos de `lidPnMappings`, contatos e `remoteJidAlt` são coletados e usados para associar PN/LID antes da criação das conversas. Contatos e mensagens também consultam `Store.LIDs.GetPNForLID` quando o whatsmeow já conhece o par. Falhas nessa consulta são registradas e não impedem a ingestão do payload original.
+Before each history batch is stored, the server collects the explicit phone/LID pairs from the batch's `phoneNumberToLidMappings` and from the identifiers of its conversations and messages, and uses them to link PN and LID before it creates conversations. When a batch does not have the pair, it asks whatsmeow's LID store. A failed lookup is logged and does not stop the original payload from being ingested.
 
-Após cada lote, os pares recebidos enriquecem os contatos sem telefone correspondentes; `lid-mapping.update` também aplica atualizações direcionadas, inclusive depois do sync. Após a conclusão do histórico e o processamento dos lotes pendentes, uma passagem adicional consulta os demais contatos com LID e sem telefone. Não há consulta reversa USync nem unificação de históricos. Conflitos de unicidade são registrados e preservam os registros envolvidos. A interface recebe atualizações após a gravação.
+After each batch, the pairs received fill in the matching contacts that have no phone number. Once the full history has finished and no batches are pending, one more pass looks up the remaining contacts that have a LID and no phone number. There is no USync reverse lookup, and histories are not merged. If another contact already has the phone number, the update is skipped and both records stay as they were. The interface receives updates after the write.
 
 Base: `/api/v1/session/:sessionId`.
 
-- `POST /conversations`: recebe `{contactId}` ou `{phoneNumber}`, exclusivos. Retorna a conversa com 201 se criada ou 200 se existente. Abrir pelo telefone reutiliza/cria identidade interna sem salvar na agenda nem enviar mensagem.
-- `GET /conversations`: lista conversas visíveis. Aceita `q` (até 200 caracteres), `limit` (1–100, default 50), `cursor` e `labelId`.
-- `GET /conversations/:conversationId`: consulta individual, inclusive sem histórico.
+- `POST /conversations`: takes either `{contactId}` or `{phoneNumber}`, not both. Returns the conversation with 201 if created or 200 if it existed. Opening by phone number reuses or creates an internal identity without saving it to the address book or sending a message.
+- `GET /conversations`: lists the visible conversations. Accepts `q` (up to 200 characters), `limit` (1–100, default 50), `cursor` and `labelId`.
+- `GET /conversations/:conversationId`: a single conversation, even without history.
 
-A busca é por nome/telefone/JID, não conteúdo de mensagens. O atraso de busca está em [contatos](contacts.md#paginação). A interface oferece filtro de não lidas e [filtro por uma etiqueta](labels.md#filtro-e-apresentação).
+The search covers name, phone number and JID, not message content. The search delay is described in [contacts](contacts.md#pagination). The interface has an unread filter and a [filter by one label](labels.md#filter-and-display).
 
-Os botões “Todas”, “Não lidas” e “Etiquetas” usam o arredondamento padrão dos botões, derivado do tema selecionado, sem formato de pílula fixo.
+The all, unread and labels buttons (**Todas**, **Não lidas**, **Etiquetas**) use the buttons' default corner radius, which comes from the selected theme, with no fixed pill shape.
 
-O painel de conversas tem um cabeçalho de 72 px com divisória inferior alinhada aos cabeçalhos da conversa e dos detalhes do contato. Dentro dele, o switcher de sessões segue o padrão TeamSwitcher do shadcn: avatar, nome e status em duas linhas, sem label externo “Sessão”. O menu lista somente sessões habilitadas, indica a selecionada e abre à direita no desktop ou abaixo no mobile. Trocar a sessão preserva a limpeza de seleção, filtros e painéis; selecionar a sessão já ativa não altera o estado. A página `/use` mantém seu seletor atual.
+The conversations panel has a 72 px header, with its bottom divider aligned to the headers of the conversation and the contact details. The session switcher inside it follows shadcn's TeamSwitcher pattern: avatar, name and status on two lines, with no external label. The menu lists only enabled sessions, marks the selected one, and opens to the right on desktop or below on mobile. Changing the session still clears the selection, filters and panels; choosing the active session changes nothing. The `/use` page keeps its own selector.
 
-No mobile, abrir uma conversa oculta a barra global com menu e usuário, liberando sua altura para o chat. O cabeçalho da conversa mantém “Voltar para conversas”, que restaura a lista e a barra global. A navegação desktop e as outras páginas não mudam. O chat usa a altura dinâmica da janela e respeita as áreas seguras do dispositivo; o viewport solicita redimensionamento do conteúdo ao abrir o teclado nos navegadores compatíveis.
+On mobile, opening a conversation hides the global bar with the menu and user, and gives its height to the chat. The conversation header keeps a back button (**Voltar para conversas**) that restores the list and the global bar. Desktop navigation and other pages do not change. The chat uses the window's dynamic height and respects the device's safe areas; the viewport asks for the content to resize when the keyboard opens, in browsers that support it.
 
 ```json
 {"status":"success","data":[],"page":{"nextCursor":null,"hasMore":false}}
 ```
 
-Enquanto `hasMore=true`, envie `nextCursor` em `cursor`, preservando busca, etiqueta e sessão. Cursores são opacos e assinados: não use IDs, não os fabrique nem reutilize com filtros/escopos diferentes. Codifique o cursor na URL.
+While `hasMore=true`, send `nextCursor` as `cursor`, with the same search, label and session. Cursors are opaque and signed: do not use IDs, build them yourself or reuse them with other filters or scopes. URL-encode the cursor.
 
-“Nova conversa” abre o compositor sem histórico; a conversa entra na lista quando o snapshot confirma a primeira mensagem persistida. Eventos normais só publicam conversas com mensagens. A retenção pode publicar snapshot vazio após remover a última mensagem, retirando a conversa da lista sem excluir o registro. O cache aplica a visibilidade após combinar snapshots.
+A new conversation opens the composer with no history, and joins the list when the snapshot confirms its first stored message. Normal events publish only conversations with messages. Retention can publish an empty snapshot after it removes the last message, which takes the conversation off the list without deleting the record. The cache applies visibility after it merges snapshots.
 
-## Leitura local
+## Local read state
 
-`PATCH /conversations/:conversationId/read-state` recebe `{read:boolean}` e retorna `{status:'success',data:ConversationDTO}`. Valida sessão e conversa privada com histórico e funciona mesmo com WhatsApp desconectado.
+`PATCH /conversations/:conversationId/read-state` takes `{read:boolean}` and returns `{status:'success',data:ConversationDTO}`. It checks the session and that the conversation is private and has history, and works even with WhatsApp disconnected.
 
-- `read:true`: zera não lidas e posiciona o cursor na última mensagem persistida.
-- `read:false`: preserva contagem positiva ou usa 1 como indicador manual; limpa o cursor para permitir leitura ao reabrir.
+- `read:true`: clears the unread count and moves the read marker to the last stored message.
+- `read:false`: keeps a positive count or sets it to 1 as a manual mark, and clears the marker so that reopening the conversation reads it.
 
-Não envia recibos nem modifica o WhatsApp. Novas mensagens recebidas continuam incrementando a contagem. Marcar uma conversa aberta como não lida fecha seu painel até reabri-la.
+It sends no receipts and changes nothing in WhatsApp. New received messages still add to the count. Marking an open conversation as unread closes its panel until you reopen it.
 
-A leitura automática é marcada ao abrir uma conversa com não lidas, após carregar o histórico, e ao receber novas mensagens com conversa aberta e aba visível. O cursor só avança por `(orderAt,id)` e ignora mensagens otimistas. Rolagem, paginação, reações e recibos não disparam `/read`; conversas já lidas não geram requisições redundantes.
+A conversation is marked as read automatically when you open it with unread messages, after its history loads, and when new messages arrive while it is open in a visible tab. This uses `POST /conversations/:conversationId/read` with `{lastReadMessageRecordId}`. The marker only moves forward by `(orderAt,id)` and ignores optimistic messages. Scrolling, pagination, reactions and receipts do not call `/read`, and conversations already read cause no redundant requests.
 
-## Seleção e ações em lote
+## Selection and batch actions
 
-Botão direito no card abre o Context Menu do shadcn. Conversas também oferecem seta com “Selecionar conversa”, “Marcar como lida/não lida”, etiquetas e “Excluir conversa”. Abrir o menu não seleciona nem exclui nada. As ações são locais ao Zappaz.
+Right-clicking a card opens shadcn's Context Menu. Conversations also have an arrow with the same actions: select, mark as read or unread, labels, edit or save the contact, and delete. Opening the menu selects and deletes nothing. The actions are local to Zappaz.
 
-No modo de seleção, cards tornam-se botões alternáveis acessíveis por teclado; clicar seleciona sem abrir. O contador, botão de fechar e menu de ações em lote substituem os filtros. Busca e paginação preservam os IDs, inclusive fora da busca atual. Fechar, abrir agenda, trocar sessão ou sair do chat limpa a seleção.
+In selection mode, cards become toggle buttons you can reach by keyboard, and a click selects without opening. The counter, close button and batch actions menu replace the filters. Search and pagination keep the selected IDs, including those outside the current search. Closing, opening the address book, changing the session or leaving the chat clears the selection.
 
-Ações em lote reutilizam endpoints individuais. Falhas parciais mantêm somente as conversas malsucedidas selecionadas e exibem resultado parcial. Exclusão exige confirmação; etiquetas em lote estão no [guia de etiquetas](labels.md#operações-em-lote).
+Batch actions reuse the individual endpoints. After a partial failure, only the conversations that failed stay selected, and the interface shows the partial result. Deleting asks for confirmation; batch labels are in the [labels guide](labels.md#batch-operations).
 
-## Exclusão definitiva local
+## Permanent local deletion
 
-`DELETE /conversations/:conversationId` exclui permanentemente conversa, histórico, miniaturas e mídias apenas no Zappaz; preserva contato, catálogo de etiquetas e chat no WhatsApp. Remove os vínculos de etiquetas por cascade.
+`DELETE /conversations/:conversationId` permanently deletes the conversation, history, thumbnails and media, in Zappaz only. It keeps the contact, the label catalog and the chat in WhatsApp. The label links are removed by cascade. A later history sync does not bring back messages from before the deletion.
 
-Retorna `{status:'success',data:{conversationId,mediaCleanup:'complete'|'pending'}}` e publica `chat.conversation.deleted`. Limpezas pendentes são repetidas automaticamente. O painel de detalhes reutiliza a confirmação de exclusão existente. Não confundir com [“Apagar para todos” de uma mensagem](messages.md#ações-e-exclusão-no-whatsapp).
+It returns `{status:'success',data:{conversationId,mediaCleanup:'complete'|'pending'}}` and publishes `chat.conversation.deleted`. Pending cleanups are retried automatically. The details panel reuses the existing delete confirmation. This is not the same as [deleting a message for everyone](messages.md#actions-and-deletion-in-whatsapp).
 
 ## Realtime
 
-Mudanças de leitura e vínculos publicam snapshots de conversa após persistir, com revisão incrementada. O cache atualiza lista, badges e filtros. Veja [realtime](realtime.md) e [limpeza de sessão](../api.md#exclusão-definitiva-de-sessão).
+Changes to the read state and labels publish conversation snapshots once stored, with a higher revision. The cache updates the list, badges and filters. See [realtime](realtime.md) and [session cleanup](../api.md#permanent-session-deletion).

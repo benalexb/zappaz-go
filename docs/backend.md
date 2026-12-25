@@ -1,95 +1,88 @@
 # Backend
 
-O servidor é um binário Go (`zappaz`) com chi, pgx e PostgreSQL. A configuração, as migrations e os comandos ficam na raiz do repositório.
+The server is a Go binary (`zappaz`) with chi, pgx and PostgreSQL. Configuration, migrations and commands live at the root of the repository.
 
 ## Setup
 
 ```bash
 cp .env.example .env
+(cd web && bun install --frozen-lockfile)
 make dev-db
 make dev
 ```
 
-URL local padrão: `http://localhost:3001`. O frontend de desenvolvimento fica em `http://localhost:5173`.
+Before `make dev`, fill in `.env` as described in the [README setup](../README.md#local-setup).
 
-## Limpeza no logout e na exclusão de sessão
+Default local URL: `http://localhost:3001`. The development frontend is at `http://localhost:5173`.
 
-Somente logout explícito, desconexão informada pelo WhatsApp e exclusão de sessão limpam histórico e a pasta ou o prefixo de mídias. Quedas temporárias, erros transitórios, reinícios e limite de QR preservam mensagens e arquivos. Logout mantém cadastro, contatos e conversas internas; exclusão remove cadastro e dados relacionados. Contratos HTTP estão na [API](api.md#exclusão-definitiva-de-sessão).
+## Cleanup on logout and session deletion
 
-A limpeza de mídia usa o driver configurado, mesmo quando a persistência está desativada. O prefixo da sessão termina em `/`, para não apagar outra sessão de nome parecido no S3.
+History and the media folder or prefix are cleared by an explicit logout, a logout reported by WhatsApp, disabling the session (`enabled: false`), archiving it and deleting it. Disabling and archiving log the device out too. Temporary drops, transient errors, restarts, the QR limit, and closes for a locked or banned number keep messages and files.
 
-Gravações de mídia e a limpeza da sessão não se sobrepõem. O banco é removido depois dos arquivos; uma falha preserva os metadados para repetir. Logout não informa sucesso quando a limpeza falha.
+Logout keeps the session record, contacts and internal conversations; deletion removes the record and its related data. The HTTP contracts are in the [API](api.md#permanent-session-deletion).
 
-## Tarefas de background e retenção
+Media cleanup uses the configured driver even when storage is off. The session prefix ends in `/`, so S3 cannot delete another session with a similar name.
 
-As tarefas rodam dentro do processo, sem cron do sistema operacional. Limpeza de mensagens, reconciliação de mídias órfãs, limpeza de logs de webhook e atualização de fotos executam na virada de cada hora. Cada tarefa espera a própria operação terminar antes de começar outra da mesma classe.
+Media writes and session cleanup do not overlap. The database rows go after the files; a failure keeps the metadata so the cleanup can run again. Logout does not report success when the cleanup fails.
 
-A retentativa de exclusão de mídias de conversas roda ao iniciar e a cada minuto, sem sobrepor a execução inicial. A revalidação da autorização do WebSocket mantém o intervalo de 15 segundos.
+## Background tasks and retention
 
-`MESSAGE_RETENTION_DAYS` e `WEBHOOK_LOG_RETENTION_DAYS` controlam a retenção em dias (padrões: 90 e 1). Cada variável aceita `off` para desativar a sua limpeza automática, sem afetar exclusões explícitas, reconciliação de arquivos órfãos ou atualização de fotos. Valores inválidos impedem a inicialização. Consulte [configuração de retenção](environment.md#retenção-automática).
+Tasks run inside the process, without the operating system's cron. Message cleanup (with orphan media reconciliation), webhook log cleanup, the session picture refresh and the deletion of expired logins run at the top of every hour. A task that is still running when its next turn comes skips that turn.
 
-## Fotos de perfil
+The retry that deletes media of deleted conversations runs at startup and every minute, without overlapping. The WebSocket authorization is checked again every 15 seconds.
 
-Fotos da própria sessão e dos contatos permanecem como URLs externas do WhatsApp, sem arquivos locais. Ao conectar e na rotina horária, o servidor atualiza somente a foto da própria sessão. Fotos de contatos são consultadas sob demanda pelos cards visíveis de conversas com mensagens, com cache persistido de uma hora; não há varredura geral de contatos. Consulte [fotos de contatos](chat/contacts.md#fotos-de-perfil).
+`MESSAGE_RETENTION_DAYS` and `WEBHOOK_LOG_RETENTION_DAYS` set the retention in days (defaults: 90 and 1). Each accepts `off` to turn off its own automatic cleanup; explicit deletions, orphan file reconciliation and picture refreshes continue. Invalid values stop the startup. See [automatic retention](environment.md#automatic-retention).
 
-Alterações são persistidas antes das notificações de invalidação das sessões ou do chat. URLs ausentes e respostas 404 removem a foto; falhas temporárias preservam a URL anterior. O logout explícito ou informado pelo WhatsApp limpa a URL da foto da sessão. Quedas temporárias preservam-na.
+## Profile pictures
 
-## Documentação de domínio
+Pictures of the session itself and of contacts stay as external WhatsApp URLs, with no local files. On connect and in the hourly task, the server refreshes only the session's own picture. Contact pictures are looked up on demand by the visible cards of conversations that have messages, with a stored one-hour cache; there is no sweep over all contacts. See [contact pictures](chat/contacts.md#profile-pictures).
 
-Contratos da [API de integração](api.md) são separados dos domínios do [chat](chat/README.md):
+Changes are stored before the session or chat invalidation goes out. When WhatsApp reports no picture, or hides it, the stored URL is removed; temporary failures keep the previous URL. A logout, explicit or reported by WhatsApp, clears the session's picture URL. Temporary drops keep it.
 
-- [Contatos](chat/contacts.md): agenda e identidade PN/LID.
-- [Conversas](chat/conversations.md): visibilidade, paginação, leitura e exclusão.
-- [Etiquetas](chat/labels.md): catálogo e vínculos.
-- [Mensagens](chat/messages.md): normalização, ingestão, envio e revogação.
-- [Mídias](chat/media.md): upload, FFmpeg, persistência e downloads.
-- [Realtime e sync](chat/realtime.md): eventos, reconciliação e diagnóstico de conflitos.
+## Domain documentation
 
-A conexão compartilhada e as invalidações globais estão em [realtime da aplicação](realtime.md). Payloads externos permanecem em [webhooks](webhook-payloads.md).
+The [integration API](api.md) contracts are separate from the [chat](chat/README.md) domains:
 
-## Variáveis
+- [Contacts](chat/contacts.md): contact list and PN/LID identity.
+- [Conversations](chat/conversations.md): visibility, paging, reading and deletion.
+- [Labels](chat/labels.md): catalog and links.
+- [Messages](chat/messages.md): normalization, ingestion, sending and revoking.
+- [Media](chat/media.md): upload, FFmpeg, storage and downloads.
+- [Realtime and sync](chat/realtime.md): events, reconciliation and conflict diagnosis.
+
+The shared connection and the global invalidations are in [application realtime](realtime.md). External payloads are in [webhooks](webhook-payloads.md).
+
+## Variables
 
 ```env
 CLIENT_SECRET=change-me
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
 ```
 
-Em produção, configure também `APP_URL` com origem HTTPS pública. Veja [ambiente](environment.md).
+In production, also set `APP_URL` to the public HTTPS origin. See [environment](environment.md).
 
-`internal/config` carrega e valida as variáveis uma vez. O restante do processo lê `config`, sem consultar o ambiente de novo. Erros de configuração nomeiam a variável e nunca o valor. Em desenvolvimento, um `.env` na raiz entra na carga; variáveis já definidas no ambiente vencem.
+`internal/config` loads and validates the variables once. The rest of the process reads `config` and does not go back to the environment. Configuration errors name the variable and never its value. In development, a `.env` at the root is loaded too; variables already set in the environment win.
 
-## Comandos
+## Commands
 
 ```bash
-make dev          # API em :3001 e Vite em :5173
-make build        # frontend embutido e binário em bin/zappaz
-make size         # make build e falha se o binário tiver 40 MB ou mais
-make check        # geração, lint e testes
+make dev          # API on :3001 and Vite on :5173
+make build        # embedded frontend and binary at bin/zappaz
+make size         # make build, and fail if the binary is 40 MB or more
+make check        # generation, lint and tests
 ./bin/zappaz migrate
 ./bin/zappaz create-admin
 ./bin/zappaz healthcheck
 ```
 
-Migrations usam goose e ficam em `internal/db/migrations`. `zappaz serve` as aplica antes de aceitar tráfego. Não há seed destrutivo no startup.
+Migrations use goose and live in `internal/db/migrations`. `zappaz serve` applies them before it accepts traffic. Startup has no destructive seed.
 
-## Estrutura
+## Structure
 
-```text
-cmd/zappaz/          # serve, migrate, create-admin, healthcheck, version
-internal/
-├── app/             # composição e desligamento
-├── auth/            # sessão, API Key, guards
-├── config/
-├── db/              # migrations e consultas sqlc
-├── events/          # barramento em processo
-├── httpapi/         # rotas, limites e cabeçalhos
-├── jobs/
-├── realtime/        # WebSocket /api/ws
-└── web/             # SPA embutida
-```
+`cmd/zappaz/` holds the commands: `serve`, `migrate`, `create-admin`, `healthcheck` and `version`. [Architecture](architecture.md#server) lists the packages in `internal/`.
 
-## Logs seguros
+## Safe logs
 
-O processo usa `slog`. A saída vai para stdout. Retenção e rotação pertencem ao ambiente de execução, não a arquivos criados pela aplicação.
+The process uses `slog` and writes to stdout. Retention and rotation belong to the runtime environment, not to files the application creates.
 
-Logs operacionais não incluem credenciais, corpos de mensagem, QR codes nem dados pessoais. URLs em logs ficam reduzidas à origem. Os registros de entrega de webhooks persistidos no banco são um recurso funcional separado desses logs; consulte [retenção](environment.md#retenção-automática).
+Operational logs do not include credentials, message bodies, QR codes or personal data. URLs in logs are reduced to their origin. The webhook delivery records stored in the database are a product feature, separate from these logs; see [retention](environment.md#automatic-retention).

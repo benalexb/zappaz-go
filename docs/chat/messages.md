@@ -1,128 +1,128 @@
-# Mensagens do chat
+# Chat messages
 
 [← Chat](README.md)
 
-## Histórico e paginação
+## History and pagination
 
-`GET /api/v1/session/:sessionId/conversations/:conversationId/messages` aceita `limit` (1–100, default 50) e **`before` ou `after`, nunca ambos**:
+`GET /api/v1/session/:sessionId/conversations/:conversationId/messages` accepts `limit` (1–100, default 50) and **`before` or `after`, never both**:
 
-1. Sem cursor, retorna as últimas mensagens em ordem cronológica.
-2. Para anteriores, envie `before=boundaries.first` ou `page.nextCursor` da paginação para trás.
-3. Para posteriores, envie `after=boundaries.last`; continue com `page.nextCursor` enquanto `hasMore=true` nessa direção.
+1. With no cursor, it returns the latest messages in chronological order.
+2. For earlier ones, send `before=boundaries.first`, or the `page.nextCursor` of the backward pagination.
+3. For later ones, send `after=boundaries.last`; continue with `page.nextCursor` while `hasMore=true` in that direction.
 
 ```json
 {"status":"success","data":[],"page":{"nextCursor":null,"hasMore":false},"boundaries":{"first":null,"last":null}}
 ```
 
-Cursores são opacos e assinados; preserve sessão/conversa, direção e filtros, codifique na URL e não os fabrique. O exemplo vazio mostra somente o envelope; os schemas da interface ficam em `web/src/lib/chat` e o contrato HTTP em `/openapi.json`.
+Cursors are opaque and signed: keep the session, conversation, direction and filters, URL-encode them, and do not build them yourself. The empty example shows only the envelope. The interface schemas are in `web/src/lib/chat`, and the HTTP contract is in `/openapi.json`.
 
-## Conteúdo normalizado
+## Normalized content
 
-O DTO aceita `poll`, `album`, `group_invite`, `system` e `unavailable` e sempre inclui os campos anuláveis `poll`, `album`, `groupInvite`, `system`, `unavailable`, `selection` e `interactive`. Formatos seguem a [normalização compartilhada com webhooks](../webhook-payloads.md#enquetes-álbuns-convites-e-avisos). O servidor entrega dados normalizados na entrada, sem renormalizar `rawContent`, suportar DTOs antigos ou converter mensagens antigas `unknown`.
+The DTO accepts `poll`, `album`, `group_invite`, `system` and `unavailable`, and always includes the nullable fields `poll`, `album`, `groupInvite`, `system`, `unavailable`, `selection` and `interactive`. The formats follow the [normalization shared with webhooks](../webhook-payloads.md#polls-albums-invites-and-notices). Data is normalized when it arrives. The server does not normalize `raw_content` again, support old DTOs or convert old `unknown` messages.
 
-Templates hidratados e interativos preservam texto, título, rodapé e botões em `interactive`. O tipo principal continua `text`, `image`, `video` ou `document`. Cabeçalhos de vídeo com `staticUrl` usam download e descriptografio whatsmeow. A interface reutiliza cards de texto/mídia; URLs abrem somente HTTP/HTTPS. Respostas rápidas enviam texto com citação pelo fluxo normal, não payload nativo de seleção. Ações sem suporte ficam desabilitadas.
+Hydrated and interactive templates keep their text, title, footer and buttons in `interactive`. The main type stays `text`, `image`, `video` or `document`. Video headers with a `staticUrl` use whatsmeow's download and decryption. The interface reuses the text and media cards, and URLs open only over HTTP/HTTPS. Quick replies send text with a quote through the normal flow, not a native selection payload. Unsupported actions are disabled.
 
-Cobranças nativas `review_and_pay` com `pix_dynamic_code` usam `interactive.payment` ([contrato](../webhook-payloads.md#cobranças-pix)). O card mostra número da cobrança, itens/quantidades, método Pix, total calculado por `value / offset`, corpo, rodapé e horário/status. “Copiar código Pix” copia o código completo e informa sucesso ou falha; não inicia pagamentos nem exibe chave/CPF. Dados inválidos e outros métodos de pagamento continuam como ações não suportadas. O suporte vale para mensagens normalizadas na entrada, sem reprocessar o histórico existente.
+Native `review_and_pay` charges with `pix_dynamic_code` use `interactive.payment` ([contract](../webhook-payloads.md#pix-charges)). The card shows the charge number, the items and quantities, Pix as the method, the total computed as `value / offset`, the body, the footer and the time and status. The copy button (**Copiar código Pix**) copies the full code and reports success or failure; it starts no payment and shows no key or CPF. Invalid data and other payment methods remain unsupported actions. This applies to messages normalized on arrival; existing history is not reprocessed.
 
-Listas usam `interactive.list`. Respostas nativas de botão (`templateButtonReplyMessage`) são texto com citação; `content.templateReply` preserva ID/índice da opção e miniaturas do template citado quando disponíveis. O normalizador também reconhece `templateMessage.interactiveMessageTemplate`, botões/listas clássicos e respostas, enquetes V1/V2/V3, álbuns, convites e localização final. Dados estruturados ficam em `WaMessage.content`.
+Lists use `interactive.list`. Native button replies (`templateButtonReplyMessage`) are text with a quote; `content.templateReply` keeps the option's ID and index and, when available, the thumbnails of the quoted template. The normalizer also recognizes `templateMessage.interactiveMessageTemplate`, classic buttons and lists and their replies, V1/V2/V3 polls, albums, invites and final live locations. The structured data is in `wa_messages.content`.
 
-Votos em `messages.update` substituem o voto do autor, respeitando timestamp/remoção e invalidando após persistir. Reações de histórico mantêm versões para não serem sobrescritas por eventos anteriores. Segredos, recibos por dispositivo e tokens técnicos não viram conteúdo visual.
+Votes in `messages.update` replace the voter's previous vote, respecting timestamp and removal, and invalidate once stored. Reactions from history keep their versions, so earlier events do not overwrite them. Secrets, per-device receipts and technical tokens never become visible content.
 
-Contatos compartilhados sempre incluem `name`, `vcard` e `parsed`; ausentes/não interpretáveis são `null`. `parsed` contém nome, sobrenome, telefones (`number`, `waid`, `types`), emails e organização. Extração ocorre só na entrada, igual para mensagens únicas, listas e `replyTo.contacts`; citações incluem `contacts: []` quando não há contatos. `parsed:null` indica ausência de dados interpretáveis, conteúdo inválido ou codificação não suportada; o original é preservado. A interface não salva automaticamente na [agenda](contacts.md) nem associa o remetente pelos telefones do vCard.
+Shared contacts always include `name`, `vcard` and `parsed`; what is missing or cannot be read is `null`. `parsed` has the first name, last name, phone numbers (`number`, `waid`, `types`), emails and organization. Extraction happens only on arrival, in the same way for single messages, lists and `replyTo.contacts`; quotes include `contacts: []` when there are none. `parsed:null` means no readable data, invalid content or an unsupported encoding; the original is kept. The interface saves nothing to the [address book](contacts.md) automatically, and does not link the sender by the phone numbers in the vCard.
 
-Citações de imagem/vídeo podem incluir `replyTo.media.thumbnail` (JPEG base64 validado) e `replyTo.fromMe` anulável. A interface mostra a prévia sem baixar o arquivo; pode reutilizar miniatura da mensagem original quando carregada no histórico.
+Image and video quotes can include `replyTo.media.thumbnail` (validated base64 JPEG) and a nullable `replyTo.fromMe`. The interface shows the preview without downloading the file, and can reuse the original message's thumbnail when it is loaded in the history.
 
-## Avisos internos e apresentação
+## Internal notices and display
 
-Stubs `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED` e `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE` são ignorados na ingestão ao vivo e histórica, antes de criar contatos/conversas/mensagens. O último é o aviso de compartilhamento de dados desativado em conversas comerciais originadas de anúncios da Meta. Usa-se as constantes whatsmeow. Isso não impede resumos de histórico de criarem conversas nem limpa registros existentes.
+The stubs `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED` and `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE` are ignored in live and history ingestion, before any contact, conversation or message is created. The last one is the notice that data sharing is off in business conversations that come from Meta ads. The code uses whatsmeow's constants. This does not stop history summaries from creating conversations, and it does not clean existing records.
 
-`REVOKE` remove logicamente a mensagem indicada por `messageStubParameters[0]` ou pela própria chave, sem criar mensagem/conversa. `DISAPPEARING_MODE` e `BLOCK_CONTACT` são avisos `system`; mensagens sem conteúdo e placeholders `MASK_LINKED_DEVICES` são `unavailable`. Outros `unknown` preservam `rawContent` para investigação. Conteúdo de `0@s.whatsapp.net` é mantido; apenas o stub `CHAT_PSA` é ignorado.
+`REVOKE` marks as deleted the message named by `messageStubParameters[0]`, or by its own key, without creating a message or conversation. `DISAPPEARING_MODE` and `BLOCK_CONTACT` are `system` notices. Messages without content and `MASK_LINKED_DEVICES` placeholders are `unavailable`. Other `unknown` messages keep `raw_content` for investigation. Content from `0@s.whatsapp.net` is kept; only the `CHAT_PSA` stub is ignored.
 
-O stub numérico `224` ainda não é identificado no enum do whatsmeow usado pelo projeto: permanece `unknown`, com `rawContent` preservado, sem ser descartado ou interpretado como exclusão. O filtro do chat não suprime eventos de webhook.
+Numeric stub `224` is not in the enum of the whatsmeow version the project uses. It stays `unknown`, with `raw_content` kept, and is neither discarded nor read as a deletion. The chat's filter does not suppress webhook events.
 
-Envelopes `protocolMessage` não viram mensagens. Edições/exclusões com alvo atualizam o registro; outros controles, inclusive `EPHEMERAL_SYNC_RESPONSE`, são ignorados no chat, não incrementam não lidas nem alteram última mensagem. O fluxo de webhooks é independente. Não há migração/limpeza automática de registros antigos.
+`protocolMessage` envelopes do not become messages. Edits and deletions with a target update that record. Other controls, including `EPHEMERAL_SYNC_RESPONSE`, are ignored by the chat, do not add to the unread count and do not change the last message. The webhook flow is independent. Old records are not migrated or cleaned automatically.
 
-O chat exibe templates, listas expansíveis, enquetes com resultados recebidos/escolha própria, convites e avisos. Não permite votar nem entrar automaticamente em grupos; enquetes orientam usar WhatsApp e convites só oferecem link válido e não expirado. Agrupadores `album` ficam ocultos, sem balão ou separador de dia próprio; fotos/vídeos continuam visíveis.
+The chat shows templates, expandable lists, polls with the results received and your own choice, invites and notices. It does not let you vote or join groups automatically: polls tell you to use WhatsApp, and invites offer only a valid link that has not expired. `album` groupers are hidden, with no bubble or day separator of their own; the photos and videos stay visible.
 
-Localizações preservam nome, endereço e URL sem coordenadas. No DTO, `latitude`/`longitude` ausentes são `null` (no webhook são omitidas). O card usa miniatura JPEG validada e abre Google Maps por coordenadas ou busca de nome/endereço; sem esses dados aceita somente URL HTTP(S) válida, caso contrário não gera link. Não usa embed, chave de API ou imagens remotas. Localização ao vivo mostra o ponto recebido, sem acompanhamento contínuo.
+Locations without coordinates keep the name, address and URL. In the DTO, missing `latitude` and `longitude` are `null` (webhooks omit them). The card uses a validated JPEG thumbnail and opens Google Maps by coordinates or by a search for the name and address. Without either, it accepts only a valid HTTP(S) URL, and otherwise creates no link. It uses no embed, API key or remote images. A live location shows the point received, without continuous tracking.
 
-Links com metadados recebidos do WhatsApp exibem título, descrição de até três linhas, domínio e miniatura JPEG validada. Texto original fica abaixo, com largura adaptada ao celular e horário no rodapé. Sem metadados, só texto. Não há busca externa para gerar preview; YouTube mantém o player existente sem duplicar card. Links abrem com `noopener noreferrer`.
+Links with metadata from WhatsApp show the title, a description of up to three lines, the domain and a validated JPEG thumbnail. The original text goes below, at a width suited to the phone, with the time in the footer. Without metadata, only the text appears. Nothing is fetched to build a preview, and YouTube keeps its existing player with no duplicate card. Links open with `noopener noreferrer`.
 
-## Formatação do WhatsApp
+## WhatsApp formatting
 
-Mensagens recebidas, enviadas e legendas interpretam `*negrito*`, `_itálico_`, `~tachado~`, código entre crases e monoespaçado entre três crases. Estilos diferentes podem ser combinados; código mantém marcadores e URLs literais. Citações também mostram a formatação, mas sem links interativos dentro do botão de navegação.
+Received and sent messages, and captions, interpret `*bold*`, `_italic_`, `~strikethrough~`, code between backticks and monospace between triple backticks. Different styles can be combined; code keeps markers and URLs literal. Quotes show the formatting too, but without interactive links inside the navigation button.
 
-URLs HTTP/HTTPS válidas e sem credenciais ficam clicáveis, com `noopener noreferrer`. Pontuação ao redor não faz parte do destino; parênteses balanceados da própria URL são preservados. Quebras de linha e espaços são mantidos. Marcadores sem fechamento, no meio de palavras e a sintaxe Markdown de marcadores duplos permanecem literais. Títulos, tabelas e HTML não são interpretados.
+Valid HTTP/HTTPS URLs without credentials are clickable, with `noopener noreferrer`. Punctuation around a URL is not part of the target; balanced parentheses in the URL itself are kept. Line breaks and spaces are preserved. Unclosed markers, markers inside words and Markdown's doubled markers stay literal. Headings, tables and HTML are not interpreted.
 
-A apresentação usa nós React, sem injetar HTML ou alterar o texto armazenado, enviado ou copiado. Assinaturas como `*Lucas - Financeiro:*` são exibidas em negrito. Cards de links e YouTube permanecem disponíveis, exceto para URLs dentro de código.
+The display uses React nodes. It injects no HTML and does not change the text that is stored, sent or copied. Signatures such as `*Lucas - Finance:*` appear in bold. Link and YouTube cards stay available, except for URLs inside code.
 
-Cards de prévia de link usam largura entre 16 e 22 rem quando há espaço; em painéis e telas menores, encolhem para caber no balão. Títulos, descrições, URLs e o texto da mensagem quebram dentro dessa largura sem alargá-la. Links textuais sem card e cards do YouTube mantêm sua apresentação própria.
+Link preview cards are 16 to 22 rem wide when there is room, and shrink to fit the bubble in smaller panels and screens. Titles, descriptions, URLs and the message text wrap within that width without stretching it. Text links without a card, and YouTube cards, keep their own display.
 
-### Identificação persistida de links
+### Stored link detection
 
-`WaMessage.hasLink` é um booleano obrigatório no banco e no DTO, com padrão `false` no banco. Ao persistir mensagens recebidas, enviadas ou sincronizadas, o valor considera uma prévia de link válida ou URLs HTTP/HTTPS no texto/legenda. Edições recalculam o valor; exclusões o limpam; recibos, mudanças de status e duplicatas não reclassificam o conteúdo.
+`wa_messages.has_link` is a required boolean in the database, `hasLink` in the DTO, with `false` as the database default. When a received, sent or synced message is stored, the value considers a valid link preview, or HTTP/HTTPS URLs in the text or caption. Edits compute it again and deletions clear it; receipts, status changes and duplicates do not reclassify the content.
 
-A detecção compartilha o parser puro de `shared/whatsapp-format.ts` com a interface: reconhece links dentro de estilos, preserva parênteses balanceados e não considera URLs dentro de código nem destinos com credenciais. Não consulta sites para classificar uma mensagem. Uma mensagem com vários links corresponde a um único item na biblioteca; uma mídia com link na legenda pode aparecer nas abas Mídia e Links.
+The server's detection follows the same rules as the interface parser in `web/shared/whatsapp-format.ts`: it recognizes links inside styles, keeps balanced parentheses, and ignores URLs inside code and targets with credentials. It visits no site to classify a message. A message with several links is a single item in the library; media with a link in its caption can appear in both the media and links tabs.
 
-Não existe detecção ou adaptação retroativa durante a leitura.
+Nothing is detected or adapted retroactively on reads.
 
-## Envio e compositor
+## Sending and the composer
 
-Enter envia; Shift + Enter insere linha. Rascunhos ficam em memória por sessão/conversa e sobrevivem a falhas. O compositor usa superfície única, texto acima e ações abaixo; não mostra dica fixa do atalho. O rodapé aparece apenas para envio indisponível ou contador próximo do limite.
+Enter sends; Shift + Enter adds a line. Drafts are kept per session and conversation in the tab's `sessionStorage`, so they survive failures and a page reload. The composer is a single surface, with the text above and the actions below, and shows no permanent hint for the shortcut. The footer appears only when sending is unavailable or the counter is near the limit.
 
-A superfície flutuante acompanha o raio (`--radius`) e a cor de borda (`--input`) do tema selecionado. O textarea interno permanece sem borda para evitar contorno duplo.
+The floating surface follows the selected theme's corner radius (`--radius`) and border color (`--input`). The inner textarea has no border, to avoid a double outline.
 
-Texto do chat tem body de até 32 KiB e 1–4096 caracteres não brancos. Envio retorna HTTP 201 com `{status:'success',data:MessageDTO}`. `clientRequestId` correlaciona envio otimista; timeout/5xx nunca repetem POST automaticamente. Uploads e gravação estão em [mídias](media.md).
+Chat text has a body of up to 32 KiB and 1–4096 characters that are not all blank. A send returns HTTP 201 with `{status:'success',data:MessageDTO}`. `clientRequestId` matches the optimistic send; after a timeout or 5xx, the POST is never repeated automatically. Uploads and recording are in [media](media.md).
 
-## Assinatura
+## Signature
 
-Em Configurações da sessão, defina o nome e ative “Assinar mensagens”. O compositor oferece o toggle “Assinar mensagem”, que reflete e salva `config.signatureEnabled` na sessão, valendo também para outras conversas e envios que herdam esse padrão. Configure o nome na sessão antes de ativar pelo chat. Durante a atualização, o envio de texto fica bloqueado até a configuração ser recarregada; erros preservam o valor salvo e são informados por toast.
+In the session's settings (**Configurações**), set the name and turn on signing by default. The composer has a switch (**Assinar mensagem**) that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
 
-O backend adiciona `*Nome da assinatura:*`, incluindo os dois-pontos automaticamente, seguido de uma quebra de linha antes do texto, sem modificar o rascunho. Funciona também com mensagens rápidas e respostas citadas enviadas como texto. Áudios, mídias e legendas não recebem assinatura.
+The server adds `*Signature name:*`, with the colon added automatically, and a line break before the text, without changing the draft. It also works with quick messages and quoted replies sent as text. Audio, media and captions are not signed.
 
-O endpoint de texto da conversa aceita `signMessage?: boolean` e `signatureName?: string`, além de `text`, `clientRequestId` e da citação opcional. Sobrescritas valem apenas naquele envio e seguem as [regras compartilhadas da assinatura](../api.md#assinatura-de-mensagens-de-texto).
+The conversation's text endpoint accepts `signMessage?: boolean` and `signatureName?: string`, besides `text`, `clientRequestId` and the optional quote. Overrides apply only to that send and follow the [shared signature rules](../api.md#text-message-signature).
 
-## Mensagens rápidas
+## Quick messages
 
-O catálogo é individual por sessão WhatsApp, como as etiquetas, e fica em `WaQuickMessage`. Não pertence ao usuário nem à conversa. Excluir a sessão remove seu catálogo por cascade; excluir um atalho não altera rascunhos ou mensagens já enviadas.
+Each WhatsApp session has its own catalog, like labels, stored in `wa_quick_messages`. It belongs to neither the user nor the conversation. Deleting the session removes its catalog by cascade; deleting a shortcut does not change drafts or sent messages.
 
-Campos obrigatórios: `name` (nome amigável, até 60 caracteres), `command` (até 40 caracteres, sem `/`, letras ASCII, números, hífen ou sublinhado; primeiro caractere alfanumérico) e `message` (1–4096 caracteres, não apenas espaços). Nome/comando recebem trim; comando é normalizado para minúsculas e único dentro da sessão. A mensagem preserva espaços e quebras de linha. Sessões diferentes podem repetir comandos.
+Required fields: `name` (a friendly name, up to 60 characters), `command` (up to 40 characters, without `/`; ASCII letters, digits, hyphen or underscore, starting with a letter or digit) and `message` (1–4096 characters, not only spaces). The name and command are trimmed; the command is lowercased and unique within the session. The message keeps its spaces and line breaks. Different sessions can use the same commands.
 
-| Método | Rota | Resposta |
+| Method | Route | Response |
 | --- | --- | --- |
-| GET | `/api/v1/session/:sessionId/quick-messages` | 200, `{status:'success',data:[...]}`, lista completa ordenada por nome e ID |
-| POST | `/api/v1/session/:sessionId/quick-messages` | 201, registro criado |
-| PATCH | `/api/v1/session/:sessionId/quick-messages/:quickMessageId` | 200, registro atualizado; envie os três campos |
+| GET | `/api/v1/session/:sessionId/quick-messages` | 200, `{status:'success',data:[...]}`, the full list ordered by name and ID |
+| POST | `/api/v1/session/:sessionId/quick-messages` | 201, the created record |
+| PATCH | `/api/v1/session/:sessionId/quick-messages/:quickMessageId` | 200, the updated record; send all three fields |
 | DELETE | `/api/v1/session/:sessionId/quick-messages/:quickMessageId` | 200, `{status:'success',data:{quickMessageId}}` |
 
-POST/PATCH recebem, por exemplo, `{"name":"Boas-vindas","command":"ola","message":"Olá! Como podemos ajudar?"}`. O registro retornado em `data` inclui `id` (UUID), `sessionId`, os três campos e datas ISO `createdAt`/`updatedAt`. Acesso segue as etiquetas: proprietário/admin via cookie ou API Key global/restrita autorizada; não exige WhatsApp conectado ou sessão habilitada. Entrada inválida retorna 400, comando duplicado 409 e ID inexistente/pertencente a outra sessão 404.
+POST and PATCH take, for example, `{"name":"Welcome","command":"hello","message":"Hello! How can we help?"}`. The record returned in `data` includes `id` (UUID), `sessionId`, the three fields and the ISO dates `createdAt` and `updatedAt`. Access works as for labels: the owner or an admin by cookie, or an authorized global or session API key. It needs neither a WhatsApp connection nor an enabled session. Invalid input returns 400, a repeated command 409, and an ID that does not exist or belongs to another session 404.
 
-No compositor, digitar `/` no início de um campo vazio abre o menu Command do shadcn acima do input. `/atalho` filtra imediatamente por nome/comando, ignorando caixa e acentos. O menu exibe comando, nome e prévia; setas navegam, Enter insere o texto **sem enviar**, Esc fecha e Shift+Enter mantém a quebra de linha. Sem resultados, Enter não envia o comando. URLs e textos comuns não abrem o menu. O foco permanece no compositor, e a inserção substitui o comando pelo conteúdo integral, preservando citações e o fluxo normal de envio.
+In the composer, typing `/` at the start of an empty field opens shadcn's Command menu above the input. `/shortcut` filters at once by name and command, ignoring case and accents. The menu shows the command, name and preview. Arrow keys navigate, Enter inserts the text **without sending**, Esc closes, and Shift+Enter still adds a line break. With no results, Enter does not send the command. URLs and ordinary text do not open the menu. Focus stays in the composer, and the insertion replaces the command with the full content, keeping quotes and the normal send flow.
 
-O botão “Mensagens rápidas”, junto de anexos e áudio, abre o gerenciamento com busca, criação, edição e exclusão confirmada. Ao trocar de sessão, o modal fecha e as sugestões passam a usar o catálogo da nova sessão. Átomos em `src/atoms/quick-messages.ts` usam services HTTP e cache separado por sessão. Alterações confirmadas publicam `app.invalidate` com `resource:'quick-messages'`, atualizando somente esse catálogo nas outras abas autorizadas; mutations também invalidam o cache local.
+The quick messages button (**Mensagens rápidas**), next to attachments and audio, opens management, with search, create, edit and a confirmed delete. When the session changes, the modal closes and the suggestions switch to the new session's catalog. The atoms in `web/src/atoms/quick-messages.ts` use HTTP services and a separate cache per session. Confirmed changes publish `app.invalidate` with `resource:'quick-messages'`, which updates only that catalog in other authorized tabs; mutations also invalidate the local cache.
 
-## Ações e exclusão no WhatsApp
+## Actions and deletion in WhatsApp
 
-Mensagens confirmadas e não removidas têm seta de ações no canto superior direito, visível em hover/foco e sempre disponível em toque. Permite responder citando, copiar texto/legenda e, para mensagens próprias, “Apagar para todos” com confirmação.
+Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption and, for your own messages, delete for everyone (**Apagar para todos**) after a confirmation.
 
-A citação aparece acima do compositor, pode ser cancelada e acompanha texto, anexos e áudio; é isolada por sessão/conversa e preservada em falhas.
+The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 
-`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` solicita revogação ao WhatsApp para mensagem própria em conversa individual da sessão. Exige WhatsApp habilitado/conectado. Retorna `{status:'success',data:MessageDTO}` removido; só altera o registro após aceite do WhatsApp, com feedback em falhas. Não equivale à [exclusão local da conversa](conversations.md#exclusão-definitiva-local). `messageRecordId` é o UUID interno, não o ID WhatsApp `messageId`.
+`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` asks WhatsApp to revoke your own message in one of the session's private conversations. It needs the session enabled and connected. It returns `{status:'success',data:MessageDTO}` with the deleted message, and changes the record only after WhatsApp accepts; failures are reported. This is not the same as [deleting the conversation locally](conversations.md#permanent-local-deletion). `messageRecordId` is the internal UUID, not the WhatsApp ID `messageId`.
 
-## Edição de texto
+## Text editing
 
-`PATCH /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` recebe `{"text":"Texto atualizado"}`. Usa o UUID interno, limitado à sessão/conversa, e retorna HTTP 200 com `{status:"success",data:MessageDTO}`. A [API de integração](../api.md#editar-mensagem-de-texto) também oferece edição pelo ID WhatsApp, com as mesmas regras.
+`PATCH /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` takes `{"text":"Updated text"}`. It uses the internal UUID, limited to the session and conversation, and returns HTTP 200 with `{status:"success",data:MessageDTO}`. The [integration API](../api.md#editing-a-text-message) also edits by WhatsApp ID, with the same rules for what can be edited.
 
-Somente mensagens próprias de texto, inclusive respostas de texto, podem ser editadas. Citação, identidade, horário, status e reações são preservados; `editedAt`, conteúdo, links e revisão são atualizados no registro original. Não cria outro balão, não reaplica assinatura e não altera mensagens recebidas, removidas, mídias/legendas ou templates interativos. O novo texto tem 1–65.536 caracteres, não apenas espaços. A sessão deve estar habilitada/conectada; restrições de edição do WhatsApp continuam aplicáveis.
+Only your own text messages, text replies included, can be edited. The quote, identity, time, status and reactions are kept; `editedAt`, the content, links and revision are updated on the original record. An edit creates no new bubble, does not apply the signature again, and does not change received or deleted messages, media, captions or interactive templates. The new text has 1–65,536 characters, not only spaces. The session must be enabled and connected, or the route returns 409; WhatsApp's own editing limits still apply.
 
-O menu oferece **Editar mensagem** para textos próprios confirmados. O modal mostra a mensagem original (incluindo citação), input preenchido e confirmação; Enter salva, Shift+Enter quebra linha. Texto vazio ou inalterado não pode ser confirmado. Durante o envio, impede novo submit e fechamento; falhas preservam o rascunho. Sucesso atualiza o balão com “Editada”, sincroniza outras abas via WebSocket e não solicita rolagem ao fim. Uma remoção recebida durante a edição bloqueia o salvamento.
+The menu offers **Editar mensagem** (edit message) for your own confirmed texts. The modal shows the original message, its quote included, a filled-in input and the confirmation; Enter saves and Shift+Enter adds a line. Empty or unchanged text cannot be confirmed. While it sends, a second submit and closing are blocked, and failures keep the draft. On success, the bubble shows **Editada** (edited), other tabs sync over the WebSocket, and the history does not scroll to the end. A deletion received while you edit blocks saving.
 
-Há uma única instância do modal no nível do chat. Os menus apenas selecionam a mensagem em `chatEditMessageAtom`; nenhum balão controla ou monta seu próprio modal de edição. Fechar o modal, trocar de conversa/sessão ou sair do chat limpa a seleção e descarta o rascunho de edição.
+There is a single modal instance, at the chat level. Menus only select the message in `chatEditMessageAtom`; no bubble controls or mounts its own edit modal. Closing the modal, changing the conversation or session, or leaving the chat clears the selection and discards the edit draft.
 
-## Rolagem
+## Scrolling
 
-Abrir conversa ou concluir envio de texto, áudio ou anexo leva à última mensagem, mesmo após leitura de mensagens anteriores. Conclusão de envio em outra sessão/conversa não desloca a atual.
+Opening a conversation, or finishing a text, audio or attachment send, goes to the last message, even after you were reading earlier ones. A send that finishes in another session or conversation does not move the current one.
 
-ResizeObserver acompanha alturas (incluindo mídias e retorno dos anexos) enquanto a pessoa está no fim. Subir interrompe acompanhamento para recebidas/atualizações; paginação preserva posição, exceto quando novo envio solicita o fim. O histórico registra a posição automática: scroll atrasado nessa posição não desativa acompanhamento quando imagens aumentam o conteúdo, só mudança efetiva de posição.
+A ResizeObserver follows height changes (media and the return from attachments included) while you are at the end. Scrolling up stops the follow for received messages and updates; pagination keeps the position, except when a new send asks for the end. The history remembers its automatic position: a late scroll event at that position does not stop the follow when images make the content taller. Only a real change of position does.
 
-Rolagem não marca leitura; veja [leitura local](conversations.md#leitura-local).
+Scrolling does not mark messages as read; see [local read state](conversations.md#local-read-state).
