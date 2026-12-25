@@ -232,7 +232,8 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 		owner = *current.UserID
 	}
 	s.publish(ctx, id, owner, false)
-	loaded := s.engine != nil && func() bool { _, ok := s.engine.Status(id); return ok }()
+	// An archive gives a disabled session a runtime for its cleanup. That one does not count as loaded.
+	loaded := s.engine != nil && s.engine.Enabled(id)
 	enabled := current.Enabled
 	if in.HasEnabled {
 		enabled = in.Enabled
@@ -291,7 +292,8 @@ func (s *Service) Logout(ctx context.Context, id string) error {
 	return s.engine.Logout(ctx, id)
 }
 
-// Archive logs a live session out and marks the row archived.
+// Archive logs the session out, deletes its messages and media, and marks the row archived.
+// When the engine could not clear everything, the row stays unarchived and the call can be repeated.
 func (s *Service) Archive(ctx context.Context, id string) error {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -300,14 +302,17 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if s.engine != nil {
-		if err := s.engine.Unload(ctx, id, wa.UnloadArchive); err != nil {
-			return err
-		}
+	mark := func(ctx context.Context) error {
+		return s.q().UpdateWASessionFields(ctx, dbq.UpdateWASessionFieldsParams{
+			SetEnabled: true, Enabled: false, SetArchived: true, Archived: true, Now: clock.Now(), ID: id,
+		})
 	}
-	if err := s.q().UpdateWASessionFields(ctx, dbq.UpdateWASessionFieldsParams{
-		SetEnabled: true, Enabled: false, SetArchived: true, Archived: true, Now: clock.Now(), ID: id,
-	}); err != nil {
+	if s.engine != nil {
+		err = s.engine.Archive(ctx, id, mark)
+	} else {
+		err = mark(ctx)
+	}
+	if err != nil {
 		return err
 	}
 	owner := ""

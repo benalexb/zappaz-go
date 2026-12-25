@@ -14,8 +14,6 @@ type UnloadMode int
 const (
 	// UnloadDisable logs the device out and drops the runtime.
 	UnloadDisable UnloadMode = iota
-	// UnloadArchive stops the runtime. A live session is logged out first.
-	UnloadArchive
 	// UnloadDelete unlinks a live device and drops the runtime. The row is removed by sessions.
 	UnloadDelete
 )

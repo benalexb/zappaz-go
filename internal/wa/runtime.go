@@ -10,7 +10,15 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
+	"go.mau.fi/whatsmeow"
 )
+
+// logoutResult separates what failed, because an archive must not hide data that is still here.
+type logoutResult struct {
+	unlink error // WhatsApp did not confirm that the device was unlinked
+	login  error // the row or the stored device was not cleared
+	data   error // the messages or the media were not cleared
+}
 
 type logoutOp struct {
 	done chan struct{}
@@ -37,6 +45,7 @@ type Runtime struct {
 	jidAlt       string
 	picture      string
 	deviceJID    string
+	undeleted    string // a stored device that no row names, because deleting it failed
 	connected    *time.Time
 	disconnected *time.Time
 	client       Client
@@ -147,22 +156,28 @@ func (rt *Runtime) persistedLocked() Persisted {
 }
 
 func (rt *Runtime) persist(ctx context.Context) {
+	if err := rt.save(ctx); err != nil {
+		slog.Error("persist session", "sessionId", rt.id, "err", err)
+	}
+}
+
+func (rt *Runtime) save(ctx context.Context) error {
 	rt.mu.Lock()
 	if rt.marked {
 		rt.mu.Unlock()
-		return
+		return nil
 	}
 	state := rt.persistedLocked()
 	id, userID := rt.id, rt.userID
 	rt.mu.Unlock()
 	if err := rt.engine.store.Persist(context.WithoutCancel(ctx), id, state); err != nil {
-		slog.Error("persist session", "sessionId", id, "err", err)
-		return
+		return fmt.Errorf("save session state: %w", err)
 	}
 	// Origin stays empty: this write is the socket, not the HTTP request that caused it.
 	events.PublishApp(context.Background(), events.AppInvalidation{
 		Resource: events.ResourceSessions, SessionID: id, OwnerID: userID,
 	})
+	return nil
 }
 
 func (rt *Runtime) publishState() {
@@ -207,31 +222,73 @@ func eventType(evt any) string {
 	return fmt.Sprintf("%T", evt)
 }
 
-func (rt *Runtime) beginLogout(ctx context.Context, remote bool) error {
+// claimLogout starts a logout. mine is false when another one is running, and op is that one.
+func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	if rt.logout != nil {
-		op := rt.logout
-		rt.mu.Unlock()
-		select {
-		case <-op.done:
-			return op.err
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		return rt.logout, false
 	}
-	op := &logoutOp{done: make(chan struct{})}
-	rt.logout = op
+	rt.logout = &logoutOp{done: make(chan struct{})}
+	return rt.logout, true
+}
+
+// finishLogout clears rt.logout before it wakes the waiters, so that a waiting archive can claim it.
+func (rt *Runtime) finishLogout(op *logoutOp, err error) {
+	op.err = err
+	rt.mu.Lock()
+	rt.logout = nil
 	rt.mu.Unlock()
+	close(op.done)
+}
+
+func (op *logoutOp) wait(ctx context.Context) error {
+	select {
+	case <-op.done:
+		return op.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (rt *Runtime) beginLogout(ctx context.Context, remote bool) error {
+	op, mine := rt.claimLogout()
+	if !mine {
+		return op.wait(ctx)
+	}
 	// rt.logout now stops new dials. A dial already running would adopt its client after completeLogout read
 	// rt.client, so wait for it and log out the client it opened.
 	// When ctx ends first, still clean up locally: completeLogout does not need the request context.
 	waitErr := rt.waitDial(ctx)
-	op.err = errors.Join(waitErr, rt.completeLogout(ctx, remote))
-	close(op.done)
+	res := rt.completeLogout(ctx, remote)
+	if res.login != nil {
+		// The startup removes a device that no session row names.
+		slog.Error("delete whatsapp login", "sessionId", rt.id, "err", res.login)
+	}
+	err := errors.Join(waitErr, res.unlink, res.data)
+	rt.finishLogout(op, err)
+	return err
+}
+
+// archive logs out and reports only what is left here. The caller holds the logout and waited for the dial.
+// After an error the runtime is closed and can connect or be archived again.
+func (rt *Runtime) archive(ctx context.Context) error {
 	rt.mu.Lock()
-	rt.logout = nil
+	device := rt.deviceJID
 	rt.mu.Unlock()
-	return op.err
+	res := rt.completeLogout(ctx, false)
+	if res.unlink != nil && !errors.Is(res.unlink, whatsmeow.ErrNotLoggedIn) { // ErrNotLoggedIn: it never paired
+		// Not an error: the login is deleted below either way, so a retry could not unlink the device.
+		slog.Warn("Remote logout failed while archiving; the device stays listed on the phone", "sessionId", rt.id, "err", res.unlink)
+	}
+	if res.login != nil && device != "" {
+		// Keep the row pointing at the device, or a retry would not know what to delete.
+		rt.mu.Lock()
+		rt.deviceJID = device
+		rt.mu.Unlock()
+		rt.persist(ctx)
+	}
+	return errors.Join(res.login, res.data)
 }
 
 // waitDial returns once no beginConnect is running. Call it after setting logout or marked, which stop new dials.
@@ -250,13 +307,14 @@ func (rt *Runtime) waitDial(ctx context.Context) error {
 	}
 }
 
-func (rt *Runtime) completeLogout(ctx context.Context, remote bool) error {
+func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult {
 	rt.mu.Lock()
 	cli := rt.client
+	device := rt.deviceJID
 	rt.mu.Unlock()
-	var remoteErr error
+	var res logoutResult
 	if !remote && cli != nil {
-		remoteErr = cli.Logout(ctx)
+		res.unlink = cli.Logout(ctx)
 	}
 	if cli != nil {
 		cli.Disconnect()
@@ -274,12 +332,9 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) error {
 	rt.deviceJID = ""
 	rt.connected = nil
 	rt.disconnected = &now
-	marked := rt.marked
 	rt.changedLocked()
 	rt.mu.Unlock()
-	if !marked {
-		rt.persist(ctx)
-	}
+	saveErr := rt.save(ctx)
 	if rt.cancel != nil {
 		rt.cancel()
 	}
@@ -287,18 +342,50 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) error {
 		rel()
 	}
 	rt.pending.Wait()
-	if cli != nil {
-		if err := cli.Delete(context.WithoutCancel(ctx)); err != nil {
-			slog.Warn("delete whatsapp device", "sessionId", rt.id, "err", err)
-		}
-	}
+	res.login = errors.Join(saveErr, rt.deleteLogin(ctx, cli, device))
 	if rt.engine.sink != nil {
-		if err := rt.engine.sink.ClearSessionMessages(context.WithoutCancel(ctx), rt.id); err != nil && remoteErr == nil {
-			remoteErr = err
-		}
+		res.data = rt.engine.sink.ClearSessionMessages(context.WithoutCancel(ctx), rt.id)
 	}
 	rt.publishState()
-	return remoteErr
+	return res
+}
+
+// deleteLogin removes the stored device. A session that failed to connect has one but no client.
+// It also retries the one that an earlier logout or ban could not delete.
+func (rt *Runtime) deleteLogin(ctx context.Context, cli Client, device string) error {
+	ctx = context.WithoutCancel(ctx)
+	rt.mu.Lock()
+	old := rt.undeleted
+	rt.mu.Unlock()
+	var err error
+	if cli != nil {
+		err = cli.Delete(ctx)
+	} else {
+		err = rt.engine.deleteDevice(ctx, device)
+	}
+	if err == nil && old != device {
+		device = old
+		err = rt.engine.deleteDevice(ctx, old)
+	}
+	if err != nil {
+		if device != "" {
+			old = device
+		}
+		err = fmt.Errorf("delete whatsapp device: %w", err)
+	} else {
+		old = ""
+	}
+	rt.mu.Lock()
+	rt.undeleted = old
+	rt.mu.Unlock()
+	return err
+}
+
+func (e *Engine) deleteDevice(ctx context.Context, id string) error {
+	if id == "" || e.devices == nil {
+		return nil
+	}
+	return e.devices.Delete(ctx, id)
 }
 
 func (rt *Runtime) forward(event string, payload any) {

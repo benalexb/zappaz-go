@@ -107,6 +107,7 @@ func (e *liveEngine) Reconfigure(id string, cfg wa.Config, name string) {
 }
 
 func (e *liveEngine) Status(string) (string, bool) { return "open", true }
+func (e *liveEngine) Enabled(string) bool          { return true }
 func (e *liveEngine) IsConnected(string) bool      { return true }
 
 func (e *liveEngine) snapshot() liveCalls {

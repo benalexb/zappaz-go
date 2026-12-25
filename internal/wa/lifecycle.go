@@ -239,12 +239,12 @@ func (rt *Runtime) onLoggedOut(ctx context.Context, gen uint64, evt *events.Logg
 func (rt *Runtime) onTemporaryBan(ctx context.Context, gen uint64, evt *events.TemporaryBan) {
 	slog.Warn("whatsapp temporary ban", "sessionId", rt.id, "code", int(evt.Code), "expire", evt.Expire.String())
 	rt.mu.Lock()
-	cli := rt.client
+	cli, device := rt.client, rt.deviceJID
 	rt.mu.Unlock()
 	rt.keepMessagesClose(ctx, gen, 402, "temporary_ban")
 	if cli != nil {
-		if err := cli.Delete(context.WithoutCancel(ctx)); err != nil {
-			slog.Warn("delete whatsapp device", "sessionId", rt.id, "err", err)
+		if err := rt.deleteLogin(ctx, cli, device); err != nil {
+			slog.Warn("delete whatsapp login after a ban", "sessionId", rt.id, "err", err)
 		}
 	}
 }

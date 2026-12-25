@@ -270,6 +270,18 @@ func (e *routeEngine) Unload(_ context.Context, id string, _ wa.UnloadMode) erro
 	return nil
 }
 
+func (e *routeEngine) Archive(ctx context.Context, id string, mark func(context.Context) error) error {
+	if err := mark(ctx); err != nil {
+		return err
+	}
+	return e.Unload(ctx, id, wa.UnloadDisable)
+}
+
+func (e *routeEngine) Enabled(id string) bool {
+	_, ok := e.Status(id)
+	return ok
+}
+
 func (e *routeEngine) Reconfigure(string, wa.Config, string) {}
 
 func (e *routeEngine) Info(string) (wa.RuntimeInfo, bool) { return wa.RuntimeInfo{}, false }

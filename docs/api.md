@@ -280,7 +280,9 @@ Deletion removes the session's whole media folder or prefix, an empty local root
 
 - a `loggedOut` reported by WhatsApp;
 - disabling the session (`enabled: false`);
-- archiving a session that is connected or connecting. Archiving one that is already disconnected keeps its messages and media, and a cleanup failure while archiving is not reported.
+- archiving the session, connected or not.
+
+Archiving returns an error when the credentials, messages or media could not be cleared (503 `STORAGE_UNAVAILABLE` for the media). The session is then logged out but not archived, so that you can repeat the call. Only a connected device can be unlinked: when WhatsApp cannot be reached, the archive still succeeds, and the device stays under **Linked devices** on the phone until you remove it there. Its credentials are gone, so it can no longer connect.
 
 Other disconnections, WhatsApp locks and bans, network failures, restarts and the QR code limit keep messages and media.
 

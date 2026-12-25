@@ -207,12 +207,16 @@ func (quotaEngine) WaitForQR(context.Context, string, time.Duration) *string { r
 func (quotaEngine) Connect(context.Context, string) error                    { return nil }
 func (quotaEngine) Logout(context.Context, string) error                     { return nil }
 func (quotaEngine) Unload(context.Context, string, wa.UnloadMode) error      { return nil }
-func (quotaEngine) Reconfigure(string, wa.Config, string)                    {}
-func (quotaEngine) Info(string) (wa.RuntimeInfo, bool)                       { return wa.RuntimeInfo{}, false }
-func (quotaEngine) QRCodeBase64(string) *string                              { return nil }
-func (quotaEngine) Status(string) (string, bool)                             { return "", false }
-func (quotaEngine) SyncState(string) wa.SyncState                            { return wa.SyncState{Status: "idle"} }
-func (quotaEngine) AcknowledgeHistorySyncError(string, string)               {}
+func (quotaEngine) Archive(ctx context.Context, _ string, mark func(context.Context) error) error {
+	return mark(ctx)
+}
+func (quotaEngine) Enabled(string) bool                        { return false }
+func (quotaEngine) Reconfigure(string, wa.Config, string)      {}
+func (quotaEngine) Info(string) (wa.RuntimeInfo, bool)         { return wa.RuntimeInfo{}, false }
+func (quotaEngine) QRCodeBase64(string) *string                { return nil }
+func (quotaEngine) Status(string) (string, bool)               { return "", false }
+func (quotaEngine) SyncState(string) wa.SyncState              { return wa.SyncState{Status: "idle"} }
+func (quotaEngine) AcknowledgeHistorySyncError(string, string) {}
 func (quotaEngine) SubscribeConversationPresence(context.Context, string, string) (bool, error) {
 	return false, nil
 }

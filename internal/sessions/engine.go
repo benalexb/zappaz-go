@@ -14,6 +14,8 @@ type Engine interface {
 	Connect(ctx context.Context, id string) error
 	Logout(ctx context.Context, id string) error
 	Unload(ctx context.Context, id string, mode wa.UnloadMode) error
+	Archive(ctx context.Context, id string, mark func(context.Context) error) error
+	Enabled(id string) bool
 	Reconfigure(id string, cfg wa.Config, displayName string)
 	Info(id string) (wa.RuntimeInfo, bool)
 	QRCodeBase64(id string) *string
