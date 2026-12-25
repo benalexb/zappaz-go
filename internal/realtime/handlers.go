@@ -118,7 +118,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
-	allowed, err := c.hub.auth.AuthorizeSession(c.request(), waSession(row))
+	allowed, err := c.authorize(waSession(row), true)
 	if err != nil {
 		if c.ctx.Err() != nil {
 			return
@@ -214,7 +214,7 @@ func (c *conn) logsSub(frame inbound) {
 	}
 	c.clearLog()
 	version := c.currentLogVersion()
-	if !c.webhookAllowed(sessionID, webhookID) {
+	if !c.webhookAllowed(sessionID, webhookID, true) {
 		if c.ctx.Err() != nil {
 			return
 		}
@@ -247,7 +247,7 @@ func (c *conn) logsUnsub(frame inbound) {
 	}
 }
 
-func (c *conn) webhookAllowed(sessionID, webhookID string) bool {
+func (c *conn) webhookAllowed(sessionID, webhookID string, bypass bool) bool {
 	_, err := dbq.New(c.hub.pool).WebhookBelongsToSession(c.ctx, dbq.WebhookBelongsToSessionParams{
 		ID: webhookID, SessionID: sessionID,
 	})
@@ -261,7 +261,7 @@ func (c *conn) webhookAllowed(sessionID, webhookID string) bool {
 	if err != nil {
 		return false
 	}
-	ok, err := c.hub.auth.AuthorizeSession(c.request(), waSession(row))
+	ok, err := c.authorize(waSession(row), bypass)
 	return err == nil && ok && c.alive()
 }
 
@@ -285,7 +285,8 @@ func (c *conn) recheckLog(sub logSub) {
 	if current == nil || current.version != sub.version {
 		return
 	}
-	if c.webhookAllowed(sub.sessionID, sub.webhookID) {
+	// The refresh that calls this has just resolved the caller.
+	if c.webhookAllowed(sub.sessionID, sub.webhookID, false) {
 		return
 	}
 	c.mu.Lock()

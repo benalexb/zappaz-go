@@ -964,6 +964,7 @@ zappaz-go replaces Better Auth with `internal/auth` (~1,200 lines plus tests). T
      -- no row → rate limited
      ```
   4. Load the owner. Missing or `banned` → 401 "Access denied".
+- **Rechecks of an open WebSocket skip step 3** (`auth.RecheckUser`, §11.4): they do not count, do not write `last_request`, and a key over its limit still passes. Every other step applies. HTTP requests, MCP requests and the WebSocket handshake count one each (§29.7 entry 67).
 - Scope: `{"scope":"global"}` ↔ `permissions {"global":["sessions"]}`; `{"scope":"session","sessionId":"…"}` ↔ `permissions {"sessions":["…"]}`. The DB stores `scope` + `scope_session_id`; the JSON fields are derived.
 
 ### 9.4 The `/api/auth/*` router
@@ -1037,6 +1038,7 @@ func (a *Auth) RequestUser(ctx context.Context, r *http.Request) (*Principal, er
 - If the `X-Api-Key` header is **present** (even empty): empty or longer than 1024 characters → 401 "Invalid API key"; otherwise §9.3 verification; the result's `Scope` is the key's scope.
 - Otherwise read the cookie session. Missing, invalid, expired, or user banned → `(nil, nil)`.
 - Cache nothing across requests. Each request costs one or two indexed lookups; that is fine.
+- `RecheckUser` has the same signature and result, without the rate limit (§9.3). Only the realtime socket uses it, after its handshake.
 
 `canAccessSession(p, session) = !p.User.Banned && (p.User.Role == ADMIN || p.User.ID == session.UserID) && (p.Scope == nil || p.Scope.Kind == global || p.Scope.SessionID == session.ID)`.
 
@@ -1170,10 +1172,11 @@ All payloads are validated strictly (unknown keys rejected). A client event with
 
 ### 11.4 Authorization checks
 
-- `authorizeSession(creds, session)`: `RequestUser(creds)`; unauthorized or rate-limited errors mean `false` (not an error); then `canAccessSession`.
+- `authorizeSession(creds, session)`: `RecheckUser(creds)`; unauthorized errors mean `false` (not an error); then `canAccessSession`.
+- **An open socket does not spend the API key's rate limit** (§29.7 entry 67). The handshake calls `RequestUser` and counts one request. Every later check (refresh, subscription, delivery) calls `RecheckUser` (§9.5), which reads the current key and owner but does not count. A key over its limit because of HTTP calls keeps its sockets and can still subscribe; a new handshake is refused. The realtime budgets (§11.5) bound what a socket can ask for.
 - `socketCanAccess(socket, sessionId)`: the socket must be connected and subscribed; load the session and authorize. On failure, remove the subscription and emit `chat.session.revoked` `{sessionId}`.
-- **Performance deviation (§29):** cache the result of `RequestUser` per socket and of `socketCanAccess` per (socket, session) for **5 seconds**. TS re-queried the database for every event and every socket; with the cache a busy session costs at most one check per socket every 5 s, and revocation still propagates within 5 s (plus the 15 s periodic sweep below).
-- Every 15 s, per socket (skip if a refresh is running or no in-flight slot is free): re-authenticate the stored credentials, bypassing the cache. Failure → close `4000`. Then re-check every subscribed session (revoking as above).
+- **Performance deviation (§29):** cache the result of `RecheckUser` per socket and of `socketCanAccess` per (socket, session) for **5 seconds**. TS re-queried the database for every event and every socket; with the cache a busy session costs at most one check per socket every 5 s, and revocation still propagates within 5 s (plus the 15 s periodic sweep below). A cached `socketCanAccess` is as old as the caller it used, so the two ages do not add up.
+- Every 15 s, per socket (skip if a refresh is running or no in-flight slot is free): re-authenticate the stored credentials, bypassing the cache. Failure → close `4000`. Then re-check every subscribed session (revoking as above) and the log subscription, with the caller just resolved: one refresh reads the key and its owner once, not once per session.
 
 ### 11.5 Budgets (`realtime/limits.ts`)
 
@@ -4096,6 +4099,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 64 | Message lists: an empty `before` next to an `after` cursor returned the oldest messages and ignored the cursor | an empty cursor counts as not sent, so `after` applies | Fix | §14.7 |
 | 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
 | 66 | Media library and PDF viewer: Chrome can report in one call that an element was hidden and is now visible. The interface read only the first report, so scrolling to the end of the library sometimes loaded nothing, and a PDF page could stay blank | the interface reads the last report, which is the current state | Fix | §24 |
+| 67 | Every authorization check of an open WebSocket counted as a request of its API key: each refresh, once more per subscribed session, and each event. The count never reset while the socket was open, so the server closed the socket or revoked subscriptions, and HTTP calls with the key got 429 | only the handshake counts. Later checks read the current key and owner without counting, and being over the limit does not affect an open socket ([#59](https://github.com/benalexb/zappaz-go/issues/59)) | Fix | §9.3, §11.4 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

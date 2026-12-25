@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
@@ -293,6 +295,58 @@ func TestAdminUsers(t *testing.T) {
 	}
 	if left != 0 {
 		t.Fatal("session row survived user removal")
+	}
+}
+
+// TestRecheckUser: a recheck neither counts nor is refused by the rate limit, and it refuses
+// the same keys as RequestUser.
+func TestRecheckUser(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	key := fixtures.APIKey(t, pool, user.ID)
+	a := auth.New(pool, &config.Config{ClientSecret: strings.Repeat("s", 32)}, nil, context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/api/ws", nil)
+	req.Header.Set("X-Api-Key", key.Plaintext)
+	set := func(assignments string) {
+		t.Helper()
+		if _, err := pool.Exec(context.Background(), "UPDATE api_keys SET "+assignments+" WHERE id = $1", key.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code := func(err error) apperr.Code {
+		var app *apperr.Error
+		if errors.As(err, &app) {
+			return app.Code
+		}
+		return ""
+	}
+
+	set("request_count = rate_limit_max - 1, last_request = now()")
+	for range 3 {
+		p, err := a.RecheckUser(req)
+		if err != nil || p == nil || p.User.ID != user.ID || p.Scope == nil || p.Scope.Kind != "global" {
+			t.Fatalf("recheck %+v %v", p, err)
+		}
+	}
+	// The rechecks left the last request of the window for RequestUser.
+	if _, err := a.RequestUser(req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RequestUser(req); code(err) != apperr.CodeRateLimited {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if _, err := a.RecheckUser(req); err != nil {
+		t.Fatalf("recheck over the limit: %v", err)
+	}
+
+	for name, assignments := range map[string]string{
+		"disabled": "enabled = false",
+		"expired":  "enabled = true, expires_at = now() - interval '1 second'",
+	} {
+		set(assignments)
+		if _, err := a.RecheckUser(req); code(err) != apperr.CodeUnauthorized {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }
 

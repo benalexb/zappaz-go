@@ -111,7 +111,7 @@ func (h *Hub) onApp(change events.AppInvalidation) {
 			defer h.wg.Done()
 			defer release()
 			defer item.recoverLog("App notification failed")
-			principal, err := item.principal(false)
+			principal, _, err := item.principal(false)
 			if err != nil {
 				if item.ctx.Err() == nil && !authFailure(err) {
 					slog.Error("App notification failed", "err", err)
@@ -157,7 +157,7 @@ func (h *Hub) onLog(created events.WebhookLogCreated) {
 			defer h.wg.Done()
 			defer release()
 			defer item.recoverLog("Log notification failed")
-			allowed := item.webhookAllowed(sessionID, webhookID)
+			allowed := item.webhookAllowed(sessionID, webhookID, true)
 			item.mu.Lock()
 			same := item.log != nil && item.log.version == sub.version
 			if same && !allowed {

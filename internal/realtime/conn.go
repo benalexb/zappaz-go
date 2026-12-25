@@ -252,7 +252,7 @@ func (c *conn) refresh() {
 			c.refreshing = false
 			c.mu.Unlock()
 		}()
-		principal, err := c.principal(true)
+		principal, _, err := c.principal(true)
 		if err != nil || principal == nil {
 			if err != nil && !authFailure(err) {
 				slog.Error("Socket authorization refresh failed", "err", err)
@@ -304,33 +304,52 @@ func (c *conn) request() *http.Request {
 	return r
 }
 
-func (c *conn) principal(bypass bool) (*auth.Principal, error) {
+// principal resolves the stored credentials without charging the API key's rate limit, and
+// reports when it read them. The handshake was charged already.
+func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 	if !bypass {
 		c.mu.Lock()
 		if c.principalSet && clock.Now().Sub(c.principalAt) < c.hub.authCache {
-			principal := c.principalCached
+			principal, at := c.principalCached, c.principalAt
 			c.mu.Unlock()
-			return principal, nil
+			return principal, at, nil
 		}
 		c.mu.Unlock()
 	}
-	principal, err := c.hub.auth.RequestUser(c.request())
+	at := clock.Now()
+	principal, err := c.hub.auth.RecheckUser(c.request())
 	if err != nil {
-		return nil, err
+		return nil, at, err
 	}
 	c.mu.Lock()
 	c.principalSet = true
-	c.principalAt = clock.Now()
+	c.principalAt = at
 	c.principalCached = principal
 	c.mu.Unlock()
-	return principal, nil
+	return principal, at, nil
 }
 
-func (c *conn) allow(sessionID string, bypass bool) bool {
+// authorize reports whether the socket's caller may see the session.
+// Rejected credentials are (false, nil). Other failures are returned.
+func (c *conn) authorize(session auth.WASession, bypass bool) (bool, error) {
+	principal, _, err := c.principal(bypass)
+	if err != nil {
+		if authFailure(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return c.hub.auth.SessionAllowed(principal, session), nil
+}
+
+// allow reports whether the socket is subscribed to the session and may still see it, and
+// revokes the subscription when it may not. recheck skips the cached answer for the session;
+// the caller still comes from principal's cache, so a refresh resolves it once for all sessions.
+func (c *conn) allow(sessionID string, recheck bool) bool {
 	if !c.alive() || !c.hasSession(sessionID) {
 		return false
 	}
-	if !bypass && c.accessFresh(sessionID) {
+	if !recheck && c.accessFresh(sessionID) {
 		return c.alive() && c.hasSession(sessionID)
 	}
 	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
@@ -342,7 +361,7 @@ func (c *conn) allow(sessionID string, bypass bool) bool {
 		return false
 	}
 	session := auth.WASession{ID: row.ID, UserID: row.UserID, Enabled: row.Enabled}
-	principal, err := c.principal(bypass)
+	principal, at, err := c.principal(false)
 	if err != nil {
 		if c.ctx.Err() == nil && !authFailure(err) {
 			slog.Error("Socket authorization refresh failed", "err", err)
@@ -355,7 +374,8 @@ func (c *conn) allow(sessionID string, bypass bool) bool {
 		return false
 	}
 	c.mu.Lock()
-	c.access[sessionID] = accessEntry{at: clock.Now(), ok: true}
+	// As old as the principal it used: a later time would keep a revoked caller past the cache.
+	c.access[sessionID] = accessEntry{at: at, ok: true}
 	c.mu.Unlock()
 	return true
 }
