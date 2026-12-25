@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { userAtom } from '@/atoms/auth'
 import ToggleTheme from '@/components/layout/toggle-theme'
@@ -30,23 +31,22 @@ import { API_URL } from '@/lib/api-client'
 
 import LogoutButton from './logout-button'
 
+// Keys, not text: a module-level label would stay in the language it was loaded with.
 const navMain = [
-  { title: 'Sessões', url: '/sessions', Icon: House },
-  { title: 'Chat', url: '/chat', Icon: MessageCircle },
-  { title: 'Uso', url: '/use', Icon: ChartLine },
-  { title: 'Logs', url: '/logs', Icon: Logs },
-
-  { title: 'Minha conta', url: '/account', Icon: UserIcon },
-  { title: 'Chaves de API', url: '/api-keys', Icon: KeyRound },
-]
+  { label: 'nav.sessions', url: '/sessions', Icon: House },
+  { label: 'nav.chat', url: '/chat', Icon: MessageCircle },
+  { label: 'nav.usage', url: '/use', Icon: ChartLine },
+  { label: 'nav.logs', url: '/logs', Icon: Logs },
+  { label: 'nav.account', url: '/account', Icon: UserIcon },
+  { label: 'nav.apiKeys', url: '/api-keys', Icon: KeyRound },
+] as const
+const navAdmin = [{ label: 'nav.users', url: '/users', Icon: Users }] as const
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const { t } = useTranslation('layout')
   const { pathname } = useLocation()
   const { data: user, isError } = useAtomValue(userAtom)
-  const items =
-    user?.role === 'ADMIN' && !isError
-      ? [...navMain, { title: 'Usuários', url: '/users', Icon: Users }]
-      : navMain
+  const items = user?.role === 'ADMIN' && !isError ? [...navMain, ...navAdmin] : navMain
 
   return (
     <Sidebar variant="inset" collapsible="icon" {...props}>
@@ -55,7 +55,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem className="flex items-center group-data-[collapsible=icon]:justify-center">
             <Link
               to="/sessions"
-              aria-label="Zappaz — Sessões"
+              aria-label={t('nav.home')}
               className="flex min-w-0 flex-1 items-center gap-2 p-3 group-data-[collapsible=icon]:hidden"
             >
               <Avatar className="w-full rounded-sm gap-4">
@@ -70,26 +70,25 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarGroup>
           <SidebarMenu className="gap-1 px-1 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
             {items.map((item) => {
+              const label = t(item.label)
               const isActive = pathname === item.url || pathname.startsWith(`${item.url}/`)
               return (
-                <SidebarMenuItem key={item.title}>
+                <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton
                     size="default"
                     isActive={isActive}
-                    tooltip={item.title}
+                    tooltip={label}
                     className="h-9 w-full justify-start data-[active=true]:bg-primary data-[active=true]:text-primary-foreground text-muted-foreground hover:bg-primary/90 hover:text-primary-foreground transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:[&>svg]:size-4!"
                     asChild
                   >
                     <Link
                       to={item.url}
-                      aria-label={item.title}
+                      aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
                       className="w-full flex items-center gap-2"
                     >
                       {item.Icon ? <item.Icon className="size-5!" /> : <span />}
-                      <span className="text-sm group-data-[collapsible=icon]:hidden">
-                        {item.title}
-                      </span>
+                      <span className="text-sm group-data-[collapsible=icon]:hidden">{label}</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -102,32 +101,34 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenu className="gap-1 px-1 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip="Documentação"
+                tooltip={t('nav.docs')}
                 className="h-9 cursor-pointer w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:[&>svg]:size-4!"
                 asChild
               >
                 <a
                   href={`${API_URL}/docs`}
-                  aria-label="Documentação"
+                  aria-label={t('nav.docs')}
                   className="w-full flex items-center gap-2"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <BookText className="size-5!" />
-                  <span className="text-sm group-data-[collapsible=icon]:hidden">Documentação</span>
+                  <span className="text-sm group-data-[collapsible=icon]:hidden">
+                    {t('nav.docs')}
+                  </span>
                 </a>
               </SidebarMenuButton>
             </SidebarMenuItem>
 
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip="MCP"
+                tooltip={t('nav.mcp')}
                 className="h-9 cursor-pointer w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:[&>svg]:size-4!"
                 asChild
               >
                 <Link
                   to={`${API_URL}/docs#description/how-to-configure-mcp`}
-                  aria-label="MCP"
+                  aria-label={t('nav.mcp')}
                   className="w-full flex items-center gap-2"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -156,7 +157,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       strokeLinejoin="round"
                     />
                   </svg>
-                  <span className="text-sm group-data-[collapsible=icon]:hidden">MCP</span>
+                  <span className="text-sm group-data-[collapsible=icon]:hidden">
+                    {t('nav.mcp')}
+                  </span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

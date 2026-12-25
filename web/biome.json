@@ -24,6 +24,24 @@
   },
   "overrides": [
     {
+      "includes": [
+        "src/App.tsx",
+        "src/components/*.tsx",
+        "src/components/account/**",
+        "src/components/auth/**",
+        "src/components/layout/**",
+        "src/layouts/**",
+        "src/pages/not-found-page.tsx",
+        "src/pages/settings-page.tsx",
+        "src/pages/sign-in-page.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noJsxLiterals": "error" }
+        }
+      }
+    },
+    {
       "includes": ["server/src/modules/docs/openapi.ts"],
       "linter": {
         "rules": {

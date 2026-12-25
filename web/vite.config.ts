@@ -40,13 +40,13 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['favicon.ico', 'icons/*.png', 'offline.html'],
+      includeAssets: ['favicon.ico', 'icons/*.png', 'offline.html', 'offline.js'],
       manifest: {
         id: '/',
         name: 'Zappaz',
         short_name: 'Zappaz',
-        description: 'Suas conversas e sessões do WhatsApp em um só lugar.',
-        lang: 'pt-BR',
+        description: 'Your WhatsApp conversations and sessions in one place.',
+        lang: 'en',
         start_url: '/',
         scope: '/',
         display: 'standalone',

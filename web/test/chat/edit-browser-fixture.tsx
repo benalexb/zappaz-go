@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { QueryClient } from '@tanstack/react-query'
 import type { AxiosResponse } from 'axios'
 import { createStore, Provider } from 'jotai'

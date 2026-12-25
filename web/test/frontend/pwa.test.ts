@@ -21,7 +21,7 @@ afterAll(async () => {
 
 test('production build provides an installable manifest, PNG icons and static-only precache', async () => {
   const manifest = JSON.parse(await readFile(join(output, 'manifest.webmanifest'), 'utf8'))
-  expect(manifest).toMatchObject({ id: '/', name: 'Zappaz', start_url: '/', scope: '/', display: 'standalone', lang: 'pt-BR' })
+  expect(manifest).toMatchObject({ id: '/', name: 'Zappaz', start_url: '/', scope: '/', display: 'standalone', lang: 'en', description: 'Your WhatsApp conversations and sessions in one place.' })
   for (const icon of manifest.icons) {
     const metadata = await sharp(join(output, icon.src)).metadata()
     expect(`${metadata.width}x${metadata.height}`).toBe(icon.sizes)
@@ -36,6 +36,7 @@ test('production build provides an installable manifest, PNG icons and static-on
   expect(html).toContain('viewport-fit=cover')
   const worker = await readFile(join(output, 'sw.js'), 'utf8')
   expect(worker).toContain('offline.html')
+  expect(worker).toContain('offline.js')
   expect(worker).toContain('SKIP_WAITING')
   expect(worker).toContain('NetworkOnly')
   expect(worker).not.toMatch(/url:\s*["'](?:\/?index\.html|\/?api\/|\/?themes\/)/)
@@ -100,7 +101,7 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
     const navigate = async (path: string, heading: string) => {
       await command('Page.navigate', { url: `${server.url.origin}${path}` })
       for (let attempt = 0; attempt < 100; attempt++) {
-        if (await evaluate('document.querySelector("h1")?.textContent') === heading) return
+        if (await evaluate('[...document.querySelectorAll("h1")].filter(h1 => h1.checkVisibility()).map(h1 => h1.textContent).join()') === heading) return
         await Bun.sleep(50)
       }
       throw new Error(`Navigation did not reach ${heading}: ${JSON.stringify(await evaluate('({ url: location.href, text: document.body?.textContent })'))}`)
@@ -128,10 +129,10 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
       await fetch('/api/v1/messages', { method: 'POST', body: 'private' });
       const requests = (await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))).flat();
       return requests.map(request => new URL(request.url).pathname);
-    })()`)).toEqual(expect.arrayContaining(['/offline.html', '/icons/pwa-192.png']))
+    })()`)).toEqual(expect.arrayContaining(['/offline.html', '/offline.js', '/icons/pwa-192.png']))
     const cachePaths = await evaluate(`(async () => (await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))).flat().map(request => new URL(request.url).pathname))()`)
     expect(Array.isArray(cachePaths)).toBe(true)
-    for (const path of cachePaths as string[]) expect(path).toMatch(/^\/(assets\/|icons\/|favicon\.ico$|offline\.html$|manifest\.webmanifest$)/)
+    for (const path of cachePaths as string[]) expect(path).toMatch(/^\/(assets\/|icons\/|favicon\.ico$|offline\.(html|js)$|manifest\.webmanifest$)/)
     revision = '// next release'
     expect(await evaluate(`(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
@@ -144,8 +145,17 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
     await command('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     // CDP's page-level offline setting does not disconnect service-worker fetches.
     await server.stop(true)
-    await navigate('/chat?offline=1', 'Você está sem conexão')
-    expect(await evaluate('document.body.textContent')).toContain('Mensagens e mídias não ficam disponíveis offline.')
+    // Chrome reports English here, so the first visit has no saved choice and the others do.
+    for (const [saved, heading, text, title] of [
+      [null, 'You are offline', 'Messages and media are not available offline.', 'You are offline · Zappaz'],
+      ['pt-BR', 'Você está sem conexão', 'Mensagens e mídias não ficam disponíveis offline.', 'Sem conexão · Zappaz'],
+      ['es', 'No tienes conexión', 'Los mensajes y archivos multimedia no están disponibles sin conexión.', 'Sin conexión · Zappaz'],
+    ]) {
+      if (saved) await evaluate(`localStorage.setItem('zappaz-locale', '${saved}')`)
+      await navigate('/chat?offline=1', heading!)
+      expect(await evaluate('document.body.innerText')).toContain(text)
+      expect(await evaluate('[document.title, document.documentElement.lang]')).toEqual([title, saved ?? 'en'])
+    }
     server = serve(serverPort)
     await command('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     await navigate('/chat', 'Online')

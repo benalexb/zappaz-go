@@ -1,4 +1,5 @@
 import { lazy, type ReactNode, Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Navigate, Route, Routes } from 'react-router'
 import { Spinner } from '@/components/ui/spinner'
 import { AdminLayout } from '@/layouts/admin-layout'
@@ -21,11 +22,12 @@ const UsersPage = lazy(() => import('@/pages/users-page'))
 const UsePage = lazy(() => import('@/pages/use-page'))
 
 function DashboardPageSuspense({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('layout')
   return (
     <Suspense
       fallback={
         <div className="flex min-h-40 w-full items-center justify-center">
-          <Spinner className="size-6 text-primary" aria-label="Carregando página" />
+          <Spinner className="size-6 text-primary" aria-label={t('loading.page')} />
         </div>
       }
     >

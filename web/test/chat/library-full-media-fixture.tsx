@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import type { AxiosAdapter } from 'axios'
 import { createRoot } from 'react-dom/client'
 import LibraryMediaTile from '../../src/components/chat/library-media-tile.tsx'

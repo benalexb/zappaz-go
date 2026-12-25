@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtomValue } from 'jotai'
 import { useForm } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import { changePasswordAtom } from '@/atoms/auth'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,7 @@ import { passwordSchema } from './form-schemas'
 type PasswordValues = z.infer<typeof passwordSchema>
 
 export default function PasswordForm() {
+  const { t } = useTranslation('account')
   const { mutateAsync, isPending } = useAtomValue(changePasswordAtom)
   const form = useForm<PasswordValues>({
     resolver: zodResolver(passwordSchema),
@@ -38,13 +40,13 @@ export default function PasswordForm() {
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <fieldset disabled={isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <legend className="sr-only">Alterar senha</legend>
+          <legend className="sr-only">{t('password.title')}</legend>
           <FormField
             control={form.control}
             name="currentPassword"
             render={({ field }) => (
               <FormItem className="sm:col-span-2">
-                <FormLabel>Senha atual</FormLabel>
+                <FormLabel>{t('password.current')}</FormLabel>
                 <FormControl>
                   <PasswordInput autoComplete="current-password" {...field} />
                 </FormControl>
@@ -57,7 +59,7 @@ export default function PasswordForm() {
             name="password"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Nova senha</FormLabel>
+                <FormLabel>{t('password.new')}</FormLabel>
                 <FormControl>
                   <PasswordInput autoComplete="new-password" {...field} />
                 </FormControl>
@@ -70,7 +72,7 @@ export default function PasswordForm() {
             name="confirmPassword"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Confirmar nova senha</FormLabel>
+                <FormLabel>{t('password.confirm')}</FormLabel>
                 <FormControl>
                   <PasswordInput autoComplete="new-password" {...field} />
                 </FormControl>
@@ -81,7 +83,7 @@ export default function PasswordForm() {
         </fieldset>
         <Button type="submit" disabled={isPending || !form.formState.isDirty}>
           {isPending && <Spinner aria-hidden="true" />}
-          {isPending ? 'Alterando...' : 'Alterar senha'}
+          {isPending ? t('password.saving') : t('password.save')}
         </Button>
       </form>
     </Form>

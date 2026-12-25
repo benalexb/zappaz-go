@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { mock } from 'bun:test'
 
 mock.module('sonner', () => ({ toast: { success() {}, error() {} } }))

@@ -1,0 +1,63 @@
+{
+  "title": "Minha conta",
+  "description": "Gerencie seus dados pessoais, a aparência e a segurança da sua conta.",
+  "loading": "Carregando minha conta",
+  "loadFailed": "Não foi possível carregar sua conta.",
+  "profile": {
+    "title": "Dados pessoais",
+    "description": "Mantenha suas informações de contato atualizadas.",
+    "firstName": "Nome",
+    "lastName": "Sobrenome",
+    "email": "Email",
+    "phone": "Telefone",
+    "firstNameRequired": "Informe seu nome.",
+    "lastNameRequired": "Informe seu sobrenome.",
+    "emailInvalid": "Informe um email válido.",
+    "phoneInvalid": "Informe um telefone válido.",
+    "save": "Salvar alterações",
+    "saving": "Salvando...",
+    "saved": "Informações atualizadas com sucesso.",
+    "saveFailed": "Erro ao atualizar informações."
+  },
+  "appearance": {
+    "title": "Aparência",
+    "description": "Personalize o visual. Suas escolhas ficam salvas neste navegador.",
+    "mode": "Modo de exibição",
+    "light": "Claro",
+    "dark": "Escuro",
+    "system": "Sistema",
+    "theme": "Tema",
+    "themes": "Temas",
+    "defaultTheme": "Padrão",
+    "loading": "Carregando temas…",
+    "catalogFailed": "Não foi possível carregar os temas.",
+    "select": "Selecionar tema",
+    "selectCurrent": "Selecionar tema: {{name}}",
+    "placeholder": "Selecione um tema",
+    "search": "Buscar tema…",
+    "empty": "Nenhum tema encontrado.",
+    "current": "Tema atual",
+    "applying": "Aplicando tema…",
+    "themeFailed": "Não foi possível carregar o tema {{name}}. Tente novamente.",
+    "notSaved": "Tema aplicado, mas o navegador não permitiu salvar a preferência.",
+    "notRead": "O navegador não permitiu ler sua preferência de tema."
+  },
+  "language": {
+    "description": "Escolha o idioma da interface. Sua escolha fica salva neste navegador."
+  },
+  "password": {
+    "title": "Alterar senha",
+    "description": "Confirme sua senha atual e escolha uma nova com pelo menos 8 caracteres.",
+    "current": "Senha atual",
+    "new": "Nova senha",
+    "confirm": "Confirmar nova senha",
+    "currentRequired": "Informe sua senha atual.",
+    "tooShort": "Use pelo menos 8 caracteres na nova senha.",
+    "confirmRequired": "Confirme sua nova senha.",
+    "mismatch": "As senhas não coincidem.",
+    "save": "Alterar senha",
+    "saving": "Alterando...",
+    "saved": "Senha alterada com sucesso.",
+    "saveFailed": "Não foi possível alterar a senha."
+  }
+}

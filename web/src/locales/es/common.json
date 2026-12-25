@@ -1,0 +1,10 @@
+{
+  "retry": "Intentar de nuevo",
+  "language": {
+    "label": "Idioma",
+    "notRead": "El navegador no permitió leer tu preferencia de idioma.",
+    "notSaved": "Idioma aplicado, pero el navegador no permitió guardar la preferencia.",
+    "loadFailed": "No se pudo cargar el idioma. Inténtalo de nuevo."
+  },
+  "tooLong": "Usa como máximo {{max}} caracteres."
+}

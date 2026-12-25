@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider, createStore } from 'jotai'
@@ -75,7 +76,7 @@ await check('opening a saved contact selects its conversation and returns to con
 })
 await check('create contact sends normalized data', async () => {
   await click(element('[aria-label="Adicionar contato"]'))
-  if (!element('[name="phoneNumber"]').closest('[data-slot="form-item"]')?.querySelector('select[aria-label="Select country"]')) throw Error('Custom phone country selector is missing')
+  if (!element('[name="phoneNumber"]').closest('[data-slot="form-item"]')?.querySelector('select[aria-label="Selecionar país"]')) throw Error('Custom phone country selector is missing')
   await input('[name="name"]', ' Novo contato '); await input('[name="phoneNumber"]', '+5511999999999')
   await input('[name="email"]', 'person@example.com'); await input('[name="annotations"]', 'Notas locais')
   await click(byText('[role="dialog"] button', 'Salvar contato'))

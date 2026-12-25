@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { mock } from 'bun:test'
 import { strict as assert } from 'node:assert'
 

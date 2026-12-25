@@ -1,9 +1,10 @@
+import '../support/pt-br'
 import { QueryClient } from '@tanstack/react-query'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import catalog from '../../public/themes/themes.json'
+import themes from '../../public/themes/themes.json'
 import {
   appearancePendingAtom,
   appearanceReadyAtom,
@@ -12,7 +13,10 @@ import {
 import AppearanceSettings from '../../src/components/account/appearance-settings'
 import AppearanceProvider from '../../src/components/appearance-provider'
 import { ThemeProvider } from '../../src/components/theme-provider'
-import { appearanceStorageKey } from '../../src/lib/appearance'
+import { appearanceStorageKey, themeName } from '../../src/lib/appearance'
+
+// The names as the Portuguese UI shows them.
+const catalog = themes.map((theme) => ({ ...theme, name: themeName(theme, 'Padrão') }))
 ;(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true

@@ -1,13 +1,16 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#fafafa" />
-    <title>Sem conexão · Zappaz</title>
+    <title>You are offline · Zappaz</title>
+    <!-- Sets the language before the body is parsed. The CSP blocks inline scripts. -->
+    <script src="/offline.js"></script>
     <style>
       :root { color-scheme: light dark; font-family: system-ui, sans-serif; background: #fafafa; color: #262626; }
       body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
+      html[lang="en"] main:not([lang="en"]), html[lang="pt-BR"] main:not([lang="pt-BR"]), html[lang="es"] main:not([lang="es"]) { display: none; }
       main { max-width: 24rem; padding: max(2rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left)); text-align: center; }
       img { width: 48px; height: 48px; }
       h1 { font-size: 1.5rem; letter-spacing: -.03em; }
@@ -18,11 +21,23 @@
     </style>
   </head>
   <body>
-    <main>
+    <main lang="en">
+      <img src="/icons/pwa-192.png" alt="" />
+      <h1>You are offline</h1>
+      <p>Connect to the internet to access your conversations. Messages and media are not available offline.</p>
+      <a href="">Try again</a>
+    </main>
+    <main lang="pt-BR">
       <img src="/icons/pwa-192.png" alt="" />
       <h1>Você está sem conexão</h1>
       <p>Conecte-se à internet para acessar suas conversas. Mensagens e mídias não ficam disponíveis offline.</p>
       <a href="">Tentar novamente</a>
+    </main>
+    <main lang="es">
+      <img src="/icons/pwa-192.png" alt="" />
+      <h1>No tienes conexión</h1>
+      <p>Conéctate a internet para acceder a tus conversaciones. Los mensajes y archivos multimedia no están disponibles sin conexión.</p>
+      <a href="">Intentar de nuevo</a>
     </main>
   </body>
 </html>

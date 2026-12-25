@@ -1,0 +1,63 @@
+{
+  "title": "Mi cuenta",
+  "description": "Administra tus datos personales, la apariencia y la seguridad de tu cuenta.",
+  "loading": "Cargando mi cuenta",
+  "loadFailed": "No se pudo cargar tu cuenta.",
+  "profile": {
+    "title": "Datos personales",
+    "description": "Mantén actualizada tu información de contacto.",
+    "firstName": "Nombre",
+    "lastName": "Apellido",
+    "email": "Correo electrónico",
+    "phone": "Teléfono",
+    "firstNameRequired": "Ingresa tu nombre.",
+    "lastNameRequired": "Ingresa tu apellido.",
+    "emailInvalid": "Ingresa un correo electrónico válido.",
+    "phoneInvalid": "Ingresa un número de teléfono válido.",
+    "save": "Guardar cambios",
+    "saving": "Guardando...",
+    "saved": "Datos actualizados correctamente.",
+    "saveFailed": "Error al actualizar los datos."
+  },
+  "appearance": {
+    "title": "Apariencia",
+    "description": "Personaliza el aspecto. Tus preferencias se guardan en este navegador.",
+    "mode": "Modo de visualización",
+    "light": "Claro",
+    "dark": "Oscuro",
+    "system": "Sistema",
+    "theme": "Tema",
+    "themes": "Temas",
+    "defaultTheme": "Predeterminado",
+    "loading": "Cargando temas…",
+    "catalogFailed": "No se pudieron cargar los temas.",
+    "select": "Seleccionar tema",
+    "selectCurrent": "Seleccionar tema: {{name}}",
+    "placeholder": "Selecciona un tema",
+    "search": "Buscar tema…",
+    "empty": "No se encontró ningún tema.",
+    "current": "Tema actual",
+    "applying": "Aplicando tema…",
+    "themeFailed": "No se pudo cargar el tema {{name}}. Inténtalo de nuevo.",
+    "notSaved": "Tema aplicado, pero el navegador no permitió guardar la preferencia.",
+    "notRead": "El navegador no permitió leer tu preferencia de tema."
+  },
+  "language": {
+    "description": "Elige el idioma de la interfaz. Tu preferencia se guarda en este navegador."
+  },
+  "password": {
+    "title": "Cambiar contraseña",
+    "description": "Confirma tu contraseña actual y elige una nueva de al menos 8 caracteres.",
+    "current": "Contraseña actual",
+    "new": "Contraseña nueva",
+    "confirm": "Confirmar contraseña nueva",
+    "currentRequired": "Ingresa tu contraseña actual.",
+    "tooShort": "Usa al menos 8 caracteres en la contraseña nueva.",
+    "confirmRequired": "Confirma tu contraseña nueva.",
+    "mismatch": "Las contraseñas no coinciden.",
+    "save": "Cambiar contraseña",
+    "saving": "Cambiando...",
+    "saved": "Contraseña cambiada correctamente.",
+    "saveFailed": "No se pudo cambiar la contraseña."
+  }
+}

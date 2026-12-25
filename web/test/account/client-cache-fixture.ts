@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { describe, expect, test } from 'bun:test'
 import { QueryClient } from '@tanstack/query-core'
 import { createStore } from 'jotai'

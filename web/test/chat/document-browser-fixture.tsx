@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import MessageMedia from '../../src/components/chat/messages/message-media'
 import { api } from '../../src/lib/api-client'

@@ -26,7 +26,7 @@ export function loadThemeStylesheet(theme: AppearanceTheme): Promise<void> {
     const fail = () => {
       cleanup()
       link.remove()
-      reject(new Error(`Não foi possível carregar o tema ${theme.name}. Tente novamente.`))
+      reject(new Error(`Theme stylesheet failed to load: ${theme.file}`))
     }
     link.onerror = fail
     link.onload = () => {

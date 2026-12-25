@@ -1,6 +1,7 @@
 import { ChevronDownIcon, PhoneIcon } from 'lucide-react'
 import type React from 'react'
 import { forwardRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import * as RPNInput from 'react-phone-number-input'
 import flags from 'react-phone-number-input/flags'
 import { Input } from '@/components/ui/input'
@@ -14,11 +15,14 @@ export interface PhoneInputProps extends Omit<React.ComponentProps<'input'>, 'va
 
 export const PhoneInput = forwardRef<React.ElementRef<typeof RPNInput.default>, PhoneInputProps>(
   ({ className, value, onChange, defaultCountry = 'BR', ...props }, ref) => {
+    const { i18n } = useTranslation()
     return (
       <RPNInput.default
         ref={ref}
         className={cn('flex rounded-md shadow-xs min-w-50', className)}
         international
+        labels={i18n.getResourceBundle(i18n.language, 'countries') as RPNInput.Labels}
+        locales={i18n.language}
         flagComponent={FlagComponent}
         countrySelectComponent={CountrySelect}
         inputComponent={InputComponent}
@@ -52,6 +56,7 @@ type CountrySelectProps = {
 }
 
 const CountrySelect = ({ disabled, value, onChange, options }: CountrySelectProps) => {
+  const { t } = useTranslation('ui')
   const handleSelect = (event: React.ChangeEvent<HTMLSelectElement>) => {
     onChange(event.target.value as RPNInput.Country)
   }
@@ -69,10 +74,10 @@ const CountrySelect = ({ disabled, value, onChange, options }: CountrySelectProp
         value={value || ''}
         onChange={handleSelect}
         className="absolute inset-0 text-sm opacity-0 bg-background rounded-lg"
-        aria-label="Select country"
+        aria-label={t('phone.selectCountry')}
       >
         <option key="default" value="">
-          Select a country
+          {t('phone.countryPlaceholder')}
         </option>
         {options
           .filter((x) => x.value)

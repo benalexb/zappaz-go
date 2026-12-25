@@ -1,0 +1,23 @@
+{
+  "close": "Close",
+  "loading": "Loading",
+  "logo": "Logo",
+  "notifications": "Notifications",
+  "password": {
+    "show": "Show password",
+    "hide": "Hide password"
+  },
+  "phone": {
+    "selectCountry": "Select country",
+    "countryPlaceholder": "Select a country"
+  },
+  "sidebar": {
+    "title": "Sidebar",
+    "description": "Displays the mobile sidebar.",
+    "toggle": "Toggle sidebar",
+    "open": "Open menu",
+    "close": "Close menu",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu"
+  }
+}

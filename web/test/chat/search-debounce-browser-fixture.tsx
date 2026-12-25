@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider, createStore, useAtomValue } from 'jotai'

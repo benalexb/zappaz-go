@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import '../../src/configure-zod.ts'
 import { QueryClient } from '@tanstack/react-query'
 import { getDefaultStore } from 'jotai'

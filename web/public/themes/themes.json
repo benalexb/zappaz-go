@@ -1,7 +1,7 @@
 [
   {
     "id": "default",
-    "name": "Padrão",
+    "name": "Default",
     "file": "/themes/default.css",
     "preview": {
       "light": [

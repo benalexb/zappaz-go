@@ -24,11 +24,16 @@ export const themeCatalogSchema = z
   .min(1)
   .superRefine((themes, ctx) => {
     if (new Set(themes.map((theme) => theme.id)).size !== themes.length)
-      ctx.addIssue({ code: 'custom', message: 'O catálogo contém IDs de tema repetidos.' })
+      ctx.addIssue({ code: 'custom', message: 'The catalog has repeated theme IDs.' })
     if (!themes.some((theme) => theme.id === 'default'))
-      ctx.addIssue({ code: 'custom', message: 'O catálogo precisa incluir o tema padrão.' })
+      ctx.addIssue({ code: 'custom', message: 'The catalog must include the default theme.' })
   })
 export type AppearanceTheme = z.infer<typeof themeCatalogSchema>[number]
+
+// Theme names are proper names. Only the default theme's is a word to translate.
+export function themeName(theme: AppearanceTheme, defaultName: string) {
+  return theme.id === 'default' ? defaultName : theme.name
+}
 
 export function resolveAppearanceTheme(themes: AppearanceTheme[], id: string | null) {
   return themes.find((theme) => theme.id === id) ?? themes.find((theme) => theme.id === 'default')

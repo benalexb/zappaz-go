@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import MessageBubble from '../../src/components/chat/message-bubble.tsx'
 import { mockConversations } from './mock-data.ts'

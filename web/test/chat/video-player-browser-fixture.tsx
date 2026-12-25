@@ -1,3 +1,4 @@
+import '../support/pt-br'
 import { createRoot } from 'react-dom/client'
 import { VideoPlayerPro } from '../../src/components/ruixen/video-player-pro'
 
