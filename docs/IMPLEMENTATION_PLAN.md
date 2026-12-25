@@ -2096,7 +2096,7 @@ There is no per-session send serialization (TS had none; whatsmeow is safe for c
 
 ### 15.2 Recipients and request validation (API routes)
 
-All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|video|audio|document|contact|location}` with the `sessionMiddlewares` stack (§19). Bodies are JSON and validated with the zod-like issue format of §8.4. Copy the field rules and pt-BR descriptions (they also feed the OpenAPI document, §21) from `modules/whatsapp-messages/schema.ts`:
+All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|video|audio|document|contact|location}` with the `sessionMiddlewares` stack (§19). Bodies are JSON and validated with the zod-like issue format of §8.4. Copy the field rules from `modules/whatsapp-messages/schema.ts`:
 
 | Schema | Fields |
 |---|---|
@@ -2715,7 +2715,7 @@ The body is `{event, payload, session}` for session webhooks and `{event, sessio
 
 Write one Go type per payload in `internal/webhooks/payloads.go` (or next to the emitter in `wa/normalize`), with JSON tags matching this table, and keep a golden JSON test per event.
 
-**Docs update**: replace the "Outros eventos" paragraph of `webhook-payloads.ts` (now part of the OpenAPI description, §21) with this table in pt-BR, including the never-emitted events. Also replace the sentence that payloads "variam conforme o WhatsApp e o Baileys" with one saying the shapes above are stable. Replace "Socket.IO" with "WebSocket" in that text.
+**Docs update**: replace the "Outros eventos" paragraph of `webhook-payloads.ts` (now part of the OpenAPI description, §21) with this table (in English, §29.7 entry 55), including the never-emitted events. Also replace the sentence that payloads "variam conforme o WhatsApp e o Baileys" with one saying the shapes above are stable. Replace "Socket.IO" with "WebSocket" in that text.
 
 ### 17.7 Global webhooks
 
@@ -2840,7 +2840,7 @@ func MediaHTTPClient() *http.Client // for whatsmeow, §16.5
 - `MediaSource`: data URL prefix, padding, oversize base64 rejected without URL fallback, URL branch.
 ## 19. REST API inventory
 
-This is the complete route table. Paths, methods and guard order are copied from TS (`server/src/app.ts` mounts plus every `modules/*/route.ts`), extracted mechanically and checked by hand. **The OpenAPI document `docs/reference/zappaz-lite-openapi.json` is the contract** for request and response schemas, including field descriptions in pt-BR. Section references point to the behaviour.
+This is the complete route table. Paths, methods and guard order are copied from TS (`server/src/app.ts` mounts plus every `modules/*/route.ts`), extracted mechanically and checked by hand. **The OpenAPI document `docs/reference/zappaz-lite-openapi.json` is the contract** for request and response schemas. Its text is not: descriptions are in English (§21.2). Section references point to the behaviour.
 
 Guard abbreviations (each is a chi middleware from §8.9 and §9.6, applied **in the order written**):
 
@@ -3033,16 +3033,15 @@ The handler re-parses the preset (TS `McpPresetSchema.parse`). In the session pr
 
 ### 20.3 Tools
 
-**Single source of truth.** Copy `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json` into `internal/mcpserver/tools/` and `//go:embed` them. Register each entry with the low-level API, so the advertised schemas are byte-for-byte TS's zod output:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
 ```
 
 Then:
-- Replace "Zappaz Lite" with "Zappaz" in descriptions if any appear (none do today).
 - `get_webhook_logs` carries **request-time defaults**: `startDate.default` and `endDate.default` were computed when TS built the server (Luxon `toISO()` in the server zone, e.g. `2026-11-01T00:00:00.000+00:00`). Recompute them per request: start = now − 30 days at start of day, end = end of today. Format them the same way: `yyyy-MM-dd'T'HH:mm:ss.SSSZZ`.
-- The user preset's schemas end with a `sessionId` property (`{"type":"string","minLength":1,"description":"ID da sessão WhatsApp."}`, required) and `additionalProperties: false`. That is already in the captured file; keep it as is.
+- The user preset's schemas end with a `sessionId` property (`{"type":"string","minLength":1,"description":"WhatsApp session ID."}`, required) and `additionalProperties: false`. That is already in the catalog; keep it as is.
 
 **Wrapper** (port of the TS `tool()` helper; one function used by every handler):
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`).
@@ -3087,7 +3086,7 @@ The session preset has the 34 tools from `send_text_message` onwards; the user p
 
 ### 20.4 Tests
 
-- `tools/list` for both presets equals the reference files after normalizing the two `get_webhook_logs` date defaults: a contract test against the embedded copies **and** a test that the embedded copies equal `docs/reference/*`.
+- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English.
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
@@ -3100,56 +3099,48 @@ The session preset has the 34 tools from `send_text_message` onwards; the user p
 
 References: TS `modules/docs/{route,openapi,requests,auth-openapi,webhook-payloads}.ts`, the captured document `docs/reference/zappaz-lite-openapi.json` (OpenAPI 3.1.1, 82 paths), and the captured page `docs/reference/http-captures.md` (§"GET /docs"). Package: `internal/openapi`.
 
-TS generated the document on every request from zod schemas through `hono-openapi`. Go does **not** generate OpenAPI from code. The captured TS document is the baseline, a small generator applies explicit edits to it, and the result is embedded in the binary. That keeps 237 KB of carefully written pt-BR descriptions, examples and schemas byte-for-byte, and turns every change into a reviewable diff.
+TS generated the document on every request from zod schemas through `hono-openapi`. Go does **not** generate OpenAPI from code. `internal/openapi/openapi.json` is written by hand in English and embedded in the binary. The captured TS document is Portuguese and serves only as the structural reference: a test compares the two and allows only the differences listed in §21.2.
 
 ### 21.1 Files
 
 ```
 internal/openapi/
-├── gen/main.go        # go:generate program: baseline + edits → openapi.json
-├── edits.go           # the edit list (package openapi/gen or internal; see below)
-├── openapi.json       # generated, committed, embedded (never hand-edit)
+├── openapi.json       # the document: hand-edited, embedded
 ├── openapi.go         # //go:embed openapi.json; Document(now) []byte; handlers
 ├── scalar.html.tmpl   # the docs page template
-└── openapi_test.go
+├── document_test.go   # structure against the capture, English only (§21.2)
+└── openapi_test.go    # placeholders, dates, the docs page
 ```
 
-`//go:generate go run ./gen -in ../../docs/reference/zappaz-lite-openapi.json -out openapi.json` in `openapi.go`. CI runs `go generate ./internal/openapi && git diff --exit-code internal/openapi/openapi.json` (§25.5).
+The comparison lives in `internal/testutil/capture` and the MCP catalogs use it too (§20.4).
 
-### 21.2 The generator
+### 21.2 The document and the capture
 
-`gen/main.go` reads the baseline into `any` with `json.Decoder.UseNumber()` (numbers stay exact), applies the edit list, and writes it back with `json.MarshalIndent(v, "", "  ")`, `SetEscapeHTML(false)` and a trailing newline. Object key order must be **preserved** (Scalar shows paths and tags in document order), so decode objects into an ordered type: a small `orderedObject{keys []string; values map[string]any}` with its own `UnmarshalJSON`/`MarshalJSON` (~60 lines). Do not add a dependency for it.
+`TestDocumentMatchesCapture` reads `openapi.json` and `docs/reference/zappaz-lite-openapi.json` in step. Keys, key order (Scalar shows paths and tags in document order), array lengths and value types must match, so a path, parameter, schema, status code or `operationId` cannot change unnoticed. A value may differ only when it is one of these:
 
-Each edit has a kind, a location and exact text. The generator **fails** when an edit does not apply exactly as written, so baseline drift can never be silent:
-
-| Kind | Meaning |
+| Value | Rule |
 |---|---|
-| `replaceText{Pointer, Old, New}` | the string at JSON pointer `Pointer` must contain `Old` **exactly once**; replace it with `New` |
-| `replaceAllText{Old, New, Count}` | walk every string value in the document; the total number of occurrences of `Old` must equal `Count`; replace them all |
-| `setValue{Pointer, Value}` | the pointer must exist; replace its value |
+| `title`, `summary`, `description` | Any English text, but not empty. |
+| Tag names | The English name listed in `tagNames`. |
+| Example values | The translation listed in `exampleValues`. |
+| `contractChanges` in the test | Exactly the value listed there: the cookie name `zappaz.session_token`, and the six date defaults `__DEFAULT_START_DATE__` and `__DEFAULT_END_DATE__` (§21.3). |
 
-Required edits (write them in this order; the counts are from the pinned baseline, re-count with a script if one fails):
+Three more tests cover what that comparison cannot see:
 
-1. **Product name.** `replaceText` at `/info/description`: `API HTTP do Zappaz Lite. Powered by Zappaz Lite.` → `API HTTP do Zappaz.`
-2. **Cookie scheme.** `setValue` `/components/securitySchemes/cookieAuth/name` → `zappaz.session_token`. `replaceText` on its `description`: `cookie HttpOnly do Better Auth; em HTTPS usa o prefixo __Secure-` → `cookie HttpOnly da interface web; em produção usa o prefixo __Secure-`.
-3. **Better Auth wording.** `replaceAllText` `sessão Better Auth de administrador` → `sessão de administrador` (count 1 in the baseline). Then assert, as a final check, that no string in the output contains `Better Auth` or `better-auth`.
-4. **Engine wording** (in the webhook payload documentation inside `/info/description`): replace the paragraph `Esses eventos são encaminhados sem o contrato normalizado de mensagens; seus campos variam conforme o WhatsApp e o Baileys. Credenciais Baileys são exclusivamente internas e nunca são encaminhadas.` with `Esses eventos são encaminhados sem o contrato normalizado de mensagens, com os formatos estáveis listados acima. Credenciais do WhatsApp são exclusivamente internas e nunca são encaminhadas.`
-5. **"Outros eventos".** Replace the bullet list under `## Outros eventos` (from the bullet that starts ``- `connection.update` `` through the bullet that ends ``dados dos respectivos eventos.``) with a Markdown table translated from §17.6: columns `Evento | Payload | Quando é emitido`, one row per non-message event (`connection.update`, `messages.update`, `message-receipt.update`, `messages.reaction`, `messages.delete`, `messages.media-update`, `messaging-history.set`, `chats.update`, `chats.delete`, `contacts.upsert`, `contacts.update`, `groups.upsert`, `groups.update`, `group-participants.update`, `presence.update`, `call`, `blocklist.set`, `blocklist.update`, `labels.edit`, `labels.association`). Keep the payload cells short (the shapes from §17.6, in code spans). After the table add this sentence:
+- `TestDescriptionExamplesMatchCapture`: the JSON, shell and TOML examples inside `/info/description` equal the captured ones, apart from the listed translations and placeholder names.
+- `TestDocumentKeepsLinkedHeading`: the heading `# How to configure MCP` stays, because the sidebar opens `/docs#description/how-to-configure-mcp`.
+- `TestDocumentIsEnglish`: neither the document nor the page template has Portuguese text, and the document does not name `Zappaz Lite`, `Baileys`, `Socket.IO` or `Better Auth`.
 
-   > Os eventos `chats.upsert`, `chats.phoneNumberShare` e `group.join-request` continuam aceitos na configuração, mas nunca são emitidos.
-6. **Realtime wording.** `replaceAllText` `Socket.IO` → `WebSocket` (count 2 in the baseline: the DTO note and the `logs.entry` note).
-7. **MCP transport note.** In `/info/description`, after the sentence that starts `Conecte por **Streamable HTTP** em`, append (with a leading space):
+Beyond the translation, the text differs from the capture where Go behaves differently:
 
-   > O endpoint aceita apenas POST; GET e DELETE em `/mcp` respondem 405, pois o servidor não mantém sessões nem stream SSE separado.
-8. **Voice notes.** Append to the operation `description` of `POST /api/v1/session/{sessionId}/message/audio` (with a leading space):
+- The webhook payload guide has a table of the non-message events (§17.6) and names the three that are never emitted.
+- The MCP guide says that GET and DELETE on `/mcp` answer 405 (§20.1).
+- The audio route explains that a voice note needs OGG/Opus (§15.7).
+- The media upload limits are the placeholders `__MEDIA_MAX_MB__` and `__MEDIA_MULTIPART_MB__` (§21.3).
+- Date defaults are described as computed on each request (§29.6, entry 47), and `page` and `pageSize` with their real limits, 10000 and 100.
+- Logging out, archiving and disabling a session say that they delete its stored messages and media (§12.7). Deleting a chat message says that it is deleted for everyone on WhatsApp (§15.6).
 
-   > Para que o WhatsApp exiba o áudio como nota de voz (`asVoiceNote: true`), envie OGG/Opus com Content-Type `audio/ogg; codecs=opus`; outros formatos são entregues como áudio comum.
-9. **Placeholders for runtime values** (filled by `Document`, §21.3):
-   - every `schema.default` of the `startDate` query parameters whose baseline value matches `^\d{4}-\d{2}-\d{2}T00:00:00\.000[+-]\d{2}:\d{2}$` → `"__DEFAULT_START_DATE__"`; every `endDate` default matching `T23:59:59\.999` → `"__DEFAULT_END_DATE__"` (3 + 3 in the baseline: both send-history operations and the webhook logs operation; assert the count);
-   - in the `description` of `POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/media`: `Limite por arquivo: 25 MiB; body multipart: 26 MiB.` → `Limite por arquivo: __MEDIA_MAX_MB__ MiB; body multipart: __MEDIA_MULTIPART_MB__ MiB.` (the baseline was captured with the default 25).
-10. **Final assertions** (in the generator, failing the run): no string contains `Zappaz Lite`, `Baileys`, `Socket.IO`, `Better Auth` or `better-auth`; `openapi == "3.1.1"`; the path count is still 82.
-
-Never change `operationId`s, tags, schemas or path keys through edits: those are the contract. If Go behaviour forces a schema change, it must be listed in §29 first, then added as a `setValue` edit with a comment that names the §29 entry.
+If Go behaviour forces a contract change, list it in §29 first. Then change `openapi.json` and add the value to `contractChanges`. A change of shape needs a rule in the test.
 
 ### 21.3 Serving
 
@@ -3189,7 +3180,7 @@ Template:
 <!doctype html>
 <html>
   <head>
-    <title>Zappaz API — Documentação</title>
+    <title>Zappaz API Documentation</title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta property="csp-nonce" content="{{.Nonce}}" />
@@ -3561,7 +3552,7 @@ Targets (each a few lines; `.PHONY` all of them):
 |---|---|
 | `dev-db` / `dev-db-down` | `docker compose -f docker/docker-compose.dev.yml up -d --wait` / `down` |
 | `dev` | Run the Go server (`go run ./cmd/zappaz serve`) and `cd web && bun run dev` together; stop both on Ctrl-C (`trap 'kill 0' INT TERM` in a subshell). |
-| `generate` | `sqlc generate` (§7.6) and `go generate ./internal/openapi` (§21.1). |
+| `generate` | `sqlc generate` (§7.6). |
 | `web-build` | `cd web && bun install --frozen-lockfile && bun run build`, then `go run ./internal/web/precompress internal/web/dist` (§8.10), then `touch internal/web/dist/.gitkeep` |
 | `build` | `web-build`, then the `go build` line above with `VERSION ?= $(shell git describe --tags --always --dirty)` and `COMMIT ?= $(shell git rev-parse --short HEAD)`. |
 | `size` | `build`, then fail when `bin/zappaz` is 40,000,000 bytes or more (§1.3). CI checks the binary in the Docker image against the same limit. |
@@ -3639,7 +3630,7 @@ Trigger on `push` to `main` and on `pull_request`. Use the current major version
 
 | Job | Steps |
 |---|---|
-| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `go generate ./internal/openapi && git diff --exit-code`. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
+| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
 | `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.4.5). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
 | `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
 
@@ -3883,14 +3874,14 @@ Scope: §17 (all), §19.3, the global webhook routes, the log publisher of §11.
 Scope: §12.15, §19.5, §20.
 
 - [x] Action handlers return the TS bodies (§12.15) and the documented errors; JID input handling matches `CreateJID` call sites. `TestActionAdapter`, `TestWhatsAppActions`, and the action and group command tests in `internal/wa`.
-- [x] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization. `TestToolsList`, `TestEmbeddedCatalogsMatchReference` and `TestToolCalls` in `internal/mcpserver`.
+- [x] MCP tests of §20.4 pass; `tools/list` for both presets equals `docs/reference/mcp-tools-*.json` after date normalization, apart from the English descriptions (§29.7, entry 55). `TestToolsList`, `TestEmbeddedCatalogsMatchReference` and `TestToolCalls` in `internal/mcpserver`.
 - [ ] Manual: group create/rename/participants/invite/picture, privacy settings, profile name/status/picture, block/unblock and `is_on_whatsapp` work against a test phone; Claude Code (or another MCP client) connects with each preset and calls a read tool and a send tool. Partial: group actions, privacy settings and MCP with the `session` preset were exercised live in the §26.6 run. Profile name, status and picture, block, is-on-whatsapp and the `user` preset are not recorded live. `TestActionProfileName`, `TestBlockContact`, `TestActionIsOnWhatsApp` and `TestToolsList` cover them with fakes.
 
 ### M11: OpenAPI, jobs, Docker and documentation
 
 Scope: §21, §22, §24.7, §25.3–§25.5.
 
-- [ ] `go generate ./internal/openapi` is reproducible; route parity (§21.5) passes; response-schema validation runs in the handler tests of M2–M10.
+- [ ] `openapi.json` matches the structure of the capture (§21.2); route parity (§21.5) passes; response-schema validation runs in the handler tests of M2–M10.
 - [x] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads. Signed-in Scalar at `http://localhost:5173/docs` rendered with the nonce set. Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
 - [x] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them. `TestJobRemoveMessages` and `TestPruneMessages` cover the job. A clone of the live database had its 2 messages backdated by 3 days. `RemoveMessages` with 1 day and no media store logged `removed 2 messages` and left 0 rows. The live database stayed at 2. The clone was dropped.
 - [ ] `make docker` builds; the compose smoke test passes; the image size is recorded.
@@ -4078,7 +4069,8 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 51 | MCP server implementation name `zappaz-lite`, version `1.0.0` | `zappaz`, build version | Product | §20.1 |
 | 52 | Session cookie `better-auth.session_token` (and `__Secure-` in HTTPS) | `zappaz.session_token` (and `__Secure-zappaz.session_token` in production) | Platform | §9.2, §21.2 |
 | 53 | Scalar bundle loaded unpinned from the CDN | pinned version with Subresource Integrity | Hardening | §21.4 |
-| 54 | OpenAPI generated per request from zod | the TS document, edited by a reviewed generator and embedded | Platform | §21 |
+| 54 | OpenAPI generated per request from zod | a hand-written document, embedded, whose structure a test compares with the TS document | Platform | §21 |
+| 55 | OpenAPI text, the `/docs` title and MCP tool descriptions in Portuguese | English only: titles, summaries, descriptions, tag names and example values. Paths, fields, schemas, status codes, `operationId`s and tool names are unchanged | Product | §20.3, §21.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4215,7 +4207,7 @@ Paths on the left are relative to zappaz-lite `server/src/` unless they start wi
 | TS | Go |
 |---|---|
 | `modules/mcp/*` | `internal/mcpserver` (§20) |
-| `modules/docs/*` | `internal/openapi` (generator, embedded document, Scalar page; §21) |
+| `modules/docs/*` | `internal/openapi` (embedded document, Scalar page; §21) |
 | `modules/frontend/route.ts` | `internal/web` (§8.10) |
 
 ---

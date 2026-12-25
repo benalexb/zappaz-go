@@ -18,7 +18,6 @@ dev:
 
 generate:
 	sqlc generate
-	go generate ./internal/openapi
 
 # precompress gzips the build in place; internal/web serves it by Accept-Encoding.
 web-build:
@@ -56,8 +55,8 @@ vuln:
 	govulncheck ./...
 
 check: generate
-	git diff --exit-code -- internal/db/dbq internal/openapi/openapi.json
-	@if git ls-files --others --exclude-standard -- internal/db/dbq internal/openapi | grep -q .; then echo "untracked generated files"; exit 1; fi
+	git diff --exit-code -- internal/db/dbq
+	@if git ls-files --others --exclude-standard -- internal/db/dbq | grep -q .; then echo "untracked generated files"; exit 1; fi
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) test-web

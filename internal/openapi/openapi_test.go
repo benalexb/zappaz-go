@@ -14,7 +14,7 @@ import (
 
 func TestOpenAPIDocument(t *testing.T) {
 	t.Parallel()
-	cfg := &config.Config{MediaMaxFileSizeMB: 25}
+	cfg := &config.Config{MediaMaxFileSizeMB: 40}
 	now := time.Date(2026, 12, 4, 1, 30, 0, 0, time.UTC)
 	doc := Document(now, cfg)
 	if regexp.MustCompile(`__[A-Z0-9_]+__`).Match(doc) {
@@ -23,7 +23,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	if !json.Valid(doc) {
 		t.Fatal("invalid json")
 	}
-	if !bytes.Contains(doc, []byte("Limite por arquivo: 25 MiB; body multipart: 26 MiB.")) {
+	if !bytes.Contains(doc, []byte("Limit per file: 40 MiB; multipart body: 41 MiB.")) {
 		t.Fatal("media limits were not filled")
 	}
 	paths := bytes.Index(raw, []byte(`"paths": {`))
@@ -73,7 +73,7 @@ func TestDocsPage(t *testing.T) {
 	if strings.Count(page, "</script>") != 2 {
 		t.Fatalf("script closers %d", strings.Count(page, "</script>"))
 	}
-	if !strings.Contains(page, "<title>Zappaz API — Documentação</title>") {
+	if !strings.Contains(page, "<title>Zappaz API Documentation</title>") {
 		t.Fatal("title")
 	}
 	if !strings.Contains(page, "crossorigin=\"anonymous\"") || !strings.Contains(html.UnescapeString(page), ScalarSRI) {

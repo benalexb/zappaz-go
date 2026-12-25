@@ -16,8 +16,9 @@ import (
 	"github.com/benalexb/zappaz-go/internal/config"
 )
 
-//go:generate go run ./gen -in ../../docs/reference/zappaz-lite-openapi.json -out openapi.json
-
+// openapi.json is written by hand. TestDocumentMatchesCapture holds its
+// structure to the zappaz-lite capture (§21.2).
+//
 //go:embed openapi.json
 var raw []byte
 
