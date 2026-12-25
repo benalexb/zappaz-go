@@ -52,7 +52,7 @@ Every whatsmeow, pgx, coder/websocket, MCP SDK, chi, minio-go, goose, mimetype, 
 - [Appendix B: Error code catalog](#appendix-b-error-code-catalog)
 - [Appendix C: whatsmeow cheat sheet (verified)](#appendix-c-whatsmeow-cheat-sheet-verified)
 
-**Conventions.** **MUST**, **MUST NOT** and **SHOULD** follow RFC 2119. `code` names Go identifiers, files, JSON keys or literal values. "TS" means the zappaz-lite TypeScript implementation. User-facing strings stay in **Brazilian Portuguese**, copied verbatim from TS. Code, comments, logs and these docs are in English.
+**Conventions.** **MUST**, **MUST NOT** and **SHOULD** follow RFC 2119. `code` names Go identifiers, files, JSON keys or literal values. "TS" means the zappaz-lite TypeScript implementation. Code, comments, logs, tests and docs are in English. This plan first required user-facing strings and product docs in **Brazilian Portuguese**, copied verbatim from TS. §29.7 entry 56 supersedes that, here and in every section that still asks for pt-BR text. Until a screen or message is converted, its Portuguese text stays as it is.
 
 ---
 
@@ -126,7 +126,7 @@ Create `AGENTS.md` at the zappaz-go root with these rules, translated to Go term
 5. Tests for every behaviour you implement: success, failure and edge cases. Do not claim a check passed without running it.
 6. Do not add a dependency when the standard library, or one already in §5, does the job.
 7. Comments explain *why*, not *what*.
-8. Keep user-facing strings in pt-BR, verbatim from TS.
+8. Keep user-facing strings in pt-BR, verbatim from TS. (Superseded by §29.7 entry 56; the current rule is in `AGENTS.md`.)
 
 ### 2.4 Run the reference server when you need a capture
 
@@ -234,7 +234,7 @@ zappaz-go/
 │   ├── package.json, bun.lock, vite.config.ts, index.html, tsconfig*.json, biome.json, components.json
 │   ├── public/  src/  shared/
 │   └── test/                      # frontend-only tests + contract tests
-├── docs/                          # pt-BR docs ported from TS and updated; plus this plan
+├── docs/                          # docs ported from TS and updated; plus this plan
 ├── docker/                        # Dockerfile, docker-compose.dev.yml, docker-compose.prod.yml, .env examples
 ├── tools/ts-golden/               # Bun scripts that run zappaz-lite code to produce golden fixtures (§26.5); never shipped
 ├── .github/workflows/ci.yml       # §25.5
@@ -346,7 +346,7 @@ Compute these once in `config.Load` and expose them as fields:
 
 ### 6.4 Example files
 
-Port `.env.example` (development), `docker/.env.compose.example` and `docker/.env.dockerfile.example` (production) with the same Portuguese comments, renaming `NODE_ENV` to `APP_ENV` and dropping `MASTERPASS` and every Prisma reference.
+Port `.env.example` (development), `docker/.env.compose.example` and `docker/.env.dockerfile.example` (production) with the same comments (in English, §29.7 entry 56), renaming `NODE_ENV` to `APP_ENV` and dropping `MASTERPASS` and every Prisma reference.
 
 ---
 
@@ -409,7 +409,7 @@ CREATE TABLE api_keys (
   key_hash             text NOT NULL,                -- base64url(sha256(plaintext)), no padding
   enabled              boolean NOT NULL DEFAULT true,
   scope                text NOT NULL CHECK (scope IN ('global', 'session')),
-  scope_session_id     text,                         -- no FK: a key outlives its session (UI shows "Sessão indisponível")
+  scope_session_id     text,                         -- no FK: a key outlives its session (the UI shows it as unavailable)
   rate_limit_window_ms integer NOT NULL DEFAULT 60000,
   rate_limit_max       integer NOT NULL DEFAULT 120,
   request_count        integer NOT NULL DEFAULT 0,
@@ -3346,7 +3346,7 @@ Copy (do not symlink) from the pinned zappaz-lite checkout into `web/`:
 | `DESIGN.md` | `docs/DESIGN.md` |
 | frontend tests (§24.8) | `web/test/` |
 
-Do **not** copy `server/`, `docker/`, `test/` wholesale, `.env*`, `node_modules/`, `dist/`, `storage/`, or the TS root `AGENTS.md` (zappaz-go has its own, §2.3). Keep the `AGENTS.md` files inside `src/**` (pt-BR guidance for the frontend) and update them as §24.7 says.
+Do **not** copy `server/`, `docker/`, `test/` wholesale, `.env*`, `node_modules/`, `dist/`, `storage/`, or the TS root `AGENTS.md` (zappaz-go has its own, §2.3). Keep the `AGENTS.md` files inside `src/**` (guidance for the frontend) and update them as §24.7 says.
 
 `shared/edit-message.ts` and `shared/whatsapp-format.ts` stay in `web/shared/` for the frontend. Their server-side uses are ported to Go: the edit-message schema in §15.6 and `hasWhatsAppLink` in §13.10.
 
@@ -3487,7 +3487,9 @@ Two processes, as in TS:
 
 For a production-like run on one port: `make build && ./bin/zappaz` and open `http://localhost:3001`.
 
-### 24.7 Documentation in pt-BR
+### 24.7 Documentation in pt-BR (language superseded by §29.7 entry 56)
+
+> **Superseded:** docs are written in English, and the ones ported in Portuguese are being translated ([#26](https://github.com/benalexb/zappaz-go/issues/26)). The table below still says what the Go rewrite had to change in each file.
 
 Port the TS `docs/*.md` and `docs/chat/**` into zappaz-go `docs/` and update every statement that the Go rewrite makes false. At minimum:
 
@@ -3496,14 +3498,14 @@ Port the TS `docs/*.md` and `docs/chat/**` into zappaz-go `docs/` and update eve
 | `README.md` (root) | Stack (Go + whatsmeow + PostgreSQL + React), commands (`make …` instead of `bun run …`), Docker usage, "Zappaz Lite" → "Zappaz". |
 | `docs/architecture.md` | The Mermaid diagram (Go server, whatsmeow, native WebSocket at `/api/ws`, PostgreSQL with `whatsmeow_*` tables), module list, data flow. |
 | `docs/backend.md` | Rewrite for the Go packages (§4), jobs (§22), configuration loading (§6), migrations (goose, §7.5). |
-| `docs/environment.md` | `NODE_ENV` → `APP_ENV`; remove `MASTERPASS`, Prisma and Better Auth wording (`CLIENT_SECRET` signs session cookies and cursors); keep every other variable and its pt-BR description. |
+| `docs/environment.md` | `NODE_ENV` → `APP_ENV`; remove `MASTERPASS`, Prisma and Better Auth wording (`CLIENT_SECRET` signs session cookies and cursors); keep every other variable and its description. |
 | `docs/realtime.md` | Socket.IO → the §11.1 protocol; keep the event names and payloads; document close codes. |
 | `docs/frontend.md` | `web/` location, the realtime and auth clients (§24.3, §24.4). |
 | `docs/deployment.md` | The Go Dockerfile and compose files (§25.3, §25.4), healthcheck command, `ffmpeg` in the image. |
 | `docs/mcp.md`, `docs/api.md`, `docs/sdk.md`, `docs/webhook-payloads.md` | Server name `zappaz`, GET 405 note, the §17.6 event table, "Zappaz Lite" → "Zappaz". |
-| `web/src/**/AGENTS.md` | "Socket.IO" → "WebSocket (`@/lib/realtime-socket`)"; "Better Auth" client wording → "cliente de autenticação próprio (`@/lib/auth-client`)". |
+| `web/src/**/AGENTS.md` | "Socket.IO" → "WebSocket (`@/lib/realtime-socket`)"; "Better Auth" client wording → "our own authentication client (`@/lib/auth-client`)". |
 
-Keep the Portuguese tone and formatting of the originals. Do not translate them to English.
+~~Keep the Portuguese tone and formatting of the originals. Do not translate them to English.~~ Superseded by §29.7 entry 56.
 
 ### 24.8 Frontend tests
 
@@ -3885,7 +3887,7 @@ Scope: §21, §22, §24.7, §25.3–§25.5.
 - [x] `/docs` renders in a browser without console or CSP errors and its "Test request" works with an API key; `/openapi.json` downloads. Signed-in Scalar at `http://localhost:5173/docs` rendered with the nonce set. Test request `GET /api/v1/session` returned 200. The temporary key was deleted.
 - [x] Job tests of §22.4 pass; manual: set `MESSAGE_RETENTION_DAYS=1` on a copy of a database with old messages and see the hourly job prune them. `TestJobRemoveMessages` and `TestPruneMessages` cover the job. A clone of the live database had its 2 messages backdated by 3 days. `RemoveMessages` with 1 day and no media store logged `removed 2 messages` and left 0 rows. The live database stayed at 2. The clone was dropped.
 - [ ] `make docker` builds; the compose smoke test passes; the image size is recorded.
-- [ ] The pt-BR docs of §24.7 are updated; no doc mentions Prisma, Hono, Baileys, Socket.IO, Better Auth or `NODE_ENV` except in a historical note.
+- [ ] The docs of §24.7 are updated; no doc mentions Prisma, Hono, Baileys, Socket.IO, Better Auth or `NODE_ENV` except in a historical note.
 
 ### M12: Parity and hardening
 
@@ -4071,6 +4073,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 53 | Scalar bundle loaded unpinned from the CDN | pinned version with Subresource Integrity | Hardening | §21.4 |
 | 54 | OpenAPI generated per request from zod | a hand-written document, embedded, whose structure a test compares with the TS document | Platform | §21 |
 | 55 | OpenAPI text, the `/docs` title and MCP tool descriptions in Portuguese | English only: titles, summaries, descriptions, tag names and example values. Paths, fields, schemas, status codes, `operationId`s and tool names are unchanged | Product | §20.3, §21.2 |
+| 56 | UI mostly, and docs, frontend guides and some comments and internal messages, in Brazilian Portuguese | code, comments, logs, tests and docs in English; UI in `en`, `pt-BR` and `es`; API, webhook, OpenAPI and MCP text in English only. Text not converted yet keeps the TS wording ([#23](https://github.com/benalexb/zappaz-go/issues/23)) | Product | §2.3, §24.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

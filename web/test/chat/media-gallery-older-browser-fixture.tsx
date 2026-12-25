@@ -29,7 +29,7 @@ async function run() {
     if (!config.params.cursor) return { config, status: 200, statusText: 'OK', headers: {}, data: { status: 'success', data: media.map(message => ({ ...message.media, message })), count: 4, page: { hasMore: true, nextCursor: 'next' } } }
     check(config.params.cursor === 'next', 'next cursor')
     return await new Promise((resolve, reject) => {
-      fail = () => reject(new Error('Falha na página'))
+      fail = () => reject(new Error('Page failed'))
       finish = () => resolve({ config, status: 200, statusText: 'OK', headers: {}, data: { status: 'success', data: [{ ...older.media, message: older }], count: 4, page: { hasMore: false, nextCursor: null } } })
     })
   }
@@ -67,7 +67,7 @@ async function run() {
   check(calls === 2, 'disabled button triggered another request')
   check(!!button('Abrir imagem 1')?.hasAttribute('aria-current'), 'selection changed during loading')
   fail!()
-  await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes('Falha na página'), 'page error')
+  await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes('Page failed'), 'page error')
   check(!!button('Abrir imagem 1')?.hasAttribute('aria-current'), 'selection changed after error')
   await wait(() => !!button('Carregar mídias anteriores'), 'retry button after error')
   button('Carregar mídias anteriores')!.click()

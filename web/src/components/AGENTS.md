@@ -1,121 +1,121 @@
 # AGENTS.md — `src/components/`
 
-Componentes React da SPA, agrupados por domínio. Primitivas genéricas ficam em `ui/`; o resto é específico do produto.
+React components of the SPA, grouped by domain. Generic primitives live in `ui/`; the rest is product-specific.
 
-## Como trabalhar
+## How to work
 
-- Antes de criar algo novo, procure um componente equivalente em `ui/` ou no subdiretório do domínio.
-- Componentes consomem átomos (`@/atoms/*`) e helpers (`@/lib/*`); não chamem a API direto.
-- Siga o padrão do arquivo vizinho para export (`default` em cards/modais/páginas de feature, `named` em `ui/` e `layout/`), para imports e para nome de arquivo.
-- Estilos só com classes Tailwind e tokens do tema; combine classes condicionais com `cn()`.
-- Preserve acessibilidade: `aria-label`, foco visível, `role="alert"`/`role="status"` e `sr-only` para textos de loading.
-- Não mova código compartilhado para cá sem reutilização real; `pages/` pode ter componentes locais em `pages/*/components/`.
-- Textos em pt-BR. Ícones de `lucide-react`.
-- Verificação: `bun run lint` e `bun run build` em `web/`.
+- Before creating something new, look for an equivalent component in `ui/` or in the domain subdirectory.
+- Components consume atoms (`@/atoms/*`) and helpers (`@/lib/*`); they do not call the API directly.
+- Follow the neighbouring file for exports (`default` in feature cards, modals and pages, `named` in `ui/` and `layout/`), imports and file names.
+- Style only with Tailwind classes and theme tokens; combine conditional classes with `cn()`.
+- Preserve accessibility: `aria-label`, visible focus, `role="alert"`/`role="status"` and `sr-only` for loading text.
+- Do not move shared code here without real reuse; `pages/` may have local components in `pages/*/components/`.
+- Interface text follows the language rule in `src/AGENTS.md`. Icons come from `lucide-react`.
+- Checks: `bun run lint` and `bun run build` in `web/`.
 
-## Áreas
+## Areas
 
 ### `chat/`
 
-- Mantenha os componentes da interface de chat nesta pasta, inclusive os exclusivos da página.
-- Nos formulários de criação e edição de contato, reutilize `ui/phone-input/phone-input.tsx`, o mesmo `PhoneInput` usado em `/account`.
-- Abra as informações do contato ao clicar no avatar/nome do cabeçalho da conversa. Mantenha o cabeçalho do painel na mesma altura do cabeçalho da conversa, inclusive durante a edição. Faça a edição no próprio painel lateral, reutilizando o formulário de contato; não ofereça “Editar contato” nos menus dos cards da lista de contatos.
-- Sem conversa selecionada, faça o estado vazio ocupar toda a área disponível da conversa e mantenha seu conteúdo centralizado horizontal e verticalmente.
-- Use o Context Menu do shadcn, instalado via CLI com Bun, no card de contato/conversa; abra as ações com o botão direito e mantenha a opção de excluir dentro desse menu.
-- Use composição para mensagens: separe estrutura do balão, conteúdo por tipo, citação, reações e metadados; não concentre todos os tipos em um componente monolítico.
-- Siga o design dos componentes de mensagem existentes ao renderizar templates e mensagens interativas; reutilize texto, mídia, tokens e botões do chat. Ao clicar numa resposta rápida, envie o texto da opção como resposta citando a mensagem original.
-- Compartilhe o WebSocket (`@/lib/realtime-socket`) da área autenticada, gerenciado por `src/atoms/realtime-app.ts`; componentes não abrem conexões nem registram listeners por mensagem.
-- No chat, use um switcher de sessões no padrão TeamSwitcher do shadcn, com avatar, nome e status em duas linhas e menu de sessões. Coloque-o em um header de mesma altura e divisória dos headers da conversa e dos detalhes do contato, sem label externo “Sessão”. Preserve `sessions/session-select.tsx` para a página `/use`.
-- Não exiba abas para alternar entre conversas e contatos. Abra a lista de contatos somente pelo botão “Nova conversa” (balão com +) e ofereça nela um botão “Voltar para conversas”.
-- Exiba atualizações de conexão e sincronização em toasts Sonner por mudança de estado, sem rodapé na lista; mantenha o indicador compacto no seletor de sessão. Atualize IDs estáveis por sessão, mantenha loading durante o sync e remova os avisos ao trocar de sessão ou sair do chat.
-- Renderize stickers sem balão, borda ou fundo atrás da imagem; mantenha horário e status separados abaixo.
-- Renderize mensagens de imagem e vídeo com padding reduzido no balão e horário/status sobrepostos à mídia no canto inferior direito, sem bloquear os controles do vídeo.
-- Faça a imagem definir a largura do balão; quebre a legenda e links longos dentro dessa largura, sem alargar o balão. Durante o carregamento, exiba a miniatura ampliada com um spinner central e reserve espaço para reduzir saltos ao mostrar a imagem completa. Quando a imagem estiver indisponível, use a largura da miniatura ou do placeholder.
-- Use skeletons durante o carregamento de mídias sem prévia disponível e das listas de miniaturas; preserve as miniaturas já disponíveis e remova os skeletons ao concluir ou falhar o carregamento.
-- Limite a largura dos cards de prévia de link e defina uma largura mínima para evitar cards estreitos demais; em telas menores, respeite o espaço disponível sem transbordar o balão.
-- Renderize mensagens de documento com padding reduzido no balão, como no WhatsApp; mantenha horário e status de leitura dentro do card do documento, acima dos botões.
-- Renderize cards de contato com visual semelhante ao documento, padding reduzido e ações abaixo dos dados. Consulte a agenda da sessão pelo telefone: exiba apenas “Enviar mensagem” para contatos salvos e também “Salvar contato” para os demais; oculte a ação de salvar após o salvamento.
-- Agrupe sequências de mais de três imagens/vídeos do mesmo remetente em uma grade de duas colunas; preserve os metadados de cada mensagem e não misture conversas, sessões ou dias.
-- Abra imagens, vídeos e documentos em uma galeria de tela inteira da conversa selecionada, com miniaturas e opção de carregar mídias anteriores sob demanda.
-- Ordene a galeria cronologicamente da mídia mais antiga para a mais recente, da esquerda para a direita, preservando a mídia selecionada ao abrir e paginar.
-- No mobile, exiba o modal da biblioteca de mídias em tela inteira, sem margens externas nem cantos arredondados.
-- No modal e no painel lateral da biblioteca, carregue as próximas páginas por rolagem infinita dentro do conteúdo. No modal, mantenha a grade de mídia rente às laterais e à parte inferior, sem moldura externa.
-- Mantenha áudio, imagem e vídeo juntos na aba Mídia do painel lateral e permita abrir os três tipos na galeria de visualização existente. Na grade Mídia do modal de todas as conversas, exiba somente imagens e vídeos.
-- No resumo e na biblioteca lateral do contato, exiba somente a miniatura disponível ou um ícone do tipo de mídia quando ausente ou inválida; carregue o arquivo completo somente ao abrir o visualizador. No modal da biblioteca de todas as conversas, carregue imagens e vídeos quando os cards ficarem visíveis, substitua a miniatura pela mídia carregada sem reproduzir vídeos automaticamente e reutilize o blob ao abrir o visualizador.
-- Na aba Links da biblioteca, limite a prévia do texto da mensagem às duas primeiras linhas, sem alterar o texto original.
-- Na aba Links do modal da biblioteca, limite o título a uma linha com reticências, preservando seu texto completo.
-- Abra o visualizador de PDF somente por uma ação explícita de abrir o documento; navegar pela galeria ou selecionar uma miniatura não deve abri-lo automaticamente.
-- Ao abrir uma conversa e após enviar uma nova mensagem pela interface, role o histórico até a última mensagem, mesmo se a pessoa estiver lendo mensagens anteriores. Mantenha o fim visível durante o carregamento inicial das mídias; ao apenas receber mensagens ou atualizações, preserve a posição de quem subiu para ler o histórico.
-- Use o Video Player Pro da Ruixen, instalado via CLI shadcn com Bun, para reproduzir vídeos na galeria do chat.
-- Use o Audio Player do registry audiocn, instalado pelo CLI shadcn, como base para o player de áudio do chat; centralize o botão de play verticalmente em relação ao avatar.
-- No editor de imagens do chat, habilite todas as ferramentas do Image Ultra; no desktop, exiba apenas os ícones da barra de ferramentas e mostre o nome da ferramenta em um tooltip ao passar o mouse, como no car-store-template.
-- Com o editor de imagens aberto, oculte as faixas externas de preparação/cancelamento e mantenha apenas o X nativo do Image Ultra.
-- Apresente o compositor como uma superfície flutuante arredondada sobre o fundo do chat, sem borda horizontal nem faixa de fundo separando-o do histórico.
-- Use o Tooltip do shadcn nos botões abaixo do input do chat, em vez do atributo `title` nativo.
+- Keep the chat interface components in this folder, including those used only by the page.
+- In the forms that create and edit a contact, reuse `ui/phone-input/phone-input.tsx`, the same `PhoneInput` used in `/account`.
+- Open the contact information when the user clicks the avatar or name in the conversation header. Keep the panel header at the same height as the conversation header, including while editing. Edit in the side panel itself, reusing the contact form; do not offer an edit action in the menus of the contact list cards.
+- With no conversation selected, make the empty state fill the whole conversation area and keep its content centred horizontally and vertically.
+- Use the shadcn Context Menu, installed through the CLI with Bun, on the contact/conversation card; open the actions with a right click and keep the delete option inside that menu.
+- Compose messages from parts: separate the bubble structure, the content of each type, the quote, the reactions and the metadata; do not put every type in one monolithic component.
+- Follow the design of the existing message components when rendering templates and interactive messages; reuse the chat's text, media, tokens and buttons. When the user clicks a quick reply, send the option's text as a reply that quotes the original message.
+- Share the WebSocket (`@/lib/realtime-socket`) of the authenticated area, managed by `src/atoms/realtime-app.ts`; components do not open connections or register one listener per message.
+- In the chat, use a session switcher in the style of the shadcn TeamSwitcher, with avatar, name and status on two lines and a session menu. Put it in a header with the same height and divider as the conversation and contact detail headers, without an external "Session" label. Keep `sessions/session-select.tsx` for the `/use` page.
+- Do not show tabs to switch between conversations and contacts. Open the contact list only through the new conversation button (speech bubble with +), and offer a button there to go back to the conversations.
+- Show connection and synchronization updates in Sonner toasts when the state changes, with no footer in the list; keep the compact indicator in the session selector. Update stable IDs per session, keep the loading state during the sync, and remove the notices when the session changes or the user leaves the chat.
+- Render stickers without a bubble, border or background behind the image; keep the time and status separate below.
+- Render image and video messages with reduced bubble padding and the time/status over the bottom right corner of the media, without blocking the video controls.
+- Let the image set the bubble width; wrap the caption and long links inside that width without widening the bubble. While loading, show the enlarged thumbnail with a centred spinner and reserve space, to reduce jumps when the full image appears. When the image is unavailable, use the width of the thumbnail or placeholder.
+- Use skeletons while loading media that has no preview yet and thumbnail lists; keep the thumbnails already available, and remove the skeletons when loading finishes or fails.
+- Limit the width of link preview cards and set a minimum width so they do not get too narrow; on smaller screens, respect the available space without overflowing the bubble.
+- Render document messages with reduced bubble padding, as WhatsApp does; keep the time and read status inside the document card, above the buttons.
+- Render contact cards to look like documents, with reduced padding and the actions below the data. Look the phone number up in the session's contacts: offer only the send message action for saved contacts, and also the save contact action for the others; hide the save action once the contact is saved.
+- Group runs of more than three images/videos from the same sender in a two-column grid; keep each message's metadata, and do not mix conversations, sessions or days.
+- Open images, videos and documents in a full-screen gallery for the selected conversation, with thumbnails and an option to load earlier media on demand.
+- Sort the gallery chronologically from the oldest to the newest media, left to right, and keep the selected media when opening and paginating.
+- On mobile, show the media library modal full screen, without outer margins or rounded corners.
+- In the library modal and side panel, load the next pages by infinite scroll inside the content. In the modal, keep the media grid flush with the sides and bottom, without an outer frame.
+- Keep audio, images and videos together in the media tab of the side panel, and let all three open in the existing viewer gallery. In the media grid of the all-conversations modal, show only images and videos.
+- In the contact summary and side library, show only the available thumbnail, or an icon for the media type when it is missing or invalid; load the full file only when the viewer opens. In the all-conversations library modal, load images and videos when their cards become visible, replace the thumbnail with the loaded media without playing videos automatically, and reuse the blob when the viewer opens.
+- In the links tab of the library, limit the message text preview to its first two lines, without changing the original text.
+- In the links tab of the library modal, limit the title to one line with an ellipsis, preserving its full text.
+- Open the PDF viewer only through an explicit action to open the document; moving through the gallery or selecting a thumbnail must not open it automatically.
+- When a conversation opens, and after a new message is sent from the interface, scroll the history to the last message, even if the person is reading earlier messages. Keep the end visible while the initial media loads; when messages or updates merely arrive, keep the position of someone who scrolled up to read the history.
+- Use Ruixen's Video Player Pro, installed through the shadcn CLI with Bun, to play videos in the chat gallery.
+- Use the Audio Player from the audiocn registry, installed through the shadcn CLI, as the base of the chat audio player; centre the play button vertically against the avatar.
+- In the chat image editor, enable every Image Ultra tool; on desktop, show only the toolbar icons and show the tool name in a tooltip on hover, as car-store-template does.
+- While the image editor is open, hide the outer preparation/cancel bars and keep only Image Ultra's own X.
+- Present the composer as a rounded surface floating over the chat background, without a horizontal border or a background strip separating it from the history.
+- Use the shadcn Tooltip on the buttons below the chat input instead of the native `title` attribute.
 
-### `ui/` (inclui `ui/phone-input/`)
+### `ui/` (including `ui/phone-input/`)
 
-- Primitivas shadcn (`components.json`: `base-nova`, base neutral, Tailwind 4, lucide), sem regra de negócio.
-- Habilite `richColors` no Toaster do Sonner para exibir as cores semânticas dos avisos.
-- Adicione pelo CLI (`bunx shadcn@latest add <nome>`) e ajuste com `cva` + `cn()`; exporte `named` e preserve a API pública.
-- Não importe `@/atoms`, `@/lib/zappaz` nem páginas; dados chegam por props.
-- Use tokens (`bg-primary`, `text-muted-foreground`, ...) e encaminhe `aria-*`, `disabled` e `ref`.
-- `phone-input/` é wrapper de `react-phone-number-input`: compatível com `FormField`/`FormControl`, sem validação própria (Zod fica no formulário).
+- shadcn primitives (`components.json`: `base-nova`, neutral base, Tailwind 4, lucide), with no business rules.
+- Enable `richColors` on the Sonner Toaster so notices show their semantic colours.
+- Add them through the CLI (`bunx shadcn@latest add <name>`) and adjust with `cva` + `cn()`; use `named` exports and preserve the public API.
+- Do not import `@/atoms`, `@/services` or pages; data comes in through props.
+- Use tokens (`bg-primary`, `text-muted-foreground`, ...) and forward `aria-*`, `disabled` and `ref`.
+- `phone-input/` wraps `react-phone-number-input`: it works with `FormField`/`FormControl` and has no validation of its own (Zod stays in the form).
 
 ### `account/`
 
-- Dados e senha da própria conta; dados/mutations de `@/atoms/auth`, formulários com `react-hook-form` + Zod.
-- Mantenha dados pessoais e alteração de senha em formulários separados. A alteração de senha exige a senha atual, validada no backend.
-- Na seleção de tema de Minha conta, use um dropdown com Popover e Command do shadcn, com busca, amostras de cores e indicação do tema atual; feche o popover ao escolher e mantenha Claro/Escuro/Sistema separados.
+- The user's own data and password; data and mutations from `@/atoms/auth`, forms with `react-hook-form` + Zod.
+- Keep personal data and password change in separate forms. Changing the password requires the current password, validated in the backend.
+- For the theme selection on the account page, use a dropdown made of the shadcn Popover and Command, with search, colour swatches and an indication of the current theme; close the popover on selection and keep light/dark/system separate.
 
 ### `users/`
 
-- Administração de usuários; dados/mutations de `@/atoms/users`, formulários com `react-hook-form` + Zod.
-- Mantenha o telefone opcional na criação e edição de usuários; valide apenas quando preenchido e permita remover o telefone existente.
-- Exclusão com `DeleteManagedUserDialog`; feedback por `toast`; paginação via `TablePagination` de `components/logs/`.
-- Tela restrita a ADMIN: trate erro/permissão sem quebrar a página.
+- User administration; data and mutations from `@/atoms/users`, forms with `react-hook-form` + Zod.
+- Keep the phone optional when creating and editing users; validate it only when filled in, and allow removing an existing phone.
+- Delete through `DeleteManagedUserDialog`; feedback through `toast`; pagination through `TablePagination` from `components/logs/`.
+- The screen is restricted to ADMIN: handle errors and missing permission without breaking the page.
 
 ### `auth/`
 
-- Formulário de login com `loginAtom`; não leia/grave/decodifique cookie (cookie HttpOnly + `withCredentials`).
-- Validação Zod, mensagens pt-BR, estado de loading e bloqueio de duplo submit.
-- Após sucesso, navegue para `/sessions` com `useNavigate` (padrão atual).
+- Sign-in form with `loginAtom`; do not read, write or decode the cookie (HttpOnly cookie + `withCredentials`).
+- Zod validation, a loading state and protection against double submission.
+- After success, go to `/sessions` with `useNavigate` (current pattern).
 
 ### `layout/`
 
-- Casca autenticada: sidebar, usuário, logout e tema. Nova rota exige item aqui e rota em `App.tsx`.
-- Use `components/ui/sidebar` e `useIsMobile`; não reimplemente colapso/responsividade.
-- Logout usa `logoutAtom` e recarrega para `/sign-in`; ícones precisam de `aria-label`.
+- Authenticated shell: sidebar, user, sign-out and theme. A new route needs an item here and a route in `App.tsx`.
+- Use `components/ui/sidebar` and `useIsMobile`; do not reimplement collapsing or responsiveness.
+- Sign-out uses `logoutAtom` and reloads to `/sign-in`; icons need an `aria-label`.
 
 ### `sessions/`
 
-- Cards e modais de sessão; use `@/atoms/session` e `@/atoms/ui` (modais).
-- Acompanhe conexão/QR por consulta inicial e invalidações do WebSocket (`@/lib/realtime-socket`) global, sem polling; fechar o modal não encerra o socket nem a sessão WhatsApp.
-- Status é string da API (`open` = conectada); rótulo/cor/`aria-label` consistentes com `SessionCard`.
-- Mantenha `skeleton-cards` sincronizado com o grid; ações destrutivas pedem confirmação e invalidam o cache.
+- Session cards and modals; use `@/atoms/session` and `@/atoms/ui` (modals).
+- Follow the connection and QR code through the initial query and the invalidations of the global WebSocket (`@/lib/realtime-socket`), without polling; closing the modal ends neither the socket nor the WhatsApp session.
+- Status is a string from the API (`open` = connected); keep the label, colour and `aria-label` consistent with `SessionCard`.
+- Keep `skeleton-cards` in sync with the grid; destructive actions ask for confirmation and invalidate the cache.
 
 ### `logs/`
 
-- Filtros, tabela, detalhe e retry de logs; dados de `@/atoms/webhook`, filtros com `react-hook-form` + Zod.
-- Datas vêm de `@/lib/utils/date-filter`; JSON com `JsonPreview`; loading com `SkeletonsLogs`.
-- `TablePagination` é compartilhado com `users/`; mudanças afetam as duas telas.
-- Atualize a primeira página de logs no máximo uma vez por segundo por eventos; nas páginas seguintes, preserve a posição e mostre “Novos logs disponíveis”, com ação para atualizar e voltar à primeira página.
+- Log filters, table, detail and retry; data from `@/atoms/webhook`, filters with `react-hook-form` + Zod.
+- Show JSON with `JsonPreview` and loading with `SkeletonsLogs`.
+- `TablePagination` is shared with `users/`; changes affect both screens.
+- Refresh the first page of logs from events at most once per second; on later pages, keep the position and show a notice that new logs are available, with an action that refreshes and returns to the first page.
 
 ### `logs/realtime/`
 
-- O átomo `@/atoms/realtime-logs` inscreve o drawer no WebSocket (`@/lib/realtime-socket`) compartilhado; aqui só se lê estado e logs.
-- Ao abrir os logs em tempo real, selecione o log mais recente disponível na lista e exiba seus detalhes automaticamente.
-- Nunca abra conexão em `useEffect`; fechar o drawer remove apenas sua inscrição, preservando a conexão global.
-- Drawer usa `Drawer` + `useResizableDrawer`; estados vazio/erro têm componentes próprios; retry via átomo + `toast`.
+- The `@/atoms/realtime-logs` atom subscribes the drawer to the shared WebSocket (`@/lib/realtime-socket`); this folder only reads state and logs.
+- When the real-time logs open, select the most recent log available in the list and show its details automatically.
+- Never open a connection in `useEffect`; closing the drawer removes only its own subscription and keeps the global connection.
+- The drawer uses `Drawer` + `useResizableDrawer`; the empty and error states have their own components; retry goes through the atom + `toast`.
 
 ### `magicui/`
 
-- Efeitos visuais puramente apresentacionais; sem átomos, API ou regra de negócio.
-- Animação com `motion/react`, `className` via `cn()` e respeito a `prefers-reduced-motion`.
-- Não use efeitos contínuos em fluxos críticos que prejudiquem leitura/contraste.
+- Purely presentational visual effects; no atoms, API or business rules.
+- Animate with `motion/react`, take `className` through `cn()` and respect `prefers-reduced-motion`.
+- Do not use continuous effects in critical flows where they hurt readability or contrast.
 
 ### `use/`
 
-- Tela de consumo: filtros de sessão/período e gráficos; dados de `getSessionHistoryAtom`.
-- Use `getDateRangeFromFilter` e `SelectDateFilter`/`SelectSessionUse`; transformação de série em `useChart`.
-- Gráficos com `recharts` e tokens `--chart-*`; trate loading, erro e ausência de dados.
+- Usage screen: session/period filters and charts; data from `getSessionHistoryAtom`.
+- Use `getDateRangeFromFilter` and `SelectDateFilter`/`SelectSessionUse`; the series is transformed in `useChart`.
+- Charts use `recharts` and the `--chart-*` tokens; handle loading, error and missing data.

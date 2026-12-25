@@ -1,10 +1,10 @@
 # AGENTS.md — `src/utils/`
 
-Utilitários isolados do frontend que não pertencem à camada de API.
+Standalone frontend utilities that do not belong to the API layer.
 
-## Como trabalhar
+## How to work
 
-- Funções puras e tipadas, sem React, sem estado global e sem chamadas de rede.
-- Envie as senhas pelo contrato HTTPS da API, como no login; não aplique hash adicional no frontend. O backend valida a senha atual e armazena a nova com argon2id.
-- Nada de segredos, salt fixo ou hash de senha persistido aqui; o hash de senha real é feito no backend com argon2id.
-- Se o helper for de data/formatação, prefira `src/lib/utils/`.
+- Pure, typed functions, without React, global state or network calls.
+- Send passwords through the API's HTTPS contract, as sign-in does; do not add another hash in the frontend. The backend validates the current password and stores the new one with argon2id.
+- Keep no secrets, fixed salts or persisted password hashes here; the real password hash is made in the backend with argon2id.
+- For date or formatting helpers, prefer `src/lib/utils/`.

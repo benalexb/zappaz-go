@@ -80,7 +80,7 @@ export const useAudioContext = (): UseAudioContextResult => {
       try {
         await context.resume()
       } catch (error) {
-        console.warn('Não foi possível ativar o contexto de áudio. Tente novamente.', error)
+        console.warn('Could not resume the audio context.', error)
       }
     }
     for (const event of GESTURE_EVENTS) {

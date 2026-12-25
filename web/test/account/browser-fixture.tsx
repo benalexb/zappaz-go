@@ -76,7 +76,7 @@ async function main() {
     }
     if (url.includes('/api/auth/update-user')) {
       profileRequests++
-      if (profileFails) return Response.json({ message: 'Falha ao salvar' }, { status: 500 })
+      if (profileFails) return Response.json({ message: 'Save failed' }, { status: 500 })
       return Response.json({ status: true })
     }
     throw new Error(`Unexpected request ${url}`)
@@ -110,7 +110,7 @@ async function main() {
   check(text().includes('Alterar senha'), 'account password section missing')
   fill('firstName', 'Alterado')
   submit('firstName')
-  await wait(() => profileRequests === 1 && text().includes('Falha ao salvar'), 'profile error not displayed')
+  await wait(() => profileRequests === 1 && text().includes('Save failed'), 'profile error not displayed')
   check(input('firstName').value === 'Alterado', 'profile values lost after error')
   profileFails = false
   submit('firstName')
@@ -189,10 +189,10 @@ async function main() {
   mount('admin', '/users')
   await wait(() => text().includes('Área administrativa'), 'ADMIN cannot access guarded content')
   check(!!link('Usuários') && !!link('Minha conta'), 'ADMIN menu missing')
-  check(link('Usuários')?.getAttribute('aria-current') === 'page', 'Usuários must be active on /users')
-  check(!link('Uso')?.hasAttribute('aria-current'), 'Uso must not be active on /users')
+  check(link('Usuários')?.getAttribute('aria-current') === 'page', 'the users link must be active on /users')
+  check(!link('Uso')?.hasAttribute('aria-current'), 'the usage link must not be active on /users')
   const activeLinks = [...document.querySelectorAll('[data-slot="sidebar"] a[aria-current="page"]')]
-  check(activeLinks.length === 1 && activeLinks[0] === link('Usuários'), 'only Usuários must be active on /users')
+  check(activeLinks.length === 1 && activeLinks[0] === link('Usuários'), 'only the users link must be active on /users')
   await wait(() => managementRequests === 1, 'ADMIN users query missing')
   const mountForm = (phone: string | null, scenario: string) => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })

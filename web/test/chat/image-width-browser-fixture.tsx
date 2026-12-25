@@ -36,7 +36,7 @@ async function run() {
       let calls = 0
       api.defaults.adapter = async config => {
         calls++
-        if (error) throw new Error('indisponível')
+        if (error) throw new Error('unavailable')
         return { config, status: 200, statusText: 'OK', headers: {}, data: new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="green"/></svg>`], { type: 'image/svg+xml' }) }
       }
       const thumbnail = scenario === 'error-preview' ? { mimeType: 'image/jpeg' as const, base64: mockThumbnailBase64, width: 80, height: 60 } : null

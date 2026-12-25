@@ -33,7 +33,7 @@ export default function DeleteManagedUserDialog({
       await mutateAsync(user.id)
       onOpenChange(false)
     } catch {
-      // A mutação já exibe a mensagem de erro ao usuário.
+      // The mutation already shows the error to the user.
     }
   }
 

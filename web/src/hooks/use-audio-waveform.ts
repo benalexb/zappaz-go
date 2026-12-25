@@ -14,7 +14,7 @@ export function useAudioWaveform(blob: Blob | null) {
     let disposed = false
     const decode = async () => {
       if (typeof OfflineAudioContext === 'undefined')
-        throw new Error('Forma de onda indisponível neste navegador')
+        throw new Error('Waveform is unavailable in this browser')
       const context = new OfflineAudioContext(1, 1, 44100)
       const buffer = await context.decodeAudioData(await blob.arrayBuffer())
       if (disposed) return
@@ -35,8 +35,7 @@ export function useAudioWaveform(blob: Blob | null) {
           blob,
           peaks: null,
           duration: 0,
-          error:
-            error instanceof Error ? error : new Error('Não foi possível calcular a forma de onda'),
+          error: error instanceof Error ? error : new Error('Could not compute the waveform'),
         })
     })
     return () => {

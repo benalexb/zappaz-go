@@ -127,7 +127,7 @@ export default function MessageHistory({
           try {
             const result = await load()
             if (result && typeof result === 'object' && 'isError' in result && result.isError)
-              throw new Error('Falha ao carregar mensagens')
+              throw new Error('Failed to load messages')
           } catch {
             if (active()) {
               anchor.current = null

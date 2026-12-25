@@ -15,15 +15,15 @@ function render(status: string, selectedConnected?: boolean) {
   return renderToStaticMarkup(createElement(Provider, { store }, createElement(SessionSelect, { value: 'session', onValueChange: () => {}, selectedConnected })))
 }
 
-describe('seletor de sessão', () => {
-  test.each([['open', 'Conectada', 'bg-green-500'], ['close', 'Desconectada', 'bg-red-500']])('mostra o status %s da sessão selecionada', (status, label, color) => {
+describe('session select', () => {
+  test.each([['open', 'Conectada', 'bg-green-500'], ['close', 'Desconectada', 'bg-red-500']])('shows the %s status of the selected session', (status, label, color) => {
     const html = render(status)
     expect(html).toContain('Minha sessão')
     expect(html).toContain(`aria-label="${label}"`)
     expect(html).toContain(color)
   })
 
-  test('usa o estado atualizado da sessão do chat quando disponível', () => {
+  test('prefers the live chat session state when it is available', () => {
     const html = render('open', false)
     expect(html).toContain('aria-label="Desconectada"')
     expect(html).toContain('bg-red-500')

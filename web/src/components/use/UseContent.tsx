@@ -19,7 +19,7 @@ export default function UseContent() {
     resolver: zodResolver(useFilterSchema),
     defaultValues: {
       sessionId: '',
-      dateFilter: 'ultimos-30-dias',
+      dateFilter: 'last-30-days',
     },
   })
 

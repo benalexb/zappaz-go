@@ -115,16 +115,16 @@ api.defaults.adapter = ((config) => {
           )
         } else resolve(reply(data))
       }
-      rejectMedia = () => reject(new Error('Falha de mídia'))
+      rejectMedia = () => reject(new Error('Media failed'))
     })
   if (method === 'get' && url.endsWith(`/messages/${image.id}`))
     return failMessage
-      ? Promise.reject(new Error('Falha de mensagem'))
+      ? Promise.reject(new Error('Message failed'))
       : Promise.resolve(reply({ status: 'success', data: image }))
   if (method === 'get' && url.endsWith('/content'))
     return Promise.resolve(reply(new Blob([imageBytes], { type: imageThumbnail.mimeType })))
   if (method === 'patch' || method === 'put') {
-    if (failSave) return Promise.reject(new Error('Falha ao salvar'))
+    if (failSave) return Promise.reject(new Error('Save failed'))
     return Promise.resolve(
       reply({
         status: 'success',

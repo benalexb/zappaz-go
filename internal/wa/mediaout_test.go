@@ -103,7 +103,7 @@ func TestBuildMediaCaptionOmitted(t *testing.T) {
 	}
 	msg, err = BuildMedia(t.Context(), newUpload(nil), MediaInput{Kind: "image", Data: data, Mimetype: "image/png", Caption: "foto"})
 	if err != nil || msg.GetImageMessage().GetCaption() != "foto" {
-		t.Fatalf("foto: %v %q", err, msg.GetImageMessage().GetCaption())
+		t.Fatalf("image caption: %v %q", err, msg.GetImageMessage().GetCaption())
 	}
 	msg, err = BuildMedia(t.Context(), newUpload(nil), MediaInput{Kind: "video", Data: []byte("nope"), Mimetype: "video/mp4", Caption: ""})
 	if err != nil || msg.GetVideoMessage().Caption != nil {

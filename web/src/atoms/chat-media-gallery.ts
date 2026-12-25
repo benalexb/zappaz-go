@@ -13,7 +13,7 @@ export const chatMediaGalleryAtom = atomFamily(
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam, signal }) => {
         if (pageParam !== undefined && typeof pageParam !== 'string')
-          throw new Error('Cursor de mídias inválido')
+          throw new Error('Invalid media cursor')
         return getChatMedia(
           sessionId,
           conversationId,

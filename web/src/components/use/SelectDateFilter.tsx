@@ -22,7 +22,7 @@ export default function SelectDateFilter() {
       render={({ field }) => (
         <FormItem>
           <FormLabel>Data</FormLabel>
-          <Select onValueChange={field.onChange} value={field.value || 'ultimos-30-dias'}>
+          <Select onValueChange={field.onChange} value={field.value || 'last-30-days'}>
             <FormControl>
               <SelectTrigger className="w-45">
                 <SelectValue placeholder="Selecione um período" />
@@ -31,15 +31,15 @@ export default function SelectDateFilter() {
             <SelectContent>
               <SelectGroup>
                 <SelectLabel>Período</SelectLabel>
-                <SelectItem value="hoje">Hoje</SelectItem>
-                <SelectItem value="ontem">Ontem</SelectItem>
-                <SelectItem value="ultimos-7-dias">Últimos 7 dias</SelectItem>
-                <SelectItem value="ultimos-30-dias">Últimos 30 dias</SelectItem>
-                <SelectItem value="mes-atual">Mês atual</SelectItem>
-                <SelectItem value="ultimos-60-dias">Últimos 60 dias</SelectItem>
-                <SelectItem value="ultimos-90-dias">Últimos 90 dias</SelectItem>
-                <SelectItem value="ultimos-180-dias">Últimos 180 dias</SelectItem>
-                <SelectItem value="ano-atual">Ano atual</SelectItem>
+                <SelectItem value="today">Hoje</SelectItem>
+                <SelectItem value="yesterday">Ontem</SelectItem>
+                <SelectItem value="last-7-days">Últimos 7 dias</SelectItem>
+                <SelectItem value="last-30-days">Últimos 30 dias</SelectItem>
+                <SelectItem value="current-month">Mês atual</SelectItem>
+                <SelectItem value="last-60-days">Últimos 60 dias</SelectItem>
+                <SelectItem value="last-90-days">Últimos 90 dias</SelectItem>
+                <SelectItem value="last-180-days">Últimos 180 dias</SelectItem>
+                <SelectItem value="current-year">Ano atual</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>

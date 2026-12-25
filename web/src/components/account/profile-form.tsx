@@ -37,7 +37,7 @@ export default function ProfileForm({ user }: { user: User }) {
       await mutateAsync(values)
       form.reset(values)
     } catch {
-      // O átomo apresenta o erro; preserve os dados para tentar novamente.
+      // The atom shows the error; keep the values so the user can retry.
     }
   }
 

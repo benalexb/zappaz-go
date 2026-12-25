@@ -30,7 +30,7 @@ export default function PasswordForm() {
       await mutateAsync({ currentPassword, password })
       form.reset()
     } catch {
-      // O átomo apresenta o erro da operação ao usuário.
+      // The atom shows the error to the user.
     }
   }
 

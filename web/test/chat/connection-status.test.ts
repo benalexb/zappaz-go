@@ -23,7 +23,7 @@ function render(options: { status?: Connection; session?: Session; error?: 'conv
   if (!options.pending) client.setQueryData(chatKeys.conversations('session', ''), { pages: [], pageParams: [] })
   if (options.error) {
     const key = options.error === 'conversations' ? chatKeys.conversations('session', '') : chatKeys.messages('session', '')
-    client.getQueryCache().build(client, { queryKey: key }).setState({ status: 'error', error: new Error('Falha no histórico') })
+    client.getQueryCache().build(client, { queryKey: key }).setState({ status: 'error', error: new Error('History failed') })
   }
   const component = options.list ? createElement(ConversationList, { conversations: [], selectedId: null, onSelect: () => {}, hasMore: options.hasMore }) : null
   return renderToStaticMarkup(createElement(Provider, { store }, component))

@@ -12,22 +12,22 @@ export function getDateRangeFromFilter(filter: string) {
   }
 
   switch (filter) {
-    case 'hoje':
+    case 'today':
       return {
         startDate: formatDate(today),
         endDate: formatDate(now, true),
         granularity: 'day',
       }
-    case 'ontem': {
-      const ontem = new Date(today)
-      ontem.setDate(today.getDate() - 1)
+    case 'yesterday': {
+      const yesterday = new Date(today)
+      yesterday.setDate(today.getDate() - 1)
       return {
-        startDate: formatDate(ontem),
-        endDate: formatDate(ontem, true),
+        startDate: formatDate(yesterday),
+        endDate: formatDate(yesterday, true),
         granularity: 'day',
       }
     }
-    case 'ultimos-7-dias': {
+    case 'last-7-days': {
       const d = new Date(today)
       d.setDate(today.getDate() - 7)
       return {
@@ -36,7 +36,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'day',
       }
     }
-    case 'ultimos-30-dias': {
+    case 'last-30-days': {
       const d = new Date(today)
       d.setDate(today.getDate() - 30)
       return {
@@ -45,7 +45,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'day',
       }
     }
-    case 'mes-atual': {
+    case 'current-month': {
       const d = new Date(today.getFullYear(), today.getMonth(), 1)
       return {
         startDate: formatDate(d),
@@ -53,7 +53,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'day',
       }
     }
-    case 'ultimos-60-dias': {
+    case 'last-60-days': {
       const d = new Date(today)
       d.setDate(today.getDate() - 60)
       return {
@@ -62,7 +62,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'day',
       }
     }
-    case 'ultimos-90-dias': {
+    case 'last-90-days': {
       const d = new Date(today)
       d.setDate(today.getDate() - 90)
       return {
@@ -71,7 +71,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'week',
       }
     }
-    case 'ultimos-180-dias': {
+    case 'last-180-days': {
       const d = new Date(today)
       d.setDate(today.getDate() - 180)
       return {
@@ -80,7 +80,7 @@ export function getDateRangeFromFilter(filter: string) {
         granularity: 'month',
       }
     }
-    case 'ano-atual': {
+    case 'current-year': {
       const d = new Date(today.getFullYear(), 0, 1)
       return {
         startDate: formatDate(d),

@@ -152,7 +152,7 @@ func TestAPIKeyListDeleteAndExpiry(t *testing.T) {
 	if res := keyCall(api, second); res.Code != http.StatusOK {
 		t.Fatalf("key without expiry %d %s", res.Code, res.Body)
 	}
-	// Expired keys stay listed so the UI can show them as "Expirada".
+	// Expired keys stay listed so the UI can show them as expired.
 	if _, total := listKeys(t, srv, "", ada); total != 3 {
 		t.Fatalf("expired key dropped from the list: total %d", total)
 	}

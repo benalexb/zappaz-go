@@ -50,7 +50,7 @@ export const chatContactPagesAtom = atomWithInfiniteQuery((get) => {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       if (pageParam !== undefined && typeof pageParam !== 'string')
-        throw new Error('Cursor de contatos inválido')
+        throw new Error('Invalid contacts cursor')
       return getChatContacts(sessionId, { q, cursor: pageParam }, signal)
     },
     getNextPageParam: (last) =>

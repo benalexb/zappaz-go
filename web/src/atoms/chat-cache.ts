@@ -122,7 +122,7 @@ export const chatConversationPagesAtom = atomWithInfiniteQuery((get) => {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       if (pageParam !== undefined && typeof pageParam !== 'string')
-        throw new Error('Cursor de conversas inválido')
+        throw new Error('Invalid conversations cursor')
       return getChatConversations(
         sessionId,
         { cursor: pageParam, q, labelId: labelId ?? undefined },
@@ -143,7 +143,7 @@ export const chatMessagePagesAtom = atomWithInfiniteQuery((get) => {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       if (pageParam !== undefined && typeof pageParam !== 'string')
-        throw new Error('Cursor de mensagens inválido')
+        throw new Error('Invalid messages cursor')
       return getChatMessages(sessionId, conversationId, { before: pageParam }, signal)
     },
     getNextPageParam: (last) =>

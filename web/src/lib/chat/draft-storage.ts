@@ -5,7 +5,7 @@ export const chatDraftStorageKey = 'zappaz.chat.drafts'
 const draftsSchema = z.record(z.string(), z.string().max(4096))
 
 function reportStorageError(error: unknown) {
-  console.error('Não foi possível persistir os rascunhos do chat', error)
+  console.error('Could not access chat draft storage', error)
   toast.error(
     'Não foi possível acessar os rascunhos nesta aba. Eles podem se perder ao recarregar.',
     {

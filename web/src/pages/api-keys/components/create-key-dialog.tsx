@@ -113,7 +113,7 @@ function CreateKeyForm({ onClose }: { onClose: () => void }) {
               })
               setSecret(result.key)
             } catch {
-              // O átomo apresenta o erro e o formulário preserva os valores.
+              // The atom shows the error and the form keeps its values.
             }
           })}
         >

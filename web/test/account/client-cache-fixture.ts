@@ -19,7 +19,7 @@ describe('account client and cache', () => {
     activeFetch = (async (url: string | URL | Request, options?: RequestInit) => {
       const path = String(url).split('?')[0]
       requests.push({ url: path, data: options?.body ? JSON.parse(String(options.body)) : undefined })
-      if (fail) return Response.json({ message: 'Não foi possível revogar' }, { status: 403 })
+      if (fail) return Response.json({ message: 'Could not revoke the key' }, { status: 403 })
       return Response.json(path.endsWith('/list') ? { apiKeys: [], total: 0 } : path.endsWith('/create') ? { id: 'key-1', key: 'secret' } : { success: true })
     }) as typeof fetch
     const store = createStore()
@@ -42,7 +42,7 @@ describe('account client and cache', () => {
       { url: '/api/auth/api-key/delete', data: { keyId: 'key-1' } },
     ])
     fail = true
-    await expect(store.get(revokeApiKeyAtom).mutateAsync('key-1')).rejects.toThrow('Não foi possível revogar')
+    await expect(store.get(revokeApiKeyAtom).mutateAsync('key-1')).rejects.toThrow('Could not revoke the key')
     unsubscribe()
     client.clear()
   })

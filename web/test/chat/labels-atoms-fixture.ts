@@ -46,7 +46,7 @@ api.defaults.adapter = async (config) => {
     }
   assert.ok(conversation)
   if (pause) await pause()
-  if (id === failId) throw new Error('Falha ao salvar')
+  if (id === failId) throw new Error('Save failed')
   if (config.method === 'put') {
     writes.push(conversation.id)
     conversation.labelIds = JSON.parse(config.data).labelIds

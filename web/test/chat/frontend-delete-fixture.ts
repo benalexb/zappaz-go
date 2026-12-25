@@ -10,7 +10,7 @@ const notices: string[] = []
 mock.module('../../src/services/chat.ts', () => ({
   deleteChatConversation: async (session: string, id: string) => {
     calls.push([session, id])
-    if (outcome === 'fail') throw new Error('falhou')
+    if (outcome === 'fail') throw new Error('failed')
     return { conversationId: id, mediaCleanup: outcome }
   },
   getChatConversations: async () => {
@@ -111,7 +111,7 @@ if (scenario === 'success' || scenario === 'pending') {
 } else if (scenario === 'fail') {
   outcome = 'fail'
   assert.equal(await store.set(deletion.deleteChatConversationsAtom, [target.id]), false)
-  assert.deepEqual(notices, ['error:falhou'])
+  assert.deepEqual(notices, ['error:failed'])
   assert.deepEqual(store.get(cache.chatLiveCacheAtom).conversations, [target, other])
   assert.equal(store.get(ui.selectedChatIdAtom), target.id)
   assert.deepEqual(client.getQueryData(cache.chatKeys.conversations(session)), page)
