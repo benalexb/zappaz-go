@@ -65,7 +65,7 @@ await check('recording above the configured 1 MiB is rejected and releases the m
   const before = stopped
   await act(async () => { await recorder.start() })
   await act(async () => recorder.pause())
-  assert(recorder.error?.includes('1 MiB') && stopped === before + 1, 'configured recording limit or cleanup failed')
+  assert(recorder.error?.key === 'tooLarge' && recorder.maxBytes === 1024 * 1024 && stopped === before + 1, 'configured recording limit or cleanup failed')
   let result: File | null = null
   await act(async () => { result = await recorder.finish(); recorder.discard() })
   assert(result === null, 'oversized recording was returned')
@@ -74,10 +74,10 @@ await check('recording above the configured 1 MiB is rejected and releases the m
 await check('permission denial and unsupported browser', async () => {
   permission = async () => { throw new DOMException('denied', 'NotAllowedError') }
   await act(async () => { await recorder.start() })
-  assert(recorder.status === 'idle' && recorder.error?.includes('Permita'), 'permission error missing')
+  assert(recorder.status === 'idle' && recorder.error?.key === 'permission', 'permission error missing')
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
   await act(async () => { await recorder.start() })
-  assert(recorder.error?.includes('navegador'), 'unsupported error missing')
+  assert(recorder.error?.key === 'unsupported', 'unsupported error missing')
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => permission() } })
 })
 await check('cancel pending permission stops late stream', async () => {
@@ -186,7 +186,7 @@ await check('unavailable limit blocks recording before microphone access', async
   root = createRoot(document.body)
   await act(async () => root.render(<Provider store={unavailableStore}><Harness /></Provider>))
   await act(async () => { await recorder.start() })
-  assert(accesses === 0 && recorder.status === 'idle' && !!recorder.error, 'recording allowed without limits')
+  assert(accesses === 0 && recorder.status === 'idle' && recorder.error?.key === 'limit', 'recording allowed without limits')
   await act(async () => root.unmount())
 })
 document.body.textContent = JSON.stringify(results)

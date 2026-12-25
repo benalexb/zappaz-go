@@ -12,8 +12,14 @@ export async function buildApp() {
   return output
 }
 
+/** A file of the build, or the page of the app for any other path. */
+export async function appFile(output: string, pathname: string) {
+  const file = Bun.file(join(output, pathname))
+  return pathname !== '/' && await file.exists() ? file : Bun.file(join(output, 'index.html'))
+}
+
 const createdAt = '2026-03-04T15:06:07.000Z'
-const user = { id: 'u1', email: 'maria@example.com', name: 'Maria', lastName: 'Silva', phone: '5511999999999', role: 'ADMIN', createdAt }
+export const appUser = { id: 'u1', email: 'maria@example.com', name: 'Maria', lastName: 'Silva', phone: '5511999999999', role: 'ADMIN', createdAt }
 const config = { signatureEnabled: true, signatureName: 'Maria', syncFullHistory: false, messageOnCall: '', rejectCalls: true, ignoreGroups: false, markOnlineOnConnect: false }
 const session = { id: 's1', displayName: 'Store', status: 'open', jid: '5511999999999@s.whatsapp.net', profilePictureUrl: null, enabled: true, archived: false, userId: 'u1', config }
 const webhook = { id: 'w1', url: 'https://example.com/hook', enabled: true, createdAt, events: { call: true }, waSessionId: 's1', headers: {}, secret: null, displayName: 'CRM' }
@@ -22,9 +28,9 @@ const key = { id: 'k1', name: 'Integra', start: 'zappaz_AbC', enabled: true, exp
 const page = <T>(data: T[], total = data.length) => ({ status: 'success', data, page: 1, pageSize: 25, total })
 
 const replies: Record<string, unknown> = {
-  'GET /api/auth/get-session': { session: {}, user },
+  'GET /api/auth/get-session': { session: {}, user: appUser },
   'GET /api/auth/api-key/list': { apiKeys: [key, { ...key, id: 'k2', name: 'Old', expiresAt: createdAt }], total: 2 },
-  'GET /api/auth/admin/list-users': { users: [user, { ...user, id: 'u2', name: 'Ana', role: 'USER' }], total: 1234 },
+  'GET /api/auth/admin/list-users': { users: [appUser, { ...appUser, id: 'u2', name: 'Ana', role: 'USER' }], total: 1234 },
   'GET /api/v1/session': page([session, { ...session, id: 's2', displayName: 'Support', status: 'close' }]),
   'GET /api/v1/session/s1': session,
   'GET /api/v1/session/s1/webhook': page([webhook]),
@@ -50,9 +56,7 @@ export function serveApp(output: string) {
         const reply = replies[`GET ${pathname}`]
         return reply ? Response.json(reply) : new Response('not found', { status: 404 })
       }
-      const file = Bun.file(join(output, pathname))
-      const found = pathname !== '/' && await file.exists()
-      return new Response(found ? file : Bun.file(join(output, 'index.html')), { headers: { 'Content-Security-Policy': csp } })
+      return new Response(await appFile(output, pathname), { headers: { 'Content-Security-Policy': csp } })
     },
   })
   return { origin: server.url.origin, requests, stop: () => server.stop(true) }

@@ -9,8 +9,11 @@ import { api } from '../../src/lib/api-client'
 import { mockConversations, mockSessionId } from './mock-data'
 import { chatKeys, chatLiveCacheAtom } from '../../src/atoms/chat-cache'
 import { sessionKeys } from '../../src/atoms/session'
-import { chatContactFormAtom, chatContactPanelAtom, chatSessionIdAtom, chatSidebarTabAtom, selectedChatIdAtom } from '../../src/atoms/ui'
+import { chatContactFormAtom, chatContactPanelAtom, chatContactSearchAtom, chatSessionIdAtom, chatSidebarTabAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationList from '../../src/components/chat/conversation-list'
+import { activateLocale } from '../../src/i18n'
+import es from '../../src/locales/es'
+import ptBR from '../../src/locales/pt-BR'
 import ChatSearchSync from '../../src/components/chat/chat-search-sync'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -112,6 +115,20 @@ await check('conversation actions select the target and open the panel form', as
     if (form?.surface !== 'panel' || form.contactId !== conversation.contact?.id || form.saved !== conversation.contact?.isSaved) throw Error('Conversation action targeted the wrong form')
     if (document.querySelector('[role="dialog"][data-state="open"]')) throw Error('Conversation action opened a dialog')
   }
+})
+await check('an open contact list sorts and searches by the rules of the language', async () => {
+  const named = (name: string, index: number) => ({ ...contact, id: `00000000-0000-4000-8000-00000000099${index}`, jid: `55119000009${index}@s.whatsapp.net`, displayName: name, localName: name })
+  const names = () => [...document.querySelectorAll('li button span')].map(item => item.textContent?.trim() ?? '').filter(name => name === 'Nz' || name === 'Ña').join()
+  await act(async () => { store.set(chatSidebarTabAtom, 'contacts'); store.set(chatLiveCacheAtom, { contacts: [named('Nz', 1), named('Ña', 2)], conversations: [], messages: [] }) })
+  if (names() !== 'Ña,Nz') throw Error(`Portuguese order: ${names()}`)
+  // In Spanish, Ñ is a letter that comes after N.
+  await act(async () => activateLocale('es', es))
+  if (names() !== 'Nz,Ña' || !document.querySelector('[aria-label="Buscar contactos"]')) throw Error(`Spanish order: ${names()}`)
+  client.setQueryData(chatKeys.contacts(mockSessionId, 'ñA'), client.getQueryData(chatKeys.contacts(mockSessionId, '')))
+  await input('[aria-label="Buscar contactos"]', 'ñA')
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
+  if (names() !== 'Ña') throw Error(`Search: ${names()}`)
+  await act(async () => { store.set(chatContactSearchAtom, ''); activateLocale('pt-BR', ptBR) })
 })
 await check('switching sessions clears the active contact panel and form', async () => {
   const trigger = element<HTMLElement>('[aria-label^="Sessão do chat"]')

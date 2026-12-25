@@ -17,6 +17,10 @@ const zodChecks = new Set([
   'email', 'gt', 'gte', 'int', 'length', 'lt', 'lte', 'max', 'min', 'multipleOf', 'negative', 'nonempty',
   'nonnegative', 'nonoptional', 'number', 'positive', 'refine', 'regex', 'string', 'url', 'uuid',
 ])
+// Setters such as setError and setAnnouncement hold text that is shown later.
+const textSetter = /^set\w*(?:Announcement|Error|Label|Message|Notice|Title)$/
+// A setter may hold the name of a problem, as in setError('tooLarge').
+const isName = (text: string) => /^[a-z][a-zA-Z]*$/.test(text)
 const hasWords = (text: string) => /\p{L}/u.test(text)
 
 // Literals that can become the value of an expression. Arguments of a call, such as the key in
@@ -40,7 +44,7 @@ function literals(node: ts.Node): string[] {
 
 /** Text in a source file that should come from a catalog, as `line: text`. */
 export function hardCodedText(fileName: string, source: string): string[] {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true)
   const found: string[] = []
   const report = (node: ts.Node, texts: string[]) => {
     const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1
@@ -63,6 +67,8 @@ export function hardCodedText(fileName: string, source: string): string[] {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && zodChecks.has(node.expression.name.text))
       report(node, node.arguments.flatMap(literals))
     if (ts.isCallExpression(node) && node.expression.getText() === 'errorText') report(node, node.arguments.flatMap(literals))
+    if (ts.isCallExpression(node) && textSetter.test(node.expression.getText()))
+      report(node, node.arguments.flatMap(literals).filter((text) => !isKey(text) && !isName(text)))
     if (ts.isCallExpression(node) && translators.has(node.expression.getText()) && !inFunction(node))
       report(node, [`${node.getText()} at module level`])
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'style') return

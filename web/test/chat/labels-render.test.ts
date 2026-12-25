@@ -33,7 +33,7 @@ test('chat cards render two compact passive tags and a remainder count, never a 
   expect(markup).toContain('Aguardando pagamento</span>')
   expect(markup).not.toContain('Importante</span>')
   expect(markup).toContain('+1</span>')
-  expect(markup).toContain('Mais 1 etiquetas')
+  expect(markup).toContain('Mais 1 etiqueta<')
   expect(markup).toContain('flex-nowrap')
   expect(markup).toContain('truncate')
   expect(markup).toContain('py-0.5')
