@@ -28,6 +28,7 @@ POST /api/v1/session/:sessionId/message/image
 PATCH /api/v1/session/:sessionId/message/:messageId
 GET  /api/v1/session/:sessionId/messages
 GET  /api/v1/session/:sessionId/messages/:messageId
+GET  /api/v1/session/:sessionId/group/:jid/messages
 GET  /api/v1/session/:sessionId/webhook
 POST /api/v1/session/:sessionId/webhook
 POST /mcp
@@ -82,6 +83,23 @@ GET /api/v1/session/my-session/messages/ABC123?jid=5511999999999%40s.whatsapp.ne
 ```
 
 Both endpoints require session authentication and authorization, but not a connected WhatsApp. They reuse the [chat message DTO](chat/messages.md) and do not change the per-conversation history or the GET by `messageRecordId` (internal UUID). In webhooks, `message.id` and `message.conversationId`, when not null, let you call these endpoints directly; see [payloads](webhook-payloads.md).
+
+## Reading group messages
+
+`GET /api/v1/session/:sessionId/group/:jid/messages` lists the stored messages of one group. `jid` is the group's JID (`120363000000000000@g.us`), URL-encoded. It reads the database, so it also works while the session is disabled or disconnected.
+
+It accepts `limit` and `before` or `after`, and answers with the envelope of the [message history](chat/messages.md#history-and-pagination). Cursors belong to the session and the group. Two fields differ from a private conversation:
+
+- `sender` identifies the participant who wrote the message.
+- `media.contentPath` points to `GET /api/v1/session/:sessionId/message/:messageId/media/binary`, because the chat media route serves only private conversations.
+
+A session returns only what it stored:
+
+- With `ignoreGroups=true` it does not store new group messages that it receives. Messages it sent, imported history and messages stored earlier are still listed.
+- History from before pairing needs `syncFullHistory=true`.
+- `MESSAGE_RETENTION_DAYS` removes old messages.
+
+The answer is 404 (`NOT_FOUND`) when the session has no record of the group, and 400 when `jid` is not a group. The web interface does not show groups. MCP has the same query as [`list_group_messages`](mcp.md#reading-group-messages).
 
 ## Editing a text message
 

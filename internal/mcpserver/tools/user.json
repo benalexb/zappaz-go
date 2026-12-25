@@ -971,6 +971,53 @@
     }
   },
   {
+    "name": "list_group_messages",
+    "description": "Lists the stored messages of the group identified by groupId. Without a cursor, returns the latest ones in chronological order; for earlier ones, send before=page.nextCursor. Reads the database: works while WhatsApp is disconnected.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "WhatsApp group identifier."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Messages per page (1–100).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "before": {
+          "description": "Cursor for earlier messages: page.nextCursor or boundaries.first of the current page.",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "after": {
+          "description": "Cursor for later messages: boundaries.last. Do not combine it with before.",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "WhatsApp session ID."
+        }
+      },
+      "required": [
+        "groupId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "create_group",
     "description": "Creates a group with a name, an optional description and participants. Requires WhatsApp to be connected.",
     "inputSchema": {

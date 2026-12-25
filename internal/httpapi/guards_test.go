@@ -116,6 +116,7 @@ var routeGuards = map[string]guardStack{
 	"GET /api/v1/session/{sessionId}/group":                             stackWA,
 	"POST /api/v1/session/{sessionId}/group":                            stackWA,
 	"PUT /api/v1/session/{sessionId}/group/{jid}":                       stackWA,
+	"GET /api/v1/session/{sessionId}/group/{jid}/messages":              stackChat,
 	"POST /api/v1/session/{sessionId}/group/{jid}/send-invite":          stackWA,
 	"POST /api/v1/session/{sessionId}/group/{jid}/add":                  stackWA,
 	"POST /api/v1/session/{sessionId}/group/{jid}/remove":               stackWA,

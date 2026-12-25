@@ -111,6 +111,14 @@ func (b *actionBackend) GroupParticipants(_ context.Context, sessionID, groupID 
 	return b.result, b.err
 }
 
+func (b *actionBackend) ListGroupMessages(_ context.Context, sessionID, groupID string, limit int, before, after string) (any, error) {
+	b.call = actionCall{
+		method: "ListGroupMessages", sessionID: sessionID, groupID: groupID,
+		data: map[string]any{"limit": limit, "before": before, "after": after},
+	}
+	return b.result, b.err
+}
+
 func (b *actionBackend) CreateGroup(_ context.Context, sessionID string, data map[string]any) (any, error) {
 	b.call = actionCall{method: "CreateGroup", sessionID: sessionID, data: data}
 	return b.result, b.err
@@ -415,6 +423,14 @@ func TestActionToolCalls(t *testing.T) {
 			name: "get_group_participants",
 			args: map[string]any{"groupId": "group-1"},
 			want: actionCall{method: "GroupParticipants", groupID: "group-1"},
+		},
+		{
+			name: "list_group_messages",
+			args: map[string]any{"groupId": "group-1", "limit": json.Number("7"), "after": "cursor"},
+			want: actionCall{
+				method: "ListGroupMessages", groupID: "group-1",
+				data: map[string]any{"limit": 7, "before": "", "after": "cursor"},
+			},
 		},
 		{
 			name: "create_group",

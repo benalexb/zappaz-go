@@ -279,18 +279,24 @@ The Claude, Codex and OpenCode V2 instructions were checked against the official
 
 ## Tools
 
-The `session` preset exposes 34 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 41 in total; see `tools/list` for the input schemas.
+The `session` preset exposes 35 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 42 in total; see `tools/list` for the input schemas.
 
 | Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |
 | Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message` | Yes | Yes |
-| Groups | `list_groups`, `get_group_participants`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
+| Groups | `list_groups`, `get_group_participants`, `list_group_messages`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
 | WhatsApp actions | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name`, `is_on_whatsapp`, `get_about`, `block_contact`, `unblock_contact` | Yes | Yes |
 | Session webhooks | `get_webhooks`, `create_webhook`, `update_webhook`, `delete_webhook` | Yes | Yes |
 | Webhook logs | `get_webhook_logs`, `get_webhook_log`, `retry_webhook_log` | Yes | Yes |
 | Session management | `list_sessions`, `create_session`, `get_session`, `update_session`, `delete_session`, `connect_session`, `logout_session` | Yes | No |
 
 These names are MCP tools, not separate HTTP endpoints: all of them are called through `/mcp`. Being in the catalog does not replace the checks on authentication, access and session state.
+
+### Reading group messages
+
+`list_group_messages` returns the stored messages of one group: `{"groupId":"120363000000000000@g.us"}`, plus `sessionId` at the top level in the `user` preset. The optional arguments are `limit` (1–100, default 50) and `before` or `after`, never both. Without a cursor it returns the latest messages, in chronological order; for earlier ones, send `before` with the `page.nextCursor` of the last result.
+
+It reads the database, so it also works while the session is disabled or disconnected. The result, and the settings that decide which messages are stored, are the same as in the [HTTP route](api.md#reading-group-messages).
 
 ### Editing messages
 
@@ -406,7 +412,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session; webhook management works even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session, except `list_group_messages`; that tool and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

@@ -626,6 +626,47 @@
     }
   },
   {
+    "name": "list_group_messages",
+    "description": "Lista as mensagens gravadas do grupo identificado por groupId. Sem cursor, retorna as últimas em ordem cronológica; para anteriores, envie before=page.nextCursor. Lê o banco: funciona com WhatsApp desconectado.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identificador do grupo no WhatsApp."
+        },
+        "limit": {
+          "default": 50,
+          "description": "Mensagens por página (1–100).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "before": {
+          "description": "Cursor para mensagens anteriores: page.nextCursor ou boundaries.first da página atual.",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "after": {
+          "description": "Cursor para mensagens posteriores: boundaries.last. Não combine com before.",
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "groupId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "create_group",
     "description": "Cria um grupo com nome, descrição opcional e participantes. Exige WhatsApp conectado.",
     "inputSchema": {

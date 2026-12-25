@@ -8,13 +8,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// MountAPIMessages registers the session message reads.
+// MountAPIMessages registers the session message reads, private and group.
 // Guards are the rate limit, then RequireSession, then RequireSessionAuth.
+// The other group routes are in MountWhatsAppActions and need an open socket.
+// The group history reads only the database, so it is here.
 func MountAPIMessages(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, secret string) {
 	h := apiMessages{chat: store, secret: secret}
 	guard := r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth)
 	guard.Get("/api/v1/session/{sessionId}/messages", h.list)
 	guard.Get("/api/v1/session/{sessionId}/messages/{messageId}", h.one)
+	guard.Get("/api/v1/session/{sessionId}/group/{jid}/messages", h.group)
 }
 
 type apiMessages struct {
@@ -33,15 +36,26 @@ func (h apiMessages) list(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if body.Data == nil {
-		body.Data = []chat.MessageDTO{}
+	writeJSON(w, http.StatusOK, body.Envelope())
+}
+
+func (h apiMessages) group(w http.ResponseWriter, r *http.Request) {
+	jid := chi.URLParam(r, "jid")
+	if err := chat.RequireGroupJID(jid); err != nil {
+		WriteError(w, r, err)
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":     "success",
-		"data":       body.Data,
-		"page":       map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
-		"boundaries": map[string]any{"first": body.First, "last": body.Last},
-	})
+	query, err := chat.ParseMessageQuery(r.URL.Query())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	body, err := h.chat.ListGroupMessages(r.Context(), chi.URLParam(r, "sessionId"), jid, h.secret, query)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, body.Envelope())
 }
 
 func (h apiMessages) one(w http.ResponseWriter, r *http.Request) {

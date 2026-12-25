@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strconv"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 )
@@ -22,6 +23,7 @@ func init() {
 	actionTools["edit_message"] = editMessage
 	actionTools["list_groups"] = listGroups
 	actionTools["get_group_participants"] = getGroupParticipants
+	actionTools["list_group_messages"] = listGroupMessages
 	actionTools["create_group"] = createGroup
 	actionTools["update_group"] = updateGroup
 
@@ -102,6 +104,30 @@ func getGroupParticipants(ctx context.Context, b Backend, sessionID string, args
 		return nil, err
 	}
 	return b.GroupParticipants(ctx, sessionID, groupID)
+}
+
+// listGroupMessages reads the database, so classify does not ask for a connected session.
+func listGroupMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	groupID, err := stringArg(args, "groupId")
+	if err != nil {
+		return nil, err
+	}
+	limit, err := intArg(args, "limit")
+	if err != nil {
+		return nil, err
+	}
+	before, err := optionalStringArg(args, "before")
+	if err != nil {
+		return nil, err
+	}
+	after, err := optionalStringArg(args, "after")
+	if err != nil {
+		return nil, err
+	}
+	if before != "" && after != "" {
+		return nil, apperr.BadRequest("before and after are mutually exclusive")
+	}
+	return b.ListGroupMessages(ctx, sessionID, groupID, limit, before, after)
 }
 
 func createGroup(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
@@ -240,6 +266,27 @@ func stringArg(args map[string]any, key string) (string, error) {
 	value, ok := raw.(string)
 	if !ok {
 		return "", invalidRequest()
+	}
+	return value, nil
+}
+
+// optionalStringArg is "" for a missing key.
+func optionalStringArg(args map[string]any, key string) (string, error) {
+	if _, ok := args[key]; !ok {
+		return "", nil
+	}
+	return stringArg(args, key)
+}
+
+// intArg reads a number the tool schema has already defaulted and bounded.
+func intArg(args map[string]any, key string) (int, error) {
+	raw, ok := args[key].(json.Number)
+	if !ok {
+		return 0, invalidRequest()
+	}
+	value, err := strconv.Atoi(raw.String())
+	if err != nil {
+		return 0, invalidRequest()
 	}
 	return value, nil
 }

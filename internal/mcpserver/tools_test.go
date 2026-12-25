@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,8 +42,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, presetUser, user, userToolsJSON, 41)
-	assertPresetList(t, presetSession, session, sessionToolsJSON, 34)
+	assertPresetList(t, presetUser, user, userToolsJSON, 42)
+	assertPresetList(t, presetSession, session, sessionToolsJSON, 35)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -353,6 +354,75 @@ func TestToolCalls(t *testing.T) {
 		preview, _ := call.data["linkPreview"].(bool)
 		if msg != "oi" || !preview {
 			t.Fatalf("data %#v", call.data)
+		}
+	})
+
+	t.Run("group messages offline", func(t *testing.T) {
+		cases := []struct {
+			name string
+			args map[string]any
+			want map[string]any
+		}{
+			{"defaults", nil, map[string]any{"limit": 50, "before": "", "after": ""}},
+			{"before", map[string]any{"limit": 100, "before": "c1"}, map[string]any{"limit": 100, "before": "c1", "after": ""}},
+			{"after", map[string]any{"limit": 1, "after": "c2"}, map[string]any{"limit": 1, "before": "", "after": "c2"}},
+			{"empty before", map[string]any{"before": "", "after": "c2"}, map[string]any{"limit": 50, "before": "", "after": "c2"}},
+		}
+		for _, tc := range cases {
+			b.reset()
+			b.gateEnabled = false
+			b.gateConnected = false
+			b.result = map[string]any{"status": "success"}
+			args := map[string]any{"sessionId": "sess-1", "groupId": "1@g.us"}
+			maps.Copy(args, tc.args)
+			text, isErr := callNamed(t, cs, "list_group_messages", args)
+			if isErr || text != `{"status":"success"}` {
+				t.Fatalf("%s: text %q err %v", tc.name, text, isErr)
+			}
+			call := b.last("ListGroupMessages")
+			if call.sessionID != "sess-1" || len(call.ids) != 1 || call.ids[0] != "1@g.us" {
+				t.Fatalf("%s: call %#v", tc.name, call)
+			}
+			if diff := cmp.Diff(tc.want, call.args); diff != "" {
+				t.Fatalf("%s: %s", tc.name, diff)
+			}
+			if !b.has("Allow") || b.has("Gate") {
+				t.Fatalf("%s: calls %#v", tc.name, b.snapshot())
+			}
+		}
+	})
+
+	t.Run("group messages rejects", func(t *testing.T) {
+		long := strings.Repeat("a", 4097)
+		cases := []struct {
+			args map[string]any
+			want string
+		}{
+			{map[string]any{"groupId": "1@g.us", "before": "a", "after": "b"}, "before and after are mutually exclusive"},
+			{map[string]any{"groupId": "1@g.us", "limit": 101}, "Too big: expected number to be <=100"},
+			{map[string]any{"groupId": "1@g.us", "limit": 0}, "Too small: expected number to be >=1"},
+			{map[string]any{"groupId": "1@g.us", "limit": "5"}, "Invalid input: expected number, received string"},
+			{map[string]any{"groupId": "1@g.us", "before": long}, "Too big: expected string to have <=4096 characters"},
+			{map[string]any{"groupId": "1@g.us", "after": long}, "Too big: expected string to have <=4096 characters"},
+			{map[string]any{"groupId": ""}, "Too small: expected string to have >=1 characters"},
+			{map[string]any{}, "Invalid input: expected string, received undefined"},
+		}
+		for _, tc := range cases {
+			b.reset()
+			tc.args["sessionId"] = "sess-1"
+			text, isErr := callNamed(t, cs, "list_group_messages", tc.args)
+			if !isErr || text != tc.want {
+				t.Errorf("%v: text %q err %v", tc.args["limit"], text, isErr)
+			}
+			if b.has("ListGroupMessages") {
+				t.Errorf("%s: backend called", tc.want)
+			}
+		}
+		b.reset()
+		b.allowErr = errors.New("Access denied")
+		text, isErr := callNamed(t, cs, "list_group_messages", map[string]any{"sessionId": "sess-1", "groupId": "1@g.us"})
+		if !isErr || text != "Access denied" || b.has("ListGroupMessages") {
+			t.Fatalf("stranger: text %q err %v", text, isErr)
 		}
 	})
 
@@ -912,6 +982,13 @@ func (f *fakeBackend) ListGroups(_ context.Context, sessionID string) (any, erro
 
 func (f *fakeBackend) GroupParticipants(_ context.Context, sessionID, groupID string) (any, error) {
 	f.note(recordedCall{method: "GroupParticipants", sessionID: sessionID, ids: []string{groupID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListGroupMessages(_ context.Context, sessionID, groupID string, limit int, before, after string) (any, error) {
+	f.note(recordedCall{method: "ListGroupMessages", sessionID: sessionID, ids: []string{groupID}, args: map[string]any{
+		"limit": limit, "before": before, "after": after,
+	}})
 	return f.outcome()
 }
 

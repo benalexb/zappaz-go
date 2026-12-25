@@ -4,14 +4,14 @@ Copy everything below the line into your coding agent, started at the root of a 
 
 ---
 
-You are implementing **zappaz-go**: a rewrite of [zappaz-lite](https://github.com/viiniolliveira/zappaz-lite), a self-hosted WhatsApp API platform (TypeScript, Bun, Hono, Prisma, Baileys, Better Auth, Socket.IO, React), as a single Go binary built on [whatsmeow](https://github.com/tulir/whatsmeow) with a native WebSocket. The React frontend is kept and moved into `web/`. The goal is the same product behaviour with a faster, leaner server.
+You are implementing **zappaz-go**: a rewrite of [zappaz-lite](https://github.com/benalexb/zappaz-lite), a self-hosted WhatsApp API platform (TypeScript, Bun, Hono, Prisma, Baileys, Better Auth, Socket.IO, React), as a single Go binary built on [whatsmeow](https://github.com/tulir/whatsmeow) with a native WebSocket. The React frontend is kept and moved into `web/`. The goal is the same product behaviour with a faster, leaner server.
 
 You work in this repository. Everything you need is in it or in two reference checkouts you will create next to it.
 
 ## Your sources of truth
 
 1. **`docs/IMPLEMENTATION_PLAN.md`** (about 4,400 lines). It specifies the architecture, every package, every contract, the milestones and their acceptance criteria. Follow it. When your intuition disagrees with the plan, follow the plan.
-2. **The zappaz-lite source at commit `7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718`**. When the plan and the TS code disagree on *behaviour*, the TS code wins, unless the difference is listed in §29 of the plan ("Intentional deviations").
+2. **The zappaz-lite source at commit `3eaffca3f00afcfd796990790b6b2d0b76b1b13a`**. When the plan and the TS code disagree on *behaviour*, the TS code wins, unless the difference is listed in §29 of the plan ("Intentional deviations").
 3. **`docs/reference/`**: responses captured from the running TS server (OpenAPI document, MCP tool lists, auth and session bodies, headers). They are contracts: match them.
 4. When all three are silent, apply the plan's rule for open questions (§30): keep the frontend working unchanged, then follow what TS's tests imply, then choose the simplest secure behaviour. Write the decision in `docs/DECISIONS.md`.
 
@@ -23,8 +23,8 @@ The plan is too long to hold in context at once. Do not try. Read §1 to §5 and
 
    ```bash
    cd ..
-   git clone https://github.com/viiniolliveira/zappaz-lite.git
-   git -C zappaz-lite checkout 7a3f9b71e9cd384d8c8098319dfd8ce26d6d2718
+   git clone https://github.com/benalexb/zappaz-lite.git
+   git -C zappaz-lite checkout 3eaffca3f00afcfd796990790b6b2d0b76b1b13a
    git clone https://github.com/tulir/whatsmeow.git
    git -C whatsmeow checkout 189ca997a8a88e0ae1b8849164a953993a8053ea
    cd zappaz-go
