@@ -81,27 +81,32 @@ func TestUnloadedRuntimeDoesNotDial(t *testing.T) {
 	}
 }
 
-// Connects that race a disable must not leave a client behind.
-func TestConnectRacingDisable(t *testing.T) {
+// Connects that race a disable or a delete must not leave a client behind.
+func TestConnectRacingUnload(t *testing.T) {
 	t.Parallel()
-	for range 200 {
-		b := newBoot(t, 1)
-		b.closeRow("s0")
-		b.release()
-		row, _ := b.store.Get(t.Context(), "s0")
-		b.eng.add(row)
-		var wg sync.WaitGroup
-		for range 3 {
-			wg.Go(func() { _ = b.eng.Connect(context.Background(), "s0") })
-		}
-		b.disableRow("s0")
-		if err := b.eng.Unload(t.Context(), "s0", UnloadDisable); err != nil {
-			t.Fatal(err)
-		}
-		wg.Wait()
-		if got := b.live(); len(got) != 0 || b.eng.Loaded("s0") {
-			t.Fatalf("connected %v loaded %v", got, b.eng.Loaded("s0"))
-		}
+	for name, mode := range unloadModes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 200 {
+				b := newBoot(t, 1)
+				b.closeRow("s0")
+				b.release()
+				row, _ := b.store.Get(t.Context(), "s0")
+				b.eng.add(row)
+				var wg sync.WaitGroup
+				for range 3 {
+					wg.Go(func() { _ = b.eng.Connect(context.Background(), "s0") })
+				}
+				b.disableRow("s0")
+				if err := b.eng.Unload(t.Context(), "s0", mode); err != nil {
+					t.Fatal(err)
+				}
+				wg.Wait()
+				if got := b.live(); len(got) != 0 || b.eng.Loaded("s0") {
+					t.Fatalf("connected %v loaded %v", got, b.eng.Loaded("s0"))
+				}
+			}
+		})
 	}
 }
 
@@ -366,18 +371,18 @@ func TestPanicEndsLogout(t *testing.T) {
 		"logout":  func(a *archiveCase) error { return a.eng.Logout(context.Background(), "s") },
 		"disable": func(a *archiveCase) error { return a.unload(context.Background(), UnloadDisable) },
 		"archive": func(a *archiveCase) error { return a.archive(context.Background()) },
+		"delete":  func(a *archiveCase) error { return a.unload(context.Background(), UnloadDelete) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a := newArchive(t)
-			a.connect(t)
 			clearing, gate := make(chan struct{}), make(chan struct{})
-			a.sink.clear = func() error {
-				a.sink.clear = nil
+			a.opener.queue(&closeClient{a.cli, func() {
 				close(clearing)
 				<-gate
 				panic("boom")
-			}
+			}})
+			a.connect(t)
 			panicked := make(chan any, 1)
 			go func() {
 				defer func() { panicked <- recover() }()

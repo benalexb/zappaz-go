@@ -241,3 +241,9 @@ It had two causes, and only the first was in the app.
 - **A shutdown and a logout end whatsmeow's context before they disconnect.** `Disconnect` alone does not stop a reconnect that is about to start. A message that was stored but not yet acknowledged comes again after the restart, and its webhook can then be sent twice. That was already possible, because the disconnect came while handlers ran.
 - **A delete disables the row before it unloads the session.** The other order left a session that was still enabled when the request ended early, and a connect in between could open a client that nobody owned. When a later step fails, the session stays disabled, and repeating the delete finishes it.
 - **The warning about a device that was not unlinked says that it may stay on the phone.** An earlier attempt can have unlinked it and then failed to delete the login.
+
+## 2026-12-26 — A delete waits for a running logout (§12.7, §29.7)
+
+- **It waits even when its request has ended, like a disable.** Giving up would leave a runtime that still counts as enabled, with its webhooks loaded. A connection attempt, the request that unlinks the device and the cleanup of the data have time limits, so in the worst case it takes some minutes. The short writes to the session row and the login have none: while the database hangs, the delete hangs too.
+- **A temporary ban deletes the login only when it closed the client itself.** When a logout or a delete is already running, that one deletes the login.
+- **A login that a disable could not delete stays until the next startup**, unless a delete was waiting for that disable and could delete it. No row names it and its runtime is gone. The startup deletes it as an orphan.
