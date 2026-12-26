@@ -17,6 +17,7 @@ import { useChatMedia } from '@/hooks/use-chat-media'
 import { useErrorText } from '@/hooks/use-error-text'
 import { useFormat } from '@/hooks/use-format'
 import { type ChatMediaMessage, getChatMediaMessages, isPdfMedia } from '@/lib/chat/media-library'
+import { jidUser } from '@/lib/chat/mentions'
 import { mergeMessages } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
 import { contactInitials } from '@/lib/chat/types'
@@ -25,6 +26,7 @@ import MediaGalleryCarousel from './media-gallery-carousel'
 import MediaGalleryPreview from './media-gallery-preview'
 import MediaGalleryThumbnails from './media-gallery-thumbnails'
 import PdfViewer from './pdf-viewer'
+import { useParticipantName } from './use-participant-name'
 
 interface MediaGalleryProps {
   messages: ChatMessage[]
@@ -108,6 +110,7 @@ function SelectedGalleryContent({
   const format = useFormat()
   const errorText = useErrorText()
   const [loadError, setLoadError] = useState<{ error: unknown } | null>(null)
+  const participantName = useParticipantName()
   const [openedPdfId, setOpenedPdfId] = useState<string | null>(null)
   const pdfTrigger = useRef<HTMLButtonElement>(null)
   const index = messages.indexOf(message)
@@ -117,7 +120,9 @@ function SelectedGalleryContent({
     message.id === initialMessageId ? initialBlob : null,
     'immediate',
   )
-  const sender = message.fromMe ? t('you') : (message.sender.name ?? displayName)
+  const sender = message.fromMe
+    ? t('you')
+    : (message.sender.name ?? participantName(jidUser(message.sender.jid ?? '')) ?? displayName)
   const date = format.dateTime(message.sentAt ?? message.orderAt, {
     dateStyle: 'short',
     timeStyle: 'short',

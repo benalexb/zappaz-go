@@ -5,16 +5,20 @@ import { Button } from '@/components/ui/button'
 import { useFormat } from '@/hooks/use-format'
 import { t as translate } from '@/i18n'
 import { groupChatMessages } from '@/lib/chat/group-messages'
+import { jidLabel, jidUser } from '@/lib/chat/mentions'
 import type { ReplyDTO } from '@/lib/chat/schemas'
 import { type ChatMessage, messageDay } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 import MediaGallery from './media-gallery'
 import MessageBubble from './message-bubble'
 import TypingBubble from './typing-bubble'
+import { useParticipantName } from './use-participant-name'
 
 interface MessageHistoryProps {
   conversationId: string
   displayName: string
+  /** A group shows who sent each message. */
+  group?: boolean
   messages: ChatMessage[]
   typing?: boolean
   avatarUrl?: string | null
@@ -28,6 +32,7 @@ interface MessageHistoryProps {
 export default function MessageHistory({
   conversationId,
   displayName,
+  group: isGroup = false,
   messages,
   typing = false,
   avatarUrl,
@@ -39,6 +44,11 @@ export default function MessageHistory({
 }: MessageHistoryProps) {
   const { t } = useTranslation('chat')
   const format = useFormat()
+  const participantName = useParticipantName()
+  const personName = (jid: string | null, name: string | null = null) =>
+    jid ? (participantName(jidUser(jid)) ?? name ?? jidLabel(jid)) : name
+  const senderName = ({ fromMe, sender }: ChatMessage) =>
+    isGroup && !fromMe ? personName(sender.jid, sender.name) : null
   const historyRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ height: number; top: number } | null>(null)
@@ -248,39 +258,55 @@ export default function MessageHistory({
             {groups.map((group, index) => {
               const message = group[0]
               const previous = groups[index - 1]?.at(-1)
-              const renderMessage = (item: ChatMessage, grouped = false) => (
-                <MessageBubble
-                  key={item.id}
-                  message={item}
-                  quotedMessage={
-                    item.replyTo
-                      ? messagesByWaId.get(
-                          `${item.sessionId}/${item.conversationId}/${item.replyTo.messageId}`,
-                        )
-                      : undefined
-                  }
-                  contactName={displayName}
-                  grouped={grouped}
-                  highlighted={highlightedId === item.id}
-                  onNavigateReply={(reply) => {
-                    void navigateToReply(reply)
-                  }}
-                  onOpenMedia={(messageId, blob) => {
-                    mediaTrigger.current =
-                      document.activeElement instanceof HTMLElement ? document.activeElement : null
-                    setMediaSelection({
-                      messageId,
-                      sessionId: item.sessionId,
-                      conversationId: item.conversationId,
-                      blob,
-                    })
-                  }}
-                  audioSender={{
-                    name: item.fromMe ? t('you') : (item.sender.name ?? displayName),
-                    avatarUrl: item.fromMe ? null : (avatarUrl ?? null),
-                  }}
-                />
-              )
+              // The name stands above the first of the messages that a person sends in a row.
+              const showSender =
+                previous?.sender.jid !== message.sender.jid ||
+                previous.fromMe !== message.fromMe ||
+                messageDay(previous) !== messageDay(message)
+              const renderMessage = (item: ChatMessage, grouped = false) => {
+                const name = senderName(item)
+                return (
+                  <MessageBubble
+                    key={item.id}
+                    message={item}
+                    quotedMessage={
+                      item.replyTo
+                        ? messagesByWaId.get(
+                            `${item.sessionId}/${item.conversationId}/${item.replyTo.messageId}`,
+                          )
+                        : undefined
+                    }
+                    contactName={
+                      isGroup
+                        ? (personName(item.replyTo?.senderJid ?? null) ?? undefined)
+                        : displayName
+                    }
+                    sender={name ? { name, visible: showSender && !grouped } : undefined}
+                    grouped={grouped}
+                    highlighted={highlightedId === item.id}
+                    onNavigateReply={(reply) => {
+                      void navigateToReply(reply)
+                    }}
+                    onOpenMedia={(messageId, blob) => {
+                      mediaTrigger.current =
+                        document.activeElement instanceof HTMLElement
+                          ? document.activeElement
+                          : null
+                      setMediaSelection({
+                        messageId,
+                        sessionId: item.sessionId,
+                        conversationId: item.conversationId,
+                        blob,
+                      })
+                    }}
+                    audioSender={{
+                      name: item.fromMe ? t('you') : (name ?? item.sender.name ?? displayName),
+                      avatarUrl: item.fromMe || isGroup ? null : (avatarUrl ?? null),
+                    }}
+                  />
+                )
+              }
+              const groupSender = showSender ? senderName(message) : null
               return (
                 <Fragment key={message.id}>
                   {(!previous || messageDay(previous) !== messageDay(message)) && (
@@ -297,8 +323,16 @@ export default function MessageHistory({
                   {group.length > 1 ? (
                     <li
                       data-slot="message-media-group"
-                      className={cn('flex', message.fromMe ? 'justify-end' : 'justify-start')}
+                      className={cn('flex flex-col', message.fromMe ? 'items-end' : 'items-start')}
                     >
+                      {groupSender && (
+                        <p
+                          aria-hidden="true"
+                          className="mb-1 max-w-full truncate px-1 text-xs font-semibold text-primary"
+                        >
+                          {groupSender}
+                        </p>
+                      )}
                       <ol
                         aria-label={t('conversation.imageGroup', { count: group.length })}
                         className="grid w-full max-w-[min(88%,28rem)] grid-cols-2 items-start gap-1 md:max-w-[min(85%,28rem)]"

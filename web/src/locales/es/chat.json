@@ -199,7 +199,11 @@
     "closePreview": "Cerrar vista previa",
     "deleteHint": "Quita el historial y los archivos multimedia solo de Zappaz. El contacto se conservará.",
     "mediaLoading": "Cargando multimedia…",
-    "mediaFailed": "No se pudieron cargar los archivos multimedia."
+    "mediaFailed": "No se pudieron cargar los archivos multimedia.",
+    "groupTitle": "Información del grupo",
+    "backGroup": "Volver a la información del grupo",
+    "closeGroup": "Cerrar la información del grupo",
+    "deleteGroupHint": "Elimina el historial y los archivos multimedia solo de Zappaz. Sigues en el grupo."
   },
   "labels": {
     "title": "Etiquetas",
@@ -419,12 +423,17 @@
     "noMessages": "Esta conversación aún no tiene mensajes. Envía el primero.",
     "typing": "{{name}} está escribiendo",
     "imageGroup_one": "{{count, number}} imagen sin leyenda en secuencia",
-    "imageGroup_other": "{{count, number}} imágenes sin leyenda en secuencia"
+    "imageGroup_other": "{{count, number}} imágenes sin leyenda en secuencia",
+    "group": "Grupo",
+    "members_zero": "{{count, number}} miembros",
+    "members_one": "{{count, number}} miembro",
+    "members_other": "{{count, number}} miembros"
   },
   "message": {
     "fileUnavailable": "Archivo no disponible",
     "fromYou": "Tú: ",
     "fromContact": "Contacto: ",
+    "fromNamed": "{{name}}: ",
     "deleteFailed": "No se pudo eliminar el mensaje para todos.",
     "edited": "Editado",
     "localTime": "Hora local de recepción",
@@ -706,10 +715,15 @@
       "processFailed": "No se pudo procesar esta imagen. Cancela la edición para enviar el archivo original."
     }
   },
+  "menuKeys": "↑ ↓ seleccionar · Enter insertar · Esc cerrar",
+  "mentions": {
+    "title": "Mencionar a un miembro",
+    "loading": "Cargando miembros…",
+    "tooLong": "El nombre supera el límite de caracteres del texto."
+  },
   "quickMessages": {
     "title": "Mensajes rápidos",
     "manage": "Administrar mensajes rápidos",
-    "keys": "↑ ↓ seleccionar · Enter insertar · Esc cerrar",
     "loading": "Cargando mensajes rápidos…",
     "notFound": "No se encontraron mensajes rápidos.",
     "noMatches": "No se encontraron mensajes.",

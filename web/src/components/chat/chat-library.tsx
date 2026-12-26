@@ -163,7 +163,11 @@ function LibraryRow({
         )}
       >
         {entry.message.text ? (
-          <MessageFormattedText text={entry.message.text} links={kind !== 'link'} />
+          <MessageFormattedText
+            text={entry.message.text}
+            mentions={entry.message.mentions}
+            links={kind !== 'link'}
+          />
         ) : (
           t('library.noCaption')
         )}

@@ -445,7 +445,18 @@ export default function ConversationList({
                                         <span>{draft.replace(/\s+/g, ' ').trim()}</span>
                                       </>
                                     ) : (
-                                      messagePreview(lastMessage, tMessage)
+                                      <>
+                                        {conversation.isGroup &&
+                                          lastMessage &&
+                                          lastMessage.type !== 'system' &&
+                                          (lastMessage.fromMe
+                                            ? t('message.fromYou')
+                                            : lastMessage.sender.name &&
+                                              t('message.fromNamed', {
+                                                name: lastMessage.sender.name,
+                                              }))}
+                                        {messagePreview(lastMessage, tMessage)}
+                                      </>
                                     )}
                                   </p>
                                   {conversation.unreadCount > 0 && (

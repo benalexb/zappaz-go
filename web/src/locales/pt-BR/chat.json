@@ -199,7 +199,11 @@
     "closePreview": "Fechar prévia",
     "deleteHint": "Remove o histórico e as mídias somente do Zappaz. O contato será mantido.",
     "mediaLoading": "Carregando mídias…",
-    "mediaFailed": "Não foi possível carregar as mídias."
+    "mediaFailed": "Não foi possível carregar as mídias.",
+    "groupTitle": "Informações do grupo",
+    "backGroup": "Voltar para informações do grupo",
+    "closeGroup": "Fechar informações do grupo",
+    "deleteGroupHint": "Remove o histórico e as mídias somente do Zappaz. Você continua no grupo."
   },
   "labels": {
     "title": "Etiquetas",
@@ -419,12 +423,17 @@
     "noMessages": "Esta conversa ainda não tem mensagens. Envie a primeira.",
     "typing": "{{name}} está digitando",
     "imageGroup_one": "{{count, number}} imagem sem legenda em sequência",
-    "imageGroup_other": "{{count, number}} imagens sem legenda em sequência"
+    "imageGroup_other": "{{count, number}} imagens sem legenda em sequência",
+    "group": "Grupo",
+    "members_zero": "{{count, number}} membros",
+    "members_one": "{{count, number}} membro",
+    "members_other": "{{count, number}} membros"
   },
   "message": {
     "fileUnavailable": "Arquivo indisponível",
     "fromYou": "Você: ",
     "fromContact": "Contato: ",
+    "fromNamed": "{{name}}: ",
     "deleteFailed": "Não foi possível apagar a mensagem para todos.",
     "edited": "Editada",
     "localTime": "Horário de recebimento local",
@@ -706,10 +715,15 @@
       "processFailed": "Não foi possível processar esta imagem. Cancele a edição para enviar o arquivo original."
     }
   },
+  "menuKeys": "↑ ↓ selecionar · Enter inserir · Esc fechar",
+  "mentions": {
+    "title": "Mencionar um membro",
+    "loading": "Carregando membros…",
+    "tooLong": "O nome ultrapassa o limite de caracteres do texto."
+  },
   "quickMessages": {
     "title": "Mensagens rápidas",
     "manage": "Gerenciar mensagens rápidas",
-    "keys": "↑ ↓ selecionar · Enter inserir · Esc fechar",
     "loading": "Carregando mensagens rápidas…",
     "notFound": "Nenhuma mensagem rápida encontrada.",
     "noMatches": "Nenhuma mensagem encontrada.",

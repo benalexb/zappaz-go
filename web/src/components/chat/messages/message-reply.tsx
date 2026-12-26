@@ -73,6 +73,7 @@ export default function MessageReply({
                     (type === 'image' ? t('quote.photo') : t('quote.video'))
                   : text
               }
+              mentions={quotedMessage?.mentions ?? null}
               links={false}
             />
           </span>

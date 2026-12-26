@@ -33,12 +33,10 @@ export function mergeConversations(
   incoming: readonly ConversationDTO[],
   sessionId: string,
 ): ConversationDTO[] {
-  return mergeEntities(current, incoming, sessionId)
-    .filter((item) => item.isGroup === false)
-    .sort(
-      (a, b) =>
-        (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.id.localeCompare(a.id),
-    )
+  return mergeEntities(current, incoming, sessionId).sort(
+    (a, b) =>
+      (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || b.id.localeCompare(a.id),
+  )
 }
 
 export const chatKeys = {
@@ -50,6 +48,8 @@ export const chatKeys = {
     ['chat', sessionId, 'conversation', conversationId] as const,
   messages: (sessionId: string, conversationId: string) =>
     ['chat', sessionId, 'messages', conversationId] as const,
+  members: (sessionId: string, conversationId: string) =>
+    ['chat', sessionId, 'members', conversationId] as const,
   contacts: (sessionId: string, q = '') => ['chat', sessionId, 'contacts', q] as const,
   avatar: (sessionId: string, contactId: string) =>
     ['chat', sessionId, 'avatar', contactId] as const,

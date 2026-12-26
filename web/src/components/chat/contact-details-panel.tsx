@@ -45,6 +45,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
   const heading = useRef<HTMLHeadingElement>(null)
   const mediaTrigger = useRef<HTMLButtonElement | null>(null)
   const contact = conversation.contact
+  const title = conversation.isGroup ? t('details.groupTitle') : t('details.title')
   const editing = form?.surface === 'panel' && form.contactId === contact?.id
   const browsing =
     libraryPanel?.sessionId === conversation.sessionId &&
@@ -102,7 +103,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
 
   return (
     <aside
-      aria-label={browsing ? t('details.library') : t('details.title')}
+      aria-label={browsing ? t('details.library') : title}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !panel?.mediaMessageId && !saving && !allChats) {
           event.preventDefault()
@@ -119,7 +120,15 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={editing || browsing ? t('details.back') : t('details.close')}
+          aria-label={
+            conversation.isGroup
+              ? browsing
+                ? t('details.backGroup')
+                : t('details.closeGroup')
+              : editing || browsing
+                ? t('details.back')
+                : t('details.close')
+          }
           disabled={saving}
           onClick={() =>
             editing ? setForm(null) : browsing ? setLibraryPanel(null) : closePanel()
@@ -138,7 +147,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
               : t('contacts.save')
             : browsing
               ? t('details.media')
-              : t('details.title')}
+              : title}
         </h2>
         {!editing && !browsing && contact?.isSaved && (
           <Button
@@ -195,17 +204,20 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                 <ContactAvatar
                   initials={contactInitials(conversation.displayName)}
                   avatarUrl={conversation.avatarUrl}
+                  group={conversation.isGroup}
                   className="size-28 text-3xl"
                 />
                 <h3 className="mt-5 w-full text-xl font-semibold [overflow-wrap:anywhere]">
                   {conversation.displayName}
                 </h3>
                 <LabelBadges labelIds={conversation.labelIds} />
-                <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                  {contact?.phoneNumber
-                    ? `+${contact.phoneNumber}`
-                    : t('contacts.phoneUnavailable')}
-                </p>
+                {!conversation.isGroup && (
+                  <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {contact?.phoneNumber
+                      ? `+${contact.phoneNumber}`
+                      : t('contacts.phoneUnavailable')}
+                  </p>
+                )}
                 {contact && !contact.isSaved && (
                   <Button
                     type="button"
@@ -220,32 +232,34 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                   </Button>
                 )}
               </div>
-              <dl className="space-y-5 border-t px-5 py-6 text-sm">
-                <div>
-                  <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Phone aria-hidden="true" className="size-3.5" />
-                    {t('contacts.phone')}
-                  </dt>
-                  <dd className="mt-1.5 [overflow-wrap:anywhere]">
-                    {contact?.phoneNumber ? `+${contact.phoneNumber}` : t('details.phoneMissing')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Mail aria-hidden="true" className="size-3.5" />
-                    {t('contacts.email')}
-                  </dt>
-                  <dd className="mt-1.5 [overflow-wrap:anywhere]">
-                    {contact?.email || t('details.emailMissing')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">{t('contacts.notes')}</dt>
-                  <dd className="mt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {contact?.annotations || t('details.notesMissing')}
-                  </dd>
-                </div>
-              </dl>
+              {!conversation.isGroup && (
+                <dl className="space-y-5 border-t px-5 py-6 text-sm">
+                  <div>
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Phone aria-hidden="true" className="size-3.5" />
+                      {t('contacts.phone')}
+                    </dt>
+                    <dd className="mt-1.5 [overflow-wrap:anywhere]">
+                      {contact?.phoneNumber ? `+${contact.phoneNumber}` : t('details.phoneMissing')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Mail aria-hidden="true" className="size-3.5" />
+                      {t('contacts.email')}
+                    </dt>
+                    <dd className="mt-1.5 [overflow-wrap:anywhere]">
+                      {contact?.email || t('details.emailMissing')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('contacts.notes')}</dt>
+                    <dd className="mt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {contact?.annotations || t('details.notesMissing')}
+                    </dd>
+                  </div>
+                </dl>
+              )}
               <ContactLibrarySummary
                 key={`${conversation.sessionId}/${conversation.id}`}
                 onOpen={openLibrary}
@@ -278,7 +292,7 @@ export default function ContactDetailsPanel({ conversation, onClose }: ContactDe
                   {t('list.actions.delete')}
                 </Button>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  {t('details.deleteHint')}
+                  {conversation.isGroup ? t('details.deleteGroupHint') : t('details.deleteHint')}
                 </p>
               </div>
             </>

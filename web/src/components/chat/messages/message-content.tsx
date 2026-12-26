@@ -60,14 +60,20 @@ export default function MessageContent({
     case 'unavailable':
       return <MessageNotice message={message} />
     case 'text':
-      return <MessageText text={message.text} linkPreview={message.linkPreview} />
+      return (
+        <MessageText
+          text={message.text}
+          mentions={message.mentions}
+          linkPreview={message.linkPreview}
+        />
+      )
     case 'location':
       return (
         <div className="space-y-2 text-sm">
           <MessageLocation location={message.location} />
           {(message.text || message.location?.ended) && (
             <div className="px-2">
-              <MessageText text={messageText(message, tMessage)} />
+              <MessageText text={messageText(message, tMessage)} mentions={message.mentions} />
             </div>
           )}
         </div>
@@ -78,7 +84,7 @@ export default function MessageContent({
           <MessageContacts contacts={message.contacts} metadata={mediaOverlay} />
           {message.text && (
             <div className="px-2 pb-1">
-              <MessageText text={message.text} />
+              <MessageText text={message.text} mentions={message.mentions} />
             </div>
           )}
         </div>
@@ -118,7 +124,7 @@ export default function MessageContent({
                 visualMedia && '[contain:inline-size]',
               )}
             >
-              <MessageText text={message.text} />
+              <MessageText text={message.text} mentions={message.mentions} />
             </div>
           )}
         </div>

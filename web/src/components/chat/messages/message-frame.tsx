@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 export default function MessageFrame({
   id,
   fromMe,
+  sender,
   sticker = false,
   compactMedia = false,
   grouped = false,
@@ -13,6 +14,8 @@ export default function MessageFrame({
 }: {
   id: string
   fromMe: boolean
+  /** Who sent a message of a group. */
+  sender?: { name: string; visible: boolean }
   sticker?: boolean
   compactMedia?: boolean
   grouped?: boolean
@@ -40,7 +43,24 @@ export default function MessageFrame({
           ],
         )}
       >
-        <span className="sr-only">{fromMe ? t('message.fromYou') : t('message.fromContact')}</span>
+        <span className="sr-only">
+          {fromMe
+            ? t('message.fromYou')
+            : sender
+              ? t('message.fromNamed', { name: sender.name })
+              : t('message.fromContact')}
+        </span>
+        {sender?.visible && (
+          <p
+            aria-hidden="true"
+            className={cn(
+              'mb-1 truncate text-xs font-semibold text-primary',
+              compactMedia && 'px-2 pt-1',
+            )}
+          >
+            {sender.name}
+          </p>
+        )}
         {children}
       </div>
     </li>

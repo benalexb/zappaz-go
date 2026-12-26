@@ -199,7 +199,11 @@
     "closePreview": "Close preview",
     "deleteHint": "Removes the history and media only from Zappaz. The contact will be kept.",
     "mediaLoading": "Loading media…",
-    "mediaFailed": "Could not load the media."
+    "mediaFailed": "Could not load the media.",
+    "groupTitle": "Group information",
+    "backGroup": "Back to group information",
+    "closeGroup": "Close group information",
+    "deleteGroupHint": "Removes the history and media only from Zappaz. You stay in the group."
   },
   "labels": {
     "title": "Labels",
@@ -419,12 +423,17 @@
     "noMessages": "This conversation has no messages yet. Send the first one.",
     "typing": "{{name}} is typing",
     "imageGroup_one": "{{count, number}} image in a row, without a caption",
-    "imageGroup_other": "{{count, number}} images in a row, without captions"
+    "imageGroup_other": "{{count, number}} images in a row, without captions",
+    "group": "Group",
+    "members_zero": "{{count, number}} members",
+    "members_one": "{{count, number}} member",
+    "members_other": "{{count, number}} members"
   },
   "message": {
     "fileUnavailable": "File unavailable",
     "fromYou": "You: ",
     "fromContact": "Contact: ",
+    "fromNamed": "{{name}}: ",
     "deleteFailed": "Could not delete the message for everyone.",
     "edited": "Edited",
     "localTime": "Local time of receipt",
@@ -706,10 +715,15 @@
       "processFailed": "Could not process this image. Cancel the edit to send the original file."
     }
   },
+  "menuKeys": "↑ ↓ select · Enter insert · Esc close",
+  "mentions": {
+    "title": "Mention a member",
+    "loading": "Loading members…",
+    "tooLong": "The name exceeds the character limit of the text."
+  },
   "quickMessages": {
     "title": "Quick messages",
     "manage": "Manage quick messages",
-    "keys": "↑ ↓ select · Enter insert · Esc close",
     "loading": "Loading quick messages…",
     "notFound": "No quick messages found.",
     "noMatches": "No messages found.",

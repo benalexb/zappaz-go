@@ -38,6 +38,7 @@ import {
   forgetChatConversationAtom,
   isBeforeLoadedMessages,
   isTemporaryReadError,
+  selectedChatIsGroupAtom,
 } from './chat-cache'
 import { chatTypingAtom } from './chat-typing'
 import { appConnectionStatusAtom, appResyncSchema, appSocketAtom } from './realtime-app'
@@ -117,7 +118,9 @@ export const chatPresenceEffectAtom = atomEffect((get) => {
     !subscribed ||
     subscribedSessionId !== sessionId ||
     status !== 'open' ||
-    !connected
+    !connected ||
+    // WhatsApp reports typing of one contact, not of a group.
+    get(selectedChatIsGroupAtom)
   )
     return
   let disposed = false
@@ -342,12 +345,13 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
         const filters: QueryFilters = {
           queryKey: chatKeys.session(sessionId),
           type: 'all',
-          // An avatar query asks WhatsApp for the picture; it is not a snapshot.
+          // These queries ask WhatsApp for the picture and the members; they are not snapshots.
           predicate: (query: Query) =>
             (everything || again.has(query)) &&
             !query.isDisabled() &&
             !query.isStatic() &&
-            query.queryKey[2] !== 'avatar',
+            query.queryKey[2] !== 'avatar' &&
+            query.queryKey[2] !== 'members',
         }
         // A request that already runs can be older than what this pass has to load. Right after
         // the first subscription it is not.

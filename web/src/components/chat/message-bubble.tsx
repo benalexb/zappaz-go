@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { OpenChatMedia } from '@/lib/chat/media-library'
 import type { ReplyDTO } from '@/lib/chat/schemas'
@@ -15,6 +16,7 @@ export default function MessageBubble({
   message,
   quotedMessage,
   contactName,
+  sender,
   audioSender,
   grouped = false,
   highlighted = false,
@@ -24,6 +26,7 @@ export default function MessageBubble({
   message: ChatMessage
   quotedMessage?: ChatMessage
   contactName?: string
+  sender?: ComponentProps<typeof MessageFrame>['sender']
   audioSender?: AudioSender
   grouped?: boolean
   highlighted?: boolean
@@ -54,6 +57,7 @@ export default function MessageBubble({
     <MessageFrame
       id={message.id}
       fromMe={message.fromMe}
+      sender={sender}
       sticker={sticker}
       compactMedia={
         visualMedia ||
