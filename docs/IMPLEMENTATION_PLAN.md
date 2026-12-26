@@ -1240,6 +1240,7 @@ internal/wa/
 ├── client.go        # whatsmeow client construction and settings (§12.5)
 ├── device.go        # device store mapping and orphan cleanup (§12.4)
 ├── devicestore.go   # whatsmeow's stores, adapted to what PostgreSQL refuses (§12.4)
+├── identitychange.go # deletes the old sessions of a contact who installed WhatsApp again (§12.4)
 ├── sessionmove.go   # the move of a contact's encryption sessions from the phone number to the LID (§12.4)
 ├── pairing.go       # QR channel loop and PNG rendering (§12.6)
 ├── lifecycle.go     # connection events → status, persistence, webhooks (§12.7)
@@ -1357,6 +1358,13 @@ Rules:
   - A message changes only the state in use of a stored session (`deviceStore.PutSession`). libsignal's Go version also changes the states that it tried before the one that fits, and with two sessions in one record that happens each time the contact changes from one to the other. Neither side could then read the other until WhatsApp's retry made a new session.
   - When the device has different identity keys under the two addresses, the one of the LID stays, and the session and the identity key of the phone number are deleted.
   - Joining the records and whatsmeow's move are one transaction, and the rows under both addresses are locked in it.
+- **A contact who installs WhatsApp again** ([#90](https://github.com/benalexb/zappaz-go/issues/90)). WhatsApp sends a notice that the identity key has changed. whatsmeow then deletes the sessions and identity keys of the user in the notice, but only under `user:…`, and since the move they are under `user_1:…`. So `dropOldSessions` handles `events.IdentityChange`:
+  - It deletes the sessions and identity keys under the phone number and under the LID, whichever of them the notice names. The next message then gets new keys from the server.
+  - A notice for the phone of a contact concerns the contact's linked devices too, because a new installation ends them. A notice for a linked device concerns only that one. A notice for our own phone is ignored.
+  - A device whose identity key we first stored after the time of the change is left out, because the contact goes on with that session. whatsmeow handles notices and messages in different goroutines, and WhatsApp can send a notice twice. `deviceStore.PutIdentity` notes each new key: for a message of the contact with WhatsApp's time of that message (`PutBufferedEvent`), for keys that we fetched with our own clock plus one minute. The notes are in memory only, so a notice that comes after a restart can still delete a new session.
+  - The rows are deleted one at a time and only with the key that was read, and no Go lock is held during a query. A message to a group changes many sessions in one transaction, in any order, and would otherwise fail with a deadlock.
+  - Not covered: a send that has read the old session before the notice stores it again afterwards. WhatsApp's retry repairs that, as before.
+  - It waits for a move of the same contact. Sender keys stay: the contact sends new ones with the next group message.
 
 ### 12.5 Client construction
 

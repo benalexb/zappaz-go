@@ -79,6 +79,11 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 	cli.AutomaticMessageRerequestFromPhone = true
 	// whatsmeow keeps the batches that it has to download in memory and drops them when this client is replaced.
 	cli.ManualHistorySyncDownload = true
+	cli.AddEventHandler(func(evt any) {
+		if change, ok := evt.(*events.IdentityChange); ok {
+			dropOldSessions(ctx, sessionID, device, change)
+		}
+	})
 	cli.AutoReconnectHook = func(err error) bool {
 		if cli.AutoReconnectErrors > 30 {
 			cli.AutoReconnectErrors = 30

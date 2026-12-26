@@ -26,9 +26,27 @@ type contactMove struct {
 // whatsmeow's own method counts a contact as moved before the transaction commits. This one counts it only when the move
 // worked, or can never work. A second caller waits: it would find no session under the LID yet and make a new one.
 func (s *deviceStore) MigratePNToLID(ctx context.Context, pn, lid types.JID) error {
-	contact := pn.SignalAddressUser()
+	move, unlock, err := s.lockMove(ctx, pn.SignalAddressUser())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if move.done {
+		return nil
+	}
+	err = s.moveToLID(ctx, pn, lid)
+	if transient(err) && ctx.Err() == nil {
+		// Mostly a connection that was cut, and the next one works. Then the message that needs the move is not lost.
+		err = s.moveToLID(ctx, pn, lid)
+	}
+	move.done = err == nil || ctx.Err() == nil && !transient(err)
+	return err
+}
+
+// lockMove waits until nobody else moves the contact.
+func (s *deviceStore) lockMove(ctx context.Context, contact string) (move *contactMove, unlock func(), err error) {
 	s.movesLock.Lock()
-	move := s.moves[contact]
+	move = s.moves[contact]
 	if move == nil {
 		move = &contactMove{turn: make(chan struct{}, 1)}
 		s.moves[contact] = move
@@ -36,20 +54,10 @@ func (s *deviceStore) MigratePNToLID(ctx context.Context, pn, lid types.JID) err
 	s.movesLock.Unlock()
 	select {
 	case move.turn <- struct{}{}:
-		defer func() { <-move.turn }()
+		return move, func() { <-move.turn }, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, nil, ctx.Err()
 	}
-	if move.done {
-		return nil
-	}
-	err := s.moveToLID(ctx, pn, lid)
-	if transient(err) && ctx.Err() == nil {
-		// Mostly a connection that was cut, and the next one works. Then the message that needs the move is not lost.
-		err = s.moveToLID(ctx, pn, lid)
-	}
-	move.done = err == nil || ctx.Err() == nil && !transient(err)
-	return err
 }
 
 // anythingQuery finds out if there is something to move. Mostly there is not, and then this one query replaces the six of

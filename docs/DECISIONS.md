@@ -326,6 +326,16 @@ A move that failed was not repeated on the same client, and the one of the next 
 - **whatsmeow's own function still does the move.** It runs in a store that is used once, so that its memory of moved contacts does not count. Our SQL only finds the rows, and a test fails when whatsmeow gets another table.
 - **One query first finds out if there is anything to move.** Mostly there is nothing, and whatsmeow's six queries each read all rows of the device. With 20,000 sessions and 50,000 sender keys, a first message to a group is about as fast as before, instead of 60% slower.
 
+## 2026-12-26 — Old sessions of a contact who installs WhatsApp again (§12.4)
+
+whatsmeow kept the sessions under the LID, so our next message to the contact could not be read until WhatsApp asked for it again ([#90](https://github.com/benalexb/zappaz-go/issues/90)).
+
+- **The event is handled, not `DeleteAllSessions`.** whatsmeow gives that method only the user, without the server and the device. A change of a linked device would then also delete the good session with the phone.
+- **A session with an identity key that is newer than the change is kept.** The notice can be handled after the first message of the new installation, or twice. Without that session, the contact's next messages could not be read, because they use a one-time key that we no longer have. The time comes from WhatsApp wherever possible: a message can have waited for us since before the change.
+- **These times are kept in memory.** A table would also cover a restart between the message and the notice. That is rare, and costs only a retry.
+- **The old sessions are deleted, not kept as previous states.** With a stored record whatsmeow does not ask for new keys. A message that was sent before the new installation and arrives after the notice can no longer be read, as it is under a phone number. We then ask the contact and our own phone for it.
+- **A notice that cannot be handled is not tried again.** WhatsApp's retry then repairs the session with our next message, as it did before.
+
 ## 2026-12-26 — Mentions of an edited message (§15.6, §29.7)
 
 An edit carries the whole new message, so one built from the text alone named nobody any more ([#84](https://github.com/benalexb/zappaz-go/issues/84)).
