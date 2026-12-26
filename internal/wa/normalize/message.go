@@ -39,7 +39,7 @@ func Normalize(sessionID string, env *Envelope, ownJID string) (*NormalizedMessa
 		Timestamp:        FormatUnix(info.MessageTimestamp),
 		Content:          ContentFields(sessionID, deref(reference.ID), content),
 	}
-	if info.Status != nil && int(*info.Status) < len(statusNames) {
+	if info.Status != nil && *info.Status >= 0 && int(*info.Status) < len(statusNames) {
 		out.Status = statusNames[*info.Status]
 	}
 	if out.Poll != nil {

@@ -102,8 +102,10 @@ export const replySchema = z.object({
     })
     .nullable(),
 })
+// Only the browser knows what it can open. A link of a message that it refuses costs the link, not the message.
+const webUrl = z.url({ protocol: /^https?$/ })
 export const linkPreviewSchema = z.object({
-  url: z.url({ protocol: /^https?$/ }),
+  url: webUrl,
   title: z.string().max(512).nullable(),
   description: z.string().max(2048).nullable(),
   thumbnail: thumbnailSchema.nullable(),
@@ -134,7 +136,7 @@ export const messageSchema = z.object({
   type: messageTypeSchema,
   text: z.string().nullable(),
   status: messageStatusSchema.nullable(),
-  linkPreview: linkPreviewSchema.nullable(),
+  linkPreview: linkPreviewSchema.nullable().catch(null),
   hasLink: z.boolean(),
   interactive: z
     .object({
@@ -154,7 +156,7 @@ export const messageSchema = z.object({
           kind: z.enum(['url', 'reply', 'unsupported']),
           text: z.string().nullable(),
           id: z.string().nullable(),
-          url: z.url({ protocol: /^https?$/ }).nullable(),
+          url: webUrl.nullable().catch(null),
         }),
       ),
       list: z
@@ -188,7 +190,7 @@ export const messageSchema = z.object({
       groupJid: z.string().nullable(),
       name: z.string().nullable(),
       expiresAt: date.nullable(),
-      url: z.url({ protocol: /^https?$/ }).nullable(),
+      url: webUrl.nullable().catch(null),
       thumbnail: thumbnailSchema.nullable(),
     })
     .nullable(),
@@ -230,6 +232,47 @@ export const messageSchema = z.object({
     }),
   ),
 })
+// The list leaves out a conversation without a last message, so one that the app cannot read shows as unknown instead.
+const unreadableMessageSchema = messageSchema
+  .pick({
+    id: true,
+    sessionId: true,
+    conversationId: true,
+    messageId: true,
+    clientRequestId: true,
+    fromMe: true,
+    sender: true,
+    sentAt: true,
+    orderAt: true,
+    createdAt: true,
+    updatedAt: true,
+    revision: true,
+    editedAt: true,
+    deletedAt: true,
+  })
+  .transform(
+    (message): z.infer<typeof messageSchema> => ({
+      ...message,
+      type: 'unknown',
+      text: null,
+      status: null,
+      linkPreview: null,
+      hasLink: false,
+      interactive: null,
+      poll: null,
+      album: null,
+      groupInvite: null,
+      system: null,
+      unavailable: null,
+      selection: null,
+      media: null,
+      replyTo: null,
+      location: null,
+      contacts: [],
+      mentions: [],
+      reactions: [],
+    }),
+  )
 export const conversationSchema = z.object({
   labelIds: z.array(z.uuid()),
   id,
@@ -240,7 +283,7 @@ export const conversationSchema = z.object({
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
   isGroup: z.boolean(),
-  lastMessage: messageSchema.nullable(),
+  lastMessage: z.union([messageSchema, unreadableMessageSchema]).nullable(),
   lastActivityAt: date.nullable(),
   unreadCount: z.number().int().nonnegative(),
   lastReadMessageRecordId: id.nullable(),
@@ -260,10 +303,31 @@ export const pageSchema = <T extends z.ZodType>(item: T) =>
     data: z.array(item),
     page: z.object({ nextCursor: z.string().nullable(), hasMore: z.boolean() }),
   })
+/**
+ * Leaves out the entries of a page that the app cannot read, so that one of them does not hide the others. A page without
+ * any readable entry stays as it is and fails: then the server and the app do not fit together.
+ */
+export const readableEntries = (item: z.ZodType, raw: unknown) => {
+  const page = z.looseObject({ data: z.array(z.unknown()) }).safeParse(raw)
+  if (!page.success) return raw
+  const failures: z.ZodError[] = []
+  const data = page.data.data.filter((entry) => {
+    const { error } = item.safeParse(entry)
+    if (error) failures.push(error)
+    return !error
+  })
+  if (!failures.length || !data.length) return raw
+  console.warn(
+    'Left out what the app cannot read:',
+    failures.map(({ issues }) => issues.map(({ path, code }) => `${path.join('.')}: ${code}`)),
+  )
+  return { ...page.data, data }
+}
 export const messagePageSchema = pageSchema(messageSchema).extend({
   boundaries: z.object({ first: z.string().nullable(), last: z.string().nullable() }),
 })
-export const mediaPageSchema = pageSchema(mediaSchema.extend({ message: messageSchema })).extend({
+export const mediaEntrySchema = mediaSchema.extend({ message: messageSchema })
+export const mediaPageSchema = pageSchema(mediaEntrySchema).extend({
   count: z.number().int().nonnegative(),
 })
 export const libraryEntrySchema = z.object({

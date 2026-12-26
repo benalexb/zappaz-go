@@ -256,12 +256,12 @@ func MessageDTOOf(row dbq.WaMessage, media *dbq.WaMessageMedium) MessageDTO {
 	}
 	out.Text = row.Text
 	out.HasLink = row.HasLink
-	out.LinkPreview = doc.LinkPreview
-	out.Interactive = fillInteractive(doc.Interactive)
+	out.LinkPreview = readablePreview(doc.LinkPreview)
+	out.Interactive = readableInteractive(doc.Interactive)
 	out.Poll = fillPoll(doc.Poll)
 	out.Album = doc.Album
-	out.GroupInvite = doc.GroupInvite
-	out.System = doc.System
+	out.GroupInvite = readableInvite(doc.GroupInvite)
+	out.System = readableSystem(doc.System)
 	out.Unavailable = doc.Unavailable
 	out.Selection = doc.Selection
 	if media != nil {
@@ -375,27 +375,18 @@ func locationDTO(loc *locationDoc) *LocationDTO {
 		return nil
 	}
 	return &LocationDTO{
-		Latitude: loc.Latitude, Longitude: loc.Longitude, Name: loc.Name, Address: loc.Address,
+		Latitude: readableDegrees(loc.Latitude, 90), Longitude: readableDegrees(loc.Longitude, 180), Name: loc.Name, Address: loc.Address,
 		URL: loc.URL, Thumbnail: thumbnailDTO(loc.Thumbnail), Ended: loc.Ended,
 	}
 }
 
 func thumbnailDTO(thumb *normalize.Thumbnail) *ThumbnailDTO {
+	thumb = readableThumbnail(thumb)
 	if thumb == nil {
 		return nil
 	}
 	width, height := thumb.Width, thumb.Height
 	return &ThumbnailDTO{MimeType: thumb.MimeType, Base64: thumb.Base64, Width: &width, Height: &height}
-}
-
-func fillInteractive(msg *normalize.Interactive) *normalize.Interactive {
-	if msg == nil {
-		return nil
-	}
-	if msg.Buttons == nil {
-		msg.Buttons = []normalize.InteractiveButton{}
-	}
-	return msg
 }
 
 func fillPoll(poll *normalize.Poll) *normalize.Poll {
@@ -409,6 +400,7 @@ func fillPoll(poll *normalize.Poll) *normalize.Poll {
 		poll.Votes = []normalize.PollVote{}
 	}
 	for i := range poll.Votes {
+		poll.Votes[i].Timestamp = readableTime(poll.Votes[i].Timestamp)
 		if poll.Votes[i].SelectedOptions == nil {
 			poll.Votes[i].SelectedOptions = []string{}
 		}
@@ -450,6 +442,9 @@ func orReactions(in []normalize.Reaction) []normalize.Reaction {
 	if in == nil {
 		return []normalize.Reaction{}
 	}
+	for i := range in {
+		in[i].Timestamp = readableTime(in[i].Timestamp)
+	}
 	return in
 }
 
@@ -461,10 +456,18 @@ func intPtr(v *int32) *int {
 	return &n
 }
 
-func isoTime(t time.Time) string { return t.UTC().Format(dtoTime) }
+// lastTime is the last one that the web app can read.
+var lastTime = time.Date(9999, 12, 31, 23, 59, 59, 999e6, time.UTC)
+
+func isoTime(t time.Time) string {
+	if t.After(lastTime) {
+		t = lastTime
+	}
+	return t.UTC().Format(dtoTime)
+}
 
 func isoTimePtr(t *time.Time) *string {
-	if t == nil {
+	if t == nil || t.After(lastTime) {
 		return nil
 	}
 	s := isoTime(*t)
