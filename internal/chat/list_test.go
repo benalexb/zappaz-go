@@ -63,7 +63,7 @@ func TestListConversationsPages(t *testing.T) {
 	old := insertListedChat(t, pool, sessionID, "01900000-0000-7000-8000-000000000001", "551100000001@s.whatsapp.net", &t1, "", "", "")
 	nullB := insertListedChat(t, pool, sessionID, "01900000-0000-7000-8000-00000000000b", "55110000000b@s.whatsapp.net", nil, "", "", "")
 	nullA := insertListedChat(t, pool, sessionID, "01900000-0000-7000-8000-00000000000a", "55110000000a@s.whatsapp.net", nil, "", "", "")
-	insertListedChat(t, pool, sessionID, "01900000-0000-7000-8000-00000000000f", "120363000@g.us", &t3, "", "", "")
+	insertListedChat(t, pool, sessionID, "01900000-0000-7000-8000-00000000000f", "120363000@newsletter", &t3, "", "", "")
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_conversations SET is_group = true WHERE id = $1`, "01900000-0000-7000-8000-00000000000f"); err != nil {
 		t.Fatal(err)
 	}

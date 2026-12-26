@@ -2,6 +2,7 @@ package normalize
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
@@ -107,10 +108,15 @@ func NormalizeReference(key Key) (MessageReference, error) {
 	return out, nil
 }
 
-// IsIgnoredChatMessage reports protocol stubs that must not be stored.
+// IsIgnoredChatMessage reports protocol stubs that must not be stored, and the notices of a group, such as a member
+// who left: the chat has no text for them.
 func IsIgnoredChatMessage(info *waWeb.WebMessageInfo) bool {
 	if info == nil || info.MessageStubType == nil || *info.MessageStubType == 0 {
 		return false
+	}
+	name := info.MessageStubType.String()
+	if info.Message == nil && !strings.HasPrefix(name, "CALL_") && (strings.Contains(name, "GROUP") || strings.HasPrefix(name, "COMMUNITY_")) {
+		return true
 	}
 	switch *info.MessageStubType {
 	case waWeb.WebMessageInfo_E2E_ENCRYPTED,
@@ -245,8 +251,8 @@ func reactionSender(key *waCommon.MessageKey, ownJID string) (string, bool) {
 	if key.GetFromMe() {
 		return ownJID, true
 	}
-	if key.Participant != nil && *key.Participant != "" {
-		return *key.Participant, false
+	if participant := jidutil.NormalizedUser(key.GetParticipant()); participant != "" {
+		return participant, false
 	}
 	return deref(key.RemoteJID), false
 }

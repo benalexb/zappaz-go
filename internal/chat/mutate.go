@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/pgtext"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -24,6 +27,8 @@ type MessageUpdate struct {
 	MessageNil        bool
 	PollUpdates       []*waWeb.PollUpdate
 	FinalLiveLocation *waE2E.LiveLocationMessage
+	// By is the message of another person that asks for this change. Nil is the session itself.
+	By *normalize.Envelope
 }
 
 // Reaction is one sender's current emoji. An empty emoji removes it.
@@ -46,6 +51,34 @@ type editableMessage struct {
 	Content        json.RawMessage
 	Raw            json.RawMessage
 	IsGroup        bool
+	FromMe         bool
+	SenderJID      *string
+}
+
+// mayChange reports whether the sender of an edit or a deletion is the author of the message. An admin may also delete
+// the messages of others.
+func (row editableMessage) mayChange(update MessageUpdate) bool {
+	if update.By == nil || (update.Deleted && update.By.ByGroupAdmin) {
+		return true
+	}
+	if row.FromMe {
+		return false
+	}
+	sender := update.By.Key()
+	if !jidutil.IsGroup(sender.RemoteJID) && !strings.HasSuffix(sender.RemoteJID, "@broadcast") {
+		return true // the chat has one other person, or a bot
+	}
+	// A group can change between phone numbers and LIDs, so either one names the person.
+	authors := []string{jidutil.NormalizedUser(deref(row.SenderJID))}
+	if raw, err := normalize.DecodeRaw(row.Raw); err == nil {
+		authors = append(authors, jidutil.NormalizedUser(raw.Key().Participant), jidutil.NormalizedUser(raw.ParticipantAlt))
+	}
+	for _, jid := range []string{jidutil.NormalizedUser(sender.Participant), jidutil.NormalizedUser(sender.ParticipantAlt)} {
+		if jid != "" && slices.Contains(authors, jid) {
+			return true
+		}
+	}
+	return false
 }
 
 // UpdateMessage applies a receipt, edit, revoke, poll vote or final location.
@@ -80,7 +113,7 @@ func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normali
 	var change *events.ChatChange
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		row, err := findEditable(ctx, tx, sessionID, key)
-		if err != nil || row == nil {
+		if err != nil || row == nil || !row.mayChange(update) {
 			return err
 		}
 		status := maxStatus(row.Status, update.Status)
@@ -241,7 +274,7 @@ func (s *Store) StoreReaction(ctx context.Context, sessionID string, key normali
 	return nil
 }
 
-// DeleteChatMessages tombstones one chat. Group chats are stored and not published.
+// DeleteChatMessages tombstones one chat. It publishes the change when the web app shows the chat.
 func (s *Store) DeleteChatMessages(ctx context.Context, sessionID, jid string) error {
 	var changes []events.ChatChange
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
@@ -282,7 +315,7 @@ func (s *Store) DeleteChatMessages(ctx context.Context, sessionID, jid string) e
 			conversation.ID, now); err != nil {
 			return fmt.Errorf("reset unread: %w", err)
 		}
-		if conversation.IsGroup {
+		if !listedJID(conversation.JID) {
 			return nil
 		}
 		for _, id := range ids {
@@ -311,7 +344,7 @@ func findEditable(ctx context.Context, tx pgx.Tx, sessionID string, key normaliz
 	}
 	query := `
 		SELECT m.id, m.conversation_id, m.status, m.deleted_at, m.edited_at, m.text, m.has_link,
-		       m.type, m.content, m.raw_content, c.is_group
+		       m.type, m.content, m.raw_content, c.is_group, m.from_me, m.sender_jid
 		FROM wa_messages m
 		JOIN wa_conversations c ON c.session_id = m.session_id AND c.id = m.conversation_id
 		LEFT JOIN wa_contacts ct ON ct.session_id = c.session_id AND ct.id = c.contact_id
@@ -321,7 +354,7 @@ func findEditable(ctx context.Context, tx pgx.Tx, sessionID string, key normaliz
 	var row editableMessage
 	err = tx.QueryRow(ctx, query, a.values...).Scan(
 		&row.ID, &row.ConversationID, &row.Status, &row.DeletedAt, &row.EditedAt, &row.Text, &row.HasLink,
-		&row.Type, &row.Content, &row.Raw, &row.IsGroup)
+		&row.Type, &row.Content, &row.Raw, &row.IsGroup, &row.FromMe, &row.SenderJID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -339,7 +372,7 @@ func findConversationByIdentity(ctx context.Context, tx pgx.Tx, sessionID, remot
 		return nil, err
 	}
 	query := `
-		SELECT c.id, c.jid, c.contact_id, c.is_group, c.last_message_id, c.last_activity_at, c.unread_count
+		SELECT c.id, c.jid, c.contact_id, c.last_message_id, c.last_activity_at, c.unread_count
 		FROM wa_conversations c
 		LEFT JOIN wa_contacts ct ON ct.session_id = c.session_id AND ct.id = c.contact_id
 		WHERE c.session_id = ` + session + ` AND ` + clause + `
@@ -347,7 +380,7 @@ func findConversationByIdentity(ctx context.Context, tx pgx.Tx, sessionID, remot
 		LIMIT 1`
 	var row conversationRow
 	err = tx.QueryRow(ctx, query, a.values...).Scan(
-		&row.ID, &row.JID, &row.ContactID, &row.IsGroup, &row.LastMessageID, &row.LastActivity, &row.Unread)
+		&row.ID, &row.JID, &row.ContactID, &row.LastMessageID, &row.LastActivity, &row.Unread)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

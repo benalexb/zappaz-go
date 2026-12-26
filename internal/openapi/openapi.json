@@ -4702,7 +4702,7 @@
         "tags": [
           "WhatsApp messages"
         ],
-        "description": "Edits your own text message or text reply on WhatsApp. Uses the WhatsApp ID of the original message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nUses the WhatsApp ID, not the internal UUID. Requires an enabled, connected session. Only your own texts and text replies; keeps the quote and the time, and does not reapply the signature. Returns {status:\"success\",data:MessageDTO} with editedAt. 400: invalid text, or session disabled or disconnected; 403: received message; 404: not found in the session; 409: message cannot be edited or ambiguous ID; 502: result not confirmed. Do not retry automatically on failure. WhatsApp's own editing restrictions still apply.\n\n### Pagination\nThis operation is not paginated.",
+        "description": "Edits your own text message or text reply on WhatsApp. Uses the WhatsApp ID of the original message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nUses the WhatsApp ID, not the internal UUID. Requires an enabled, connected session. Only your own texts and text replies; keeps the quote and the time, and does not reapply the signature. Without the field mentions, keeps the mentions of the message, except the ones whose @number the edit removes from the text. Returns {status:\"success\",data:MessageDTO} with editedAt. 400: invalid input, or session disabled or disconnected; 403: received message; 404: not found in the session; 409: message cannot be edited or ambiguous ID; 502: result not confirmed. Do not retry automatically on failure. WhatsApp's own editing restrictions still apply.\n\n### Pagination\nThis operation is not paginated.",
         "parameters": [
           {
             "name": "sessionId",
@@ -4745,6 +4745,15 @@
                     "minLength": 1,
                     "maxLength": 65536,
                     "description": "Complete new message text, keeping spaces and line breaks."
+                  },
+                  "mentions": {
+                    "description": "JIDs or phone numbers to mention, in place of the current ones; an empty list removes all of them. Also write @ and the part of the JID before its @ in the text: WhatsApp highlights the mention there. If omitted, the message keeps its mentions, except the ones whose @number the edit removes from the text.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   }
                 },
                 "required": [
@@ -9864,7 +9873,7 @@
         "tags": [
           "Messages"
         ],
-        "description": "Edits your own text message or text reply, keeping the quote. Uses the internal UUID of the message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nUses the internal UUID, limited to the session and conversation. Requires an enabled, connected session. Only your own texts and text replies; keeps the quote and the time, and does not reapply the signature. Returns {status:\"success\",data:MessageDTO} with editedAt. Does not accept captions, media, interactive templates or removed messages. WhatsApp's own editing restrictions still apply; do not retry automatically on failure.\n\n### Pagination\nThis operation is not paginated.",
+        "description": "Edits your own text message or text reply, keeping the quote. Uses the internal UUID of the message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nUses the internal UUID, limited to the session and conversation. Requires an enabled, connected session. Only your own texts and text replies; keeps the quote and the time, and does not reapply the signature. Without the field mentions, keeps the mentions of the message, except the ones whose @number the edit removes from the text. Returns {status:\"success\",data:MessageDTO} with editedAt. Does not accept captions, media, interactive templates or removed messages. WhatsApp's own editing restrictions still apply; do not retry automatically on failure.\n\n### Pagination\nThis operation is not paginated.",
         "parameters": [
           {
             "name": "sessionId",
@@ -9917,6 +9926,15 @@
                     "minLength": 1,
                     "maxLength": 65536,
                     "description": "Complete new message text, keeping spaces and line breaks."
+                  },
+                  "mentions": {
+                    "description": "JIDs or phone numbers to mention, in place of the current ones; an empty list removes all of them. Also write @ and the part of the JID before its @ in the text: WhatsApp highlights the mention there. If omitted, the message keeps its mentions, except the ones whose @number the edit removes from the text.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   }
                 },
                 "required": [
@@ -10386,6 +10404,86 @@
         }
       }
     },
+    "/api/v1/session/{sessionId}/conversations/{conversationId}/members": {
+      "get": {
+        "operationId": "getApiV1SessionBySessionIdConversationsByConversationIdMembers",
+        "summary": "List the members of a group conversation",
+        "tags": [
+          "Conversations"
+        ],
+        "description": "Lists the current members of a group conversation, as WhatsApp gives them now.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nRequires an enabled, connected session that is in the group. Response: {\"status\":\"success\",\"data\":[{\"jid\":\"123456789012345@lid\",\"phoneNumber\":\"5511999999999\",\"lid\":\"123456789012345@lid\",\"name\":\"Maria\",\"isAdmin\":false,\"isMe\":false}]}. Mention a member with the jid in mentions and the part of the jid before the @ in the text. phoneNumber and lid are null when WhatsApp does not tell them, and name is null when the session's contacts have no name for the member. 400: not a group; 404: conversation not found, or the session is not in the group; 409: session disabled or disconnected.\n\n### Pagination\nThis operation is not paginated.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "description": "WhatsApp session identifier.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "description": "Internal UUID of the conversation, which belongs to the session.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "security": [
+          {
+            "userApiKey": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation completed successfully."
+          },
+          "default": {
+            "description": "API error. The possible codes depend on the operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/{sessionId}/conversations/{conversationId}/messages/text": {
       "post": {
         "operationId": "postApiV1SessionBySessionIdConversationsByConversationIdMessagesText",
@@ -10393,7 +10491,7 @@
         "tags": [
           "Messages"
         ],
-        "description": "Sends a text message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nText of 1 to 4096 characters, not empty after trimming. clientRequestId is a new UUID for each logical send; reuse it when you repeat the same request. replyToMessageRecordId is an optional internal UUID. Body limit: 32 KiB. 201 response: {status:\"success\",data:MessageDTO}.\n\n### Pagination\nThis operation is not paginated.",
+        "description": "Sends a text message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nText of 1 to 4096 characters, not empty after trimming. clientRequestId is a new UUID for each logical send; reuse it when you repeat the same request. replyToMessageRecordId is an optional internal UUID. mentions is an optional list of the members that the text mentions. Body limit: 32 KiB. 201 response: {status:\"success\",data:MessageDTO}.\n\n### Pagination\nThis operation is not paginated.",
         "parameters": [
           {
             "name": "sessionId",
@@ -10446,6 +10544,15 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
+                  },
+                  "mentions": {
+                    "description": "Identifiers that the message mentions, such as the jid of a member. The text needs @ and the part of the identifier before its @.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   },
                   "replyToMessageRecordId": {
                     "anyOf": [
@@ -10582,6 +10689,15 @@
                   "caption": {
                     "type": "string",
                     "maxLength": 4096
+                  },
+                  "mentions": {
+                    "description": "Identifiers that the caption mentions, such as the jid of a member; repeat the field for each one. The caption needs @ and the part of the identifier before its @.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   },
                   "voice": {
                     "default": "false",

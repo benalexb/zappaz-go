@@ -507,6 +507,8 @@ func (s *memSink) StoreChatSummaries(context.Context, string, []ChatSummary) (Ba
 	return BatchCounts{}, nil
 }
 
+func (s *memSink) StoreGroupNames(context.Context, string, []GroupName) error { return nil }
+
 func (s *memSink) EnrichContactPhones(context.Context, string, func(context.Context, string) (string, error), []string) error {
 	return nil
 }
@@ -743,6 +745,68 @@ func TestTransient(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := transient(tt.err); got != tt.want {
 				t.Errorf("transient(%v) = %v", tt.err, got)
+			}
+		})
+	}
+}
+
+func TestGroupDeletionByAdmin(t *testing.T) {
+	group := types.NewJID("120363", types.GroupServer)
+	ana, bia := types.NewJID("1001", types.HiddenUserServer), types.NewJID("1002", types.HiddenUserServer)
+	biaPhone := types.NewJID("5511888000002", types.DefaultUserServer)
+	members := &types.GroupInfo{JID: group, Participants: []types.GroupParticipant{
+		{JID: ana, LID: ana}, {JID: bia, LID: bia, PhoneNumber: biaPhone, IsAdmin: true},
+	}}
+	for name, test := range map[string]struct {
+		sender types.JID
+		own    bool
+		info   *types.GroupInfo
+		err    error
+		admin  bool
+		asked  bool
+	}{
+		"admin":                    {sender: bia, info: members, admin: true, asked: true},
+		"admin's other device":     {sender: types.JID{User: "1002", Server: types.HiddenUserServer, Device: 4}, info: members, admin: true, asked: true},
+		"admin's phone number":     {sender: biaPhone, info: members, admin: true, asked: true},
+		"other member":             {sender: ana, info: members, asked: true},
+		"the member's own":         {sender: bia, own: true, info: members},
+		"WhatsApp does not answer": {sender: bia, err: errors.New("iq"), asked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := &groupCmdClient{info: test.info, infoErr: test.err}
+			sink := &memSink{}
+			eng := groupEngine(t, "open", cli, true)
+			eng.sink = sink
+			evt := &events.Message{
+				Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: group, Sender: test.sender, IsGroup: true}, ID: "revoke", Timestamp: time.Unix(1_700_000_000, 0)},
+				RawMessage: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+					Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: proto.String("m1"), FromMe: proto.Bool(test.own)},
+				}},
+			}
+			if !eng.runtime("s").onMessage(t.Context(), evt) || len(sink.envelopes) != 1 {
+				t.Fatal("the deletion did not reach the store")
+			}
+			if got := sink.envelopes[0].ByGroupAdmin; got != test.admin || (len(cli.calls) == 1) != test.asked {
+				t.Fatalf("admin %v, calls %v", got, cli.calls)
+			}
+			// The next deletion uses the same list. After a failure it asks again.
+			asked := len(cli.calls)
+			if test.err != nil {
+				asked++
+			}
+			if !eng.runtime("s").onMessage(t.Context(), evt) || sink.envelopes[1].ByGroupAdmin != test.admin || len(cli.calls) != asked {
+				t.Fatalf("second deletion: admin %v, calls %v", sink.envelopes[1].ByGroupAdmin, cli.calls)
+			}
+			if !test.asked || test.err != nil {
+				return
+			}
+			// The group makes the sender an admin, or takes it away.
+			changed := &events.GroupInfo{JID: group, Promote: []types.JID{test.sender}}
+			info := *test.info
+			info.Participants = []types.GroupParticipant{{JID: test.sender.ToNonAD(), IsAdmin: !test.admin}}
+			cli.info = &info
+			if !eng.runtime("s").onGroupInfo(t.Context(), changed) || !eng.runtime("s").onMessage(t.Context(), evt) || sink.envelopes[2].ByGroupAdmin == test.admin {
+				t.Fatalf("the old admins were used after a change: %v", cli.calls)
 			}
 		})
 	}

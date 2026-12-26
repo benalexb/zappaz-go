@@ -19,6 +19,7 @@ import (
 // groupAPI is the whatsmeow group surface. It stays off Client so connect-only fakes do not stub it.
 type groupAPI interface {
 	GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
 	SetGroupName(ctx context.Context, jid types.JID, name string) error
 	SetGroupDescription(ctx context.Context, jid types.JID, description string) error
@@ -84,6 +85,14 @@ func (m *meowClient) GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, e
 		return nil, err
 	}
 	return cli.GetJoinedGroups(ctx)
+}
+
+func (m *meowClient) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {
+	cli, err := m.groupReady()
+	if err != nil {
+		return nil, err
+	}
+	return cli.GetGroupInfo(ctx, jid)
 }
 
 func (m *meowClient) CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
@@ -167,6 +176,56 @@ func (e *Engine) ListGroups(ctx context.Context, sessionID string) ([]groupDTO, 
 			continue
 		}
 		out = append(out, groupFromInfo(*info))
+	}
+	return out, nil
+}
+
+// GroupRoster is the name and the members of a group.
+type GroupRoster struct {
+	Name    string
+	Members []GroupMember
+}
+
+// GroupMember is one member. JID is how the group addresses the member: the LID or the phone JID, whichever of the
+// two WhatsApp uses there. PhoneJID and LID are empty when WhatsApp does not tell them.
+type GroupMember struct {
+	JID      string
+	PhoneJID string
+	LID      string
+	Admin    bool
+	Me       bool
+}
+
+// GroupRoster asks WhatsApp who is in a group now.
+func (e *Engine) GroupRoster(ctx context.Context, sessionID, groupJID string) (GroupRoster, error) {
+	api, err := e.groupClient(sessionID)
+	if err != nil {
+		return GroupRoster{}, err
+	}
+	jid, err := parseGroupJID(groupJID)
+	if err != nil {
+		return GroupRoster{}, err
+	}
+	info, err := api.GetGroupInfo(ctx, jid)
+	if errors.Is(err, whatsmeow.ErrNotInGroup) || errors.Is(err, whatsmeow.ErrGroupNotFound) {
+		missing := apperr.NotFound("The session is not a member of the group")
+		missing.Cause = err
+		return GroupRoster{}, missing
+	}
+	if err != nil {
+		return GroupRoster{}, groupOpErr(err, "get group info", "")
+	}
+	phone, lid := "", ""
+	if own, ok := api.(Client); ok {
+		phone, lid = own.UserJID(), own.LID()
+	}
+	out := GroupRoster{Name: info.Name, Members: make([]GroupMember, len(info.Participants))}
+	for i, item := range info.Participants {
+		member := GroupMember{
+			JID: nonAD(item.JID), PhoneJID: nonAD(item.PhoneNumber), LID: nonAD(item.LID), Admin: item.IsAdmin || item.IsSuperAdmin,
+		}
+		member.Me = (phone != "" && member.PhoneJID == phone) || (lid != "" && member.LID == lid)
+		out.Members[i] = member
 	}
 	return out, nil
 }

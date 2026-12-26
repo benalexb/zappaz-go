@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,6 +66,10 @@ func TestChatSend(t *testing.T) {
 	if edited.ID != sent.ID || edited.Text == nil || *edited.Text != "novo" || edited.EditedAt == nil || edited.DeletedAt != nil || fake.edited != "novo" {
 		t.Fatalf("edit %s", res.Body)
 	}
+	res = sessionCall(t, srv, http.MethodPatch, base+sent.ID, `{"text":"novo","mentions":["5511988887777"]}`, cookie, "")
+	if mentions := []string{"5511988887777@s.whatsapp.net"}; res.Code != http.StatusOK || !slices.Equal(chatData(t, res).Mentions, mentions) || !slices.Equal(fake.mentions, mentions) {
+		t.Fatalf("mentions %d %s sent %v", res.Code, res.Body, fake.mentions)
+	}
 	res = sessionCall(t, srv, http.MethodDelete, base+sent.ID, "", cookie, "")
 	if res.Code != http.StatusOK {
 		t.Fatalf("delete %d %s", res.Code, res.Body)
@@ -95,6 +100,23 @@ func TestChatSend(t *testing.T) {
 	if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "Invalid input: expected file, received undefined") {
 		t.Fatalf("missing file %d %s", res.Code, res.Body)
 	}
+
+	// A form repeats the field for each mention.
+	res = multipartCall(t, srv, base+"media", cookie, map[string]string{
+		"kind": "image", "caption": "@1001 @1002", "clientRequestId": "01900000-0000-7000-8000-0000000000d4",
+	}, "foto.png", png, "1001@lid", "1002@lid")
+	if res.Code != http.StatusCreated || !slices.Equal(fake.media.Mentions, []string{"1001@lid", "1002@lid"}) {
+		t.Fatalf("media mentions %d %s %v", res.Code, res.Body, fake.media.Mentions)
+	}
+	res = sessionCall(t, srv, http.MethodPost, base+"text", `{"text":"oi @1001","mentions":["1001@lid"],"clientRequestId":"01900000-0000-7000-8000-0000000000d5"}`, cookie, "")
+	if got := fake.got.Content.GetExtendedTextMessage().GetContextInfo().GetMentionedJID(); res.Code != http.StatusCreated || !slices.Equal(got, []string{"1001@lid"}) {
+		t.Fatalf("text mentions %d %s %v", res.Code, res.Body, got)
+	}
+	fake.called = false
+	res = sessionCall(t, srv, http.MethodPost, base+"text", `{"text":"oi","mentions":"1001@lid","clientRequestId":"01900000-0000-7000-8000-0000000000d6"}`, cookie, "")
+	if res.Code != http.StatusBadRequest || fake.called {
+		t.Fatalf("text mentions that are not a list %d %s", res.Code, res.Body)
+	}
 }
 
 func chatData(t *testing.T, res *httptest.ResponseRecorder) chat.MessageDTO {
@@ -114,12 +136,17 @@ func chatData(t *testing.T, res *httptest.ResponseRecorder) chat.MessageDTO {
 
 // multipartCall sends fields and an optional file part. An empty fileName
 // leaves the file part out.
-func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, fields map[string]string, fileName string, data []byte, mentions ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	form := multipart.NewWriter(&buf)
 	for key, value := range fields {
 		if err := form.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mention := range mentions {
+		if err := form.WriteField("mentions", mention); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -146,13 +173,14 @@ func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, 
 }
 
 type chatSendFake struct {
-	store   *chat.Store
-	called  bool
-	got     wa.SendRequest
-	media   wa.MediaInput
-	edited  string
-	revoked normalize.Key
-	ids     int
+	store    *chat.Store
+	called   bool
+	got      wa.SendRequest
+	media    wa.MediaInput
+	edited   string
+	mentions []string
+	revoked  normalize.Key
+	ids      int
 }
 
 func (f *chatSendFake) Connected(string) bool { return true }
@@ -164,8 +192,9 @@ func (f *chatSendFake) BuildMedia(_ context.Context, _ string, in wa.MediaInput)
 	}}, nil
 }
 
-func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, text string) (*waE2E.Message, error) {
+func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
 	f.edited = text
+	f.mentions = mentions
 	return nil, nil
 }
 

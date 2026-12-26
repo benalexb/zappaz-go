@@ -248,13 +248,22 @@ if (scenario === 'subscription') {
   const first = mockConversations[0].id
   const second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   const requests = () => emitted.filter((item) => item.event === 'chat.presence.subscribe')
-  store.set(ui.selectedChatIdAtom, first)
+  const group = { ...mockConversations[0], id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', isGroup: true }
+  store.set(ui.selectedChatIdAtom, group.id)
   assert.equal(requests().length, 0)
   connect()
   success()
   assert.equal(requests().length, 0)
   const state = { connected: true, enabled: true, syncStatus: 'idle' as const }
   store.set(cache.chatSessionStateAtom, state)
+  assert.equal(requests().length, 0, 'the conversation is not loaded, so it can be a group')
+  store.set(cache.applyChatConversationsAtom, [
+    group,
+    mockConversations[0],
+    { ...mockConversations[0], id: second },
+  ])
+  assert.equal(requests().length, 0, 'WhatsApp has no typing of a group')
+  store.set(ui.selectedChatIdAtom, first)
   assert.deepEqual(
     requests().map((item) => item.payload),
     [{ sessionId, conversationId: first }],
@@ -1051,6 +1060,38 @@ if (scenario === 'subscription') {
   }
   for (const end of stops) end()
   restoreTimers()
+} else if (scenario === 'hidden') {
+  const { ApiError } = await import('../../src/lib/api-error.ts')
+  const target = mockConversations[0]
+  let hidden = false
+  recoverySnapshot = async () => ({
+    status: 'success',
+    data: hidden ? [] : [target],
+    page: { nextCursor: null, hasMore: false },
+  })
+  recoveryMessages = async () => {
+    if (hidden) throw new ApiError('Conversation not found', 404)
+    return { status: 'success', data: [], page: { nextCursor: null, hasMore: false } }
+  }
+  const listed = () => store.get(cache.apiChatConversationsAtom).map((item) => item.id)
+  const stops = [cache.chatConversationPagesAtom, cache.chatMessagePagesAtom].map((item) =>
+    store.sub(item, () => {}),
+  )
+  store.set(ui.selectedChatIdAtom, target.id)
+  connect()
+  success()
+  autoSubscribe = true
+  await until(() => listed().length === 1 && !client.isFetching(), 'first pages')
+  await idle()
+  hidden = true
+  fire('app.resync', { version: 1 })
+  await until(() => store.get(ui.selectedChatIdAtom) === null, 'hidden conversation')
+  assert.deepEqual(listed(), [])
+  await idle()
+  hidden = false
+  fire('app.resync', { version: 1 })
+  await until(() => listed()[0] === target.id, 'conversation shown again')
+  for (const stop of stops) stop()
 } else if (scenario === 'cut-off' || scenario === 'unreadable' || scenario === 'refused') {
   const { ApiError } = await import('../../src/lib/api-error.ts')
   const target = mockConversations[0]

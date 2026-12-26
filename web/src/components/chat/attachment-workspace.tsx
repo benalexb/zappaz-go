@@ -15,11 +15,13 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useErrorText } from '@/hooks/use-error-text'
 import { useFormat } from '@/hooks/use-format'
 import { insertEmoji } from '@/lib/chat/emoji'
+import type { Mention } from '@/lib/chat/mentions'
 import { cn } from '@/lib/utils'
 import AttachmentPreview from './attachment-preview'
 import EmojiMenu from './emoji-menu'
 import MessageComposer from './message-composer'
-import { useAttachmentQueue } from './use-attachment-queue'
+import { captionTooLong, useAttachmentQueue } from './use-attachment-queue'
+import { useMentionMenu } from './use-mention-menu'
 
 const AttachmentImageEditor = lazy(() => import('./attachment-image-editor'))
 const editableTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
@@ -33,7 +35,12 @@ export default function AttachmentWorkspace({
   children: ReactNode
   draftKey: string
   disabled?: boolean
-  onSend: (text: string, file?: File, voice?: boolean) => boolean | Promise<boolean>
+  onSend: (
+    text: string,
+    file?: File,
+    voice?: boolean,
+    mentions?: string[],
+  ) => boolean | Promise<boolean>
 }) {
   const { t } = useTranslation('chat')
   const errorText = useErrorText()
@@ -51,6 +58,19 @@ export default function AttachmentWorkspace({
   const open = queue.items.length > 0
   const selected = queue.selected
   const selectedFile = selected?.file
+  const updateCaption = (caption: string, mentions?: Mention[]) => {
+    setCaptionErrorItem(null)
+    if (selected) queue.update(selected.id, { caption, ...(mentions && { mentions }) })
+  }
+  const mention = useMentionMenu({
+    input: captionRef,
+    text: selected?.caption ?? '',
+    chosen: selected?.mentions ?? [],
+    maxLength: 4096,
+    disabled: queue.sending || selected?.uncertain,
+    onChange: updateCaption,
+    menuClassName: 'inset-x-0 md:inset-x-0',
+  })
   const isPdf = selectedFile?.type === 'application/pdf'
   const [pdfInfo, setPdfInfo] = useState<{ file: File; pages: number } | null>(null)
   const onPdfLoad = useCallback(
@@ -83,7 +103,7 @@ export default function AttachmentWorkspace({
           draftKey={draftKey}
           disabled={disabled}
           onSend={onSend}
-          onAttach={(files, caption) => queue.add(files, caption) ?? false}
+          onAttach={(files, caption, mentions) => queue.add(files, caption, mentions) ?? false}
         />
       </div>
       {open && selected && (
@@ -195,6 +215,7 @@ export default function AttachmentWorkspace({
               </div>
               <div className="shrink-0 space-y-3 border-t p-3 md:px-5 md:py-4">
                 <div className="relative min-w-0">
+                  {mention.menu}
                   <Textarea
                     key={selected.id}
                     ref={captionRef}
@@ -204,9 +225,15 @@ export default function AttachmentWorkspace({
                     maxLength={4096}
                     value={selected.caption}
                     disabled={queue.sending || selected.uncertain}
+                    {...mention.aria}
                     onChange={(event) => {
-                      setCaptionErrorItem(null)
-                      queue.update(selected.id, { caption: event.target.value })
+                      mention.onType(event.target)
+                      updateCaption(event.target.value)
+                    }}
+                    onSelect={mention.onSelect}
+                    onBlur={mention.onBlur}
+                    onKeyDown={(event) => {
+                      if (!event.nativeEvent.isComposing) mention.onKeyDown(event)
                     }}
                     className="max-h-24 min-h-11 resize-none bg-muted/30 pr-12 shadow-none"
                   />
@@ -228,8 +255,7 @@ export default function AttachmentWorkspace({
                             setCaptionErrorItem(selected.id)
                             return
                           }
-                          setCaptionErrorItem(null)
-                          queue.update(selected.id, { caption: result.value })
+                          updateCaption(result.value)
                           requestAnimationFrame(() => {
                             input.setSelectionRange(result.cursor, result.cursor)
                           })
@@ -288,7 +314,7 @@ export default function AttachmentWorkspace({
                     disabled={
                       disabled ||
                       queue.sending ||
-                      queue.items.some((item) => item.uncertain || item.caption.length > 4096)
+                      queue.items.some((item) => item.uncertain || captionTooLong(item))
                     }
                     onClick={() => {
                       void queue.send()

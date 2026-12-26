@@ -13,6 +13,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 )
 
 // logoutResult separates what failed, because an archive must not hide data that is still here.
@@ -51,6 +52,8 @@ type Runtime struct {
 	jid          string
 	jidAlt       string
 	picture      string
+	groupsLogin  string // the device whose group names were loaded
+	admins       map[types.JID]groupAdmins
 	deviceJID    string
 	undeleted    string // a stored device that no row names, because deleting it failed
 	connected    *time.Time

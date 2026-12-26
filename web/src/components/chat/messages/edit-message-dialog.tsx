@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Check, Loader2 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import type { z } from 'zod'
 import { applyChatMessagesAtom } from '@/atoms/chat-cache'
+import { chatMembersAtom, chatParticipantsAtom } from '@/atoms/chat-members'
 import { editChatMessageMutationAtom } from '@/atoms/chat-message-actions'
 import { chatEditMessageAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -18,8 +19,16 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useServerIssues } from '@/hooks/use-server-issues'
+import {
+  decodeMentions,
+  encodeMentions,
+  jidUser,
+  keptMentions,
+  mentionCandidates,
+} from '@/lib/chat/mentions'
 import type { ChatConversation, ChatMessage } from '@/lib/chat/types'
 import { editChatMessageSchema } from '@/services/chat'
+import { useMentionMenu } from '../use-mention-menu'
 import MessageFormattedText from './message-formatted-text'
 import MessageFrame from './message-frame'
 import MessageMetadata from './message-metadata'
@@ -58,21 +67,52 @@ export default function EditMessageDialog({
 function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: () => void }) {
   const { t } = useTranslation('chat')
   const original = useRef(message).current
+  const members = useAtomValue(chatMembersAtom).data
+  const people = useAtomValue(chatParticipantsAtom)
+  // The field shows names. WhatsApp's text has the numbers of the mentioned members.
+  const [initial] = useState(() => {
+    const labels = new Map(
+      mentionCandidates(members ?? [], people).map(({ jid, label }) => [jidUser(jid), label]),
+    )
+    return decodeMentions(original.text ?? '', original.mentions, (user) => labels.get(user))
+  })
+  const [chosen, setChosen] = useState(initial.mentions)
+  const input = useRef<HTMLTextAreaElement | null>(null)
   const mutation = useAtomValue(editChatMessageMutationAtom)
   const applyMessages = useSetAtom(applyChatMessagesAtom)
   const form = useForm<z.infer<typeof editChatMessageSchema>>({
     resolver: zodResolver(editChatMessageSchema),
-    defaultValues: { text: original.text ?? '' },
+    defaultValues: { text: initial.text },
     mode: 'onChange',
   })
   useServerIssues(form, mutation.error)
   const submitting = form.formState.isSubmitting
   const text = form.watch('text')
   const unavailable = !!message.deletedAt
+  const mention = useMentionMenu({
+    input,
+    text,
+    chosen,
+    maxLength: 65536,
+    disabled: submitting || unavailable,
+    onChange: (value, mentions) => {
+      setChosen(mentions)
+      form.setValue('text', value, { shouldValidate: true })
+    },
+    menuClassName: 'inset-x-0 md:inset-x-0',
+  })
+  const field = form.register('text')
   async function save(body: z.infer<typeof editChatMessageSchema>) {
-    if (submitting || unavailable || body.text === original.text) return
+    if (submitting || unavailable || body.text === initial.text) return
+    const edited = encodeMentions(body.text, chosen)
+    // The field has no name for a member who left the group, or for a mention without a number.
+    const kept = keptMentions(original.mentions, original.text ?? '', edited.text)
     try {
-      const updated = await mutation.mutateAsync({ ...original, text: body.text })
+      const updated = await mutation.mutateAsync({
+        ...original,
+        text: edited.text,
+        mentions: [...new Set([...edited.mentions, ...kept])],
+      })
       applyMessages([updated])
       onClose()
     } catch {
@@ -89,6 +129,9 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
       <DialogContent
         className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
         showCloseButton={!submitting}
+        onEscapeKeyDown={(event) => {
+          if (mention.open) event.preventDefault()
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           form.setFocus('text')
@@ -106,7 +149,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
             <MessageFrame id={`edit-preview-${original.id}`} fromMe>
               <MessageReply reply={original.replyTo} />
               <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
-                <MessageFormattedText text={original.text ?? ''} />
+                <MessageFormattedText text={original.text ?? ''} mentions={original.mentions} />
               </p>
               <MessageMetadata message={original} />
             </MessageFrame>
@@ -114,12 +157,27 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
         </section>
         <form onSubmit={form.handleSubmit(save)} className="space-y-2 p-5">
           <div className="flex items-end gap-3">
-            <div className="min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
+              {mention.menu}
               <label htmlFor={`edit-text-${original.id}`} className="sr-only">
                 {t('edit.text')}
               </label>
               <Textarea
-                {...form.register('text')}
+                {...field}
+                {...mention.aria}
+                ref={(element) => {
+                  field.ref(element)
+                  input.current = element
+                }}
+                onChange={(event) => {
+                  mention.onType(event.target)
+                  void field.onChange(event)
+                }}
+                onSelect={mention.onSelect}
+                onBlur={(event) => {
+                  mention.onBlur()
+                  void field.onBlur(event)
+                }}
                 id={`edit-text-${original.id}`}
                 rows={2}
                 maxLength={65536}
@@ -130,6 +188,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
                 }
                 className="max-h-40 min-h-20 resize-none border-0 border-b-2 rounded-none bg-transparent px-1 shadow-none focus-visible:ring-0"
                 onKeyDown={(event) => {
+                  if (!event.nativeEvent.isComposing && mention.onKeyDown(event)) return
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
                     void form.handleSubmit(save)()
@@ -142,7 +201,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
               size="icon"
               className="mb-2 size-12 shrink-0 rounded-full"
               disabled={
-                submitting || unavailable || !form.formState.isValid || text === original.text
+                submitting || unavailable || !form.formState.isValid || text === initial.text
               }
               aria-label={submitting ? t('edit.saving') : t('edit.save')}
             >

@@ -1,6 +1,8 @@
 package wa
 
 import (
+	"context"
+	"fmt"
 	"time"
 
 	"go.mau.fi/whatsmeow/types"
@@ -60,11 +62,23 @@ type labelAssociation struct {
 	LabelID string `json:"labelId"`
 }
 
-func (rt *Runtime) onJoinedGroup(evt *events.JoinedGroup) {
+func (rt *Runtime) onJoinedGroup(ctx context.Context, evt *events.JoinedGroup) bool {
+	if !rt.storeGroupName(ctx, evt.JID, evt.Name) {
+		return false
+	}
 	rt.forward("groups.upsert", []groupDTO{groupFromInfo(evt.GroupInfo)})
+	return true
 }
 
-func (rt *Runtime) onGroupInfo(evt *events.GroupInfo) {
+func (rt *Runtime) onGroupInfo(ctx context.Context, evt *events.GroupInfo) bool {
+	if evt.Name != nil && !rt.storeGroupName(ctx, evt.JID, evt.Name.Name) {
+		return false
+	}
+	if len(evt.Promote)+len(evt.Demote) > 0 {
+		rt.mu.Lock()
+		delete(rt.admins, evt.JID.ToNonAD())
+		rt.mu.Unlock()
+	}
 	rt.forward("groups.update", []map[string]any{groupUpdate(evt)})
 	for _, item := range []struct {
 		action string
@@ -80,6 +94,51 @@ func (rt *Runtime) onGroupInfo(evt *events.GroupInfo) {
 		}
 		rt.forward("group-participants.update", participantUpdate(evt, item.action, item.jids))
 	}
+	return true
+}
+
+// storeGroupName reports false when WhatsApp has to deliver the event again.
+func (rt *Runtime) storeGroupName(ctx context.Context, jid types.JID, name string) bool {
+	sink := rt.sink()
+	if sink == nil {
+		return true
+	}
+	err := sink.StoreGroupNames(ctx, rt.id, []GroupName{{JID: nonAD(jid), Name: name}})
+	return rt.ack(err)
+}
+
+// loadGroupNames asks for the groups once for each login. WhatsApp sends every later change, also the ones it made
+// while the session was away, and it limits how often a client may ask.
+func (rt *Runtime) loadGroupNames(ctx context.Context, cli Client) error {
+	api, ok := cli.(groupAPI)
+	sink := rt.sink()
+	if !ok || sink == nil {
+		return nil
+	}
+	login := cli.DeviceJID()
+	rt.mu.Lock()
+	loaded := login != "" && rt.groupsLogin == login
+	rt.mu.Unlock()
+	if loaded {
+		return nil
+	}
+	infos, err := api.GetJoinedGroups(ctx)
+	if err != nil {
+		return fmt.Errorf("list groups: %w", err)
+	}
+	names := make([]GroupName, 0, len(infos))
+	for _, info := range infos {
+		if info != nil {
+			names = append(names, GroupName{JID: nonAD(info.JID), Name: info.Name})
+		}
+	}
+	if err := sink.StoreGroupNames(ctx, rt.id, names); err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	rt.groupsLogin = login
+	rt.mu.Unlock()
+	return nil
 }
 
 func (rt *Runtime) onBlocklist(evt *events.Blocklist) {

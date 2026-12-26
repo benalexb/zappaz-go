@@ -22,6 +22,8 @@ interface SendInput {
   sessionId: string
   conversationId: string
   text: string
+  /** The JIDs of the members whose `@number` is in the text. */
+  mentions?: string[]
   clientRequestId: string
   file?: File
   voice?: boolean
@@ -43,6 +45,7 @@ export const chatSendMutationAtom = atomWithMutation(() => ({
     sessionId,
     conversationId,
     text,
+    mentions,
     clientRequestId,
     file,
     voice,
@@ -51,6 +54,7 @@ export const chatSendMutationAtom = atomWithMutation(() => ({
     if (!file)
       return sendChatText(sessionId, conversationId, {
         text,
+        mentions,
         clientRequestId,
         replyToMessageRecordId,
       })
@@ -58,6 +62,7 @@ export const chatSendMutationAtom = atomWithMutation(() => ({
     body.append('file', file)
     body.append('kind', fileKind(file))
     body.append('caption', text)
+    for (const mention of mentions ?? []) body.append('mentions', mention)
     body.append('clientRequestId', clientRequestId)
     if (voice) body.append('voice', 'true')
     if (replyToMessageRecordId) body.append('replyToMessageRecordId', replyToMessageRecordId)
@@ -96,6 +101,7 @@ export const sendApiChatTextAtom = atom(
     payload: {
       conversationId: string
       text: string
+      mentions?: string[]
       file?: File
       voice?: boolean
       replyTo?: ChatMessage
@@ -119,6 +125,7 @@ export const sendApiChatTextAtom = atom(
     )
       return false
     const clientRequestId = crypto.randomUUID()
+    const mentions = payload.mentions?.length ? payload.mentions : undefined
     const replyKey = `${sessionId}/${payload.conversationId}`
     const reply = payload.replyTo ?? get(chatRepliesAtom)[replyKey]
     const now = new Date().toISOString()
@@ -165,7 +172,7 @@ export const sendApiChatTextAtom = atom(
       selection: null,
       location: null,
       contacts: [],
-      mentions: [],
+      mentions: mentions ?? [],
       reactions: [],
     }
     set(chatOptimisticMessagesAtom, (items) => [...items, optimistic])
@@ -173,6 +180,7 @@ export const sendApiChatTextAtom = atom(
       const message = await get(chatSendMutationAtom).mutateAsync({
         sessionId,
         ...payload,
+        mentions,
         clientRequestId,
         replyToMessageRecordId: reply?.id,
       })

@@ -5,7 +5,15 @@ import MessageFormattedText from './message-formatted-text'
 
 const linkHost = 'youtu.be'
 
-export default function MessageYouTube({ videoId, text }: { videoId: string; text?: string }) {
+export default function MessageYouTube({
+  videoId,
+  text,
+  mentions,
+}: {
+  videoId: string
+  text?: string
+  mentions?: string[]
+}) {
   const { t } = useTranslation(['chat', 'ui'])
   const lines = text?.split('\n').filter((line) => line.trim()) ?? []
   const hasHeading = lines.length > 1 && !/https?:\/\//i.test(lines[0])
@@ -19,11 +27,11 @@ export default function MessageYouTube({ videoId, text }: { videoId: string; tex
       <YouTubePlayer videoId={videoId} title={title} />
       <div className="space-y-2 bg-black/10 px-3 py-3 dark:bg-black/15">
         <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
-          <MessageFormattedText text={title} />
+          <MessageFormattedText text={title} mentions={mentions} />
         </p>
         {description && (
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/65 [overflow-wrap:anywhere]">
-            <MessageFormattedText text={description} />
+            <MessageFormattedText text={description} mentions={mentions} />
           </p>
         )}
         <a

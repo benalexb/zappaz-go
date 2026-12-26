@@ -101,11 +101,11 @@ func TestDeleteConversationLeavesAReceipt(t *testing.T) {
 	if last.DeletedConversation == nil || last.DeletedConversation.ConversationID != saved.ConversationID || last.DeletedConversation.DeletedAt == "" {
 		t.Fatal(last)
 	}
-	group, err := store.StoreMessage(t.Context(), sessionID, textEnv("group@g.us", "g", "g", false, 1700000003, "Ada"), events.SourceLive, "", "")
-	if err != nil || group == nil {
-		t.Fatal(err, group)
+	list, err := store.StoreMessage(t.Context(), sessionID, textEnv("1700000000@broadcast", "g", "g", false, 1700000003, "Ada"), events.SourceLive, "", "")
+	if err != nil || list == nil {
+		t.Fatal(err, list)
 	}
-	if _, err := store.DeleteConversation(t.Context(), sessionID, group.ConversationID, disk); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if _, err := store.DeleteConversation(t.Context(), sessionID, list.ConversationID, disk); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.DeleteConversation(t.Context(), sessionID, "missing", disk); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {

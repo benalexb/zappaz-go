@@ -85,6 +85,17 @@ func (s engineSink) StoreChatSummaries(ctx context.Context, sessionID string, ch
 	return wa.BatchCounts{Processed: out.Processed, Conflicts: out.Conflicts}, err
 }
 
+func (s engineSink) StoreGroupNames(ctx context.Context, sessionID string, names []wa.GroupName) error {
+	if s.chat == nil {
+		return errors.New("chat store is not configured")
+	}
+	in := make([]chat.GroupName, len(names))
+	for i, group := range names {
+		in[i] = chat.GroupName(group)
+	}
+	return s.chat.StoreGroupNames(ctx, sessionID, in)
+}
+
 func (s engineSink) EnrichContactPhones(ctx context.Context, sessionID string, lookup func(context.Context, string) (string, error), lids []string) error {
 	if s.chat == nil {
 		return nil

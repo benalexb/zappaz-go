@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/testutil/capture"
+	"github.com/google/go-cmp/cmp"
 )
 
 const (
@@ -29,6 +30,17 @@ var contractChanges = map[string]string{
 	webhookLogs + "/6/schema/default":             "__DEFAULT_START_DATE__",
 	webhookLogs + "/7/schema/default":             "__DEFAULT_END_DATE__",
 }
+
+// contractAdditions are the members that the capture does not have. A new entry needs a §29 entry first.
+var contractAdditions = []string{
+	"/paths/~1api~1v1~1session~1{sessionId}~1message~1{messageId}/patch" + editMentions,
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1{messageRecordId}/patch" + editMentions,
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1members",
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1text/post/requestBody/content/application~1json/schema/properties/mentions",
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1media/post/requestBody/content/multipart~1form-data/schema/properties/mentions",
+}
+
+const editMentions = "/requestBody/content/application~1json/schema/properties/mentions"
 
 // tagNames maps each captured tag to its English name. Two tags never share a name.
 var tagNames = map[string]string{
@@ -124,7 +136,7 @@ func readCapture(t *testing.T) []byte {
 
 func TestDocumentMatchesCapture(t *testing.T) {
 	t.Parallel()
-	found, err := capture.Compare(readCapture(t), raw)
+	found, err := capture.Compare(readCapture(t), raw, contractAdditions...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +168,40 @@ func TestDocumentMatchesCapture(t *testing.T) {
 			if !used[key] {
 				t.Errorf("%q is listed but the document does not use its new value", key)
 			}
+		}
+	}
+}
+
+// The comparison with the capture does not look into the members that it lists as added.
+func TestEditTakesTheMentionsOfASend(t *testing.T) {
+	t.Parallel()
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema struct {
+						Properties map[string]map[string]any `json:"properties"`
+					} `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	mentions := func(path, method string) map[string]any {
+		field := doc.Paths[path][method].RequestBody.Content["application/json"].Schema.Properties["mentions"]
+		if field["description"] == nil {
+			t.Fatalf("%s %s: mentions %v", method, path, field)
+		}
+		delete(field, "description")
+		return field
+	}
+	const session = "/api/v1/session/{sessionId}"
+	want := mentions(session+"/message/text", "post")
+	for _, path := range []string{"/message/{messageId}", "/conversations/{conversationId}/messages/{messageRecordId}"} {
+		if diff := cmp.Diff(want, mentions(session+path, "patch")); diff != "" {
+			t.Errorf("%s: %s", path, diff)
 		}
 	}
 }

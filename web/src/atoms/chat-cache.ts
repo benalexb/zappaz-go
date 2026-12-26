@@ -104,11 +104,11 @@ export const forgetChatConversationAtom = atom(
 /** A failure that a later attempt can fix, such as an outage or the request limit. */
 export const isTemporaryReadError = (error: Error) =>
   error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500)
-const retryRead = (count: number, error: Error) => count < 2 && isTemporaryReadError(error)
+export const retryRead = (count: number, error: Error) => count < 2 && isTemporaryReadError(error)
 // The request limit counts in windows of 5 seconds, so an earlier attempt fails again.
-const retryReadDelay = (count: number, error: Error) =>
+export const retryReadDelay = (count: number, error: Error) =>
   error instanceof ApiError && error.status === 429 ? 5000 : 1000 * 2 ** count
-const enabledAtom = atom(
+export const chatReadsEnabledAtom = atom(
   (get) =>
     !!get(chatSessionIdAtom) &&
     get(chatSubscribedAtom) &&
@@ -136,7 +136,7 @@ export const chatConversationPagesAtom = atomWithInfiniteQuery((get) => {
   const labelId = get(chatLabelFilterAtom)
   return {
     queryKey: chatKeys.conversations(sessionId, q, labelId),
-    enabled: get(enabledAtom),
+    enabled: get(chatReadsEnabledAtom),
     retry: retryRead,
     retryDelay: retryReadDelay,
     initialPageParam: undefined as string | undefined,
@@ -158,7 +158,7 @@ export const chatMessagePagesAtom = atomWithInfiniteQuery((get) => {
   const conversationId = get(selectedChatIdAtom) ?? ''
   return {
     queryKey: chatKeys.messages(sessionId, conversationId),
-    enabled: get(enabledAtom) && !!conversationId,
+    enabled: get(chatReadsEnabledAtom) && !!conversationId,
     retry: retryRead,
     retryDelay: retryReadDelay,
     initialPageParam: undefined as string | undefined,
@@ -176,7 +176,7 @@ export const chatSelectedConversationQueryAtom = atomWithQuery((get) => {
   const conversationId = get(selectedChatIdAtom) ?? ''
   return {
     queryKey: chatKeys.conversation(sessionId, conversationId),
-    enabled: get(enabledAtom) && !!conversationId,
+    enabled: get(chatReadsEnabledAtom) && !!conversationId,
     retry: retryRead,
     retryDelay: retryReadDelay,
     queryFn: ({ signal }) => getChatConversation(sessionId, conversationId, signal),
@@ -275,6 +275,13 @@ export const visibleChatConversationsAtom = atom((get) =>
       (!get(chatLabelFilterAtom) || conversation.labelIds.includes(get(chatLabelFilterAtom) ?? '')),
   ),
 )
+
+export const selectedChatAtom = atom((get) => {
+  const selectedId = get(selectedChatIdAtom)
+  return get(apiChatConversationsAtom).find((conversation) => conversation.id === selectedId)
+})
+/** `undefined` until the selected conversation is loaded. */
+export const selectedChatIsGroupAtom = atom((get) => get(selectedChatAtom)?.isGroup)
 
 export const chatAccessEffectAtom = atomEffect((get, set) => {
   const errors = [

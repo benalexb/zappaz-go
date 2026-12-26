@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"image/png"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -685,6 +686,9 @@ type recSink struct {
 	// clear replaces the result of ClearSessionMessages. It runs without the lock.
 	clear func() error
 	raw   func(waID, chatJID string) (*normalize.Envelope, error)
+	// groupErr answers StoreGroupNames. groups keeps every name it was given.
+	groupErr error
+	groups   []GroupName
 }
 
 func (s *recSink) ClearSessionMessages(context.Context, string) error {
@@ -714,6 +718,19 @@ func (s *recSink) StoreContacts(context.Context, string, []ContactChange) (Batch
 
 func (s *recSink) StoreChatSummaries(context.Context, string, []ChatSummary) (BatchCounts, error) {
 	return BatchCounts{}, nil
+}
+
+func (s *recSink) StoreGroupNames(_ context.Context, _ string, names []GroupName) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groups = append(s.groups, names...)
+	return s.groupErr
+}
+
+func (s *recSink) groupNames() []GroupName {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.groups)
 }
 
 func (s *recSink) EnrichContactPhones(context.Context, string, func(context.Context, string) (string, error), []string) error {

@@ -36,8 +36,8 @@ func (s engineSender) BuildMedia(ctx context.Context, sessionID string, in wa.Me
 	return wa.BuildMedia(ctx, up, in)
 }
 
-func (s engineSender) EditText(ctx context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error) {
-	return s.engine.EditText(ctx, sessionID, key, text)
+func (s engineSender) EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
+	return s.engine.EditText(ctx, sessionID, key, text, mentions)
 }
 
 func (s engineSender) Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error) {

@@ -157,7 +157,7 @@ func TestFromLiveMapsKeyAndUnwrapsDeviceSent(t *testing.T) {
 	evt.Info.Sender = types.JID{User: "5511888888888", Server: types.DefaultUserServer, Device: 3}
 	evt.Info.SenderAlt = types.JID{User: "42", Server: types.HiddenUserServer}
 	env = FromLive(evt)
-	if env.Key().Participant != "5511888888888:3@s.whatsapp.net" || env.Key().ParticipantAlt != "42@lid" || env.Key().RemoteJIDAlt != "" {
+	if env.Key().Participant != "5511888888888@s.whatsapp.net" || env.Key().ParticipantAlt != "42@lid" || env.Key().RemoteJIDAlt != "" {
 		t.Fatalf("group %+v", env.Key())
 	}
 }

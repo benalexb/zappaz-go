@@ -1,6 +1,12 @@
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
-import { chatDraftStorage, chatDraftStorageKey } from '@/lib/chat/draft-storage'
+import {
+  chatDraftMentionStorage,
+  chatDraftMentionStorageKey,
+  chatDraftStorage,
+  chatDraftStorageKey,
+} from '@/lib/chat/draft-storage'
+import type { Mention } from '@/lib/chat/mentions'
 import type { LibraryKind } from '@/lib/chat/schemas'
 import type { ChatMessage } from '@/lib/chat/types'
 
@@ -30,6 +36,13 @@ const persistedChatDraftsAtom = atomWithStorage<Record<string, string>>(
   chatDraftStorage,
   { getOnInit: true },
 )
+/** The members chosen in each draft, whose text has only `@name`. */
+export const chatDraftMentionsAtom = atomWithStorage<Record<string, Mention[]>>(
+  chatDraftMentionStorageKey,
+  {},
+  chatDraftMentionStorage,
+  { getOnInit: true },
+)
 export const chatDraftsAtom = atom(
   (get) => get(persistedChatDraftsAtom),
   (
@@ -42,6 +55,10 @@ export const chatDraftsAtom = atom(
       persistedChatDraftsAtom,
       Object.fromEntries(Object.entries(drafts).filter(([, text]) => text.length > 0)),
     )
+    if (Object.keys(get(chatDraftMentionsAtom)).some((key) => !drafts[key]))
+      set(chatDraftMentionsAtom, (mentions) =>
+        Object.fromEntries(Object.entries(mentions).filter(([key]) => drafts[key])),
+      )
   },
 )
 export const clearChatSessionDraftsAtom = atom(null, (_get, set, sessionId: string) => {

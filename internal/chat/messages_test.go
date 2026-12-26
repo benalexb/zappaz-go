@@ -45,10 +45,10 @@ func TestListMessagesPages(t *testing.T) {
 	insertPageMessage(t, pool, sessionID, conversationID, "01900000-0000-7000-8000-000000000002", t2, false)
 	insertPageMessage(t, pool, sessionID, conversationID, "01900000-0000-7000-8000-000000000003", t2, true)
 	insertPageMessage(t, pool, sessionID, conversationID, "01900000-0000-7000-8000-000000000004", t3, false)
-	groupID := "01900000-0000-7000-8000-000000000011"
+	listID := "01900000-0000-7000-8000-000000000011"
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
-		VALUES ($1, $2, '120363000@g.us', true, now(), now())`, groupID, sessionID); err != nil {
+		VALUES ($1, $2, '120363000@newsletter', true, now(), now())`, listID, sessionID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,7 +74,7 @@ func TestListMessagesPages(t *testing.T) {
 	if _, err := store.ListMessages(t.Context(), sessionID, conversationID, secret, MessageQuery{Limit: 2, Before: foreign}); !isInvalidCursor(err) {
 		t.Fatal(err)
 	}
-	if _, err := store.ListMessages(t.Context(), sessionID, groupID, secret, MessageQuery{Limit: 2}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if _, err := store.ListMessages(t.Context(), sessionID, listID, secret, MessageQuery{Limit: 2}); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.ListMessages(t.Context(), sessionID, "nope", secret, MessageQuery{Limit: 2}); !isInvalidID(err) {

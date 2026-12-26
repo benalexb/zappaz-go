@@ -5,7 +5,6 @@ import {
   mergeEntities,
   mergeMessages,
 } from '../../src/lib/chat/merge.ts'
-import type { ConversationDTO } from '../../src/lib/chat/schemas.ts'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
 
 const otherSession = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -63,7 +62,7 @@ describe('mergeMessages', () => {
 })
 
 describe('mergeConversations', () => {
-  test('filters non-private and foreign conversations, sorts newest first and nulls last with ID descending ties', () => {
+  test('filters foreign conversations, keeps groups, sorts newest first and nulls last with ID descending ties', () => {
     const base = mockConversations[0]
     const a = { ...base, id: '00000000-0000-4000-8000-000000000001', lastActivityAt: time }
     const b = { ...base, id: '00000000-0000-4000-8000-000000000002', lastActivityAt: time }
@@ -75,15 +74,15 @@ describe('mergeConversations', () => {
     const empty = { ...base, id: '00000000-0000-4000-8000-000000000004', lastActivityAt: null }
     const empty2 = { ...base, id: '00000000-0000-4000-8000-000000000005', lastActivityAt: null }
     const foreign = { ...base, id: '00000000-0000-4000-8000-000000000006', sessionId: otherSession }
-    // A malformed runtime payload can bypass the static literal-false type.
     const group = {
       ...base,
       id: '00000000-0000-4000-8000-000000000007',
       isGroup: true,
-    } as unknown as ConversationDTO
+      lastActivityAt: time,
+    }
     expect(
       mergeConversations([empty, a, group], [older, b, empty2, foreign, a], mockSessionId),
-    ).toEqual([b, a, older, empty2, empty])
+    ).toEqual([group, b, a, older, empty2, empty])
   })
 })
 

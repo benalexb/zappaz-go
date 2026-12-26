@@ -1199,7 +1199,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 |---|---|---|
 | `chat.session.state` | envelope of `{sessionId, connected, enabled, syncStatus: idle\|syncing\|error, syncProgress?}` | after subscribe; on `ChatChange.State` |
 | `chat.contact.upserted` | envelope `{contact: ContactDTO}` | `ChatChange.ContactID` |
-| `chat.message.upserted` | envelope `{message: MessageDTO, source}` | `ChatChange.MessageID` (non-group messages only) |
+| `chat.message.upserted` | envelope `{message: MessageDTO, source}` | `ChatChange.MessageID` (messages of listed chats only) |
 | `chat.media.updated` | envelope `{media: MediaDTO, message: MessageDTO}` | `ChatChange.MediaID` and the message has media |
 | `chat.conversation.upserted` | envelope `{conversation: ConversationDTO}` | `ChatChange.ConversationID` |
 | `chat.conversation.deleted` | envelope `{conversationId, deletedAt}` | `ChatChange.DeletedConversation` |
@@ -1214,7 +1214,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.8 Publishers
 
-**Chat publisher** (TS `realtime/publisher.ts`): when a socket is subscribed to `change.SessionID`, put the change in that session's queue. One worker per session takes the changes in order. When 256 changes wait, or the oldest one has waited 5 s, drop all but the newest and send every subscribed socket a resync. Chat changes take no work slot (§29.7, row 75). `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change**, shared by all subscribed sockets, at most 4 loads at once: the conversation DTO with its current last message (§29.7, row 74; a conversation without messages is sent only when `MessagesPruned` is set), the contact row, and the message (row id, non-group conversations only) with its media; then, for all sockets at the same time, check access and emit in the order above. The load runs on the hub's context, not on that of one socket, with a deadline of 5 s, like each query of the access check. If it fails, every subscribed socket counts a failed check (§11.4). `httpapi.New` connects the loader to the chat store given to `WithChat`.
+**Chat publisher** (TS `realtime/publisher.ts`): when a socket is subscribed to `change.SessionID`, put the change in that session's queue. One worker per session takes the changes in order. When 256 changes wait, or the oldest one has waited 5 s, drop all but the newest and send every subscribed socket a resync. Chat changes take no work slot (§29.7, row 75). `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change**, shared by all subscribed sockets, at most 4 loads at once: the conversation DTO with its current last message (§29.7, row 74; a conversation without messages is sent only when `MessagesPruned` is set), the contact row, and the message (row id, listed chats only) with its media; then, for all sockets at the same time, check access and emit in the order above. The load runs on the hub's context, not on that of one socket, with a deadline of 5 s, like each query of the access check. If it fails, every subscribed socket counts a failed check (§11.4). `httpapi.New` connects the loader to the chat store given to `WithChat`.
 
 **App publisher** (TS `realtime/app-publisher.ts`): for each socket: take a work slot (else resync); resolve the principal (cached ≤ 5 s); skip when there is none, when the user is neither admin nor `OwnerID`, when a session-scoped key's session differs, or when `Origin` names this socket and its user (the originating tab already updated its UI). Then emit `app.invalidate` with a fresh `eventId`.
 
@@ -1516,11 +1516,11 @@ func (e *Envelope) Key() Key
 
 | Source | Mapping |
 |---|---|
-| live `*events.Message` | `Key{RemoteJID: Info.Chat.String(), FromMe: Info.IsFromMe, ID: Info.ID, Participant: Info.Sender.String() only when Info.IsGroup}`; DMs: `RemoteJIDAlt = Info.SenderAlt` when inbound, `Info.RecipientAlt` when `IsFromMe`; groups: `ParticipantAlt = Info.SenderAlt`; `AddressingMode = string(Info.AddressingMode)`; `Message = evt.RawMessage` with **only** `DeviceSentMessage` unwrapped (`if dsm := raw.GetDeviceSentMessage().GetMessage(); dsm != nil { msg = dsm }`), because Baileys unwrapped only that at decrypt time and the normalizer unwraps the rest (§13.3); `MessageTimestamp = uint64(Info.Timestamp.Unix())`; `PushName = Info.PushName` when non-empty. Use `evt.SourceWebMsg` when it is non-nil (messages re-delivered from history) instead of building one. |
+| live `*events.Message` | `Key{RemoteJID: Info.Chat.String(), FromMe: Info.IsFromMe, ID: Info.ID, Participant: Info.Sender.ToNonAD().String() only when Info.IsGroup}`; DMs: `RemoteJIDAlt = Info.SenderAlt` when inbound, `Info.RecipientAlt` when `IsFromMe`; groups: `ParticipantAlt = Info.SenderAlt`; `AddressingMode = string(Info.AddressingMode)`; `Message = evt.RawMessage` with **only** `DeviceSentMessage` unwrapped (`if dsm := raw.GetDeviceSentMessage().GetMessage(); dsm != nil { msg = dsm }`), because Baileys unwrapped only that at decrypt time and the normalizer unwraps the rest (§13.3); `MessageTimestamp = uint64(Info.Timestamp.Unix())`; `PushName = Info.PushName` when non-empty. Use `evt.SourceWebMsg` when it is non-nil (messages re-delivered from history) instead of building one. |
 | history (`HistorySyncMsg.GetMessage()`) | use the `*waWeb.WebMessageInfo` as is; `RemoteJIDAlt` = the conversation's `GetPnJID()` when the chat id is a LID, or `GetLidJID()` when it is a phone JID. |
 | our own sends (§15) | `Key{RemoteJID: to.String(), FromMe: true, ID: resp.ID}`, `Message` = what we sent, `MessageTimestamp = resp.Timestamp.Unix()`, `Status = WebMessageInfo_PENDING` (1). TS stored and returned Baileys' send result in this exact shape. |
 
-JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), except `Participant`, which keeps whatever WhatsApp sent for parity with Baileys (normalization happens later through `jidutil.NormalizedUser`).
+JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), and `Participant` too, as Baileys' `cleanMessage` does: one person can write from several devices. A history message of a group has its author in `WebMessageInfo.participant`, so `Envelope.Key()` uses that when the key has none.
 
 **`raw_content` JSON** (one format, versioned):
 
@@ -1679,7 +1679,7 @@ Pure functions with table tests, no whatsmeow client:
 - `ContactIdentifiers(jids ...string) (phone, lid string, err error)`: port `contactIdentifiers`, including the `CONTACT_IDENTITY_CONFLICT` error (409, "Conflicting WhatsApp contact identifiers; existing history was preserved") when two different phones or two different LIDs appear.
 - `MessageContactIdentifiers(key normalize.Key) ([]string, error)`: primary = `PrivateIdentifier(RemoteJID)`; none → empty; if `AddressingMode` is set and disagrees with the primary's kind (`lid` vs `pn`) → conflict; returns `[primary, PrivateIdentifier(RemoteJIDAlt)]`.
 - `IsStatusBroadcast(jid)` (`status@broadcast`), `IsGroup` (`@g.us`), `IsNewsletter` (`@newsletter`), `IsPrivate` (`@s.whatsapp.net` or `@lid`, TS `privateJid`).
-- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
+- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Unlike TS, an identifier with `@bot` is returned as is (§29.7, entry 79). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
 
 ### 12.15 WhatsApp actions
 
@@ -1851,7 +1851,7 @@ Port `normalizeWhatsappMessage` in this order:
 
 `NormalizeWithThumbnails(…)` (TS `normalizeWhatsappMessageWithThumbnails`, used **only for webhook payloads**) additionally sets, when the thumbnail validates (§13.10): `media.thumbnail` from `InteractiveContent(content)`, `replyTo.media.thumbnail` from the quoted message, and `groupInvite.thumbnail` from the invite's `JPEGThumbnail`.
 
-`IsIgnoredChatMessage(info)`: stub types `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED`, `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE`. `RevokedMessageKey(info)`: stub `REVOKE` → the key with `id = params[0]` when non-empty.
+`IsIgnoredChatMessage(info)`: stub types `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED`, `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE`, and every group or community notice without content. `RevokedMessageKey(info)`: stub `REVOKE` → the key with `id = params[0]` when non-empty.
 
 ### 13.5 Content fields (`ContentFields(sessionID, messageID, m)`)
 
@@ -1892,7 +1892,7 @@ Port `normalizeInteractiveMessage` exactly. Inputs: hydrated template, interacti
 ### 13.8 Polls
 
 - `NormalizePoll(m)`: first present of `PollCreationMessage`, `V2`, `V3` → `{name ?? "", selectableOptionsCount ?? 0, options:[{name: OptionName ?? "", hash: base64std(sha256(OptionName)), votes:0}], votes:[]}`.
-- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null. A voter ID that PostgreSQL cannot store counts as missing (§14.2).
+- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant without its device ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null. A voter ID that PostgreSQL cannot store counts as missing (§14.2).
 - `ApplyPollVotes(poll, votes)`: one current vote per voter, **keeping first-seen order** (JS `Map` semantics: an update keeps the voter's position, a new voter is appended); skip an update when the previous vote has a timestamp and the new one has none or is older (compare ISO strings); empty selections are kept (they mean "vote removed"); recompute each option's `votes` as the number of current votes whose `selectedOptions` contain the option `hash`.
 - Live votes come from `cli.DecryptPollVote` (§12.9) and are wrapped as `waWeb.PollUpdate{PollUpdateMessageKey: <vote message key>, Vote: <decrypted>, SenderTimestampMS: <pollUpdateMessage.SenderTimestampMS>}` so the same functions apply.
 
@@ -1979,7 +1979,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 1. Skip (nil) without a key id or remote JID, for ignored stubs (§13.4), for status broadcasts.
 2. A `REVOKE` stub → `UpdateMessage(revoked key, deleted)`; return nil.
-3. `content = InteractiveContent(message)`. A `protocolMessage` with a key id: type 0 (`REVOKE`) → `UpdateMessage(key with remoteJid defaulted to the envelope's, deleted)`; type 14 (`MESSAGE_EDIT`) with `editedMessage` → `UpdateMessage(key, {message: editedMessage})`; return nil in every protocol case.
+3. `content = InteractiveContent(message)`. A `protocolMessage` with a key id: type 0 (`REVOKE`) → `UpdateMessage(key with the envelope's remoteJid, deleted)`; type 14 (`MESSAGE_EDIT`) with `editedMessage` → `UpdateMessage(key, {message: editedMessage})`; return nil in every protocol case. A live one from another person changes only that person's own message; a group admin (`Envelope.ByGroupAdmin`, asked with `GetGroupInfo`) can also delete the messages of others (§29.7, entry 81).
 4. Normalize; before the transaction compute the invite thumbnail, link preview, location thumbnail, media thumbnail and reply thumbnail (§13.10), and `replyFromMe` (§13.12).
 5. A reaction (`reactionMessage` with a key id) → `StoreReaction(target = {reaction key, remoteJid = envelope remoteJid}, {senderJid: sender.id or jid, fromMe, emoji, timestamp})`; return nil.
 6. Transaction:
@@ -1989,8 +1989,8 @@ whatsmeow's own tables follow the same rules (§12.4).
    - Existing message with the same `(session, conversation, message_id)`: if a `clientRequestID` is given and differs, set it (`revision + 1`, conversation `revision + 1`, changed); otherwise unchanged (report `contactChanged`).
    - Insert the message: `from_me`, `sender_jid`, `sender_name`, `type` (`reaction` stored as `unknown`), `text`, `has_link = linkPreview != nil || HasWhatsAppLink(text)`, `status` = the proto status (nullable), `sent_at` = timestamp, `order_at = sent_at ?? now`, `raw_content` (§12.8), `content` (§13.12), `client_request_id`.
    - Media kinds with normalized media: insert `wa_message_media` with `kind = type`, MIME, file name, `size`/`duration` only when finite, ≥ 0 and ≤ 2^53−1, `voice`, `width`/`height` only when integers in 1..2^31−1 (image, video, sticker), and the validated thumbnail columns.
-   - Conversation: when the new message is newer (`order_at` greater, or equal with a greater `id`) set `last_message_id`, `last_activity_at`; for `source == live`, inbound, non-group: `unread_count + 1`; `revision + 1`.
-7. After commit: changed and non-group → publish `{ConversationID, ContactID, MessageID, Source}`; else if only the contact changed → publish `{ConversationID, ContactID}`.
+   - Conversation: when the new message is newer (`order_at` greater, or equal with a greater `id`) set `last_message_id`, `last_activity_at`; for `source == live`, inbound, listed chat: `unread_count + 1`; `revision + 1`.
+7. After commit: changed and a listed chat → publish `{ConversationID, ContactID, MessageID, Source}`; else if only the contact changed → publish `{ConversationID, ContactID}`.
 
 **`UpdateMessage(ctx, sessionID, key, update, ownJID)`** (TS `updateChatMessage`), `update` = `{Status *int, Deleted bool, Message *waE2E.Message (edit), MessageNil bool, PollUpdates []*waWeb.PollUpdate, FinalLiveLocation *waE2E.LiveLocationMessage}`:
 
@@ -2001,7 +2001,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 **`StoreReaction(ctx, sessionID, target, r)`** (TS `storeChatReaction`): find the target as above; missing or deleted → no-op. Ignore the update when the stored `reactionVersions[sender]` is a string and the new timestamp is not newer (ISO string comparison). Replace the sender's previous reaction; keep it only when `emoji != ""`; set `reactionVersions[sender] = timestamp`; bump revisions; publish `{ConversationID, MessageID, Source: update}`.
 
-**`DeleteChatMessages(ctx, sessionID, jid)`** (TS `deleteChatMessages`, WhatsApp "clear chat"): conversation by identity; tombstone every non-deleted message (`deleted_at = now, text = NULL, raw_content = {}, content = {}, revision + 1`); `unread_count = 0`, `revision + 1`; publish one message change per tombstoned message (non-group only).
+**`DeleteChatMessages(ctx, sessionID, jid)`** (TS `deleteChatMessages`, WhatsApp "clear chat"): conversation by identity; tombstone every non-deleted message (`deleted_at = now, text = NULL, raw_content = {}, content = {}, revision + 1`); `unread_count = 0`, `revision + 1`; publish one message change per tombstoned message (listed chats only).
 
 **`StoreContacts(ctx, sessionID, contacts)`** (TS `storeContacts`): per contact with a private id: `ensureContact(jid, {name if given, pushName = notify if given, avatarUrl: null when imgUrl == "removed", unchanged for "changed"}, aliases = [lid, phoneNumber])` in its own transaction; conflicts are counted; publish the contact; then in a second transaction bump `revision` on its conversations and publish each non-group conversation. Returns `{processed, conflicts}`.
 
@@ -2015,7 +2015,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 - Message order everywhere is `(order_at, id)`. `order_at` = WhatsApp timestamp, or insertion time when missing. UUIDv7 ids make ties stable.
 - **Unread** counts only messages with `from_me = false` and `content->>'liveReceived' = 'true'` (history imports never count as unread).
-- `ReadConversation(conversationID, messageRecordID)` (TS `readConversation`): 404 `Message not found` when the conversation (non-group) or message is missing; ignore when the message is not after the current `(last_read_order_at, last_read_message_id)`; otherwise recount unread messages after it and set `last_read_message_id`, `last_read_order_at`, `unread_count`, `revision + 1`.
+- `ReadConversation(conversationID, messageRecordID)` (TS `readConversation`): 404 `Message not found` when the conversation (listed) or message is missing; ignore when the message is not after the current `(last_read_order_at, last_read_message_id)`; otherwise recount unread messages after it and set `last_read_message_id`, `last_read_order_at`, `unread_count`, `revision + 1`.
 - `SetReadState(conversationID, read)` (TS `setConversationReadState`): needs the latest message (404 `Message not found`); `read` → unread 0 and last-read = latest; `!read` → `unread_count = max(1, current)` and last-read NULL.
 - Neither sends read receipts to WhatsApp (TS did not).
 
@@ -2025,7 +2025,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 1. Transaction holding `media:<session>:<conversation>` (§16.4) **then** the session lock (lock ordering, §7.4).
 2. An existing receipt for the conversation → return it (idempotent).
-3. Missing non-group conversation → 404 `Conversation not found`.
+3. Missing or unlisted conversation → 404 `Conversation not found`.
 4. `storages` = distinct non-null `wa_message_media.storage` values plus the configured storage name (`local` for `fs`, `s3`), even when persistence is off.
 5. Insert `wa_conversation_deletions {conversation_id, session_id, jid, deleted_at = now, history_before = max(last_activity_at, now), storages, files_deleted_at = now when storages is empty}`; delete the conversation (cascades messages, media rows, label links).
 6. Publish `{DeletedConversation: {ConversationID, DeletedAt}}`; run the conversation media cleanup once inline (§16.7); respond `{conversationId, mediaCleanup: "complete"|"pending"}`.
@@ -2038,9 +2038,10 @@ Port `lib/chat-dto.ts` against `lib/chat-contract.ts`. Rules:
 
 - Go structs with fields in the zod schema order (makes golden files readable; order is still not contractual). Nullable fields are pointers **without** `omitempty`; optional fields use `omitempty`.
 - `ContactDTO`: row fields plus `displayName = localName || name || pushName || phoneNumber || jid` (first non-empty) and ISO timestamps.
-- `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`. That route serves only private conversations, so group history (§14.7) points `contentPath` to `/api/v1/session/<sessionId>/message/<messageId>/media/binary` instead, with both ids URL-encoded.
+- `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`. That route does not serve the groups of a session that ignores them, so group history (§14.7) points `contentPath` to `/api/v1/session/<sessionId>/message/<messageId>/media/binary` instead, with both ids URL-encoded.
 - `MessageDTO`: deleted messages expose `text: null`, `hasLink: false`, `media: null`, `replyTo: null`, `location: null`, every content object `null`, and empty `contacts`, `mentions`, `reactions`. Otherwise the content objects come from `content` (§13.12) with `?? null` defaults; `sender = {jid: sender_jid, name: sender_name}`; `status` from the integer via §13.4's table or null; `replyTo = {messageRecordId: null, messageId: reply.id, senderJid: reply.senderId ?? null, fromMe: reply.fromMe ?? null, type (reaction → unknown, missing → unknown), text ?? null, contacts (only for contact replies, else []), media: {mimeType, fileName, thumbnail} or null}`; `contacts` only for `type == contact`.
-- `ConversationDTO` (non-group only): `labelIds` (label links), contact DTO or null, `displayName = contact.displayName ?? jid`, `avatarUrl = contact.avatarUrl ?? null`, `isGroup: false`, `lastMessage` (the row `last_message_id` with its media, unless the caller asks for no last message), `lastReadMessageRecordId = last_read_message_id`.
+- A **listed chat** (`db.ListedChat`) is one that the web app shows: a private conversation, or a `@g.us` group while the session's `ignore_groups` is off (§29.7, entry 81). Broadcast lists and newsletters also have `is_group = true` and are never listed.
+- `ConversationDTO` (listed chats only): `labelIds` (label links), contact DTO or null, `displayName = contact.displayName ?? group name ?? jid`, `avatarUrl = contact.avatarUrl ?? null`, `isGroup`, `lastMessage` (the row `last_message_id` with its media, unless the caller asks for no last message), `lastReadMessageRecordId = last_read_message_id`.
 - `LibraryEntryDTO`: `{message, conversation:{id, sessionId, displayName, avatarUrl}}`.
 - Load DTOs in batches (one query for conversations, one for contacts, one for last messages with media, one for label links) instead of TS's per-row queries. The output must be identical.
 - `testdata/contracts/*.json` (§26.4) are written from these DTOs and validated by the frontend zod schemas.
@@ -2055,12 +2056,13 @@ All return `{status:"success", data, …}` exactly as TS. Query schemas: `limit`
 
 | Endpoint (TS function) | Filter and order | Response extras |
 |---|---|---|
-| list conversations (`listConversations`) | non-group, **with at least one message**, optional `labelId`; `q` matches (case-insensitive `ILIKE`, with `%`, `_`, `\` escaped) the conversation `jid` or the contact's `local_name`, `name`, `push_name`, and (case-sensitive `LIKE`) `phone_number`, `lid`; order `last_activity_at DESC NULLS LAST, id DESC`; keyset on `(last_activity_at, id)` with the NULLS LAST branch exactly as TS; scope `["conversations", sessionId, q, labelId|null]` | `page {hasMore, nextCursor}` |
-| get conversation (`getConversation`) | non-group | 404 `Conversation not found` |
+| list conversations (`listConversations`) | listed chats, **with at least one message**, optional `labelId`; `q` matches (case-insensitive `ILIKE`, with `%`, `_`, `\` escaped) the conversation `jid` or the contact's `local_name`, `name`, `push_name`, the group's name, and (case-sensitive `LIKE`) `phone_number`, `lid`; order `last_activity_at DESC NULLS LAST, id DESC`; keyset on `(last_activity_at, id)` with the NULLS LAST branch exactly as TS; scope `["conversations", sessionId, q, labelId|null]` | `page {hasMore, nextCursor}` |
+| get conversation (`getConversation`) | listed chat | 404 `Conversation not found` |
 | list messages (`listMessages` → `listMessagePage`) | conversation must exist; `before` (default, newest first) or `after` (forward), mutually exclusive (400 `before and after are mutually exclusive`); keyset on `(order_at, id)`; the page is returned **ascending** | `page {hasMore, nextCursor}`, `boundaries {first, last}` (cursors of the first and last returned rows) |
-| get message (`getChatMessage`) | non-group | 404 `Message not found` |
+| list members (`ListMembers`) | listed group, session enabled and connected; asks WhatsApp with `GetGroupInfo` (§12.15) and adds the names of the contacts | `[]MemberDTO {jid, phoneNumber, lid, name, isAdmin, isMe}`; a private conversation → 400 |
+| get message (`getChatMessage`) | listed chat | 404 `Message not found` |
 | list media (`listMedia`) | not deleted, non-group, has media of `kind` (`gallery` = image, video, audio, document); `gallery` orders `DESC`, other kinds `ASC` | `count`, `page` |
-| library (`listLibrary`) | not deleted, non-group, optional `conversationId` (must exist); `kind`: `media` (image, video, plus audio when a conversation is given; media row required), `document`, `link` (`has_link`), `all` (links or media types with a media row); order `order_at DESC, id DESC` | `count`, `page` |
+| library (`listLibrary`) | not deleted, listed chats, optional `conversationId` (must exist); `kind`: `media` (image, video, plus audio when a conversation is given; media row required), `document`, `link` (`has_link`), `all` (links or media types with a media row); order `order_at DESC, id DESC` | `count`, `page` |
 | saved contacts (`listContacts`) | `is_saved`; `q` matches `COALESCE(NULLIF(local_name,''), NULLIF(name,''), NULLIF(push_name,''), phone_number, jid)`, `jid`, `phone_number` or `lid` with `ILIKE`; order by that expression then `id`; keyset `(expr, id) > (value, id)` | `page` |
 | API messages (`getMessages`, `GET /api/v1/session/{id}/messages`) | filters `conversationId`, `phoneNumber` (`^\d{1,15}$`), `lid` (`^\d+@lid$`), `jid` (`^\d+@(s\.whatsapp\.net|lid)$`), each applied with `conversationIdentityWhere` (AND); non-group; same paging as list messages | same as list messages |
 | group messages (`listGroupMessages`, `GET /api/v1/session/{id}/group/{jid}/messages` and MCP `list_group_messages`) | the group conversation with that `jid` (`^[\d-]+@g\.us$`, ≤ 128 characters) must exist in the session, else 404 `Group not found`; same paging as list messages; scope `["group-messages", sessionId, jid]` | same as list messages |
@@ -2189,7 +2191,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 | Contact | Base + `contact{firstName, lastName, phoneNumber, displayName?, organization?, url?, email?}` (all strings) |
 | Location | Base + `location{degreesLatitude?, degreesLongitude?, name?, address?, url?, comment?}` (numbers / strings) |
 
-These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through `jidutil.CreateJID` and then `jidutil.PrivateIdentifier`, because only a person can be mentioned: anything but a phone or LID JID, such as a group or `abc`, gives the same 400. Every route sends them (§15.3).
+These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through `chat.ResolveMentions`: `jidutil.CreateJID`, and then `jidutil.PrivateIdentifier` unless it is the JID of a bot (`<digits>@bot`). Only a person or a bot can be mentioned: anything else, such as a group or `abc`, gives the same 400. Every route sends them (§15.3), and so does an edit (§15.6).
 
 **Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `SESSION_NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
 
@@ -2258,21 +2260,23 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 ### 15.6 Editing and deleting
 
-**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`). Route body limit: 512 KiB.
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, checked and turned into JIDs as in a send (§15.2; §29.7, entry 79). Route body limit: 512 KiB.
 
 1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `MESSAGE_NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
 3. `dto := MessageDTO(row)`; `type != "text"`, `deleted_at != NULL` or `dto.Interactive != nil` → 409 `MESSAGE_NOT_EDITABLE` "Only existing text messages and text replies can be edited".
 4. Session not enabled → 409 `SESSION_NOT_ENABLED` "Session is disabled"; not connected → 409 `SESSION_NOT_CONNECTED` "Session is disconnected".
-5. `row.text == text` → return `dto` unchanged (no WhatsApp call).
+5. `mentions` sent → they replace the stored ones, and an empty list removes all. Not sent → the stored ones (`dto.Mentions`) stay, except those whose `@number` is in `row.text` and not in the new text; the number can be the one of the JID or the one that `CreateJID` turns into it. `row.text == text` and the same mentions, in any order → return `dto` unchanged (no WhatsApp call).
 6. `key := {ID: row.message_id, RemoteJID: conversation.jid, FromMe: true}`.
-7. `newContent, err := conn.EditText(ctx, key, text)`:
+7. `newContent, err := conn.EditText(ctx, key, text, mentions)`:
    - `FindRawMessage(sessionID, key.ID, key.RemoteJID)`; not found → error.
-   - Build `&waE2E.Message{ExtendedTextMessage: {Text}}` and apply the auto link preview (§15.3). TS left this to Baileys' unrestricted fetcher; Go uses the SSRF-safe one (§29).
+   - Build `&waE2E.Message{ExtendedTextMessage: {Text, ContextInfo: {MentionedJID}}}` (no `ContextInfo` without mentions) and apply the auto link preview (§15.3). TS left this to Baileys' unrestricted fetcher; Go uses the SSRF-safe one (§29).
    - `cli.SendMessage(ctx, chatJID, cli.BuildEdit(chatJID, key.ID, newContent))`. whatsmeow wraps it in `editedMessage.message.protocolMessage{type: MESSAGE_EDIT, key, editedMessage, timestampMs}` and sets the `edit="1"` stanza attribute.
    - Any error (including not found) → 502 `MESSAGE_EDIT_FAILED` "WhatsApp edit could not be confirmed; do not retry automatically" (cause logged).
 8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
 9. Reload the row; missing → 404 "Message not found"; return its DTO.
+
+From step 7 on, the edit goes on when the request ends, as in TS. Otherwise WhatsApp could show an edit that the stored message does not have. A logout or a stop of the engine still cancels the send.
 
 Routes:
 - Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
@@ -2289,7 +2293,7 @@ Routes:
 
 **Delete for everyone, chat** (`DELETE /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}`, TS `deleteChatMessage`):
 
-1. The conversation must be non-group (404 `CONVERSATION_NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
+1. The conversation must be a listed chat (404 `CONVERSATION_NOT_FOUND` "Conversation not found"); session enabled and connected (the two 409s above).
 2. Load the message (404 "Message not found"); `!fromMe` → 403 `FORBIDDEN` "Only your own messages can be deleted for everyone"; already deleted → return its DTO.
 3. `key := {ID: messageId, RemoteJID: conversation.jid, FromMe: true}`; send the revoke built from it. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed".
 4. `UpdateMessage(key, Deleted)`; return 200 `{status:"success", data: MessageDTO}`.
@@ -2345,7 +2349,7 @@ API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted`; `mention
 ### 15.8 Chat composer sends (text and multipart media)
 
 **Send context** (TS `sendContext`), shared by text and media:
-1. The conversation `(session_id, id, is_group = false)` must exist, else 404 `CONVERSATION_NOT_FOUND` "Conversation not found".
+1. The conversation `(session_id, id)` must be a listed chat, else 404 `CONVERSATION_NOT_FOUND` "Conversation not found".
 2. The session must be enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
 3. With `replyToMessageRecordId`: the message `(session_id, conversation_id, id, deleted_at IS NULL)` must exist, else 404 "Quoted message not found"; `QuotedID = its message_id`.
 4. Result: `{jid: conversation.jid, quotedID}`.
@@ -2550,14 +2554,14 @@ type File struct {
     open     func() (Object, error) // each caller opens its own reader
     release  func()                 // drops this caller's reference (temp files are removed at zero)
 }
-func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool) (*File, error)
+func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error)
 ```
 
 Steps (TS `retrieveChatMedia` + `retrieve`):
 
-1. `privateOnly`: the conversation `(session, id, is_group = false)` must exist, else 404 `NOT_FOUND` "Media not found".
+1. `listedOnly`: the conversation `(session, id)` must be a listed chat, else 404 `NOT_FOUND` "Media not found".
 2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]` with `golang.org/x/sync/singleflight` (§5). The leader's `*File` is shared with a reference count: every caller gets its own reference and calls `release` when done. A temp file is deleted when the last reference is released.
-3. Load the media row with its message (`id`, `message_id`, `raw_content`) where the message is not deleted (and the conversation is non-group when `privateOnly`). None → 404 "Media not found".
+3. Load the media row with its message (`id`, `message_id`, `raw_content`) where the message is not deleted (and the conversation is a listed chat when `listedOnly`). None → 404 "Media not found".
 4. **Stored copy.** When `Active(cfg) != nil` and the row has `storage` and `key`:
    - `row.storage != active.Name()` → 503 `STORAGE_UNAVAILABLE` "Media storage configuration changed".
    - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(key)`.
@@ -2581,11 +2585,11 @@ Reason: whatsmeow builds `https://<media host><directPath>…`, so a crafted dir
 **API media routes** (`internal/waapi`, guards `rate → session → sessionAuth`, §19):
 - `GET /api/v1/session/{sessionId}/message/{messageId}/media/binary` and `…/media/base64`.
 - `FindLegacyMessage(sessionID, messageId)` (409 `AMBIGUOUS_MESSAGE_ID` on two matches). If nothing is found, or the message has no media row → 404 `NOT_FOUND` "Media unavailable or expired".
-- Otherwise `Retrieve(sessionID, message.conversation_id, media.id, privateOnly=false)`, so groups are allowed here.
+- Otherwise `Retrieve(sessionID, message.conversation_id, media.id, listedOnly=false)`, so groups are allowed here.
 - binary → `ServeMedia` (§16.9).
 - base64 → 200 `{status:"success", data:{media:"<base64>", mimeType, fileName}}`. `mimeType` = the row's type, else `Sniff` of the head, else the file-name extension, else `null` (debug log `Media MIME type is unknown`). Streamed: write the JSON prefix, then copy the object through `base64.NewEncoder(base64.StdEncoding, w)`, then the suffix with `mimeType` and `fileName` JSON-encoded. Set `Content-Type: application/json` and no `Content-Length`.
 
-**Chat media route** `GET /api/v1/session/{sessionId}/conversations/{conversationId}/media/{mediaId}/content` (guards `rate → session → sessionAuth`) → `Retrieve(…, privateOnly=true)` → `ServeMedia`.
+**Chat media route** `GET /api/v1/session/{sessionId}/conversations/{conversationId}/media/{mediaId}/content` (guards `rate → session → sessionAuth`) → `Retrieve(…, listedOnly=true)` → `ServeMedia`.
 
 **Limits route** `GET /api/v1/media/limits` (guards `rate → auth → role(user, admin)`) → `{status:"success", data:{maxFileSizeBytes, maxFileSizeMb}}`.
 
@@ -3054,6 +3058,7 @@ All use `chatGuards`. Behaviour is in §14.7 and §14.8, sends in §15.
 | GET, DELETE | `/api/v1/session/{sessionId}/conversations/{conversationId}` | §14.7, §14.4 |
 | POST | `/api/v1/session/{sessionId}/conversations/{conversationId}/read` | §14.3 |
 | PATCH | `/api/v1/session/{sessionId}/conversations/{conversationId}/read-state` | §14.3 |
+| GET | `/api/v1/session/{sessionId}/conversations/{conversationId}/members` | §14.7 |
 | GET | `/api/v1/session/{sessionId}/conversations/{conversationId}/messages` | §14.7 |
 | POST | `…/conversations/{conversationId}/messages/text` | `Body(32,768)` "Request body is too large"; §15.8 |
 | POST | `…/conversations/{conversationId}/messages/media` | `Body(MediaMultipartBodyBytes)` "Upload body is too large"; §15.8 |
@@ -3123,7 +3128,7 @@ The handler re-parses the preset (TS `McpPresetSchema.parse`). In the session pr
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English and `mentions` added to `edit_message` (§29.7, entry 79). Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3161,7 +3166,7 @@ Then:
 | `connect_session`, `logout_session` | sessions connect / logout | user only, offline | first check enabled → "Session not enabled" |
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
 | `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
-| `edit_message` | §15.6 API edit `{messageId, data:{text}}` | connected, destructive | result `MessageDTO` |
+| `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
 | `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
@@ -3183,7 +3188,7 @@ The session preset has the 35 tools from `send_text_message` onwards; the user p
 
 ### 20.4 Tests
 
-- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English.
+- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English, and the members that the test lists as added.
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
@@ -3215,7 +3220,7 @@ The comparison lives in `internal/testutil/capture` and the MCP catalogs use it 
 
 ### 21.2 The document and the capture
 
-`TestDocumentMatchesCapture` reads `openapi.json` and `docs/reference/zappaz-lite-openapi.json` in step. Keys, key order (Scalar shows paths and tags in document order), array lengths and value types must match, so a path, parameter, schema, status code or `operationId` cannot change unnoticed. A value may differ only when it is one of these:
+`TestDocumentMatchesCapture` reads `openapi.json` and `docs/reference/zappaz-lite-openapi.json` in step. Keys, key order (Scalar shows paths and tags in document order), array lengths and value types must match, so a path, parameter, schema, status code or `operationId` cannot change unnoticed. Members that only `openapi.json` has are listed in `contractAdditions`, and each needs a §29 entry. A value may differ only when it is one of these:
 
 | Value | Rule |
 |---|---|
@@ -4040,7 +4045,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 **Sending**
 - [x] API sends: text, image, video, audio, voice note, document, location, contact; `delay`, `quoted`, mentions, signature, link preview (§15). `TestSendTextSignsPreviewQuoteDelayMentions` and the per-kind send tests.
 - [x] Chat composer sends, including browser voice recordings (§15.8). `TestSendText`, `TestSendMedia`, `TestSendVoice`, `TestChatSend` (multipart upload route), `TestSendVoiceChromeRecording` (bytes from Chrome 158 `MediaRecorder`, which carry no duration), `web/test/chat/voice-browser.test.ts`.
-- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestDeleteMessageForEveryone`, `TestEditUnknownKeyAndDeleteNil`.
+- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestEditMessageMentions`, `TestDeleteMessageForEveryone`, `TestEditUnknownKeyAndDeleteNil`.
 - [x] Send history and usage invalidation (§14.10). `TestSendTextStoresForwardsAndRecordsHistory`, `TestHistoryBucketUsesMondayYear`.
 - [x] Response shapes (§15.10). `TestSendResponseJSONText`, `TestChatSend` (chat edit and delete 200 bodies, checked against the OpenAPI schema).
 
@@ -4141,7 +4146,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 36 | URL media over the size limit answered a generic 400 | `413 PAYLOAD_TOO_LARGE` "File exceeds N MiB" | Fix | §15.7 |
 | 37 | Base64 media with an unknown type | `400` "Could not determine mimetype from the provided source" when sniffing and the file name both fail | Fix | §15.7 |
 | 38 | Single contact sent without `displayName` | `ContactMessage.DisplayName` set | Fix | §15.9 |
-| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. In text, any JID went out, also `abc` as `@s.whatsapp.net` | sent, as with text; one that is not the phone or LID JID of a person is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
+| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. In text, any JID went out, also `abc` as `@s.whatsapp.net` | sent, as with text; one that is not the JID of a person (phone or LID) or of a bot is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
 
 ### 29.5 Media
 
@@ -4197,6 +4202,8 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
 | 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
+| 79 | An edit dropped the mentions of the message, and the edit call had no field for them. An identifier that ends in `@bot`, such as the one of Meta AI, became a phone number, so a list read from a message could not be sent back | an edit keeps the mentions, except the ones whose `@number` it removes from the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)). A `@bot` identifier stays as it is, also as a recipient | Fix | §12.14, §15.6, §20.3 |
+| 81 | The web app and its routes left out groups, and the chat routes had no `mentions` | groups are listed while `ignoreGroups` is off, with name, history, live messages, unread count, sends and deletion. `GET …/conversations/{conversationId}/members` lists the members, and the chat text and media routes accept `mentions`. An edit or a deletion from WhatsApp is applied only for the author of the message or, for a deletion, a group admin; before, any member could change any message ([#85](https://github.com/benalexb/zappaz-go/issues/85)) | Fix | §14.2, §14.7, §15.8, §16.5 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

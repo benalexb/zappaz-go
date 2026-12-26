@@ -13,12 +13,14 @@ export const editChatMessageMutationAtom = atomWithMutation((get) => ({
     conversationId,
     id,
     text,
+    mentions,
   }: {
     sessionId: string
     conversationId: string
     id: string
     text: string
-  }) => editChatMessage(sessionId, conversationId, id, { text }),
+    mentions?: string[]
+  }) => editChatMessage(sessionId, conversationId, id, { text, mentions }),
   onSuccess: (message: MessageDTO) => {
     void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(message.sessionId) })
   },

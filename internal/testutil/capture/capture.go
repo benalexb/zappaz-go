@@ -20,10 +20,17 @@ type Difference struct {
 
 // Compare reads both documents in step and returns every scalar that differs.
 // A different shape is an error: keys, key order, array lengths and containers must match.
-func Compare(captured, document []byte) ([]Difference, error) {
-	w := walker{captured: newDecoder(captured), document: newDecoder(document)}
+// added has the pointers of the object members that only the document has. One that it does not have is an error too.
+func Compare(captured, document []byte, added ...string) ([]Difference, error) {
+	w := walker{captured: newDecoder(captured), document: newDecoder(document), added: map[string]bool{}}
+	for _, pointer := range added {
+		w.added[pointer] = true
+	}
 	if err := w.value(""); err != nil {
 		return nil, err
+	}
+	for pointer := range w.added {
+		return nil, fmt.Errorf("%s: listed as added, but the document does not have it", pointer)
 	}
 	for name, dec := range map[string]*json.Decoder{"captured": w.captured, "document": w.document} {
 		if _, err := dec.Token(); !errors.Is(err, io.EOF) {
@@ -66,6 +73,7 @@ func Portuguese(document []byte) string {
 type walker struct {
 	captured *json.Decoder
 	document *json.Decoder
+	added    map[string]bool
 	found    []Difference
 }
 
@@ -102,16 +110,13 @@ func (w *walker) value(pointer string) error {
 		}
 		return nil
 	}
-	for i := 0; w.captured.More() && w.document.More(); i++ {
-		key := strconv.Itoa(i)
-		if open == '{' {
-			if key, err = w.key(pointer); err != nil {
-				return err
-			}
-		}
-		if err := w.value(pointer + "/" + key); err != nil {
-			return err
-		}
+	if open == '{' {
+		err = w.members(pointer)
+	} else {
+		err = w.items(pointer)
+	}
+	if err != nil {
+		return err
 	}
 	if a, b, err = w.next(pointer); err != nil {
 		return err
@@ -122,14 +127,41 @@ func (w *walker) value(pointer string) error {
 	return nil
 }
 
-func (w *walker) key(pointer string) (string, error) {
-	a, b, err := w.next(pointer)
-	if err != nil {
-		return "", err
+func (w *walker) items(pointer string) error {
+	for i := 0; w.captured.More() && w.document.More(); i++ {
+		if err := w.value(pointer + "/" + strconv.Itoa(i)); err != nil {
+			return err
+		}
 	}
-	if a != b {
-		return "", fmt.Errorf("%s: captured key %v, document key %v", pointer, a, b)
+	return nil
+}
+
+func (w *walker) members(pointer string) error {
+	for w.document.More() {
+		b, err := w.document.Token()
+		if err != nil {
+			return fmt.Errorf("%s: document: %w", pointer, err)
+		}
+		key, _ := b.(string)
+		member := pointer + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
+		if w.added[member] {
+			delete(w.added, member)
+			var skipped json.RawMessage
+			if err := w.document.Decode(&skipped); err != nil {
+				return fmt.Errorf("%s: document: %w", member, err)
+			}
+			continue
+		}
+		a, err := w.captured.Token()
+		if err != nil {
+			return fmt.Errorf("%s: captured: %w", pointer, err)
+		}
+		if a != b {
+			return fmt.Errorf("%s: captured %v, document key %v", pointer, a, b)
+		}
+		if err := w.value(member); err != nil {
+			return err
+		}
 	}
-	key, _ := a.(string)
-	return strings.NewReplacer("~", "~0", "/", "~1").Replace(key), nil
+	return nil
 }

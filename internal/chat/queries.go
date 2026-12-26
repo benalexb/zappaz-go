@@ -3,6 +3,8 @@ package chat
 import (
 	"strings"
 	"time"
+
+	"github.com/benalexb/zappaz-go/internal/db"
 )
 
 // likeContains escapes a user search for LIKE / ILIKE. An empty query is not
@@ -26,7 +28,7 @@ func conversationListSQL(sessionID string, query ConversationQuery, cursorID str
 	args := &sqlArgs{}
 	where := []string{
 		"c.session_id = " + args.add(sessionID),
-		"c.is_group = false",
+		db.ListedChat,
 		"EXISTS (SELECT 1 FROM wa_messages m WHERE m.session_id = c.session_id AND m.conversation_id = c.id)",
 	}
 	if query.LabelID != "" {
@@ -35,6 +37,7 @@ func conversationListSQL(sessionID string, query ConversationQuery, cursorID str
 	if query.Q != "" {
 		pat := args.add(likeContains(query.Q))
 		where = append(where, "(c.jid ILIKE "+pat+" ESCAPE '\\' OR EXISTS ("+
+			"SELECT 1 FROM wa_groups g WHERE g.session_id = c.session_id AND g.jid = c.jid AND g.name ILIKE "+pat+" ESCAPE '\\') OR EXISTS ("+
 			"SELECT 1 FROM wa_contacts ct WHERE ct.session_id = c.session_id AND ct.id = c.contact_id AND ("+
 			"ct.local_name ILIKE "+pat+" ESCAPE '\\' OR ct.name ILIKE "+pat+" ESCAPE '\\' OR ct.push_name ILIKE "+pat+" ESCAPE '\\' OR "+
 			"ct.phone_number LIKE "+pat+" ESCAPE '\\' OR ct.lid LIKE "+pat+" ESCAPE '\\')))")
@@ -89,7 +92,7 @@ func mediaFilterSQL(sessionID, conversationID, kind, cursorID string, cursorAt *
 		"m.session_id = " + args.add(sessionID),
 		"m.conversation_id = " + args.add(conversationID),
 		"m.deleted_at IS NULL",
-		"c.is_group = false",
+		db.ListedChat,
 	}
 	switch kind {
 	case "gallery":

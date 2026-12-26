@@ -91,9 +91,9 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 		}
 		rt.onCall(ctx, callInput{meta: evt.BasicCallMeta, status: status})
 	case *events.JoinedGroup:
-		rt.onJoinedGroup(evt)
+		return rt.onJoinedGroup(ctx, evt)
 	case *events.GroupInfo:
-		rt.onGroupInfo(evt)
+		return rt.onGroupInfo(ctx, evt)
 	case *events.Blocklist:
 		rt.onBlocklist(evt)
 	case *events.LabelEdit:
@@ -159,6 +159,9 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 		defer rt.pending.Done()
 		if err := rt.engine.RefreshProfilePicture(bg, rt.id); err != nil {
 			slog.Error("Failed to refresh session profile picture", "sessionId", rt.id, "err", err)
+		}
+		if err := rt.loadGroupNames(bg, cli); err != nil {
+			slog.Error("Failed to load group names", "sessionId", rt.id, "err", err)
 		}
 	}()
 }

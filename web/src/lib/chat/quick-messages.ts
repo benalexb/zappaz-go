@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { t } from '@/i18n'
+import { searchText } from './search-text'
 
 export const quickMessageFormSchema = z.object({
   name: z
@@ -39,11 +40,6 @@ export function quickMessageSearch(draft: string): string | null {
   return /^\/([^\s/]*)$/.exec(draft)?.[1] ?? null
 }
 export function filterQuickMessages(messages: QuickMessage[], search: string) {
-  const normalize = (value: string) =>
-    value
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '')
-      .toLowerCase()
-  const query = normalize(search.replace(/^\//, ''))
-  return messages.filter((item) => normalize(`${item.command} ${item.name}`).includes(query))
+  const query = searchText(search.replace(/^\//, ''))
+  return messages.filter((item) => searchText(`${item.command} ${item.name}`).includes(query))
 }

@@ -22,13 +22,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { t as translate } from '@/i18n'
+import { mentionText } from '@/lib/chat/mentions'
 import { messageText } from '@/lib/chat/message-text'
 import type { ChatMessage } from '@/lib/chat/types'
+import { useParticipantName } from '../use-participant-name'
 
 export default function MessageActions({ message }: { message: ChatMessage }) {
   const { t } = useTranslation(['chat', 'common'])
   const { t: tMessage } = useTranslation('message')
   const text = messageText(message, tMessage)
+  const participantName = useParticipantName()
   const setReplies = useSetAtom(chatRepliesAtom)
   const setEditMessage = useSetAtom(chatEditMessageAtom)
   const applyMessages = useSetAtom(applyChatMessagesAtom)
@@ -78,7 +81,9 @@ export default function MessageActions({ message }: { message: ChatMessage }) {
             disabled={!text}
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(text ?? '')
+                await navigator.clipboard.writeText(
+                  mentionText(text ?? '', message.mentions, participantName),
+                )
                 toast.success(translate('chat:actions.copied'))
               } catch {
                 toast.error(translate('chat:actions.copyFailed'))

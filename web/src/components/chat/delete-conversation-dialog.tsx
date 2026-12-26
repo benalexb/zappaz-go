@@ -42,7 +42,12 @@ export default function DeleteConversationDialog({
             {multiple
               ? t('deleteConversation.many', { count: targetIds.length })
               : conversations[0]
-                ? t('deleteConversation.named', { name: conversations[0].displayName })
+                ? t(
+                    conversations[0].isGroup
+                      ? 'deleteConversation.namedGroup'
+                      : 'deleteConversation.named',
+                    { name: conversations[0].displayName },
+                  )
                 : t('deleteConversation.selected')}
           </DialogDescription>
         </DialogHeader>

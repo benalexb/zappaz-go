@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/pgtext"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 )
@@ -59,8 +60,8 @@ func NormalizePollVotes(updates []*waWeb.PollUpdate, ownJID string) []PollVote {
 		voter := ""
 		if key.GetFromMe() {
 			voter = ownJID
-		} else if key.Participant != nil {
-			voter = *key.Participant
+		} else if participant := jidutil.NormalizedUser(key.GetParticipant()); participant != "" {
+			voter = participant
 		} else {
 			voter = deref(key.RemoteJID)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -415,13 +416,13 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	bare := sendEngine(t, "", nil, sink, hist, fwd)
 	start := time.Now()
 	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
-	_, editErr := bare.EditText(t.Context(), "missing", key, "novo")
+	_, editErr := bare.EditText(t.Context(), "missing", key, "novo", nil)
 	_, revokeErr := bare.Revoke(t.Context(), "missing", key)
 	var app *apperr.Error
 	if time.Since(start) > time.Second || editErr == nil || errors.As(editErr, &app) || revokeErr == nil || errors.As(revokeErr, &app) {
 		t.Fatal(time.Since(start), editErr, revokeErr)
 	}
-	msg, err := eng.EditText(t.Context(), "s", key, "see https://ex.test/a")
+	msg, err := eng.EditText(t.Context(), "s", key, "see https://ex.test/a", []string{"5511888000002@s.whatsapp.net"})
 	if err != nil || msg.GetExtendedTextMessage().GetTitle() != "T" || msg.GetExtendedTextMessage().GetDescription() != "d" {
 		t.Fatal(err, msg)
 	}
@@ -431,6 +432,11 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	inner := cli.sent[0].msg.GetEditedMessage().GetMessage().GetProtocolMessage().GetEditedMessage()
 	if inner.GetExtendedTextMessage().GetMatchedText() != "https://ex.test/a" {
 		t.Fatal(inner)
+	}
+	for _, content := range []*waE2E.Message{msg, inner} {
+		if got := content.GetExtendedTextMessage().GetContextInfo().GetMentionedJID(); !slices.Equal(got, []string{"5511888000002@s.whatsapp.net"}) {
+			t.Fatal(content)
+		}
 	}
 	cli.id = "R1"
 	revokeKey := key
@@ -449,6 +455,23 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	}
 	if len(sink.stored) != 0 || len(hist.rows) != 0 || len(fwd.events) != 0 {
 		t.Fatal(sink.stored, hist.rows, fwd.events)
+	}
+}
+
+func TestEditTextOutlivesTheRequest(t *testing.T) {
+	cli := &sendClient{}
+	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.onSend = cancel
+	if _, err := eng.EditText(ctx, "s", key, "novo", nil); err != nil || ctx.Err() == nil {
+		t.Fatalf("the end of the request stopped the edit: %v", err)
+	}
+	cli.onSend = nil
+	eng.runtime("s").cancel()
+	if _, err := eng.EditText(t.Context(), "s", key, "novo", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a logout did not stop the edit: %v", err)
 	}
 }
 

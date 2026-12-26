@@ -14,6 +14,7 @@ import { useFormat } from '@/hooks/use-format'
 import type { ChatMediaMessage } from '@/lib/chat/media-library'
 import { contactInitials } from '@/lib/chat/types'
 import ContactAvatar from './contact-avatar'
+import { useSenderName } from './use-participant-name'
 
 const PdfDocument = lazy(() => import('./pdf-document'))
 
@@ -36,7 +37,7 @@ export default function PdfViewer({
   const format = useFormat()
   const { blob, url, state, retry } = useChatMedia(message.media, true, initialBlob, 'immediate')
   const name = message.media.fileName ?? t('pdf.fileName')
-  const sender = message.fromMe ? t('you') : (message.sender.name ?? displayName)
+  const sender = useSenderName()(message, displayName)
   const date = format.dateTime(message.sentAt ?? message.orderAt, {
     dateStyle: 'short',
     timeStyle: 'short',

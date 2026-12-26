@@ -164,12 +164,12 @@ func TestContract(t *testing.T) {
 		LastActivityAt: &contractAt, UnreadCount: 2, LastReadMessageID: str(text.ID),
 		Revision: 1, CreatedAt: contractAt, UpdatedAt: contractAt,
 	}
-	full := ConversationDTOOf(fullRow, &contactRow, []string{contractID(4)}, &text)
+	full := ConversationDTOOf(fullRow, &contactRow, "", []string{contractID(4)}, &text)
 	emptyRow := dbq.WaConversation{
 		ID: contractID(7), SessionID: sessionID, Jid: "5511888880000@s.whatsapp.net",
 		Revision: 1, CreatedAt: contractAt, UpdatedAt: contractAt,
 	}
-	empty := ConversationDTOOf(emptyRow, nil, nil, nil)
+	empty := ConversationDTOOf(emptyRow, nil, "", nil, nil)
 	checkContract(t, "conversation-with-contact.json", full)
 	checkContract(t, "conversation-empty.json", empty)
 

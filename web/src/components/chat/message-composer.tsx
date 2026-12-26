@@ -6,6 +6,7 @@ import { mediaLimitsAtom } from '@/atoms/media'
 import { quickMessagesAtom } from '@/atoms/quick-messages'
 import { sessionsAtom, updateSessionAtom } from '@/atoms/session'
 import {
+  chatDraftMentionsAtom,
   chatDraftsAtom,
   chatQuickMessageManagerAtom,
   chatRepliesAtom,
@@ -19,22 +20,31 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useErrorText } from '@/hooks/use-error-text'
 import { useFormat } from '@/hooks/use-format'
 import { insertEmoji } from '@/lib/chat/emoji'
+import { encodeMentions, type Mention, mentionText } from '@/lib/chat/mentions'
 import { messagePreview } from '@/lib/chat/message-text'
 import {
   filterQuickMessages,
   type QuickMessage,
   quickMessageSearch,
 } from '@/lib/chat/quick-messages'
+import { handleMenuKey } from './composer-menu'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
+import { useMentionMenu } from './use-mention-menu'
+import { useParticipantName, useSenderName } from './use-participant-name'
 import VoiceRecorder from './voice-recorder'
 
 interface MessageComposerProps {
   draftKey: string
   disabled?: boolean
-  onSend: (text: string, file?: File, voice?: boolean) => boolean | Promise<boolean>
-  onAttach: (files: File[], caption: string) => boolean
+  onSend: (
+    text: string,
+    file?: File,
+    voice?: boolean,
+    mentions?: string[],
+  ) => boolean | Promise<boolean>
+  onAttach: (files: File[], caption: string, mentions: Mention[]) => boolean
 }
 
 export default function MessageComposer({
@@ -51,6 +61,9 @@ export default function MessageComposer({
   const maxFileSizeMb = mediaLimits.data?.maxFileSizeMb
   const max = maxFileSizeMb && format.number(maxFileSizeMb)
   const draft = drafts[draftKey] ?? ''
+  const [draftMentions, setDraftMentions] = useAtom(chatDraftMentionsAtom)
+  const chosen = draftMentions[draftKey] ?? []
+  const outgoing = encodeMentions(draft, chosen)
   const [replies, setReplies] = useAtom(chatRepliesAtom)
   const reply = replies[draftKey]
   const [sending, setSending] = useState(false)
@@ -78,7 +91,28 @@ export default function MessageComposer({
   }, [])
   const search = quickMessageSearch(draft)
   const suggestions = filterQuickMessages(quickMessages.data ?? [], search ?? '')
-  const menuOpen = !!sessionId && focused && !dismissed && search !== null && !recording && !sending
+  const participantName = useParticipantName()
+  const senderName = useSenderName()
+  const replyName = reply && senderName(reply, '')
+  const mention = useMentionMenu({
+    input: textInput,
+    text: draft,
+    chosen,
+    maxLength: 4096,
+    disabled: sending || recording,
+    onChange: (text, mentions) => {
+      setDrafts((previous) => ({ ...previous, [draftKey]: text }))
+      setDraftMentions((previous) => ({ ...previous, [draftKey]: mentions }))
+    },
+  })
+  const menuOpen =
+    !!sessionId &&
+    focused &&
+    !dismissed &&
+    search !== null &&
+    !recording &&
+    !sending &&
+    !mention.open
   const selected = suggestions.find((item) => item.id === highlighted) ?? suggestions[0]
   function insertQuickMessage(item: QuickMessage) {
     setDrafts((previous) => ({ ...previous, [draftKey]: item.message }))
@@ -104,14 +138,14 @@ export default function MessageComposer({
       recording ||
       sendLock.current ||
       !draft.trim() ||
-      draft.length > 4096
+      outgoing.text.length > 4096
     )
       return
     sendLock.current = true
     setError(null)
     setSending(true)
     try {
-      const sent = await onSend(draft)
+      const sent = await onSend(outgoing.text, undefined, undefined, outgoing.mentions)
       if (sent) {
         setDrafts((previous) =>
           previous[draftKey] === draft ? { ...previous, [draftKey]: '' } : previous,
@@ -140,6 +174,7 @@ export default function MessageComposer({
               : errorText(error.cause, t(`composer.errors.${error.key}`, { max }))}
           </p>
         )}
+        {mention.menu}
         {menuOpen && (
           <QuickMessageMenu
             items={suggestions}
@@ -164,12 +199,12 @@ export default function MessageComposer({
                 <p className="text-xs font-semibold text-primary">
                   {reply.fromMe
                     ? t('composer.replyingToYou')
-                    : reply.sender.name
-                      ? t('composer.replyingTo', { name: reply.sender.name })
+                    : replyName
+                      ? t('composer.replyingTo', { name: replyName })
                       : t('composer.replyingToContact')}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
-                  {messagePreview(reply, tMessage)}
+                  {mentionText(messagePreview(reply, tMessage), reply.mentions, participantName)}
                 </p>
               </div>
               <Button
@@ -205,7 +240,7 @@ export default function MessageComposer({
                   event.target.value = ''
                   setError(null)
                   if (!selected.length) return
-                  if (onAttach(selected, draft))
+                  if (onAttach(selected, draft, chosen))
                     setDrafts((previous) =>
                       previous[draftKey] === draft ? { ...previous, [draftKey]: '' } : previous,
                     )
@@ -214,48 +249,45 @@ export default function MessageComposer({
               />
               <Textarea
                 ref={textInput}
-                role="combobox"
+                {...mention.aria}
                 aria-label={t('composer.label')}
                 placeholder={t('composer.placeholder')}
                 rows={1}
                 maxLength={4096}
                 value={draft}
                 onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                aria-expanded={menuOpen}
-                aria-controls={menuOpen ? menuAria?.listId : undefined}
-                aria-activedescendant={menuOpen ? menuAria?.optionId : undefined}
-                aria-autocomplete="list"
+                onBlur={() => {
+                  setFocused(false)
+                  mention.onBlur()
+                }}
+                onSelect={mention.onSelect}
+                {...(menuOpen && {
+                  'aria-expanded': true,
+                  'aria-controls': menuAria?.listId,
+                  'aria-activedescendant': menuAria?.optionId,
+                })}
                 onChange={(event) => {
                   setDismissed(false)
                   setHighlighted('')
+                  mention.onType(event.target)
                   setDrafts((previous) => ({ ...previous, [draftKey]: event.target.value }))
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return
-                  if (menuOpen) {
-                    if (event.key === 'Escape') {
-                      event.preventDefault()
-                      setDismissed(true)
-                      return
-                    }
-                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                      event.preventDefault()
-                      const index = suggestions.findIndex((item) => item.id === selected?.id)
-                      const next =
-                        suggestions[
-                          (index + (event.key === 'ArrowDown' ? 1 : -1) + suggestions.length) %
-                            suggestions.length
-                        ]
-                      if (next) setHighlighted(next.id)
-                      return
-                    }
-                    if (event.key === 'Enter' && !event.shiftKey) {
-                      event.preventDefault()
-                      if (selected && !quickMessages.error) insertQuickMessage(selected)
-                      return
-                    }
-                  }
+                  if (
+                    mention.onKeyDown(event) ||
+                    (menuOpen &&
+                      handleMenuKey(event, {
+                        ids: suggestions.map((item) => item.id),
+                        selected: selected?.id,
+                        onHighlight: setHighlighted,
+                        onDismiss: () => setDismissed(true),
+                        onEnter: () => {
+                          if (selected && !quickMessages.error) insertQuickMessage(selected)
+                        },
+                      }))
+                  )
+                    return
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
                     void send()
@@ -382,7 +414,13 @@ export default function MessageComposer({
                         type="submit"
                         size="icon-lg"
                         className="ml-auto rounded-full"
-                        disabled={disabled || sending || updatingSignature || !draft.trim()}
+                        disabled={
+                          disabled ||
+                          sending ||
+                          updatingSignature ||
+                          !draft.trim() ||
+                          outgoing.text.length > 4096
+                        }
                         aria-label={t('composer.send')}
                       >
                         {sending ? (
@@ -399,11 +437,11 @@ export default function MessageComposer({
             </>
           )}
         </div>
-        {(disabled || draft.length > 3600) && (
+        {(disabled || outgoing.text.length > 3600) && (
           <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             {disabled && <span>{t('composer.unavailable')}</span>}
-            {draft.length > 3600 && (
-              <span className="ml-auto shrink-0 tabular-nums">{`${draft.length}/4096`}</span>
+            {outgoing.text.length > 3600 && (
+              <span className="ml-auto shrink-0 tabular-nums">{`${outgoing.text.length}/4096`}</span>
             )}
           </div>
         )}

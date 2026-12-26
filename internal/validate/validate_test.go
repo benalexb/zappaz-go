@@ -117,3 +117,33 @@ func TestArrayBounds(t *testing.T) {
 		t.Fatal(got[0].Message)
 	}
 }
+
+func TestStrings(t *testing.T) {
+	t.Parallel()
+	v := New(map[string]any{"list": []any{"a", ""}, "none": []any{}, "null": nil, "text": "a", "bad": []any{1, "ok", "long", nil}, "many": []any{1, "ok", "long", nil, "a"}})
+	if got := v.Strings("list", 2, 2); !cmp.Equal(got, []string{"a", ""}) {
+		t.Fatalf("%#v", got)
+	}
+	if got := v.Strings("none", 2, 2); got == nil || len(got) != 0 {
+		t.Fatalf("an empty list has to differ from a missing one: %#v", got)
+	}
+	if got := v.Strings("missing", 2, 2); got != nil || v.Err() != nil {
+		t.Fatalf("%#v %v", got, v.Err())
+	}
+	for _, key := range []string{"null", "text", "bad", "many"} {
+		if got := v.Strings(key, 2, 4); got != nil {
+			t.Fatalf("%s: %#v", key, got)
+		}
+	}
+	want := []apperr.Issue{
+		{Path: "null", Code: "invalid_type", Message: "Invalid input: expected array, received null"},
+		{Path: "text", Code: "invalid_type", Message: "Invalid input: expected array, received string"},
+		{Path: "bad.0", Code: "invalid_type", Message: "Invalid input: expected string, received number"},
+		{Path: "bad.2", Code: "too_big", Message: "Too big: expected string to have <=2 characters"},
+		{Path: "bad.3", Code: "invalid_type", Message: "Invalid input: expected string, received null"},
+		{Path: "many", Code: "too_big", Message: "Too big: expected array to have <=4 items"},
+	}
+	if diff := cmp.Diff(want, issues(t, v.Err())); diff != "" {
+		t.Fatal(diff)
+	}
+}

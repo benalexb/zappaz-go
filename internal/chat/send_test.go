@@ -53,13 +53,13 @@ func TestParseSendMedia(t *testing.T) {
 	id := sendClientID
 	_, err := ParseSendMedia(map[string]string{
 		"kind": "image", "voice": "true", "clientRequestId": id,
-	}, "a.png", []byte{1}, true)
+	}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "", Code: "custom", Message: "voice is only valid for audio"}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": id, "extra": "1"}, "a.png", []byte{1}, true)
+	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": id, "extra": "1"}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "", Code: "unrecognized_keys", Message: `Unrecognized key: "extra"`}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": "nope"}, "a.png", []byte{1}, true)
+	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": "nope"}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "clientRequestId", Code: "invalid_format", Message: "Invalid UUID"}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image"}, "", nil, false)
+	_, err = ParseSendMedia(map[string]string{"kind": "image"}, nil, "", nil, false)
 	requireIssues(t, err, []apperr.Issue{
 		{Path: "file", Code: "invalid_type", Message: "Invalid input: expected file, received undefined"},
 		{Path: "clientRequestId", Code: "invalid_type", Message: "Invalid input: expected string, received undefined"},
@@ -74,13 +74,13 @@ func TestSendText(t *testing.T) {
 	if _, err := store.SendChatText(t.Context(), sessionID, missing, in, fake); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
-	groupID := "01900000-0000-7000-8000-0000000000b1"
+	listID := "01900000-0000-7000-8000-0000000000b1"
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
-		VALUES ($1, $2, '120363000000099@g.us', true, now(), now())`, groupID, sessionID); err != nil {
+		VALUES ($1, $2, '1700000099@broadcast', true, now(), now())`, listID, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SendChatText(t.Context(), sessionID, groupID, in, fake); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if _, err := store.SendChatText(t.Context(), sessionID, listID, in, fake); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	base := seedText(t, store, sessionID, "5511888000401@s.whatsapp.net", "base-wa", "oi", true)

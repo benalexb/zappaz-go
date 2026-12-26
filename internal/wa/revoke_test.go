@@ -41,9 +41,13 @@ func TestBuildRevoke(t *testing.T) {
 }
 
 func TestBuildEditContent(t *testing.T) {
-	got := BuildEditContent("olá")
+	got := BuildEditContent("olá", nil)
 	want := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("olá")}}
 	if !proto.Equal(got, want) || got.EditedMessage != nil || got.ProtocolMessage != nil {
+		t.Fatalf("%v", got)
+	}
+	want.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: []string{"5511888000002@s.whatsapp.net"}}
+	if got := BuildEditContent("olá", []string{"5511888000002@s.whatsapp.net"}); !proto.Equal(got, want) {
 		t.Fatalf("%v", got)
 	}
 }

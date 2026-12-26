@@ -78,12 +78,12 @@ func TestEverySendRouteKeepsMentions(t *testing.T) {
 				return content.ContextInfo
 			}
 
-			got := contextInfo(`,"mentions":["+55 (11) 8888-7777","5511977776666:3@s.whatsapp.net","123456789@lid"]`)
-			want := map[string]any{"mentionedJid": []any{mustJID(t, "551188887777"), "5511977776666@s.whatsapp.net", "123456789@lid"}}
+			got := contextInfo(`,"mentions":["+55 (11) 8888-7777","5511977776666:3@s.whatsapp.net","123456789@lid","867051314767696@bot"]`)
+			want := map[string]any{"mentionedJid": []any{mustJID(t, "551188887777"), "5511977776666@s.whatsapp.net", "123456789@lid", "867051314767696@bot"}}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("context info %v, want %v", got, want)
 			}
-			if sent := normalize.MessageContext(sender.req.Content).GetMentionedJID(); len(sent) != 3 {
+			if sent := normalize.MessageContext(sender.req.Content).GetMentionedJID(); len(sent) != 4 {
 				t.Errorf("sent %v", sent)
 			}
 

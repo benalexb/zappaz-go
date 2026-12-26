@@ -25,7 +25,7 @@ type ConversationDeletion struct {
 }
 
 // DeleteConversation records a deletion receipt, removes the conversation and its files.
-// A second call returns the existing receipt. Groups are not found.
+// A second call returns the existing receipt. A broadcast list or a channel is not found.
 func (s *Store) DeleteConversation(ctx context.Context, sessionID, conversationID string, store config.MediaStorage) (ConversationDeletion, error) {
 	var deletedAt time.Time
 	err := media.WithConversationMediaLock(ctx, s.pool, sessionID, conversationID, func(ctx context.Context, tx pgx.Tx) error {
@@ -71,8 +71,8 @@ func deleteConversation(ctx context.Context, tx pgx.Tx, sessionID, conversationI
 	var jid string
 	var activity *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT jid, last_activity_at FROM wa_conversations
-		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid, &activity)
+		SELECT jid, last_activity_at FROM wa_conversations c
+		WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID).Scan(&jid, &activity)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}

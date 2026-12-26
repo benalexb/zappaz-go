@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/validate"
@@ -21,12 +23,14 @@ const (
 	editTextRequired = "Enter the message text"
 	editTextLimit    = 65536
 	editTextTooLong  = "Use at most 65,536 characters"
+	// editStoreTimeout is for the row of an edit that WhatsApp already has.
+	editStoreTimeout = 30 * time.Second
 )
 
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
 type MessageEditor interface {
 	Connected(sessionID string) bool
-	EditText(ctx context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error)
+	EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error)
 	Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error)
 }
 
@@ -45,6 +49,14 @@ type APIDeletedMessage struct {
 	Envelope  *normalize.Envelope
 }
 
+// MessageEdit is the new content of a text message.
+type MessageEdit struct {
+	Text string
+	// Mentions are the JIDs that the edited message mentions. Nil keeps the current ones, except those whose
+	// @number the edit removes from the text. An empty list removes all of them.
+	Mentions []string
+}
+
 type loadedMessage struct {
 	row dbq.WaMessage
 	jid string
@@ -53,25 +65,30 @@ type loadedMessage struct {
 
 // ParseEditMessage reads the strict edit body.
 // Surrounding spaces are kept: the schema only rejects a value that is empty after trim.
-func ParseEditMessage(data map[string]any) (string, error) {
+func ParseEditMessage(data map[string]any) (MessageEdit, error) {
 	v := validate.New(data)
 	text, ok := v.String("text").Required().Value()
 	err := v.Err()
 	if ok {
 		err = editTextIssues(err, text)
 	}
-	strict := validate.New(data)
-	strict.Strict("text")
+	rest := validate.New(data)
+	mentions := TakeMentions(rest)
+	rest.Strict("text", "mentions")
 	var extra *apperr.Error
-	if errors.As(strict.Err(), &extra) {
+	if errors.As(rest.Err(), &extra) {
 		for _, issue := range extra.Issues {
 			err = appendIssue(err, issue)
 		}
 	}
 	if err != nil {
-		return "", err
+		return MessageEdit{}, err
 	}
-	return text, nil
+	jids, err := ResolveMentions(mentions)
+	if err != nil {
+		return MessageEdit{}, err
+	}
+	return MessageEdit{Text: text, Mentions: jids}, nil
 }
 
 func editTextIssues(err error, text string) error {
@@ -88,8 +105,8 @@ func editTextIssues(err error, text string) error {
 	return err
 }
 
-// EditMessage replaces the caller's own text. EditText is skipped when the stored text is already the new one.
-func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, recordID, text string, editor MessageEditor) (MessageDTO, error) {
+// EditMessage replaces the caller's own text. EditText is skipped when neither the text nor the mentions change.
+func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, recordID string, edit MessageEdit, editor MessageEditor) (MessageDTO, error) {
 	if err := requireMessageIDs(conversationID, recordID); err != nil {
 		return MessageDTO{}, err
 	}
@@ -107,20 +124,32 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	if err != nil {
 		return MessageDTO{}, err
 	}
-	if loaded.row.Text != nil && *loaded.row.Text == text {
+	var before string
+	if loaded.row.Text != nil {
+		before = *loaded.row.Text
+	}
+	mentions := edit.Mentions
+	if mentions == nil {
+		mentions = keptMentions(loaded.dto.Mentions, before, edit.Text)
+	}
+	if before == edit.Text && sameMentions(mentions, loaded.dto.Mentions) {
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}
-	content, err := editor.EditText(ctx, sessionID, key, text)
+	content, err := editor.EditText(ctx, sessionID, key, edit.Text, mentions)
 	if err != nil {
 		slog.Warn("WhatsApp edit could not be confirmed", "sessionId", sessionID, "err", err)
 		failed := apperr.New(http.StatusBadGateway, apperr.CodeMessageEditFailed, "WhatsApp edit could not be confirmed; do not retry automatically")
 		failed.Cause = err
 		return MessageDTO{}, failed
 	}
-	// A confirmed edit may omit the proto. Store the same inner text the editor was given.
+	// The request can end meanwhile. The stored message still has to follow WhatsApp, also because the next edit starts
+	// from its mentions.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editStoreTimeout)
+	defer cancel()
+	// A confirmed edit may omit the proto. Store the same content the editor was given.
 	if content == nil {
-		content = wa.BuildEditContent(text)
+		content = wa.BuildEditContent(edit.Text, mentions)
 	}
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Message: content}, own); err != nil {
 		return MessageDTO{}, err
@@ -132,12 +161,12 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	return saved.dto, nil
 }
 
-// DeleteChatMessage revokes one of the caller's messages in a private chat.
+// DeleteChatMessage revokes one of the caller's messages in a listed chat.
 func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID, recordID string, editor MessageEditor) (MessageDTO, error) {
 	if err := requireMessageIDs(conversationID, recordID); err != nil {
 		return MessageDTO{}, err
 	}
-	jid, err := s.privateJID(ctx, sessionID, conversationID)
+	jid, err := s.listedChatJID(ctx, sessionID, conversationID)
 	if err != nil {
 		return MessageDTO{}, err
 	}
@@ -268,11 +297,12 @@ func (s *Store) loadChatMessage(ctx context.Context, sessionID, conversationID, 
 	return loadedMessage{row: found[0], jid: jid, dto: MessageDTOOf(found[0], attached)}, nil
 }
 
-func (s *Store) privateJID(ctx context.Context, sessionID, conversationID string) (string, error) {
+// listedChatJID is the WhatsApp address of a chat the web app shows.
+func (s *Store) listedChatJID(ctx context.Context, sessionID, conversationID string) (string, error) {
 	var jid string
 	err := s.pool.QueryRow(ctx, `
-		SELECT jid FROM wa_conversations
-		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid)
+		SELECT jid FROM wa_conversations c
+		WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID).Scan(&jid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
