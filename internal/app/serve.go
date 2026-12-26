@@ -121,6 +121,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return fmt.Errorf("start whatsapp: %w", err)
 	}
 	svc := sessions.New(pool, cfg.MediaStorage, cfg.SessionQuotaPerUser, engine, clean)
+	svc.StopWith(ctx)
 	mediaSvc := &media.Service{
 		Pool:     pool,
 		Store:    media.Active(cfg.MediaStorage),

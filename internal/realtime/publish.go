@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 )
 
@@ -54,7 +55,7 @@ func (h *Hub) onChat(change events.ChatChange) {
 		queue = nil
 		armResync(targets)
 	}
-	h.chats[change.SessionID] = append(queue, queuedChat{change: change, at: time.Now()})
+	h.chats[change.SessionID] = append(queue, queuedChat{change: change, at: clock.Now()})
 	if !running {
 		h.wg.Add(1)
 		go h.deliverChats(change.SessionID)
@@ -72,7 +73,7 @@ func (h *Hub) deliverChats(sessionID string) {
 			h.mu.Unlock()
 			return
 		}
-		late := len(queue) > 1 && time.Since(queue[0].at) > chatWaitMax
+		late := len(queue) > 1 && clock.Now().Sub(queue[0].at) > chatWaitMax
 		if late {
 			queue = queue[len(queue)-1:]
 		}

@@ -66,6 +66,29 @@ func TestInTxCommitRollbackAndPanic(t *testing.T) {
 	}
 }
 
+// Only a failed commit leaves open if the changes are stored.
+func TestInTxCommitError(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := db.InTx(ctx, pool, func(*dbq.Queries, pgx.Tx) error {
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, db.ErrCommit) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("commit %v", err)
+	}
+	failed := errors.New("statement")
+	err = db.InTx(t.Context(), pool, func(*dbq.Queries, pgx.Tx) error { return failed })
+	if errors.Is(err, db.ErrCommit) || !errors.Is(err, failed) {
+		t.Fatalf("statement %v", err)
+	}
+	if err := db.InTx(ctx, pool, func(*dbq.Queries, pgx.Tx) error { return nil }); err == nil || errors.Is(err, db.ErrCommit) {
+		t.Fatalf("begin %v", err)
+	}
+}
+
 func TestMapError(t *testing.T) {
 	t.Parallel()
 	pool := testdb.New(t)
