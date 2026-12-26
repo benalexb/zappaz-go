@@ -126,6 +126,7 @@
     "titleMany_one": "Delete {{count, number}} conversation?",
     "titleMany_other": "Delete {{count, number}} conversations?",
     "named": "The history and all media from {{name}} will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
+    "namedGroup": "The history and all media from {{name}} will be permanently deleted from Zappaz. You stay in the group and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "selected": "The history and all media from the selected conversation will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "many_one": "The history and all media from the selected conversation will be permanently deleted from Zappaz. The contact will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",
     "many_other": "The history and all media from the {{count, number}} selected conversations will be permanently deleted from Zappaz. The contacts will be kept and nothing will be deleted from WhatsApp. This action cannot be undone.",

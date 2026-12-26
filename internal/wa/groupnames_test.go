@@ -111,8 +111,8 @@ func TestLoadGroupNames(t *testing.T) {
 
 func TestConnectLoadsGroupNames(t *testing.T) {
 	cli := &groupCmdClient{joined: []*types.GroupInfo{{JID: types.NewJID("1", types.GroupServer), GroupName: types.GroupName{Name: "Vendas"}}}}
-	cli.fakeClient.paired = true
-	cli.fakeClient.reconnect = true
+	cli.paired = true
+	cli.reconnect = true
 	sink := &recSink{}
 	eng := groupEngine(t, "open", cli, true)
 	eng.sink = sink

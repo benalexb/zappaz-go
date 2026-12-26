@@ -314,3 +314,17 @@ WhatsApp replaces the whole message on an edit, so an edit built from the text a
 - **A new `@number` in the text does not become a mention.** A send does not do that either, and the number can be something else.
 - **The number in the text can be longer than the one in the JID.** `CreateJID` drops a digit of some Brazilian, Mexican and Argentine numbers, so both forms count.
 - **Mentions of everyone (`@all`) and of community groups, written on the phone, are still lost.** They are not in `mentions` but in other fields, which Zappaz does not read or send.
+
+## 2026-12-26 — Groups and mentions in the web app (§14.7, §15.8, §29.7)
+
+A mention needs a group, and the web app showed none ([#85](https://github.com/benalexb/zappaz-go/issues/85)).
+
+- **Groups are chats like the others, not a separate page.** They use the same list, history, search, labels, library and events. `db.ListedChat` is the one condition for what the web app may see, so that a route cannot forget broadcast lists and channels, which also have `is_group = true`.
+- **`ignoreGroups` hides them too.** Its text says that the session ignores groups, and it stores no new messages of them. Half a history without new messages would look like a fault. Nothing is deleted, so turning it off brings the groups back.
+- **The names have a table of their own.** A group is not a contact, and a name often arrives before the first message of the group.
+- **All names are asked for once per login or start, not on each connect.** Events bring the later changes. A change that brings no event is noticed when someone opens the group, because its name comes with its members.
+- **The members are not stored.** A stored list that missed one event would offer people who left. A request costs one query to WhatsApp, for the open group only.
+- **The text of the draft has the name, and the chosen members are kept next to it.** A text field cannot show a name and hold a number. Matching every `@name` with the list of members instead would mention people that nobody chose.
+- **`mentions` is a list of JIDs, as in the integration API.** The server does not look for `@number` in the text, which could be something else.
+- **The mentions of a quote are not known.** WhatsApp sends them only with the quoted message. There a number becomes a name only when it belongs to a person of the open group.
+- **Left out: administration of groups, their pictures, and mentioning everyone.** They are not needed to mention someone.

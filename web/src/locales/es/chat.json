@@ -126,6 +126,7 @@
     "titleMany_one": "¿Eliminar {{count, number}} conversación?",
     "titleMany_other": "¿Eliminar {{count, number}} conversaciones?",
     "named": "El historial y todos los archivos multimedia de {{name}} se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
+    "namedGroup": "El historial y todos los archivos multimedia de {{name}} se eliminarán permanentemente de Zappaz. Sigues en el grupo y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "selected": "El historial y todos los archivos multimedia de la conversación seleccionada se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "many_one": "El historial y todos los archivos multimedia de la conversación seleccionada se eliminarán permanentemente de Zappaz. El contacto se conservará y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",
     "many_other": "El historial y todos los archivos multimedia de las {{count, number}} conversaciones seleccionadas se eliminarán permanentemente de Zappaz. Los contactos se conservarán y no se borrará nada en WhatsApp. Esta acción no se puede deshacer.",

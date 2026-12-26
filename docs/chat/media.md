@@ -4,7 +4,7 @@
 
 ## Upload and limits
 
-`POST /api/v1/session/:sessionId/conversations/:conversationId/messages/media` takes a multipart body with the binary `file`, `kind` (`image`, `video`, `audio` or `document`), `clientRequestId`, and the optional `caption`, `voice` and `replyToMessageRecordId`.
+`POST /api/v1/session/:sessionId/conversations/:conversationId/messages/media` takes a multipart body with the binary `file`, `kind` (`image`, `video`, `audio` or `document`), `clientRequestId`, and the optional `caption`, `mentions`, `voice` and `replyToMessageRecordId`. Repeat `mentions` for each [mentioned member](messages.md#mentions).
 
 ```sh
 curl -X POST 'http://localhost:3001/api/v1/session/SESSION_ID/conversations/CONVERSATION_UUID/messages/media' \
@@ -92,7 +92,7 @@ While loading, the contact panel and the gallery's thumbnail strip show four squ
 - `link`: messages with `hasLink = true`, even without a preview or with the link in a caption.
 - `all`: the union of the categories, counting a message with media and a link only once. The contact summary uses this count, and queries four recent media separately for the thumbnails.
 
-Without `conversationId`, the query covers the session's private conversations; with it, the conversation is validated and the results are restricted to it. Groups and deleted messages are not included. It returns `{ status, data, count, page }`; each item has `message` and a summary of `conversation` (`id`, `sessionId`, `displayName`, `avatarUrl`). The query downloads no files. The database does the filtering, total count and pagination, and the count and items are read together in one transaction. The order is `orderAt` and message ID, descending, with signed cursors bound to the session, conversation and category.
+Without `conversationId`, the query covers the session's private conversations and visible groups; with it, the conversation is validated and the results are restricted to it. Deleted messages are not included. It returns `{ status, data, count, page }`; each item has `message` and a summary of `conversation` (`id`, `sessionId`, `displayName`, `avatarUrl`). The query downloads no files. The database does the filtering, total count and pagination, and the count and items are read together in one transaction. The order is `orderAt` and message ID, descending, with signed cursors bound to the session, conversation and category.
 
 The existing `GET .../conversations/:conversationId/media` endpoint is also based on messages, and keeps the media items with their message and `count`. Its cursors are its own, not file IDs or creation dates. The gallery uses that endpoint with `kind=gallery`, pages from newest to oldest and shows the items in chronological order; the side and session libraries use `getChatLibrary`.
 

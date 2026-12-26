@@ -74,6 +74,10 @@ Issue [#51](https://github.com/benalexb/zappaz-go/issues/51): `GET /api/v1/sessi
 
 Issue [#52](https://github.com/benalexb/zappaz-go/issues/52): `SESSION_QUOTA_PER_USER`, default 20, as in the same fork. The web app now shows more than 100 sessions.
 
+### After M12: groups and mentions in the web app
+
+Issue [#85](https://github.com/benalexb/zappaz-go/issues/85): the chat shows groups, `@` opens the list of members, and messages show the names of the people they mention.
+
 ## Known gaps
 
 - [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 47 of 48 (PR #13). The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.
