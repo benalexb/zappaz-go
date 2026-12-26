@@ -1,8 +1,10 @@
 package wa
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/pgtext"
+	"go.mau.fi/libsignal/state/record"
+	"go.mau.fi/util/dbutil"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -25,14 +29,19 @@ import (
 // This type and deviceStore embed whatsmeow's own, so that a method that whatsmeow adds to them is not hidden.
 type deviceContainer struct {
 	*sqlstore.Container
+	db   *dbutil.Database // the one of whatsmeow's stores, so that a transaction can span both
 	lids *lidMap
 }
 
 func newDeviceContainer(sqlDB *sql.DB) *deviceContainer {
-	open := func() *sqlstore.Container {
-		return sqlstore.NewWithDB(sqlDB, "postgres", logging.WhatsmeowLogger(""))
+	db, err := dbutil.NewWithDB(sqlDB, "postgres")
+	if err != nil {
+		panic(err) // only for an unknown dialect
 	}
-	c := &deviceContainer{Container: open(), lids: &lidMap{empty: func() *sqlstore.CachedLIDMap { return open().LIDMap }}}
+	c := &deviceContainer{
+		Container: sqlstore.NewWithWrappedDB(db, logging.WhatsmeowLogger("")), db: db,
+		lids: &lidMap{empty: func() *sqlstore.CachedLIDMap { return sqlstore.NewCachedLIDMap(db) }},
+	}
 	c.lids.cache.Store(c.LIDMap)
 	return c
 }
@@ -41,7 +50,7 @@ func newDeviceContainer(sqlDB *sql.DB) *deviceContainer {
 func (c *deviceContainer) attach(device *store.Device) {
 	device.Container = c
 	if device.Initialized {
-		device.SetAllStores(&deviceStore{sqlstore.NewSQLStore(c.Container, *device.ID)})
+		device.SetAllStores(&deviceStore{SQLStore: sqlstore.NewSQLStore(c.Container, *device.ID), db: c.db, moves: map[string]*contactMove{}})
 		device.LIDs = c.lids
 	}
 }
@@ -65,7 +74,13 @@ func (c *deviceContainer) PutDevice(ctx context.Context, device *store.Device) e
 }
 
 // deviceStore is the storage of one device.
-type deviceStore struct{ *sqlstore.SQLStore }
+type deviceStore struct {
+	*sqlstore.SQLStore
+	db *dbutil.Database
+
+	movesLock sync.Mutex
+	moves     map[string]*contactMove // by the phone number, as in a Signal address
+}
 
 func (s *deviceStore) PutPushName(ctx context.Context, user types.JID, name string) (changed bool, previous string, err error) {
 	changed, previous, err = s.SQLStore.PutPushName(ctx, user, pgtext.Clean(name))
@@ -137,6 +152,29 @@ func (s *deviceStore) PutNCTSalt(ctx context.Context, salt []byte) error {
 // GetManySessions gets the sessions of all recipients of a message, so an error here would stop it for all of them.
 func (s *deviceStore) GetManySessions(ctx context.Context, addresses []string) (map[string][]byte, error) {
 	return s.SQLStore.GetManySessions(ctx, storable("session addresses", addresses, pgtext.Valid))
+}
+
+// PutSession keeps the previous states of a session as they are stored: a message changes only the state in use. But
+// libsignal's Go version also changes each state that it tried before the one that fits the message. The contact may still
+// use those, and then neither side could read the other. A session that moved to the LID often has such states.
+func (s *deviceStore) PutSession(ctx context.Context, address string, session []byte) error {
+	records := store.SignalProtobufSerializer.Session
+	updated, err := records.Deserialize(session)
+	if err != nil || len(updated.PreviousStates) == 0 { // mostly there is only the state in use
+		return s.SQLStore.PutSession(ctx, address, session)
+	}
+	raw, err := s.GetSession(ctx, address)
+	if err != nil {
+		return fmt.Errorf("get the stored session: %w", err)
+	}
+	if stored, err := records.Deserialize(raw); err == nil && stored.SessionState != nil { // else there is none
+		previous := slices.DeleteFunc(slices.Insert(stored.PreviousStates, 0, stored.SessionState), func(state *record.StateStructure) bool {
+			return bytes.Equal(state.SenderBaseKey, updated.SessionState.SenderBaseKey)
+		})
+		updated.PreviousStates = previous[:min(len(previous), maxSessionStates-1)]
+		session = records.Serialize(updated)
+	}
+	return s.SQLStore.PutSession(ctx, address, session)
 }
 
 func (s *deviceStore) PutManySessions(ctx context.Context, sessions map[string][]byte) error {
