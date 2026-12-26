@@ -409,3 +409,13 @@ func TestDevicesOfOnePerson(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// A history batch can hold any number as the status, and protobuf keeps the ones that it does not know.
+func TestUnknownStatus(t *testing.T) {
+	for _, status := range []waWeb.WebMessageInfo_Status{-1, 99} {
+		out, err := Normalize("s", groupEnv(&waE2E.Message{Conversation: proto.String("hi")}, &status), "")
+		if err != nil || out.Status != "" {
+			t.Errorf("%d: %+v, %v", status, out, err)
+		}
+	}
+}

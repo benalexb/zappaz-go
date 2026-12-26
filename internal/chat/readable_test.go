@@ -101,6 +101,55 @@ func TestOddValuesOfMessages(t *testing.T) {
 	}
 }
 
+func TestReadableInteractive(t *testing.T) {
+	button := func(url string) normalize.InteractiveButton {
+		return normalize.InteractiveButton{Kind: "url", URL: &url}
+	}
+	got := readableInteractive(&normalize.Interactive{Buttons: []normalize.InteractiveButton{button("https://qa--shop.example/pay"), button("https://example.com:99999/")}}).Buttons
+	if got[0].URL == nil || got[0].Kind != "url" || got[1].URL != nil || got[1].Kind != "unsupported" {
+		t.Errorf("%+v", got)
+	}
+	if none := readableInteractive(&normalize.Interactive{}); none.Buttons == nil {
+		t.Error("the web app needs a list of buttons")
+	}
+}
+
+func TestReadablePayment(t *testing.T) {
+	const over = maxSafeInteger + 1
+	for _, c := range []struct {
+		value, offset, quantity int64
+		ok                      bool
+	}{{maxSafeInteger, maxSafeInteger, maxSafeInteger, true}, {over, 1, 1, false}, {1, over, 1, false}, {1, 1, over, false}} {
+		payment := normalize.Payment{TotalAmount: normalize.PaymentAmount{Value: c.value, Offset: c.offset}, Items: []normalize.PaymentItem{{Name: "a", Quantity: c.quantity}}}
+		if readablePayment(payment) != c.ok {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
+func TestReadableSystem(t *testing.T) {
+	for duration, ok := range map[int64]bool{0: true, 86400: true, maxSafeInteger: true, maxSafeInteger + 1: false, -1: false} {
+		if (readableSystem(&normalize.System{Duration: &duration}).Duration != nil) != ok {
+			t.Errorf("%d", duration)
+		}
+	}
+	if readableSystem(nil) != nil {
+		t.Error("made a system message")
+	}
+}
+
+func TestReadableDegrees(t *testing.T) {
+	for value, ok := range map[float64]bool{0: true, 151.2: true, 180: true, -180: true, 180.1: false, -180.1: false} {
+		if (readableDegrees(&value, 180) != nil) != ok {
+			t.Errorf("%v", value)
+		}
+	}
+	sydney := locationDTO(&locationDoc{Latitude: new(-33.9), Longitude: new(151.2)})
+	if sydney.Latitude == nil || sydney.Longitude == nil {
+		t.Errorf("%+v", sydney)
+	}
+}
+
 func TestReadableThumbnail(t *testing.T) {
 	thumb := func(width, height int) *normalize.Thumbnail {
 		return &normalize.Thumbnail{MimeType: "image/jpeg", Base64: contractJPEG, Width: width, Height: height}
@@ -120,6 +169,7 @@ func TestWebURL(t *testing.T) {
 	for _, good := range []string{
 		"https://example.com", "HTTP://EXAMPLE.com:80/a b?c=d#e", "https://example.com:65535/", "https://my_app.example.com/", "https://münchen.de/straße",
 		"https://user:pw@example.com/", "https://1.2.3.4:8080/", "https://[2001:db8::1]:443/", "http://localhost/", "https://example.com./", "https://a--b.example/", "https://日本.jp/?q=%zz",
+		"https://r3---sn-a5m7zu7e.googlevideo.com/videoplayback", "https://qa--shop.example/pay", "https://-a.example.com/", "https://a-.example.com/",
 	} {
 		if !webURL(good) {
 			t.Errorf("refused %q", good)
@@ -128,7 +178,7 @@ func TestWebURL(t *testing.T) {
 	for _, bad := range []string{
 		"", "example.com", "/path", "https://", "https:///path", "https:example.com", "javascript:alert(1)", "ftp://example.com/", "https://example.com:99999/", "https://example.com:65536/",
 		"https://1.2.3.999/", "https://1.2.3.4.5/", "https://example.1/", "https://example.0x/", "https://[::1%25eth0]/", "https://[1.2.3.4]/", "https://a..b/",
-		"https://exa mple.com/", "https://exa<mple.com/", "https://xn--a/", "https://\x00example.com/", "https://example.com\x7f/", "https://exam|ple.com/", "https://\u00ad/", "https://1א/", "https://xn--é-/",
+		"https://exa mple.com/", "https://exa<mple.com/", "https://xn--a/", "https://\x00example.com/", "https://example.com\x7f/", "https://exam|ple.com/", "https://\u00ad/", "https://1א/", "https://xn--é-/", "https://a\u200db.com/", "https://1.2.3.999./",
 		"https://example.com:" + strings.Repeat("9", 40) + "/",
 	} {
 		if webURL(bad) {

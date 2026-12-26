@@ -261,7 +261,7 @@ func MessageDTOOf(row dbq.WaMessage, media *dbq.WaMessageMedium) MessageDTO {
 	out.Poll = fillPoll(doc.Poll)
 	out.Album = doc.Album
 	out.GroupInvite = readableInvite(doc.GroupInvite)
-	out.System = doc.System
+	out.System = readableSystem(doc.System)
 	out.Unavailable = doc.Unavailable
 	out.Selection = doc.Selection
 	if media != nil {

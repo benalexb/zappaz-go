@@ -370,5 +370,6 @@ A mention needs a group, and the web app showed none ([#85](https://github.com/b
 One message with a bad link, coordinate or time made the whole chat fail to load ([#75](https://github.com/benalexb/zappaz-go/issues/75)).
 
 - **The values are left out when a message is read, not when it is stored.** This one place also repairs the messages that are already stored, without a migration. The webhooks and the stored document keep what WhatsApp sent.
-- **The link check is strict.** Go and browsers disagree about many hosts. A link that is refused for no reason loses its preview or its button and stays in the text. One that is accepted for no reason would hide the message. The check was compared with the web schema and with Chromium on 300,000 random links.
+- **Both sides check the links.** The server refuses what no browser opens, so that API clients do not get it either. But browsers disagree about rare characters, also between their versions, and only the browser knows its own answer. A link that it refuses costs the preview or the link of the button, and the message stays.
 - **The web app skips only what it cannot read, but not a whole page.** After an update an old tab can meet data that it does not know at all. An empty chat would then look as if the messages were gone.
+- **A last message that the app cannot read shows as unknown, not as none.** The list leaves out a chat without a last message, so one message would hide the chat.

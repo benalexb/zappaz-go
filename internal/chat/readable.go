@@ -61,6 +61,13 @@ func readableInvite(invite *normalize.GroupInvite) *normalize.GroupInvite {
 	return invite
 }
 
+func readableSystem(system *normalize.System) *normalize.System {
+	if system != nil && system.Duration != nil && (*system.Duration < 0 || *system.Duration > maxSafeInteger) {
+		system.Duration = nil
+	}
+	return system
+}
+
 // readableThumbnail leaves out a thumbnail without a size.
 func readableThumbnail(thumb *normalize.Thumbnail) *normalize.Thumbnail {
 	if thumb == nil || thumb.Width < 1 || thumb.Height < 1 {
@@ -88,8 +95,8 @@ func readableTime(value *string) *string {
 	return value
 }
 
-// webURL reports whether a browser can open the link. Go parses many that a browser refuses, and one that is refused here
-// for no reason only loses its preview, so in doubt the answer is no.
+// webURL reports whether a browser can open the link. Go parses many that a browser refuses. Browsers of different ages
+// disagree about rare characters, so the web app also checks each link.
 func webURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Opaque != "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -122,7 +129,8 @@ func webURL(raw string) bool {
 }
 
 var (
-	browserHost  = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.Transitional(false), idna.StrictDomainName(false))
+	// Browsers do not check the hyphens, and hosts such as "r3---sn-a5m7zu7e.googlevideo.com" are in use.
+	browserHost  = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.Transitional(false), idna.StrictDomainName(false), idna.CheckHyphens(false))
 	hostName     = regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?$`)
 	numericLabel = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 )

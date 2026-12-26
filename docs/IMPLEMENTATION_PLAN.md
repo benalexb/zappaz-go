@@ -2046,10 +2046,10 @@ Port `lib/chat-dto.ts` against `lib/chat-contract.ts`. Rules:
 - Load DTOs in batches (one query for conversations, one for contacts, one for last messages with media, one for label links) instead of TS's per-row queries. The output must be identical.
 - `testdata/contracts/*.json` (§26.4) are written from these DTOs and validated by the frontend zod schemas.
 - **Values that the web app refuses** ([#75](https://github.com/benalexb/zappaz-go/issues/75)). The sender controls most values of a message, and one that a zod schema does not allow made the whole page fail. The mapper leaves them out, so messages that were stored before load too (`internal/chat/readable.go`). The stored document and the webhooks keep what WhatsApp sent.
-  - A link that a browser cannot open: no `linkPreview`, and a button becomes `unsupported` without a `url`. Go's `url.Parse` takes many of those, such as a port above 65535. A rare valid link can be refused too.
-  - A coordinate outside ±90 or ±180, and a time whose year does not have four digits, become `null`. `orderAt` cannot be `null` and becomes the last time of the year 9999.
+  - A link that a browser cannot open: no `linkPreview`, and a button becomes `unsupported` without a `url`. Go's `url.Parse` takes many of those, such as a port above 65535.
+  - A coordinate outside ±90 or ±180, a time whose year does not have four digits, and a duration above `Number.MAX_SAFE_INTEGER` become `null`. `orderAt` cannot be `null` and becomes the last time of the year 9999.
   - A payment with a number above `Number.MAX_SAFE_INTEGER` and a thumbnail without a size are left out.
-- The web app also leaves out single entries of a page that it cannot read, and writes a warning to the console (`readableEntries`). An unreadable `lastMessage` is `null`. A page without any readable entry still fails, because then the app and the server do not fit together.
+- The web app goes on with what it still cannot read. A link that this browser refuses becomes `null`, and the message stays. An unreadable `lastMessage` shows as type `unknown`, because the list leaves out a chat without a last message. Any other unreadable entry of a page is left out, with a warning in the console (`readableEntries`). A page without any readable entry still fails, because then the app and the server do not fit together.
 
 ### 14.6 Cursors (`chat/cursor.go`)
 

@@ -8,6 +8,7 @@ import {
   deleteChatMessage,
   editChatMessage,
   findSavedChatContact,
+  getChatContacts,
   getChatConversation,
   getChatConversations,
   getChatLibrary,
@@ -46,16 +47,25 @@ afterEach(() => {
 })
 
 describe('frontend chat REST client', () => {
+  // The sender writes the link. Every browser refuses these, and the server takes the first two.
+  test.each(['https://a%E2%84%B5b.com/', 'https://xn%EF%BC%8D%EF%BC%8D%C3%A9-.com/', 'https://example.com:99999/'])('keeps a message with the link %s', async (url) => {
+    const linked = {
+      ...message,
+      text: `see ${url}`,
+      linkPreview: { url, title: null, description: null, thumbnail: null },
+      interactive: { title: null, footer: null, buttons: [{ kind: 'url', text: 'Open', id: null, url }] },
+    }
+    respond({ ...page, data: [linked] })
+    const [read] = (await getChatMessages(mockSessionId, conversation.id)).data
+    expect(read).toMatchObject({ id: message.id, type: message.type, text: linked.text, linkPreview: null })
+    expect(read?.interactive?.buttons).toEqual([{ kind: 'url', text: 'Open', id: null, url: null }])
+  })
   // One message with a value that the schemas refuse must not hide the rest of the page.
   test('leaves out only the entries of a page that the app cannot read', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const good = mockMessage(2, conversation.id)
-      const badUrl = 'https://example.com:99999/'
-      const bad = {
-        ...message,
-        linkPreview: { url: badUrl, title: null, description: null, thumbnail: null },
-      }
+      const bad = { ...message, type: 'event' } // such as one of a newer server
       respond({ ...page, data: [bad, good] })
       const messages = await getChatMessages(mockSessionId, conversation.id)
       expect(messages.data.map(({ id }) => id)).toEqual([good.id])
@@ -63,16 +73,23 @@ describe('frontend chat REST client', () => {
 
       respond({ ...page, data: [{ ...conversation, lastMessage: bad }, { ...conversation, unreadCount: -1 }] })
       const conversations = await getChatConversations(mockSessionId)
-      expect(conversations.data.map(({ id, lastMessage }) => [id, lastMessage])).toEqual([[conversation.id, null]])
+      expect(conversations.data).toMatchObject([{ id: conversation.id, lastMessage: { id: message.id, orderAt: message.orderAt, type: 'unknown', text: null } }])
+
+      respond({ ...page, data: [conversation.contact, { ...conversation.contact, revision: 0 }] })
+      expect((await getChatContacts(mockSessionId)).data.map(({ id }) => id)).toEqual([conversation.contact!.id])
+
+      const media = conversation.messages.find((item) => item.media)!.media!
+      respond({ ...page, count: 2, data: [good, bad].map((item) => ({ ...media, message: item })) })
+      expect((await getChatMedia(mockSessionId, conversation.id)).data.map((entry) => entry.message.id)).toEqual([good.id])
 
       const header = { id: conversation.id, sessionId: mockSessionId, displayName: 'Ada', avatarUrl: null, isGroup: false }
       respond({ ...page, count: 2, data: [bad, good].map((item) => ({ message: item, conversation: header })) })
       expect((await getChatLibrary(mockSessionId)).data.map((entry) => entry.message.id)).toEqual([good.id])
 
       // The log says what to look for, without the content.
-      expect(warn).toHaveBeenCalledTimes(3)
-      expect(JSON.stringify(warn.mock.calls)).toContain('linkPreview.url')
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(badUrl)
+      expect(warn).toHaveBeenCalledTimes(5)
+      expect(JSON.stringify(warn.mock.calls)).toContain('type')
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('event')
 
       // Nothing readable means that the app and the server do not fit together, and an empty chat would hide that.
       respond({ ...page, data: [bad] })
