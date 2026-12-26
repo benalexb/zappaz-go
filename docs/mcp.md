@@ -319,6 +319,8 @@ It reads the database, so it also works while the session is disabled or disconn
 
 `edit_message` reuses the service behind the [edit API](api.md#editing-a-text-message). In the `session` preset it takes `{"messageId":"ORIGINAL_WHATSAPP_ID","data":{"text":"Updated text"}}`; the session comes from the authenticated header and the arguments do not accept `sessionId`. In the `user` preset, add `sessionId` at the top level; the tool respects the API key's ownership and scope.
 
+`data.mentions` is optional. Without it, the message keeps its mentions, except the ones whose `@number` the new text no longer has; with it, the list replaces the current one, and `[]` removes all mentions.
+
 It edits only your own stored texts and text replies, and keeps the quote and the original time. `data.text` has 1–65,536 characters, not just whitespace, and replaces the whole text without reapplying the signature. The session must be enabled and connected; media, captions, interactive templates and deleted messages are not accepted. It returns the updated `MessageDTO` serialized in `content[].text`, with `editedAt`, does not duplicate the message, and notifies the chat over realtime. It is a write operation (`readOnlyHint=false`, `destructiveHint=true`) that acts on WhatsApp. On failure it returns `isError=true`; check the history before you try again, and do not retry automatically.
 
 ### Deleting messages

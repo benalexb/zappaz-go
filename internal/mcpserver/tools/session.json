@@ -548,7 +548,7 @@
   },
   {
     "name": "edit_message",
-    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
+    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote and the mentions that are still in the text. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -566,6 +566,15 @@
               "minLength": 1,
               "maxLength": 65536,
               "description": "Complete new message text, keeping spaces and line breaks."
+            },
+            "mentions": {
+              "description": "Identifiers that the edited message mentions, replacing the current ones; an empty list removes all of them. If omitted, the message keeps its mentions, except the ones whose @number the new text no longer has.",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
             }
           },
           "required": [

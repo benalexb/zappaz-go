@@ -3,7 +3,9 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 )
@@ -21,12 +24,12 @@ var _ MessageEditor = (*wa.Engine)(nil)
 
 func TestParseEditMessage(t *testing.T) {
 	got, err := ParseEditMessage(map[string]any{"text": "  a  "})
-	if err != nil || got != "  a  " {
+	if err != nil || got.Text != "  a  " || got.Mentions != nil {
 		t.Fatal(got, err)
 	}
 	got, err = ParseEditMessage(map[string]any{"text": strings.Repeat("a", 65536)})
-	if err != nil || len(got) != 65536 {
-		t.Fatal(len(got), err)
+	if err != nil || len(got.Text) != 65536 {
+		t.Fatal(len(got.Text), err)
 	}
 	_, err = ParseEditMessage(map[string]any{"text": ""})
 	requireIssues(t, err, []apperr.Issue{
@@ -61,37 +64,118 @@ func TestParseEditMessage(t *testing.T) {
 	})
 }
 
+func TestParseEditMessageMentions(t *testing.T) {
+	got, err := ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"5511988887777", "+55 (31) 98888-7777", "123@lid"}})
+	want := MessageEdit{Text: "a", Mentions: []string{"5511988887777@s.whatsapp.net", "553188887777@s.whatsapp.net", "123@lid"}}
+	if diff := cmp.Diff(want, got); err != nil || diff != "" {
+		t.Fatal(err, diff)
+	}
+	got, err = ParseEditMessage(map[string]any{"text": "a", "mentions": []any{}})
+	if err != nil || got.Mentions == nil || len(got.Mentions) != 0 {
+		t.Fatalf("an empty list has to differ from a missing one: %#v %v", got, err)
+	}
+	_, err = ParseEditMessage(map[string]any{"text": "a", "mentions": nil})
+	requireIssues(t, err, []apperr.Issue{{Path: "mentions", Code: "invalid_type", Message: "Invalid input: expected array, received null"}})
+	_, err = ParseEditMessage(map[string]any{"text": " ", "mentions": []any{"1", 2}, "extra": true})
+	requireIssues(t, err, []apperr.Issue{
+		{Path: "text", Code: "custom", Message: "Enter the message text"},
+		{Path: "mentions.1", Code: "invalid_type", Message: "Invalid input: expected string, received number"},
+		{Path: "", Code: "unrecognized_keys", Message: `Unrecognized key: "extra"`},
+	})
+	_, err = ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"a.b.c@s.whatsapp.net"}})
+	if !isCode(err, 400, apperr.CodeBadRequest, "Invalid JID") {
+		t.Fatal(err)
+	}
+}
+
+func TestEditMessageMentions(t *testing.T) {
+	const (
+		ana    = "5511988887777@s.whatsapp.net"
+		bia    = "553188887777@s.whatsapp.net" // sent as 5531988887777, which CreateJID shortens
+		lid    = "98765432101234@lid"
+		silent = "5511977776666@s.whatsapp.net"
+	)
+	const text = "@5511988887777 @5531988887777 @98765432101234 oi"
+	all := []string{ana, bia, lid, silent}
+	store, pool, sessionID := testStore(t)
+	for i, tc := range []struct {
+		name     string
+		text     string
+		mentions []string
+		want     []string
+		unsent   bool
+	}{
+		{name: "other text", text: text + " novo", want: all},
+		{name: "one removed from the text", text: "@5511988887777 @98765432101234 oi", want: []string{ana, lid, silent}},
+		{name: "number that only starts the same", text: "@55119888877770 @553188887777", want: []string{bia, silent}},
+		{name: "all removed from the text", text: "oi", want: []string{silent}},
+		{name: "replaced", text: text, mentions: []string{lid}, want: []string{lid}},
+		{name: "not in the text", text: "oi", mentions: []string{ana}, want: []string{ana}},
+		{name: "cleared", text: text, mentions: []string{}, want: []string{}},
+		{name: "nothing sent", text: text, want: all, unsent: true},
+		{name: "the same list", text: text, mentions: all, want: all, unsent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			waID := fmt.Sprintf("mentions-%d", i)
+			env := textEnv("120363000000000001@g.us", waID, text, true, 1700000000, "")
+			env.Info.Message = wa.BuildEditContent(text, all)
+			ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceSend, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			editor := &editFake{connected: true}
+			dto, err := store.EditMessage(t.Context(), sessionID, ref.ConversationID, ref.ID, MessageEdit{Text: tc.text, Mentions: tc.mentions}, editor)
+			if err != nil || dto.Text == nil || *dto.Text != tc.text || !slices.Equal(dto.Mentions, tc.want) {
+				t.Fatalf("%v %+v", err, dto)
+			}
+			if tc.unsent {
+				if len(editor.edits) != 0 || dto.EditedAt != nil {
+					t.Fatalf("sent %+v", editor.edits)
+				}
+				return
+			}
+			if len(editor.edits) != 1 || editor.edits[0].text != tc.text || !slices.Equal(editor.edits[0].mentions, tc.want) || dto.EditedAt == nil {
+				t.Fatalf("sent %+v", editor.edits)
+			}
+			var stored []string
+			if err := pool.QueryRow(t.Context(), `SELECT ARRAY(SELECT jsonb_array_elements_text(content->'mentions')) FROM wa_messages WHERE id = $1`, ref.ID).Scan(&stored); err != nil || !slices.Equal(stored, tc.want) {
+				t.Fatal(err, stored)
+			}
+		})
+	}
+}
+
 func TestEditMessage(t *testing.T) {
 	logs := logging.Capture(t)
 	store, pool, sessionID := testStore(t)
 	editor := &editFake{connected: true}
 
-	if _, err := store.EditMessage(t.Context(), sessionID, "01900000-0000-7000-8000-0000000000a1", "01900000-0000-7000-8000-0000000000a2", "novo", editor); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
+	if _, err := store.EditMessage(t.Context(), sessionID, "01900000-0000-7000-8000-0000000000a1", "01900000-0000-7000-8000-0000000000a2", MessageEdit{Text: "novo"}, editor); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	foreign := seedText(t, store, sessionID, "5511888000101@s.whatsapp.net", "foreign", "deles", false)
-	if _, err := store.EditMessage(t.Context(), sessionID, foreign.ConversationID, foreign.ID, "novo", editor); !isCode(err, 403, apperr.CodeForbidden, "Only your own messages can be edited") {
+	if _, err := store.EditMessage(t.Context(), sessionID, foreign.ConversationID, foreign.ID, MessageEdit{Text: "novo"}, editor); !isCode(err, 403, apperr.CodeForbidden, "Only your own messages can be edited") {
 		t.Fatal(err)
 	}
 	image := seedText(t, store, sessionID, "5511888000102@s.whatsapp.net", "image", "foto", true)
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_messages SET type = 'image' WHERE id = $1`, image.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EditMessage(t.Context(), sessionID, image.ConversationID, image.ID, "novo", editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
+	if _, err := store.EditMessage(t.Context(), sessionID, image.ConversationID, image.ID, MessageEdit{Text: "novo"}, editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
 		t.Fatal(err)
 	}
 	gone := seedText(t, store, sessionID, "5511888000103@s.whatsapp.net", "gone", "oi", true)
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_messages SET deleted_at = '2026-01-02T00:00:00Z' WHERE id = $1`, gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EditMessage(t.Context(), sessionID, gone.ConversationID, gone.ID, "novo", editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
+	if _, err := store.EditMessage(t.Context(), sessionID, gone.ConversationID, gone.ID, MessageEdit{Text: "novo"}, editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
 		t.Fatal(err)
 	}
 	buttons := seedText(t, store, sessionID, "5511888000104@s.whatsapp.net", "buttons", "oi", true)
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_messages SET content = '{"interactive":{}}'::jsonb WHERE id = $1`, buttons.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EditMessage(t.Context(), sessionID, buttons.ConversationID, buttons.ID, "novo", editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
+	if _, err := store.EditMessage(t.Context(), sessionID, buttons.ConversationID, buttons.ID, MessageEdit{Text: "novo"}, editor); !isCode(err, 409, apperr.CodeMessageNotEditable, "Only existing text messages and text replies can be edited") {
 		t.Fatal(err)
 	}
 	if len(editor.edits) != 0 {
@@ -102,17 +186,17 @@ func TestEditMessage(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = false WHERE id = $1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, "novo", nil); !isCode(err, 409, apperr.CodeSessionNotEnabled, "Session is disabled") {
+	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, MessageEdit{Text: "novo"}, nil); !isCode(err, 409, apperr.CodeSessionNotEnabled, "Session is disabled") {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true WHERE id = $1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, "novo", nil); !isCode(err, 409, apperr.CodeSessionNotConnected, "Session is disconnected") {
+	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, MessageEdit{Text: "novo"}, nil); !isCode(err, 409, apperr.CodeSessionNotConnected, "Session is disconnected") {
 		t.Fatal(err)
 	}
 	offline := &editFake{}
-	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, "novo", offline); !isCode(err, 409, apperr.CodeSessionNotConnected, "Session is disconnected") {
+	if _, err := store.EditMessage(t.Context(), sessionID, disabled.ConversationID, disabled.ID, MessageEdit{Text: "novo"}, offline); !isCode(err, 409, apperr.CodeSessionNotConnected, "Session is disconnected") {
 		t.Fatal(err)
 	}
 	if len(offline.edits) != 0 {
@@ -120,13 +204,13 @@ func TestEditMessage(t *testing.T) {
 	}
 
 	same := seedText(t, store, sessionID, "5511888000106@s.whatsapp.net", "same", "igual", true)
-	dto, err := store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, "igual", editor)
+	dto, err := store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, MessageEdit{Text: "igual"}, editor)
 	if err != nil || dto.Text == nil || *dto.Text != "igual" || len(editor.edits) != 0 {
 		t.Fatal(err, dto.Text, editor.edits)
 	}
 
 	failing := &editFake{connected: true, editErr: errors.New("edit-socket-down")}
-	_, err = store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, "NAO-LOGAR-TEXTO", failing)
+	_, err = store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, MessageEdit{Text: "NAO-LOGAR-TEXTO"}, failing)
 	if !isCode(err, 502, apperr.CodeMessageEditFailed, "WhatsApp edit could not be confirmed; do not retry automatically") {
 		t.Fatal(err)
 	}
@@ -145,7 +229,7 @@ func TestEditMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	okEditor := &editFake{connected: true}
-	dto, err = store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, "novo", okEditor)
+	dto, err = store.EditMessage(t.Context(), sessionID, same.ConversationID, same.ID, MessageEdit{Text: "novo"}, okEditor)
 	if err != nil || dto.Text == nil || *dto.Text != "novo" || dto.EditedAt == nil {
 		t.Fatal(err, dto.Text, dto.EditedAt)
 	}
@@ -311,6 +395,7 @@ type editCall struct {
 	sessionID string
 	key       normalize.Key
 	text      string
+	mentions  []string
 }
 
 type editFake struct {
@@ -324,8 +409,8 @@ type editFake struct {
 
 func (f *editFake) Connected(string) bool { return f != nil && f.connected }
 
-func (f *editFake) EditText(_ context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error) {
-	f.edits = append(f.edits, editCall{sessionID: sessionID, key: key, text: text})
+func (f *editFake) EditText(_ context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
+	f.edits = append(f.edits, editCall{sessionID: sessionID, key: key, text: text, mentions: mentions})
 	return nil, f.editErr
 }
 

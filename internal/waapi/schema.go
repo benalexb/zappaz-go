@@ -3,7 +3,6 @@ package waapi
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -207,8 +206,9 @@ func parseBase(body map[string]any) (baseInput, []apperr.Issue) {
 	var iss []apperr.Issue
 	number, _, numberIss := takeString(body, "number", true, 1, 128)
 	iss = append(iss, numberIss...)
-	mentions, mentionIss := takeStringArray(body, "mentions", 128, 100)
-	iss = append(iss, mentionIss...)
+	v := validate.New(body)
+	mentions := chat.TakeMentions(v)
+	iss = append(iss, issueList(v.Err())...)
 	quoted, _, quotedIss := takeString(body, "quoted", false, 0, 128)
 	iss = append(iss, quotedIss...)
 	delay, delaySet, delayIss := takeInt(body, "delay", 0, 10000)
@@ -288,38 +288,6 @@ func takeBool(data map[string]any, key string) (bool, bool, []apperr.Issue) {
 		return false, false, issueList(err)
 	}
 	return value, ok, nil
-}
-
-func takeStringArray(data map[string]any, key string, itemMax, maxItems int) ([]string, []apperr.Issue) {
-	if _, exists := data[key]; !exists {
-		return nil, nil
-	}
-	items, ok := data[key].([]any)
-	if !ok {
-		v := validate.New(data)
-		v.Array(key).Required()
-		return nil, issueList(v.Err())
-	}
-	var iss []apperr.Issue
-	out := make([]string, 0, len(items))
-	for i, item := range items {
-		v := validate.New(map[string]any{"item": item})
-		value, ok := v.String("item").Required().Max(itemMax).Value()
-		if !ok {
-			for _, issue := range issueList(v.Err()) {
-				issue.Path = fmt.Sprintf("%s.%d", key, i)
-				iss = append(iss, issue)
-			}
-			continue
-		}
-		out = append(out, value)
-	}
-	if len(items) > maxItems {
-		v := validate.New(data)
-		v.Array(key).Required().Max(maxItems)
-		iss = append(iss, issueList(v.Err())...)
-	}
-	return out, iss
 }
 
 func takeObject(data map[string]any, key string) (map[string]any, []apperr.Issue) {

@@ -2239,17 +2239,17 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 ### 15.6 Editing and deleting
 
-**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, text)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`). Route body limit: 512 KiB.
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, turned into JIDs as in a send (§15.2, §29). Route body limit: 512 KiB.
 
 1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `MESSAGE_NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
 3. `dto := MessageDTO(row)`; `type != "text"`, `deleted_at != NULL` or `dto.Interactive != nil` → 409 `MESSAGE_NOT_EDITABLE` "Only existing text messages and text replies can be edited".
 4. Session not enabled → 409 `SESSION_NOT_ENABLED` "Session is disabled"; not connected → 409 `SESSION_NOT_CONNECTED` "Session is disconnected".
-5. `row.text == text` → return `dto` unchanged (no WhatsApp call).
+5. `mentions` sent → they replace the stored ones, and an empty list removes all. Not sent → the stored ones (`dto.Mentions`) stay, except those whose `@number` is in `row.text` and not in the new text; the number can be the one of the JID or the one that `CreateJID` turns into it. `row.text == text` and the same mentions → return `dto` unchanged (no WhatsApp call).
 6. `key := {ID: row.message_id, RemoteJID: conversation.jid, FromMe: true}`.
-7. `newContent, err := conn.EditText(ctx, key, text)`:
+7. `newContent, err := conn.EditText(ctx, key, text, mentions)`:
    - `FindRawMessage(sessionID, key.ID, key.RemoteJID)`; not found → error.
-   - Build `&waE2E.Message{ExtendedTextMessage: {Text}}` and apply the auto link preview (§15.3). TS left this to Baileys' unrestricted fetcher; Go uses the SSRF-safe one (§29).
+   - Build `&waE2E.Message{ExtendedTextMessage: {Text, ContextInfo: {MentionedJID}}}` (no `ContextInfo` without mentions) and apply the auto link preview (§15.3). TS left this to Baileys' unrestricted fetcher; Go uses the SSRF-safe one (§29).
    - `cli.SendMessage(ctx, chatJID, cli.BuildEdit(chatJID, key.ID, newContent))`. whatsmeow wraps it in `editedMessage.message.protocolMessage{type: MESSAGE_EDIT, key, editedMessage, timestampMs}` and sets the `edit="1"` stanza attribute.
    - Any error (including not found) → 502 `MESSAGE_EDIT_FAILED` "WhatsApp edit could not be confirmed; do not retry automatically" (cause logged).
 8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
@@ -3102,7 +3102,7 @@ The handler re-parses the preset (TS `McpPresetSchema.parse`). In the session pr
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English and `mentions` added to `edit_message` (§29.7, entry 79). Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3140,7 +3140,7 @@ Then:
 | `connect_session`, `logout_session` | sessions connect / logout | user only, offline | first check enabled → "Session not enabled" |
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
 | `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
-| `edit_message` | §15.6 API edit `{messageId, data:{text}}` | connected, destructive | result `MessageDTO` |
+| `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
 | `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
@@ -3162,7 +3162,7 @@ The session preset has the 35 tools from `send_text_message` onwards; the user p
 
 ### 20.4 Tests
 
-- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English.
+- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English, and the members that the test lists as added.
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
@@ -3194,7 +3194,7 @@ The comparison lives in `internal/testutil/capture` and the MCP catalogs use it 
 
 ### 21.2 The document and the capture
 
-`TestDocumentMatchesCapture` reads `openapi.json` and `docs/reference/zappaz-lite-openapi.json` in step. Keys, key order (Scalar shows paths and tags in document order), array lengths and value types must match, so a path, parameter, schema, status code or `operationId` cannot change unnoticed. A value may differ only when it is one of these:
+`TestDocumentMatchesCapture` reads `openapi.json` and `docs/reference/zappaz-lite-openapi.json` in step. Keys, key order (Scalar shows paths and tags in document order), array lengths and value types must match, so a path, parameter, schema, status code or `operationId` cannot change unnoticed. Members that only `openapi.json` has are listed in `contractAdditions`, and each needs a §29 entry. A value may differ only when it is one of these:
 
 | Value | Rule |
 |---|---|
@@ -4019,7 +4019,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 **Sending**
 - [x] API sends: text, image, video, audio, voice note, document, location, contact; `delay`, `quoted`, mentions, signature, link preview (§15). `TestSendTextSignsPreviewQuoteDelayMentions` and the per-kind send tests.
 - [x] Chat composer sends, including browser voice recordings (§15.8). `TestSendText`, `TestSendMedia`, `TestSendVoice`, `TestChatSend` (multipart upload route), `TestSendVoiceChromeRecording` (bytes from Chrome 158 `MediaRecorder`, which carry no duration), `web/test/chat/voice-browser.test.ts`.
-- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestDeleteMessageForEveryone`, `TestEditUnknownKeyAndDeleteNil`.
+- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestEditMessageMentions`, `TestDeleteMessageForEveryone`, `TestEditUnknownKeyAndDeleteNil`.
 - [x] Send history and usage invalidation (§14.10). `TestSendTextStoresForwardsAndRecordsHistory`, `TestHistoryBucketUsesMondayYear`.
 - [x] Response shapes (§15.10). `TestSendResponseJSONText`, `TestChatSend` (chat edit and delete 200 bodies, checked against the OpenAPI schema).
 
@@ -4175,6 +4175,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
 | 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
+| 79 | An edit dropped the mentions of the message, and the edit call had no field for them | an edit keeps the mentions that are still in the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)) | Fix | §15.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

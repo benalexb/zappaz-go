@@ -30,6 +30,14 @@ var contractChanges = map[string]string{
 	webhookLogs + "/7/schema/default":             "__DEFAULT_END_DATE__",
 }
 
+// contractAdditions are the members that the capture does not have. A new entry needs a §29 entry first.
+var contractAdditions = []string{
+	"/paths/~1api~1v1~1session~1{sessionId}~1message~1{messageId}/patch" + editMentions,
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1{messageRecordId}/patch" + editMentions,
+}
+
+const editMentions = "/requestBody/content/application~1json/schema/properties/mentions"
+
 // tagNames maps each captured tag to its English name. Two tags never share a name.
 var tagNames = map[string]string{
 	"Administração":           "Administration",
@@ -124,7 +132,7 @@ func readCapture(t *testing.T) []byte {
 
 func TestDocumentMatchesCapture(t *testing.T) {
 	t.Parallel()
-	found, err := capture.Compare(readCapture(t), raw)
+	found, err := capture.Compare(readCapture(t), raw, contractAdditions...)
 	if err != nil {
 		t.Fatal(err)
 	}

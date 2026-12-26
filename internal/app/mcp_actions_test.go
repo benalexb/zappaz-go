@@ -16,6 +16,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
+	"github.com/google/go-cmp/cmp"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -304,13 +305,14 @@ func TestMCPActionEditMessage(t *testing.T) {
 		dto: chat.MessageDTO{ID: "rec", MessageID: "wa-1", Text: &text},
 	}
 	b := &mcpBackend{messages: waapi.Handler{Sender: &mcpSender{}, Store: store}}
-	got, err := b.EditMessage(context.Background(), "sess", "wa-1", map[string]any{"text": "novo"})
+	got, err := b.EditMessage(context.Background(), "sess", "wa-1", map[string]any{"text": "novo", "mentions": []any{"5511988887777"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	dto, ok := got.(chat.MessageDTO)
-	if !ok || dto.ID != "rec" || dto.Text == nil || *dto.Text != "novo" || store.edited != "novo" {
-		t.Fatalf("%#v edited %q", got, store.edited)
+	want := chat.MessageEdit{Text: "novo", Mentions: []string{"5511988887777@s.whatsapp.net"}}
+	if diff := cmp.Diff(want, store.edited); !ok || dto.ID != "rec" || dto.Text == nil || *dto.Text != "novo" || diff != "" {
+		t.Fatalf("%#v %s", got, diff)
 	}
 
 	store.raw = nil
@@ -707,7 +709,7 @@ func (s *mcpSender) Send(_ context.Context, sessionID string, req wa.SendRequest
 
 func (s *mcpSender) Connected(string) bool { return true }
 
-func (s *mcpSender) EditText(context.Context, string, normalize.Key, string) (*waE2E.Message, error) {
+func (s *mcpSender) EditText(context.Context, string, normalize.Key, string, []string) (*waE2E.Message, error) {
 	return &waE2E.Message{}, nil
 }
 
@@ -719,7 +721,7 @@ func (s *mcpSender) Revoke(context.Context, string, normalize.Key) (*normalize.E
 type mcpStore struct {
 	raw     *chat.RawMessage
 	dto     chat.MessageDTO
-	edited  string
+	edited  chat.MessageEdit
 	deleted chat.APIDeleteResult
 }
 
@@ -727,11 +729,11 @@ func (s *mcpStore) FindRawMessage(context.Context, string, string, string) (*cha
 	return s.raw, nil
 }
 
-func (s *mcpStore) EditMessage(_ context.Context, _, _, _, text string, editor chat.MessageEditor) (chat.MessageDTO, error) {
+func (s *mcpStore) EditMessage(_ context.Context, _, _, _ string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error) {
 	if editor == nil {
 		return chat.MessageDTO{}, errors.New("nil editor")
 	}
-	s.edited = text
+	s.edited = edit
 	return s.dto, nil
 }
 

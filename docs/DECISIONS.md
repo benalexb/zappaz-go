@@ -304,3 +304,13 @@ One bad message ID in a history batch lost the secrets of all its messages, and 
 - **A failed write of LID mappings drops the cache of all of them.** whatsmeow has no way to take one out. A new cache costs one short query for each contact that is looked up again, and one short write for each mapping that arrives again.
 - **A write that fails for a passing reason makes the import try the batch again.** The secrets are only in that batch, and WhatsApp does not send it twice. The price is another download of the batch. If it never works, the last attempt imports the batch all the same: its messages are worth more than the secrets.
 - **A companion nonce with such a character is dropped.** It is an identifier, and PostgreSQL would refuse every later change of the device row. Without it, whatsmeow deletes an imported batch without the header that carries it.
+
+## 2026-12-26 — Mentions of an edited message (§15.6, §29.7)
+
+WhatsApp replaces the whole message on an edit, so an edit built from the text alone named nobody any more ([#84](https://github.com/benalexb/zappaz-go/issues/84)).
+
+- **An edit without `mentions` keeps them.** Most callers only correct the text, and the web app has no way to send the list. An answer of 400 or an empty list would lose them without a sign.
+- **A mention goes only when the edit removes its `@number` from the text.** One that was never in the text notifies someone without showing it, which the API allows. The text says nothing about it, so it stays; `[]` removes it.
+- **A new `@number` in the text does not become a mention.** A send does not do that either, and the number can be something else.
+- **The number in the text can be longer than the one in the JID.** `CreateJID` drops a digit of some Brazilian, Mexican and Argentine numbers, so both forms count.
+- **Mentions of everyone (`@all`) and of community groups, written on the phone, are still lost.** They are not in `mentions` but in other fields, which Zappaz does not read or send.

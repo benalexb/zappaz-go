@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db"
@@ -27,7 +28,7 @@ const (
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
 type MessageEditor interface {
 	Connected(sessionID string) bool
-	EditText(ctx context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error)
+	EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error)
 	Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error)
 }
 
@@ -46,6 +47,14 @@ type APIDeletedMessage struct {
 	Envelope  *normalize.Envelope
 }
 
+// MessageEdit is the new content of a text message.
+type MessageEdit struct {
+	Text string
+	// Mentions are the JIDs that the edited message mentions. Nil keeps the current ones, except those whose
+	// @number the edit removes from the text. An empty list removes all of them.
+	Mentions []string
+}
+
 type loadedMessage struct {
 	row dbq.WaMessage
 	jid string
@@ -54,25 +63,30 @@ type loadedMessage struct {
 
 // ParseEditMessage reads the strict edit body.
 // Surrounding spaces are kept: the schema only rejects a value that is empty after trim.
-func ParseEditMessage(data map[string]any) (string, error) {
+func ParseEditMessage(data map[string]any) (MessageEdit, error) {
 	v := validate.New(data)
 	text, ok := v.String("text").Required().Value()
 	err := v.Err()
 	if ok {
 		err = editTextIssues(err, text)
 	}
-	strict := validate.New(data)
-	strict.Strict("text")
+	rest := validate.New(data)
+	mentions := TakeMentions(rest)
+	rest.Strict("text", "mentions")
 	var extra *apperr.Error
-	if errors.As(strict.Err(), &extra) {
+	if errors.As(rest.Err(), &extra) {
 		for _, issue := range extra.Issues {
 			err = appendIssue(err, issue)
 		}
 	}
 	if err != nil {
-		return "", err
+		return MessageEdit{}, err
 	}
-	return text, nil
+	jids, err := ResolveMentions(mentions)
+	if err != nil {
+		return MessageEdit{}, err
+	}
+	return MessageEdit{Text: text, Mentions: jids}, nil
 }
 
 func editTextIssues(err error, text string) error {
@@ -89,8 +103,8 @@ func editTextIssues(err error, text string) error {
 	return err
 }
 
-// EditMessage replaces the caller's own text. EditText is skipped when the stored text is already the new one.
-func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, recordID, text string, editor MessageEditor) (MessageDTO, error) {
+// EditMessage replaces the caller's own text. EditText is skipped when neither the text nor the mentions change.
+func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, recordID string, edit MessageEdit, editor MessageEditor) (MessageDTO, error) {
 	if err := requireMessageIDs(conversationID, recordID); err != nil {
 		return MessageDTO{}, err
 	}
@@ -108,20 +122,28 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	if err != nil {
 		return MessageDTO{}, err
 	}
-	if loaded.row.Text != nil && *loaded.row.Text == text {
+	var before string
+	if loaded.row.Text != nil {
+		before = *loaded.row.Text
+	}
+	mentions := edit.Mentions
+	if mentions == nil {
+		mentions = keptMentions(loaded.dto.Mentions, before, edit.Text)
+	}
+	if before == edit.Text && slices.Equal(mentions, loaded.dto.Mentions) {
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}
-	content, err := editor.EditText(ctx, sessionID, key, text)
+	content, err := editor.EditText(ctx, sessionID, key, edit.Text, mentions)
 	if err != nil {
 		slog.Warn("WhatsApp edit could not be confirmed", "sessionId", sessionID, "err", err)
 		failed := apperr.New(http.StatusBadGateway, apperr.CodeMessageEditFailed, "WhatsApp edit could not be confirmed; do not retry automatically")
 		failed.Cause = err
 		return MessageDTO{}, failed
 	}
-	// A confirmed edit may omit the proto. Store the same inner text the editor was given.
+	// A confirmed edit may omit the proto. Store the same content the editor was given.
 	if content == nil {
-		content = wa.BuildEditContent(text)
+		content = wa.BuildEditContent(edit.Text, mentions)
 	}
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Message: content}, own); err != nil {
 		return MessageDTO{}, err

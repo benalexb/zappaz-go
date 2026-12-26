@@ -25,8 +25,10 @@ import (
 )
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
-	assertCatalog(t, userToolsJSON, "mcp-tools-user.json")
-	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json")
+	// zappaz-lite cannot edit the mentions of a message (§29.7, entry 79).
+	const editMentions = "/inputSchema/properties/data/properties/mentions"
+	assertCatalog(t, userToolsJSON, "mcp-tools-user.json", "/15"+editMentions)
+	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json", "/8"+editMentions)
 }
 
 func TestLogDateFormat(t *testing.T) {
@@ -574,13 +576,13 @@ func TestToolCalls(t *testing.T) {
 }
 
 // assertCatalog allows only the prose to differ from the capture: names, schemas and annotations are the contract.
-func assertCatalog(t *testing.T, catalog []byte, name string) {
+func assertCatalog(t *testing.T, catalog []byte, name string, added ...string) {
 	t.Helper()
 	captured, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, err := capture.Compare(captured, catalog)
+	found, err := capture.Compare(captured, catalog, added...)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
