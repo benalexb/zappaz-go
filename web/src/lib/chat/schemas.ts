@@ -240,7 +240,8 @@ export const conversationSchema = z.object({
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
   isGroup: z.boolean(),
-  lastMessage: messageSchema.nullable(),
+  // A message that the app cannot read must not hide its conversation.
+  lastMessage: messageSchema.nullable().catch(null),
   lastActivityAt: date.nullable(),
   unreadCount: z.number().int().nonnegative(),
   lastReadMessageRecordId: id.nullable(),
@@ -260,10 +261,31 @@ export const pageSchema = <T extends z.ZodType>(item: T) =>
     data: z.array(item),
     page: z.object({ nextCursor: z.string().nullable(), hasMore: z.boolean() }),
   })
+/**
+ * Leaves out the entries of a page that the app cannot read, so that one of them does not hide the others. A page without
+ * any readable entry stays as it is and fails: then the server and the app do not fit together.
+ */
+export const readableEntries = (item: z.ZodType, raw: unknown) => {
+  const page = z.looseObject({ data: z.array(z.unknown()) }).safeParse(raw)
+  if (!page.success) return raw
+  const failures: z.ZodError[] = []
+  const data = page.data.data.filter((entry) => {
+    const { error } = item.safeParse(entry)
+    if (error) failures.push(error)
+    return !error
+  })
+  if (!failures.length || !data.length) return raw
+  console.warn(
+    'Left out what the app cannot read:',
+    failures.map(({ issues }) => issues.map(({ path, code }) => `${path.join('.')}: ${code}`)),
+  )
+  return { ...page.data, data }
+}
 export const messagePageSchema = pageSchema(messageSchema).extend({
   boundaries: z.object({ first: z.string().nullable(), last: z.string().nullable() }),
 })
-export const mediaPageSchema = pageSchema(mediaSchema.extend({ message: messageSchema })).extend({
+export const mediaEntrySchema = mediaSchema.extend({ message: messageSchema })
+export const mediaPageSchema = pageSchema(mediaEntrySchema).extend({
   count: z.number().int().nonnegative(),
 })
 export const libraryEntrySchema = z.object({

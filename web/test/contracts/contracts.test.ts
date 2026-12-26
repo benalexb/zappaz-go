@@ -94,5 +94,8 @@ for (const file of files) {
     const result = schema.safeParse(JSON.parse(readFileSync(file.path, 'utf8')))
     if (!result.success) console.error(file.name, result.error.issues)
     expect(result.success).toBe(true)
+    // The schema turns a last message that it cannot read into null.
+    if (file.name === 'conversation-with-contact.json')
+      expect(result.data).toMatchObject({ lastMessage: { id: expect.any(String) } })
   })
 }

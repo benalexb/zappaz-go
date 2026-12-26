@@ -5,13 +5,16 @@ import {
   contactSchema,
   conversationSchema,
   type LibraryKind,
+  libraryEntrySchema,
   libraryPageSchema,
   type MediaDTO,
+  mediaEntrySchema,
   mediaPageSchema,
   memberSchema,
   messagePageSchema,
   messageSchema,
   pageSchema,
+  readableEntries,
   successSchema,
 } from '@/lib/chat/schemas'
 
@@ -25,7 +28,10 @@ export async function getChatConversations(
   signal?: AbortSignal,
 ) {
   return pageSchema(conversationSchema).parse(
-    await request<unknown>(`${scope(sessionId)}/conversations`, { params, signal }),
+    readableEntries(
+      conversationSchema,
+      await request<unknown>(`${scope(sessionId)}/conversations`, { params, signal }),
+    ),
   )
 }
 export async function getChatContacts(
@@ -34,7 +40,10 @@ export async function getChatContacts(
   signal?: AbortSignal,
 ) {
   return pageSchema(contactSchema).parse(
-    await request<unknown>(`${scope(sessionId)}/contacts`, { params, signal }),
+    readableEntries(
+      contactSchema,
+      await request<unknown>(`${scope(sessionId)}/contacts`, { params, signal }),
+    ),
   )
 }
 export async function refreshChatContactAvatar(sessionId: string, contactId: string) {
@@ -152,10 +161,13 @@ export async function getChatMessages(
 ) {
   if (params.before && params.after) throw new Error('Use either before or after, not both')
   return messagePageSchema.parse(
-    await request<unknown>(`${conversationPath(sessionId, conversationId)}/messages`, {
-      params,
-      signal,
-    }),
+    readableEntries(
+      messageSchema,
+      await request<unknown>(`${conversationPath(sessionId, conversationId)}/messages`, {
+        params,
+        signal,
+      }),
+    ),
   )
 }
 export async function getChatMessage(
@@ -267,10 +279,13 @@ export async function getChatMedia(
   signal?: AbortSignal,
 ) {
   return mediaPageSchema.parse(
-    await request<unknown>(`${conversationPath(sessionId, conversationId)}/media`, {
-      params,
-      signal,
-    }),
+    readableEntries(
+      mediaEntrySchema,
+      await request<unknown>(`${conversationPath(sessionId, conversationId)}/media`, {
+        params,
+        signal,
+      }),
+    ),
   )
 }
 export async function getChatLibrary(
@@ -284,7 +299,10 @@ export async function getChatLibrary(
   signal?: AbortSignal,
 ) {
   return libraryPageSchema.parse(
-    await request<unknown>(`${scope(sessionId)}/library`, { params, signal }),
+    readableEntries(
+      libraryEntrySchema,
+      await request<unknown>(`${scope(sessionId)}/library`, { params, signal }),
+    ),
   )
 }
 export type MediaContentRequest = Pick<

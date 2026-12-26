@@ -364,3 +364,11 @@ A mention needs a group, and the web app showed none ([#85](https://github.com/b
 - **A group message shows at most "sent".** The stored status is that of the first member. "Read" by all would need the receipts of each member, which are not stored.
 - **The migration marks the existing groups as read.** Nobody could read them in the web app, and the first cleanup of old messages would count the rest as unread.
 - **Left out: administration of groups, their pictures, and mentioning everyone.** They are not needed to mention someone.
+
+## 2026-12-26 — Values that the web app cannot read (§14.5, §29.7)
+
+One message with a bad link, coordinate or time made the whole chat fail to load ([#75](https://github.com/benalexb/zappaz-go/issues/75)).
+
+- **The values are left out when a message is read, not when it is stored.** This one place also repairs the messages that are already stored, without a migration. The webhooks and the stored document keep what WhatsApp sent.
+- **The link check is strict.** Go and browsers disagree about many hosts. A link that is refused for no reason loses its preview or its button and stays in the text. One that is accepted for no reason would hide the message. The check was compared with the web schema and with Chromium on 300,000 random links.
+- **The web app skips only what it cannot read, but not a whole page.** After an update an old tab can meet data that it does not know at all. An empty chat would then look as if the messages were gone.

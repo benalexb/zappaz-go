@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import { ZodError } from 'zod'
 import { api } from '../../src/lib/api-client.ts'
@@ -10,6 +10,7 @@ import {
   findSavedChatContact,
   getChatConversation,
   getChatConversations,
+  getChatLibrary,
   getChatMedia,
   getChatMediaContent,
   getChatMessage,
@@ -45,6 +46,41 @@ afterEach(() => {
 })
 
 describe('frontend chat REST client', () => {
+  // One message with a value that the schemas refuse must not hide the rest of the page.
+  test('leaves out only the entries of a page that the app cannot read', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const good = mockMessage(2, conversation.id)
+      const badUrl = 'https://example.com:99999/'
+      const bad = {
+        ...message,
+        linkPreview: { url: badUrl, title: null, description: null, thumbnail: null },
+      }
+      respond({ ...page, data: [bad, good] })
+      const messages = await getChatMessages(mockSessionId, conversation.id)
+      expect(messages.data.map(({ id }) => id)).toEqual([good.id])
+      expect(messages.page).toEqual(page.page)
+
+      respond({ ...page, data: [{ ...conversation, lastMessage: bad }, { ...conversation, unreadCount: -1 }] })
+      const conversations = await getChatConversations(mockSessionId)
+      expect(conversations.data.map(({ id, lastMessage }) => [id, lastMessage])).toEqual([[conversation.id, null]])
+
+      const header = { id: conversation.id, sessionId: mockSessionId, displayName: 'Ada', avatarUrl: null, isGroup: false }
+      respond({ ...page, count: 2, data: [bad, good].map((item) => ({ message: item, conversation: header })) })
+      expect((await getChatLibrary(mockSessionId)).data.map((entry) => entry.message.id)).toEqual([good.id])
+
+      // The log says what to look for, without the content.
+      expect(warn).toHaveBeenCalledTimes(3)
+      expect(JSON.stringify(warn.mock.calls)).toContain('linkPreview.url')
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(badUrl)
+
+      // Nothing readable means that the app and the server do not fit together, and an empty chat would hide that.
+      respond({ ...page, data: [bad] })
+      await expect(getChatMessages(mockSessionId, conversation.id)).rejects.toBeInstanceOf(ZodError)
+    } finally {
+      warn.mockRestore()
+    }
+  })
   test('edits the original message using scoped encoded IDs and validates text before sending', async () => {
     const edited = { ...message, text: 'Texto editado', editedAt: new Date().toISOString(), revision: 2 }
     respond({ status: 'success', data: edited })
