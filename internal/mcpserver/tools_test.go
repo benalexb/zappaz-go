@@ -101,7 +101,7 @@ func TestToolCalls(t *testing.T) {
 	t.Run("missing sessionId", func(t *testing.T) {
 		b.reset()
 		text, isErr := callNamed(t, cs, "get_session", map[string]any{})
-		if !isErr || text != "Invalid input: expected string, received undefined" {
+		if !isErr || text != argError("get_session", "sessionId: Invalid input: expected string, received undefined") {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 		if b.has("Allow") || b.has("GetSession") {
@@ -243,7 +243,7 @@ func TestToolCalls(t *testing.T) {
 	t.Run("unknown key", func(t *testing.T) {
 		b.reset()
 		text, isErr := callNamed(t, cs, "list_sessions", map[string]any{"extra": true})
-		if !isErr || text != `Unrecognized key: "extra"` {
+		if !isErr || text != argError("list_sessions", `Unrecognized key: "extra"`) {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 		if b.has("ListSessions") {
@@ -254,7 +254,7 @@ func TestToolCalls(t *testing.T) {
 	t.Run("page zero", func(t *testing.T) {
 		b.reset()
 		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1", "page": 0})
-		if !isErr || text != "Too small: expected number to be >0" {
+		if !isErr || text != argError("get_webhooks", "page: Too small: expected number to be >0") {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 		if b.has("ListWebhooks") {
@@ -265,7 +265,7 @@ func TestToolCalls(t *testing.T) {
 	t.Run("page fraction", func(t *testing.T) {
 		b.reset()
 		text, isErr := callNamed(t, cs, "get_webhooks", map[string]any{"sessionId": "sess-1", "page": 1.5})
-		if !isErr || text != "Invalid input: expected int, received number" {
+		if !isErr || text != argError("get_webhooks", "page: Invalid input: expected int, received number") {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 	})
@@ -399,13 +399,13 @@ func TestToolCalls(t *testing.T) {
 			want string
 		}{
 			{map[string]any{"groupId": "1@g.us", "before": "a", "after": "b"}, "before and after are mutually exclusive"},
-			{map[string]any{"groupId": "1@g.us", "limit": 101}, "Too big: expected number to be <=100"},
-			{map[string]any{"groupId": "1@g.us", "limit": 0}, "Too small: expected number to be >=1"},
-			{map[string]any{"groupId": "1@g.us", "limit": "5"}, "Invalid input: expected number, received string"},
-			{map[string]any{"groupId": "1@g.us", "before": long}, "Too big: expected string to have <=4096 characters"},
-			{map[string]any{"groupId": "1@g.us", "after": long}, "Too big: expected string to have <=4096 characters"},
-			{map[string]any{"groupId": ""}, "Too small: expected string to have >=1 characters"},
-			{map[string]any{}, "Invalid input: expected string, received undefined"},
+			{map[string]any{"groupId": "1@g.us", "limit": 101}, argError("list_group_messages", "limit: Too big: expected number to be <=100")},
+			{map[string]any{"groupId": "1@g.us", "limit": 0}, argError("list_group_messages", "limit: Too small: expected number to be >=1")},
+			{map[string]any{"groupId": "1@g.us", "limit": "5"}, argError("list_group_messages", "limit: Invalid input: expected number, received string")},
+			{map[string]any{"groupId": "1@g.us", "before": long}, argError("list_group_messages", "before: Too big: expected string to have <=4096 characters")},
+			{map[string]any{"groupId": "1@g.us", "after": long}, argError("list_group_messages", "after: Too big: expected string to have <=4096 characters")},
+			{map[string]any{"groupId": ""}, argError("list_group_messages", "groupId: Too small: expected string to have >=1 characters")},
+			{map[string]any{}, argError("list_group_messages", "groupId: Invalid input: expected string, received undefined")},
 		}
 		for _, tc := range cases {
 			b.reset()
@@ -460,7 +460,7 @@ func TestToolCalls(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
 		defer slog.SetDefault(prev)
 		ctx := withAccess(t.Context(), user)
-		res := callTool(ctx, b, presetUser, "not_a_tool", json.RawMessage(`{"type":"object","additionalProperties":false}`), nil, &mcp.CallToolRequest{
+		res := callTool(ctx, b, presetUser, "not_a_tool", json.RawMessage(`{"type":"object","properties":{"sessionId":{"type":"string"}},"additionalProperties":false}`), nil, &mcp.CallToolRequest{
 			Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`{"sessionId":"sess-1"}`)},
 		})
 		text, isErr := resultText(t, res), res.IsError
@@ -503,7 +503,7 @@ func TestToolCalls(t *testing.T) {
 		text, isErr := callNamed(t, cs, "update_session", map[string]any{
 			"sessionId": "sess-1", "data": map[string]any{"displayName": strings.Repeat("a", 101)},
 		})
-		if !isErr || text != "Too big: expected string to have <=100 characters" {
+		if !isErr || text != argError("update_session", "data.displayName: Too big: expected string to have <=100 characters") {
 			t.Fatalf("text %q err %v", text, isErr)
 		}
 		if b.has("UpdateSession") {

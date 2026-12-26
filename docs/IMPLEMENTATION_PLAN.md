@@ -3056,14 +3056,20 @@ Then:
 - The user preset's schemas end with a `sessionId` property (`{"type":"string","minLength":1,"description":"WhatsApp session ID."}`, required) and `additionalProperties: false`. That is already in the catalog; keep it as is.
 
 **Wrapper** (port of the TS `tool()` helper; one function used by every handler):
-1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`).
-2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character).
+1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`). Rewrite every whole number in plain digits (`50.0` and `5e1` become `50`, `-0` becomes `0`): JavaScript has one number type, so TS accepts every form, and later code parses the digits or passes them on as text.
+2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character). Without a usable one the call ends here, with the problems of step 5 for all the arguments. Only then are the arguments validated before steps 3 and 4.
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
 4. `connected` tools (all except the session operations of the user preset, the webhook tools and `list_group_messages`): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
 6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`).
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
-   - **Invalid arguments**: TS's SDK validated against the zod schema before the handler and returned an error result. Call a TS tool with a bad argument against the reference server (§2.4). Reproduce its exact `isError` text if it differs from the zod-like issues JSON that step 7 would produce.
+   - **Invalid arguments** (an `*apperr.Error` with `Issues`): the text that TS's SDK gives, `Input validation error: Invalid arguments for tool <tool>: <path>: <message>, <path>: <message>`. For example, `Input validation error: Invalid arguments for tool send_text_message: data.number: Invalid input: expected string, received undefined, data.mentions.1: Invalid input: expected string, received number`.
+     - It has the problems in the order of the schema, with the unknown keys of an object after its properties. A problem of the whole arguments object, such as `Unrecognized key: "x"`, has no path.
+     - The messages are the zod ones of §8.4. A number has two more: `expected int, received number` for a fraction, and `expected number, received Infinity` for one that JavaScript cannot hold, such as `1e400`. An integer outside ±9007199254740991 also gets `Too big: expected int to be <=9007199254740991` (or `Too small`, `>=-9007199254740991`).
+     - **Limits**, so that a large body cannot give a larger answer or a list of millions of problems: 20 problems, then `, and more`; 20 unknown keys in one problem, then ` and N more`; 100 UTF-16 units of the name of an unknown key or a header, then `…`. Validation stops at the 21st problem. An `anyOf` alternative counts its problems on its own, so that a full list cannot make a wrong one look right.
+     - It never has the value that was sent, which can be a secret. It does have the names of unknown keys and of webhook headers.
+     - The REST validators behind a tool check what its schema cannot say, such as a permitted destination or picture source. Their issues use the same text and limit, with `data.` before the path when the tool passes them `data`.
+     - §29.7 entry 69 lists the differences from TS.
 
 **Tool behaviour**:
 
@@ -3084,7 +3090,7 @@ Then:
 | `create_group`, `update_group` | §12.15 | connected | `groupId` + `data` |
 | `add_participants`, `remove_participants`, `promote_participants`, `demote_participants` | §12.15 participants | connected; destructive only for remove and demote | |
 | `send_group_invite_link` | §12.15 send invite | connected | |
-| `update_group_picture` | display picture update with `{identifier, source}` | connected | |
+| `update_group_picture` | display picture update with `{identifier, source}` | connected | only an empty `source` is an argument error, as in TS; `update_display_picture` checks it like REST |
 | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name` | §12.15 | connected; get is read-only | |
 | `is_on_whatsapp` | §12.15 | connected, read-only | result `{isOnWhatsApp}` |
 | `get_about` | §12.15 | connected, read-only | |
@@ -3104,6 +3110,7 @@ The session preset has the 35 tools from `send_text_message` onwards; the user p
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
+- Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
 
@@ -4100,6 +4107,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
 | 66 | Media library and PDF viewer: Chrome can report in one call that an element was hidden and is now visible. The interface read only the first report, so scrolling to the end of the library sometimes loaded nothing, and a PDF page could stay blank | the interface reads the last report, which is the current state | Fix | §24 |
 | 67 | Every authorization check of an open WebSocket counted as a request of its API key: each refresh, once more per subscribed session, and each event. The count never reset while the socket was open, so the server closed the socket or revoked subscriptions, and HTTP calls with the key got 429 | only the handshake counts. Later checks read the current key and owner without counting, and being over the limit does not affect an open socket ([#59](https://github.com/benalexb/zappaz-go/issues/59)) | Fix | §9.3, §11.4 |
+| 69 | MCP argument errors: the library checked the arguments before the tool ran, with rules and sentences that the advertised schema does not have. It listed unknown keys and webhook headers in the order they were sent. `arguments` that is not an object was a JSON-RPC error (`-32602`) with the zod issues as JSON | the same text and paths ([#61](https://github.com/benalexb/zappaz-go/issues/61)), except: the session's access and connection are checked first, and so is the answer when both are wrong; the rules missing from the schema are checked after it, so their problems come once the others are fixed, and some sentences are the generic ones of the schema; the text has limits (20 problems, 20 unknown keys in one, 100 characters of a name), and TS lists everything; `1e400` for an argument that is not a number is `received number`, not `received Infinity`; an array sent for a string has only the type problem, and TS adds one about its length, such as `Too small: expected array to have >=1 items` for `[]`; a header value with a line break is `invalid webhook header value`, not `Invalid input`; unknown keys and headers are sorted by name; a non-object is an error result like any other argument problem. With protocol version `2026-07-28`, the Go SDK refuses a number such as `1e400` with HTTP 400 before the tool | Platform | §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

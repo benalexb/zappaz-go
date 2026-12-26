@@ -36,22 +36,35 @@ func ValidateSecret(secret *string) error {
 
 // ValidateHeaders checks user-supplied headers. The secret header is not allowed here.
 func ValidateHeaders(headers map[string]string) error {
-	if headers == nil {
-		return nil
-	}
-	if len(headers) > headerMaxKeys {
-		return errHeaderLimit
+	if err := ValidateHeaderCount(len(headers)); err != nil {
+		return err
 	}
 	for key, value := range headers {
 		if _, banned := forbiddenHeader[strings.ToLower(key)]; banned {
 			return errHeaderLimit
 		}
-		if !headerName.MatchString(key) || utf16Len(key) > headerKeyMax {
-			return errHeaderName
+		if err := ValidateHeader(key, value); err != nil {
+			return err
 		}
-		if utf16Len(value) > headerValueMax || strings.ContainsAny(value, "\r\n") {
-			return errHeaderValue
-		}
+	}
+	return nil
+}
+
+// ValidateHeaderCount lets a caller refuse too many headers before it checks each one.
+func ValidateHeaderCount(n int) error {
+	if n > headerMaxKeys {
+		return errHeaderLimit
+	}
+	return nil
+}
+
+// ValidateHeader checks the syntax of one header, so that a caller can tell which one is wrong.
+func ValidateHeader(key, value string) error {
+	if !headerName.MatchString(key) || utf16Len(key) > headerKeyMax {
+		return errHeaderName
+	}
+	if utf16Len(value) > headerValueMax || strings.ContainsAny(value, "\r\n") {
+		return errHeaderValue
 	}
 	return nil
 }

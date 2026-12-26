@@ -225,7 +225,7 @@ func (h waActionsAPI) updateDisplayPicture(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	identifier, source, err := parseDisplayPicture(body, h.maxBase64Chars, h.maxFileBytes)
+	identifier, source, err := ParseDisplayPicture(body, h.maxBase64Chars, h.maxFileBytes)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -492,7 +492,9 @@ func parseIdentifierQuery(q url.Values) (string, error) {
 	return identifier, v.Err()
 }
 
-func parseDisplayPicture(body map[string]any, maxChars, maxBytes int64) (string, string, error) {
+// ParseDisplayPicture maps a picture body with the PUT rules and the configured media caps.
+// MCP and the route must reject the same input.
+func ParseDisplayPicture(body map[string]any, maxChars, maxBytes int64) (string, string, error) {
 	v := validate.New(body)
 	identifier, _ := v.String("identifier").Required().Value()
 	source, sourceOK := v.String("source").Required().Value()

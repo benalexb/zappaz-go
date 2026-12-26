@@ -241,29 +241,25 @@ func ParseList(values map[string][]string, has func(string) bool) (listQuery, er
 		archived = first(values["archived"])
 	}
 	v := validate.New(map[string]any{"page": page, "pageSize": size, "archived": archived})
-	v.String("page").Required().Pattern(pagePattern, "Invalid")
-	v.String("pageSize").Required().Pattern(sizePattern, "Invalid")
 	v.String("archived").Required().Enum("true", "false")
-	if pagePattern.MatchString(page) {
-		n, _ := strconv.Atoi(page)
-		if n > 10000 {
-			v.String("page").Required().Pattern(regexp.MustCompile(`$^`), "Invalid")
-		}
-	}
-	if sizePattern.MatchString(size) {
-		n, _ := strconv.Atoi(size)
-		if n > 100 {
-			v.String("pageSize").Required().Pattern(regexp.MustCompile(`$^`), "Invalid")
-		}
-	}
+	pn := pageNumber(v, "page", page, pagePattern, 10000)
+	sn := pageNumber(v, "pageSize", size, sizePattern, 100)
 	if err := v.Err(); err != nil {
 		return listQuery{}, err
 	}
-	pn, _ := strconv.Atoi(page)
-	sn, _ := strconv.Atoi(size)
 	// page is at most 10000 and pageSize at most 100, so the product fits in int32.
 	offset := int32((pn - 1) * sn)                                                                                    //nolint:gosec // bounds checked above
 	return listQuery{Archived: archived == "true", Page: page, PageSize: size, Offset: offset, Limit: int32(sn)}, nil //nolint:gosec // pageSize <= 100
+}
+
+// pageNumber checks both rules of zappaz-lite even when the first fails, as zod does: "abc" breaks the two, "0" only the pattern.
+func pageNumber(v *validate.V, key, raw string, pattern *regexp.Regexp, limit float64) int {
+	v.String(key).Required().Pattern(pattern, "")
+	n, err := strconv.ParseFloat(raw, 64)
+	if raw != "" && (err != nil || !(n <= limit)) { // JavaScript reads "" as 0, and NaN is within no limit
+		v.Custom(key, "Invalid input")
+	}
+	return int(n)
 }
 
 func first(v []string) string {

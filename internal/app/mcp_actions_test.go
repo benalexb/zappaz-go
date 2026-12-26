@@ -529,7 +529,7 @@ func TestMCPActionSendGroupInvite(t *testing.T) {
 
 func TestMCPActionDisplayPicture(t *testing.T) {
 	actions := &mcpActions{picture: httpapi.DisplayPicture{URL: "https://cdn.example/a.jpg", Base64: "YQ=="}}
-	b := &mcpBackend{actions: actions}
+	b := &mcpBackend{actions: actions, messages: waapi.Handler{Limits: mcpMediaLimits()}}
 	got, err := b.GetDisplayPicture(context.Background(), "sess", "me")
 	if err != nil {
 		t.Fatal(err)
@@ -540,8 +540,12 @@ func TestMCPActionDisplayPicture(t *testing.T) {
 	}
 
 	for _, call := range []func(map[string]any) (any, error){
-		func(data map[string]any) (any, error) { return b.UpdateDisplayPicture(context.Background(), "sess", data) },
-		func(data map[string]any) (any, error) { return b.UpdateGroupPicture(context.Background(), "sess", data) },
+		func(data map[string]any) (any, error) {
+			return b.UpdateDisplayPicture(context.Background(), "sess", data)
+		},
+		func(data map[string]any) (any, error) {
+			return b.UpdateGroupPicture(context.Background(), "sess", data)
+		},
 	} {
 		got, err = call(map[string]any{"identifier": "g1", "source": "YQ=="})
 		if err != nil || got != nil {
@@ -552,7 +556,25 @@ func TestMCPActionDisplayPicture(t *testing.T) {
 		}
 	}
 
-	_, err = b.UpdateDisplayPicture(context.Background(), "sess", map[string]any{"identifier": "g1"})
+	actions.call = mcpActionCall{}
+	for source, issue := range map[any]string{
+		nil:                      "Invalid input: expected string, received null",
+		"not a url":              "Expected base64 media or a permitted HTTP/HTTPS URL",
+		"http://10.0.0.1/a.jpg":  "Expected base64 media or a permitted HTTP/HTTPS URL",
+		strings.Repeat("A", 2e6): "Too big: expected string to have <=1001024 characters",
+	} {
+		_, err = b.UpdateDisplayPicture(context.Background(), "sess", map[string]any{"identifier": "g1", "source": source})
+		requireMCP(t, err, 400, apperr.CodeValidationError, "Invalid request data")
+		var app *apperr.Error
+		if !errors.As(err, &app) || app.Issues[0].Path != "source" || app.Issues[0].Message != issue || actions.call.name != "" {
+			t.Fatalf("%+v %+v", app, actions.call)
+		}
+	}
+	// As in zappaz-lite, the group tool leaves the source to the download.
+	if _, err = b.UpdateGroupPicture(context.Background(), "sess", map[string]any{"identifier": "g1", "source": "not a url"}); err != nil || actions.call.source != "not a url" {
+		t.Fatalf("%v %+v", err, actions.call)
+	}
+	_, err = b.UpdateGroupPicture(context.Background(), "sess", map[string]any{"identifier": "g1"})
 	requireMCP(t, err, 400, apperr.CodeBadRequest, "Invalid request data")
 
 	actions.err = apperr.NotFound("Display picture not found")

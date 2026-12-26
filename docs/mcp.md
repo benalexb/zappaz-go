@@ -292,6 +292,23 @@ The `session` preset exposes 35 WhatsApp and webhook tools. The `user` preset ad
 
 These names are MCP tools, not separate HTTP endpoints: all of them are called through `/mcp`. Being in the catalog does not replace the checks on authentication, access and session state.
 
+### Argument errors
+
+A call with wrong arguments runs nothing and returns `isError: true`. The text names each wrong argument with its full path, and says what is wrong with it:
+
+```text
+Input validation error: Invalid arguments for tool send_text_message: data.number: Invalid input: expected string, received undefined, data.mentions.1: Invalid input: expected string, received number, Unrecognized key: "extra"
+```
+
+- `data.mentions.1` is the second item of `mentions`, inside `data`. `received undefined` means that the argument is missing.
+- An unknown key has the path of the object that holds it, or none at the top level. Outside the top level, most objects ignore unknown keys.
+- The text lists at most 20 problems and ends with `, and more` when there are others. One problem names at most 20 unknown keys, followed by how many more there are, and a name longer than 100 characters is cut and ends with `…`.
+- The values you sent never appear in the text; the names of unknown keys and webhook headers do.
+- Some rules are not in the input schema, for example that a URL must be public or that the `source` of `update_display_picture` must be base64 or a permitted URL. They are checked after the ones that are, so fixing one error can show another.
+- Access to the session, and its connection when the tool needs one, are checked before the other arguments. `Access denied` or `Session not connected` can therefore hide an argument error. Without a usable `sessionId` there is nothing to check first, and the text lists its problem with the others.
+
+Arguments that take a whole number accept any JSON form of it: `50`, `50.0` and `5e1` are the same. `50.5` is refused.
+
 ### Reading group messages
 
 `list_group_messages` returns the stored messages of one group: `{"groupId":"120363000000000000@g.us"}`, plus `sessionId` at the top level in the `user` preset. The optional arguments are `limit` (1–100, default 50) and `before` or `after`, never both. Without a cursor it returns the latest messages, in chronological order; for earlier ones, send `before` with the `page.nextCursor` of the last result.

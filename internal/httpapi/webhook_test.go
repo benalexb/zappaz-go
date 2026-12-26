@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
@@ -100,6 +102,34 @@ func TestWebhookRoutes(t *testing.T) {
 	}
 	if fake.create.Headers["X-Trace"] != "1" || len(fake.create.Headers) != 1 {
 		t.Fatalf("headers %#v", fake.create.Headers)
+	}
+
+	headerIssues := func(method, path, headers string, want ...apperr.Issue) {
+		t.Helper()
+		fake.created, fake.updated = false, false
+		res := sessionCall(t, srv, method, "/api/v1/session/"+enabled.ID+path, `{"url":"https://example.com/hook","events":{},"headers":{`+headers+`}}`, user, "")
+		if res.Code != http.StatusBadRequest || fake.created || fake.updated {
+			t.Fatalf("headers %d %s", res.Code, res.Body)
+		}
+		sameActionIssues(t, res.Body.String(), want)
+	}
+	wrong := func(n int) string {
+		fields := make([]string, n)
+		for i := range fields {
+			fields[i] = fmt.Sprintf(`"X-%d":"a\n"`, i)
+		}
+		return strings.Join(fields, ",")
+	}
+	limit := apperr.Issue{Path: "headers", Code: "custom", Message: "At most 20 headers; transport and webhook secret headers cannot be overridden"}
+	for method, path := range map[string]string{http.MethodPost: "/webhook", http.MethodPut: "/webhook/wh-1"} {
+		headerIssues(method, path, `"X-B":5,"X-A":"a\n","X-Ok":"1","bad name":"1"`,
+			apperr.Issue{Path: "headers.X-A", Code: "custom", Message: "invalid webhook header value"},
+			apperr.Issue{Path: "headers.X-B", Code: "invalid_type", Message: "Invalid input: expected string, received number"},
+			apperr.Issue{Path: "headers.bad name", Code: "custom", Message: "invalid webhook header name"},
+		)
+		headerIssues(method, path, `"Host":"x"`, limit)
+		headerIssues(method, path, wrong(21), limit)
+		headerIssues(method, path, wrong(5000), limit)
 	}
 
 	updated := sessionCall(t, srv, http.MethodPut, "/api/v1/session/"+enabled.ID+"/webhook/wh-1", `{"secret":null,"displayName":""}`, user, "")

@@ -488,6 +488,10 @@ func takeHeaders(body map[string]any, defaultEmpty bool) (map[string]string, boo
 	if !ok {
 		return nil, true, []apperr.Issue{typeIssue("headers", "object", received(raw))}
 	}
+	// First, because every wrong header below is an issue of its own.
+	if err := webhooks.ValidateHeaderCount(len(obj)); err != nil {
+		return nil, true, []apperr.Issue{fieldIssue("headers", err)}
+	}
 	keys := make([]string, 0, len(obj))
 	for key := range obj {
 		keys = append(keys, key)
@@ -499,6 +503,10 @@ func takeHeaders(body map[string]any, defaultEmpty bool) (map[string]string, boo
 		value, isString := obj[key].(string)
 		if !isString {
 			issues = append(issues, typeIssue("headers."+key, "string", received(obj[key])))
+			continue
+		}
+		if err := webhooks.ValidateHeader(key, value); err != nil {
+			issues = append(issues, fieldIssue("headers."+key, err))
 			continue
 		}
 		headers[key] = value
