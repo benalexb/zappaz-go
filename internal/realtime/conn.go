@@ -375,7 +375,9 @@ func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 		c.mu.Unlock()
 	}
 	at := clock.Now()
-	principal, err := c.hub.auth.RecheckUser(c.request())
+	ctx, cancel := context.WithTimeout(c.ctx, queryTimeout)
+	defer cancel()
+	principal, err := c.hub.auth.RecheckUser(c.request().WithContext(ctx))
 	if err != nil && !authFailure(err) {
 		return nil, at, err
 	}
@@ -429,7 +431,9 @@ func (c *conn) recheckSession(sessionID string, principal *auth.Principal, at ti
 		c.revoke(sessionID)
 		return false, nil
 	}
-	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
+	ctx, cancel := context.WithTimeout(c.ctx, queryTimeout)
+	defer cancel()
+	row, err := dbq.New(c.hub.pool).GetWASession(ctx, sessionID)
 	if isNoRows(err) {
 		c.revoke(sessionID)
 		return false, nil

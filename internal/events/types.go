@@ -48,10 +48,10 @@ type ChatChange struct {
 	SessionID           string
 	ConversationID      string
 	ContactID           string
-	MessageID           string
+	MessageID           string // the row id; ConversationID must be set too
 	MediaID             string
 	Source              Source
-	MessagesPruned      bool
+	MessagesPruned      bool // messages were removed, so the conversation may be empty now
 	Typing              *Typing
 	DeletedConversation *DeletedConversation
 	State               *SessionState

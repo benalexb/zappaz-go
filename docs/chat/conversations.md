@@ -36,7 +36,7 @@ On mobile, opening a conversation hides the global bar with the menu and user, a
 
 While `hasMore=true`, send `nextCursor` as `cursor`, with the same search, label and session. Cursors are opaque and signed: do not use IDs, build them yourself or reuse them with other filters or scopes. URL-encode the cursor.
 
-A new conversation opens the composer with no history, and joins the list when the snapshot confirms its first stored message. Normal events publish only conversations with messages. Retention can publish an empty snapshot after it removes the last message, which takes the conversation off the list without deleting the record. The cache applies visibility after it merges snapshots.
+A new conversation opens the composer with no history, and joins the list when the snapshot confirms its first stored message. Normal events publish only conversations with messages. Retention can publish an empty snapshot after it removes the last message, which takes the conversation off the list without deleting the record. A conversation that keeps newer messages stays on the list. The cache applies visibility after it merges snapshots.
 
 ## Local read state
 

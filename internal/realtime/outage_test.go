@@ -634,17 +634,15 @@ func TestRealtimeHandshakeOutage(t *testing.T) {
 	}
 }
 
-// TestRealtimeSnapshotTimeout: nothing else ends a load that hangs, and it holds a work slot of
-// every subscriber. After the limit it counts as a failure.
+// TestRealtimeSnapshotTimeout: nothing else ends a load that hangs, and the later events of the
+// session wait for it. After the limit it counts as a failure.
 func TestRealtimeSnapshotTimeout(t *testing.T) {
-	before := loadTimeout
-	loadTimeout = 10 * time.Millisecond
-	t.Cleanup(func() { loadTimeout = before })
+	setDuration(t, &queryTimeout, 200*time.Millisecond)
 	o := startOutage(t, false, WithLoader(loaderFunc(func(ctx context.Context, _ events.ChatChange) (ChatSnapshot, error) {
 		<-ctx.Done()
 		return ChatSnapshot{}, ctx.Err()
 	})))
-	for range budgetInFlight {
+	for range 3 {
 		o.bus.PublishChat(events.ChatChange{SessionID: o.session, MessageID: "m"})
 	}
 	o.quiet()

@@ -53,7 +53,7 @@ func WithSessions(svc *sess.Service) Option {
 	return func(o *serverOptions) { o.sessions = svc }
 }
 
-// WithChat registers the chat routes.
+// WithChat registers the chat routes and sends the stored changes to the realtime sockets.
 func WithChat(store *chat.Store) Option {
 	return func(o *serverOptions) { o.chat = store }
 }
@@ -117,6 +117,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	var hubOpts []realtime.Option
 	if opt.realtime != nil {
 		hubOpts = append(hubOpts, realtime.WithEngine(opt.realtime))
+	}
+	if opt.chat != nil {
+		hubOpts = append(hubOpts, realtime.WithLoader(chatLoader{store: opt.chat}))
 	}
 	hub := realtime.New(cfg, accounts, pool, hubOpts...)
 	if opt.connected != nil {

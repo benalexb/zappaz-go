@@ -15,22 +15,34 @@ func (s *Store) GetConversation(ctx context.Context, sessionID, conversationID s
 	if !zodUUID.MatchString(conversationID) {
 		return ConversationDTO{}, invalidID("conversationId")
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+conversationColumns+` FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID)
-	if err != nil {
-		return ConversationDTO{}, fmt.Errorf("get conversation: %w", err)
-	}
-	found, err := pgx.CollectRows(rows, scanConversation)
-	if err != nil {
-		return ConversationDTO{}, fmt.Errorf("get conversation: %w", err)
-	}
-	if len(found) == 0 {
-		return ConversationDTO{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
-	}
-	data, err := s.conversationDTOs(ctx, sessionID, found)
+	found, err := s.privateConversation(ctx, sessionID, conversationID)
 	if err != nil {
 		return ConversationDTO{}, err
 	}
-	return data[0], nil
+	if found == nil {
+		return ConversationDTO{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
+	}
+	return *found, nil
+}
+
+// privateConversation returns nil when the row is missing or belongs to a group.
+func (s *Store) privateConversation(ctx context.Context, sessionID, conversationID string) (*ConversationDTO, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+conversationColumns+` FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("get conversation: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, scanConversation)
+	if err != nil {
+		return nil, fmt.Errorf("get conversation: %w", err)
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	data, err := s.conversationDTOs(ctx, sessionID, found)
+	if err != nil {
+		return nil, err
+	}
+	return &data[0], nil
 }
 
 // GetMessage returns one row of a private chat. A deleted row stays, with an empty body.
@@ -47,6 +59,18 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 			Status: 400, Code: apperr.CodeValidationError, Message: "Invalid request data", Issues: issues,
 		}
 	}
+	found, err := s.privateMessage(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return MessageDTO{}, err
+	}
+	if found == nil {
+		return MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+	}
+	return *found, nil
+}
+
+// privateMessage returns nil when the row is missing or belongs to a group.
+func (s *Store) privateMessage(ctx context.Context, sessionID, conversationID, messageID string) (*MessageDTO, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+messageColumns+` FROM wa_messages m
 		WHERE m.session_id = $1 AND m.conversation_id = $2 AND m.id = $3
@@ -55,22 +79,23 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 				WHERE c.session_id = m.session_id AND c.id = m.conversation_id AND c.is_group = false
 			)`, sessionID, conversationID, messageID)
 	if err != nil {
-		return MessageDTO{}, fmt.Errorf("get message: %w", err)
+		return nil, fmt.Errorf("get message: %w", err)
 	}
 	found, err := pgx.CollectRows(rows, scanMessage)
 	if err != nil {
-		return MessageDTO{}, fmt.Errorf("get message: %w", err)
+		return nil, fmt.Errorf("get message: %w", err)
 	}
 	if len(found) == 0 {
-		return MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+		return nil, nil
 	}
 	media, err := loadMedia(ctx, s.pool, sessionID, []string{found[0].ID})
 	if err != nil {
-		return MessageDTO{}, err
+		return nil, err
 	}
 	var attached *dbq.WaMessageMedium
 	if item, ok := media[found[0].ID]; ok {
 		attached = &item
 	}
-	return MessageDTOOf(found[0], attached), nil
+	message := MessageDTOOf(found[0], attached)
+	return &message, nil
 }

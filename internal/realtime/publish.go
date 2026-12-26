@@ -2,91 +2,177 @@ package realtime
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 )
 
-// loadTimeout is a variable for tests.
-var loadTimeout = 15 * time.Second
+const (
+	// chatQueueMax bounds the changes of one session that wait to be sent.
+	chatQueueMax = 256
+	// chatLoads bounds the snapshots that load at the same time, so that history imports leave
+	// most of the database pool to the requests.
+	chatLoads = 4
+)
 
+// Variables for tests.
+var (
+	// queryTimeout limits the load of a snapshot and each query of an access check. Nothing else
+	// ends one that hangs, and the later events of the session wait for it.
+	queryTimeout = 5 * time.Second
+	// chatWaitMax is how long a change can wait before a reload is the faster way to show it.
+	chatWaitMax = 5 * time.Second
+)
+
+type queuedChat struct {
+	change events.ChatChange
+	at     time.Time
+}
+
+// onChat queues a change for the sockets that are subscribed to its session. Each session has
+// one worker, which keeps its events in order. The sockets do not take a work slot of their
+// user: several tabs would use all four for one change, and lose events and refuse requests.
 func (h *Hub) onChat(change events.ChatChange) {
 	if change.SessionID == "" {
 		return
 	}
-	var targets []*conn
+	targets := h.subscribers(change.SessionID)
+	if len(targets) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
+	queue, running := h.chats[change.SessionID]
+	if len(queue) >= chatQueueMax {
+		// The reload covers all of them. Sending the old ones after it would bring back old
+		// states, and dropping the new one would lose the state that is true now.
+		queue = nil
+		armResync(targets)
+	}
+	h.chats[change.SessionID] = append(queue, queuedChat{change: change, at: clock.Now()})
+	if !running {
+		h.wg.Add(1)
+		go h.deliverChats(change.SessionID)
+	}
+}
+
+// deliverChats runs until the session's queue is empty. The map entry exists while it runs.
+func (h *Hub) deliverChats(sessionID string) {
+	defer h.wg.Done()
+	for {
+		h.mu.Lock()
+		queue := h.chats[sessionID]
+		if len(queue) == 0 || h.closed {
+			delete(h.chats, sessionID)
+			h.mu.Unlock()
+			return
+		}
+		late := len(queue) > 1 && clock.Now().Sub(queue[0].at) > chatWaitMax
+		if late {
+			queue = queue[len(queue)-1:]
+		}
+		h.chats[sessionID] = queue[1:]
+		h.mu.Unlock()
+		if late {
+			armResync(h.subscribers(sessionID))
+		}
+		h.deliverChat(queue[0].change)
+	}
+}
+
+func (h *Hub) deliverChat(change events.ChatChange) {
+	targets := h.subscribers(change.SessionID)
+	if len(targets) == 0 {
+		return
+	}
+	snap, err := h.loadChat(change)
+	// At the same time, so that a check that hangs does not hold back the other sockets.
+	var wg sync.WaitGroup
+	for _, item := range targets {
+		wg.Go(func() {
+			defer item.recoverLog("Chat notification failed")
+			if err != nil {
+				item.checkFailed("Chat notification failed", err)
+				return
+			}
+			if item.allow(change.SessionID) {
+				item.sendChat(change, snap)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (h *Hub) loadChat(change events.ChatChange) (snap ChatSnapshot, err error) {
+	if h.loader == nil || change.Typing != nil || change.DeletedConversation != nil {
+		return ChatSnapshot{}, nil
+	}
+	// For one change only: a long import must not keep the other sessions waiting.
+	h.chatSlots <- struct{}{}
+	defer func() { <-h.chatSlots }()
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("load chat snapshot: panic: %v", rec)
+		}
+	}()
+	// Not a socket's context: the subscribers share the result, so one that closes must not cancel it.
+	ctx, cancel := context.WithTimeout(h.ctx, queryTimeout)
+	defer cancel()
+	return h.loader.Load(ctx, change)
+}
+
+func (h *Hub) subscribers(sessionID string) []*conn {
+	var out []*conn
 	for _, item := range h.sockets() {
-		if item.hasSession(change.SessionID) {
-			targets = append(targets, item)
+		if item.hasSession(sessionID) {
+			out = append(out, item)
 		}
 	}
-	var once sync.Once
-	var snap ChatSnapshot
-	var loadErr error
+	return out
+}
+
+func armResync(targets []*conn) {
 	for _, item := range targets {
-		release := h.budgets.Acquire(item.budget)
-		if release == nil {
-			item.armResync()
-			continue
+		item.armResync()
+	}
+}
+
+func (c *conn) sendChat(change events.ChatChange, snap ChatSnapshot) {
+	if change.Typing != nil {
+		c.chatEvent("chat.typing", change.SessionID, map[string]string{"conversationId": change.Typing.ConversationID})
+		return
+	}
+	if change.DeletedConversation != nil {
+		c.chatEvent("chat.conversation.deleted", change.SessionID, map[string]string{
+			"conversationId": change.DeletedConversation.ConversationID,
+			"deletedAt":      change.DeletedConversation.DeletedAt,
+		})
+		return
+	}
+	if change.State != nil {
+		c.chatEvent("chat.session.state", change.SessionID, stateData(change))
+	}
+	if len(snap.Contact) > 0 {
+		c.chatEvent("chat.contact.upserted", change.SessionID, map[string]any{"contact": snap.Contact})
+	}
+	if len(snap.Message) > 0 {
+		source := string(change.Source)
+		if source == "" {
+			source = string(events.SourceUpdate)
 		}
-		h.wg.Add(1)
-		go func() {
-			defer h.wg.Done()
-			defer release()
-			defer item.recoverLog("Chat notification failed")
-			if change.Typing != nil {
-				if item.allow(change.SessionID) {
-					item.chatEvent("chat.typing", change.SessionID, map[string]string{"conversationId": change.Typing.ConversationID})
-				}
-				return
-			}
-			if change.DeletedConversation != nil {
-				if item.allow(change.SessionID) {
-					item.chatEvent("chat.conversation.deleted", change.SessionID, map[string]string{
-						"conversationId": change.DeletedConversation.ConversationID,
-						"deletedAt":      change.DeletedConversation.DeletedAt,
-					})
-				}
-				return
-			}
-			once.Do(func() {
-				if h.loader == nil {
-					return
-				}
-				// The subscribers share it, so one socket that closes must not cancel it.
-				// A deadline, because nothing else ends a load that hangs: it holds a slot of every subscriber.
-				ctx, cancel := context.WithTimeout(h.ctx, loadTimeout)
-				defer cancel()
-				snap, loadErr = h.loader.Load(ctx, change)
-			})
-			if loadErr != nil {
-				item.checkFailed("Chat notification failed", loadErr)
-				return
-			}
-			if !item.allow(change.SessionID) {
-				return
-			}
-			if change.State != nil {
-				item.chatEvent("chat.session.state", change.SessionID, stateData(change))
-			}
-			if len(snap.Contact) > 0 {
-				item.chatEvent("chat.contact.upserted", change.SessionID, map[string]any{"contact": snap.Contact})
-			}
-			if len(snap.Message) > 0 {
-				source := string(change.Source)
-				if source == "" {
-					source = string(events.SourceUpdate)
-				}
-				item.chatEvent("chat.message.upserted", change.SessionID, map[string]any{"message": snap.Message, "source": source})
-			}
-			if change.MediaID != "" && len(snap.Media) > 0 && len(snap.Message) > 0 {
-				item.chatEvent("chat.media.updated", change.SessionID, map[string]any{"media": snap.Media, "message": snap.Message})
-			}
-			if len(snap.Conversation) > 0 {
-				item.chatEvent("chat.conversation.upserted", change.SessionID, map[string]any{"conversation": snap.Conversation})
-			}
-		}()
+		c.chatEvent("chat.message.upserted", change.SessionID, map[string]any{"message": snap.Message, "source": source})
+	}
+	if change.MediaID != "" && len(snap.Media) > 0 && len(snap.Message) > 0 {
+		c.chatEvent("chat.media.updated", change.SessionID, map[string]any{"media": snap.Media, "message": snap.Message})
+	}
+	if len(snap.Conversation) > 0 {
+		c.chatEvent("chat.conversation.upserted", change.SessionID, map[string]any{"conversation": snap.Conversation})
 	}
 }
 

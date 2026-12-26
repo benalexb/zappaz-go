@@ -423,7 +423,10 @@ func waitIdle(t *testing.T, c *conn) {
 		c.hub.budgets.mu.Lock()
 		busy := c.budget.inFlight > 0
 		c.hub.budgets.mu.Unlock()
-		if !running && !busy {
+		c.hub.mu.Lock()
+		sending := len(c.hub.chats) > 0
+		c.hub.mu.Unlock()
+		if !running && !busy && !sending {
 			return
 		}
 		time.Sleep(time.Millisecond)

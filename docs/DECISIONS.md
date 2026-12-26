@@ -72,7 +72,7 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 
 ## 2026-12-02 — chat loader and engine are unset until later milestones (§10, §11)
 
-`ChatLoader` and `Engine` are interfaces on the hub. M3 passes nil. A nil loader emits an empty chat snapshot. A nil engine reports the session disconnected and acks presence and sync with `{ok:false}`. The chat store arrives in M6 and the WhatsApp engine in M4. Callers pass them in then.
+`ChatLoader` and `Engine` are interfaces on the hub. M3 passes nil. A nil loader emits an empty chat snapshot. A nil engine reports the session disconnected and acks presence and sync with `{ok:false}`. The chat store arrives in M6 and the WhatsApp engine in M4. Callers pass them in then. (M4 connected the engine. The loader was forgotten until issue #69; see "The chat store feeds the realtime hub" below.)
 
 ## 2026-12-02 — frontend test packages put back (§24.2)
 
@@ -257,3 +257,16 @@ It had two causes, and only the first was in the app.
 - **The caller of an update still gets the error of the commit**, even when the change turns out to be stored. Repeating an update is harmless. Repeating a create is not, so it returns the session when it is stored and started.
 - **The lock for updates is in memory and does not cover a dial.** A dial can take 40 seconds. Whoever loads a session reads the row again afterwards instead. Archive, delete and connect do their work without the lock: they can run for minutes, and the engine already orders them. They take it at their end, to match the runtime with the row. A delete does that only when it failed.
 - **Two changes of different settings are both kept.** The update writes all settings, so two at the same time used to undo each other. zappaz-lite writes only the ones that were sent.
+
+## 2026-12-26 — The chat store feeds the realtime hub (§11.8, §29.7)
+
+The hub never got its `ChatLoader`, so an open chat showed no new message, tick, edit or media until a reload ([#69](https://github.com/benalexb/zappaz-go/issues/69)). The hub's tests used a fake loader and passed.
+
+- **`httpapi.New` sets the loader from the store given to `WithChat`.** It is not a separate option, because a server with chat routes and no loader is always a mistake, and nothing reported it.
+- **A load that fails counts as a failed access check.** The change is already committed and no later event repeats it, so only an HTTP refetch can show it. `app.resync` follows the next periodic check that works, as in [#66](https://github.com/benalexb/zappaz-go/issues/66).
+- **Chat changes wait in one queue per session and take no work slot.** With the slots of zappaz-lite, one change used a slot per tab for as long as the load took: from three tabs on, a few messages at once lost events, and the resync that followed was refused as well. The queue also keeps the events of a session in order. Four snapshots load at once, so a history import cannot take the whole database pool. A load takes its turn for one change only: with a turn for the whole queue, imports in other sessions delayed a new message by seconds.
+- **A queue with 256 changes, or whose oldest one waited 5 seconds, is replaced by `app.resync` and its newest change.** The reload is then the faster way to show them. On a reload the web app subscribes again and gets the current session state, and an older state sent after it would stay on the screen.
+- **The load belongs to the hub, not to a socket, and has 5 seconds.** All tabs share the result, so closing one must not cancel it. Each query of an access check has 5 seconds too, and the tabs are checked at the same time. Later events of the session wait for both.
+- **The web app keeps live messages until a resync has loaded the pages.** They are its only copy until then. After a temporary failure it asks again every 10 seconds, but only for what is on the screen and did not load. A reload that another request cuts off runs again.
+- **Imported messages refetch the pages of the open conversation.** Adding thousands of them one by one froze the tab.
+- **The last message is the one in the database, also after the retention job.** The plan described zappaz-lite as leaving it out whenever messages were pruned, which hides a conversation that still has messages. An empty conversation is sent only after messages were removed, as `docs/chat/conversations.md` says.

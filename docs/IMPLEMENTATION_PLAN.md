@@ -1088,7 +1088,7 @@ type ChatChange struct {
     MessageID      string // optional: wa_messages.id (row id)
     MediaID        string // optional
     Source         Source // "live" | "history" | "send" | "update" ("" means "update")
-    MessagesPruned bool   // retention/clear: publish the empty conversation snapshot
+    MessagesPruned bool   // retention/clear: publish the conversation even if it is empty now
     Typing             *Typing             // {ConversationID}
     DeletedConversation *DeletedConversation // {ConversationID, DeletedAt}
     State              *SessionState       // {Connected, Enabled, SyncStatus, SyncProgress}
@@ -1188,7 +1188,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 - **Reader**: reads frames, handles `pong`, dispatches client events. Each event handler runs in its own goroutine **only after** the budget admitted it (the budget bounds concurrency at 4 per user).
 - **Writer**: drains a bounded outbound queue (capacity 256) with a 10 s write timeout per frame. A write failure closes the socket.
 - **Heartbeat and refresh**: one ticker goroutine (15 s) sends `ping` and runs the authorization refresh.
-- **Saturation policy** (TS `requestRealtimeResync`): when a notification cannot get a work slot or the outbound queue is full, drop it and arm a single 1 s timer that sends `app.resync` `{version:1}` (at most one pending timer per socket). Never queue payloads beyond the bounded channel.
+- **Saturation policy** (TS `requestRealtimeResync`): when a notification cannot get a work slot (app and log), its session's chat queue is full or late (§11.8) or the outbound queue is full, drop it and arm a single 1 s timer that sends `app.resync` `{version:1}` (at most one pending timer per socket). Never queue payloads beyond the bounded channel.
 - On close: release the connection slot, cancel the socket context, clear subscriptions.
 
 ### 11.7 Server events
@@ -1204,7 +1204,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 | `chat.typing` | envelope `{conversationId}` | `ChatChange.Typing` |
 | `chat.session.revoked` | `{sessionId}` | authorization lost |
 | `app.invalidate` | `{version:1, eventId: uuid, resource, sessionId, webhookId: string\|null, deleted: bool}` | `AppInvalidation` (§11.8) |
-| `app.resync` | `{version:1}` | saturation (§11.6); access checks work again after a failure (§11.4) |
+| `app.resync` | `{version:1}` | saturation (§11.6, §11.8); access checks work again after a failure (§11.4) |
 | `logs.entry` | `{version:1, type:"webhook-log.created", data: WebhookLogDTO}` | new webhook log for the socket's log subscription, if still authorized |
 | `logs.revoked` | `{sessionId, webhookId}` | log subscription lost authorization |
 
@@ -1212,7 +1212,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.8 Publishers
 
-**Chat publisher** (TS `realtime/publisher.ts`): for each socket subscribed to `change.SessionID`: take a work slot (else resync); `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change** (lazily, shared by all admitted sockets, not canceled when one of them closes, and limited to 15 s): the conversation DTO (`ConversationDTO` with `includeLastMessage = !MessagesPruned`), the contact row, and the message (row id, non-group conversations only) with its media; then check access and emit in the order above.
+**Chat publisher** (TS `realtime/publisher.ts`): when a socket is subscribed to `change.SessionID`, put the change in that session's queue. One worker per session takes the changes in order. When 256 changes wait, or the oldest one has waited 5 s, drop all but the newest and send every subscribed socket a resync. Chat changes take no work slot (§29.7, row 75). `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change**, shared by all subscribed sockets, at most 4 loads at once: the conversation DTO with its current last message (§29.7, row 74; a conversation without messages is sent only when `MessagesPruned` is set), the contact row, and the message (row id, non-group conversations only) with its media; then, for all sockets at the same time, check access and emit in the order above. The load runs on the hub's context, not on that of one socket, with a deadline of 5 s, like each query of the access check. If it fails, every subscribed socket counts a failed check (§11.4). `httpapi.New` connects the loader to the chat store given to `WithChat`.
 
 **App publisher** (TS `realtime/app-publisher.ts`): for each socket: take a work slot (else resync); resolve the principal (cached ≤ 5 s); skip when there is none, when the user is neither admin nor `OwnerID`, when a session-scoped key's session differs, or when `Origin` names this socket and its user (the originating tab already updated its UI). Then emit `app.invalidate` with a fresh `eventId`.
 
@@ -1220,7 +1220,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.9 Tests
 
-`internal/realtime` tests use `httptest.Server` and a real `coder/websocket` client: handshake accepted/unauthorized/rate-limited (assert close codes and frames), subscribe/unsubscribe acks, the 100-session limit, origin rejection, query-credential rejection, the ping/pong timeout, server disconnect on revoked credentials, resync on a full queue, database failures during a refresh, an event, a chat action and a subscription (nothing revoked or delivered, resync after recovery, real revocations still applied), and the event ordering for a `ChatChange`.
+`internal/realtime` tests use `httptest.Server` and a real `coder/websocket` client: handshake accepted/unauthorized/rate-limited (assert close codes and frames), subscribe/unsubscribe acks, the 100-session limit, origin rejection, query-credential rejection, the ping/pong timeout, server disconnect on revoked credentials, resync on a full queue, database failures during a refresh, an event, a chat action and a subscription (nothing revoked or delivered, resync after recovery, real revocations still applied), the event ordering for a `ChatChange`, a snapshot load that fails, panics or hangs, an access check that hangs, a chat queue that is full or late, busy sessions next to a quiet one, and a burst of changes with five tabs open. `internal/httpapi` tests the real loader: a message stored through the chat store reaches a socket of the server that `New` builds, with the same data as the HTTP response.
 ---
 
 ## 12. WhatsApp engine (whatsmeow)
@@ -4141,6 +4141,9 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 71 | Open WebSocket, when the database failed during an access check: the periodic check closed the socket as if the credentials were revoked. A handshake that could not read the login answered `UNAUTHORIZED`, so the web app deleted the unsent drafts and did not connect again. An event whose check failed was dropped without a signal | the socket stays, and the check is repeated at the next interval. The event is withheld, and `app.resync` makes the web app reload after the first periodic check that works. Such a handshake answers `RATE_LIMITED`, and the web app tries again. Only a definite answer revokes ([#66](https://github.com/benalexb/zappaz-go/issues/66)) | Fix | §11.2, §11.4, §11.7 |
 | 72 | Two updates of one session at the same time could reach the row and the running session in a different order. An enable during the logout of a disable left a session that was stored as enabled and did not run | updates of one session run one after another, and the running session is matched with the row whenever a commit fails or another call can have interfered. A create whose commit fails but was stored answers with the session ([#67](https://github.com/benalexb/zappaz-go/issues/67)) | Fix | §14.10 |
 | 73 | A delete did not wait for a running logout. Both used the same client, so it was logged out and closed twice | a logout, disable, archive and delete of one session run one after the other, and only one of them uses the client. A delete waits even when its request has ended, and then tries again to delete a login that the other one could not ([#68](https://github.com/benalexb/zappaz-go/issues/68)) | Fix | §12.7 |
+| 74 | After the retention job, the live event of every affected conversation had `lastMessage: null`, even when newer messages were left. The web app hides such a conversation until the next message or reload | the event carries the newest message that is left, and `null` only when none is ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.8, §22.2 |
+| 75 | Each open tab took one of the user's four work slots for every chat change. With three or more tabs, a few messages at once lost events, and the resync that followed could be refused too | chat changes wait in one queue per session and take no slot ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.6, §11.8 |
+| 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
