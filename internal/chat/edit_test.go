@@ -74,6 +74,12 @@ func TestParseEditMessageMentions(t *testing.T) {
 	if err != nil || got.Mentions == nil || len(got.Mentions) != 0 {
 		t.Fatalf("an empty list has to differ from a missing one: %#v %v", got, err)
 	}
+	many := slices.Repeat([]any{"5511988887777"}, 101)
+	if got, err = ParseEditMessage(map[string]any{"text": "a", "mentions": many[1:]}); err != nil || len(got.Mentions) != 100 {
+		t.Fatal(len(got.Mentions), err)
+	}
+	_, err = ParseEditMessage(map[string]any{"text": "a", "mentions": many})
+	requireIssues(t, err, []apperr.Issue{{Path: "mentions", Code: "too_big", Message: "Too big: expected array to have <=100 items"}})
 	_, err = ParseEditMessage(map[string]any{"text": "a", "mentions": nil})
 	requireIssues(t, err, []apperr.Issue{{Path: "mentions", Code: "invalid_type", Message: "Invalid input: expected array, received null"}})
 	_, err = ParseEditMessage(map[string]any{"text": " ", "mentions": []any{"1", 2}, "extra": true})
@@ -94,10 +100,11 @@ func TestEditMessageMentions(t *testing.T) {
 		ana    = "5511988887777@s.whatsapp.net"
 		bia    = "553188887777@s.whatsapp.net" // sent as 5531988887777, which CreateJID shortens
 		lid    = "98765432101234@lid"
+		device = "5521966665555:4@s.whatsapp.net"
 		silent = "5511977776666@s.whatsapp.net"
 	)
-	const text = "@5511988887777 @5531988887777 @98765432101234 oi"
-	all := []string{ana, bia, lid, silent}
+	const text = "@5511988887777 @5531988887777 @98765432101234 @5521966665555 oi"
+	all := []string{ana, bia, lid, device, silent}
 	store, pool, sessionID := testStore(t)
 	for i, tc := range []struct {
 		name     string
@@ -107,14 +114,17 @@ func TestEditMessageMentions(t *testing.T) {
 		unsent   bool
 	}{
 		{name: "other text", text: text + " novo", want: all},
-		{name: "one removed from the text", text: "@5511988887777 @98765432101234 oi", want: []string{ana, lid, silent}},
+		{name: "one removed from the text", text: "@5511988887777 @98765432101234 @5521966665555 oi", want: []string{ana, lid, device, silent}},
 		{name: "number that only starts the same", text: "@55119888877770 @553188887777", want: []string{bia, silent}},
+		{name: "number without the @", text: "5511988887777 @98765432101234 5521966665555", want: []string{lid, silent}},
 		{name: "all removed from the text", text: "oi", want: []string{silent}},
 		{name: "replaced", text: text, mentions: []string{lid}, want: []string{lid}},
 		{name: "not in the text", text: "oi", mentions: []string{ana}, want: []string{ana}},
 		{name: "cleared", text: text, mentions: []string{}, want: []string{}},
 		{name: "nothing sent", text: text, want: all, unsent: true},
 		{name: "the same list", text: text, mentions: all, want: all, unsent: true},
+		{name: "the same people", text: text, mentions: []string{silent, bia, ana, ana, lid, "5521966665555@s.whatsapp.net"}, want: all, unsent: true},
+		{name: "one person less", text: text, mentions: []string{ana, bia, lid, device}, want: []string{ana, bia, lid, device}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			waID := fmt.Sprintf("mentions-%d", i)

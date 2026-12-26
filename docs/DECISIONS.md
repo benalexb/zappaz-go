@@ -305,13 +305,35 @@ One bad message ID in a history batch lost the secrets of all its messages, and 
 - **A write that fails for a passing reason makes the import try the batch again.** The secrets are only in that batch, and WhatsApp does not send it twice. The price is another download of the batch. If it never works, the last attempt imports the batch all the same: its messages are worth more than the secrets.
 - **A companion nonce with such a character is dropped.** It is an identifier, and PostgreSQL would refuse every later change of the device row. Without it, whatsmeow deletes an imported batch without the header that carries it.
 
+## 2026-12-26 — Mentions in every kind of message (§15.2, §15.3, §15.7, §29.4)
+
+The API took `mentions` for media, contacts and locations and dropped them ([#83](https://github.com/benalexb/zappaz-go/issues/83)).
+
+- **Audio and contacts carry them too, although they have no text to highlight.** WhatsApp has the field in every one of these messages, and Baileys filled it for all of them. Refusing it there would break clients that send the same fields to every route.
+- **The text is not compared with the list and not changed.** Text messages never did that either. A client may want to mention someone without an `@number`.
+- **A mention that names neither a person nor a bot is refused, also for text.** `abc` became the JID `@s.whatsapp.net`, two numbers in one entry became a group, and the send still succeeded without mentioning anyone. On the other routes this did no harm until now, because the mentions were dropped.
+
+## 2026-12-26 — A failed move of encryption sessions to the LID (§12.4)
+
+A move that failed was not repeated on the same client, and the one of the next connect replaced newer sessions with old ones ([#82](https://github.com/benalexb/zappaz-go/issues/82)). A cancelled request was enough to make it fail.
+
+- **Both sessions are kept, because nothing says which one is newer.** Usually it is the one under the LID. But when we know a contact only from a group that hides phone numbers, and then write to another group of hers that shows them, the newer one is under the phone number, without any failure. Keeping only one of them loses messages in one of the two cases. libsignal keeps previous states for the same purpose and tries them all.
+- **The session of the LID stays the one in use, also when the contact has not answered it.** She can always read a message of such a session, because it brings what a new session needs. The one of the phone number can be one that she has lost.
+- **The previous states of a session stay as they are stored.** libsignal's Go version tries the states one by one and changes a state even when the message does not fit it. The contact uses both sessions while messages cross, so no order avoids that, and a changed state is worse than a lost one: she can still read nothing that we send with it. We put the states back when whatsmeow stores the session, which costs one short query, and only for a session with previous states. A copy of libsignal with a fix would be more to maintain.
+- **A session goes with its identity key.** A contact with another identity key has installed WhatsApp again, and the old session is useless. With the key of one address and the session of the other, whatsmeow would leave the device out of our messages. The newer key can only be under the phone number when she installs WhatsApp again before we learn her LID and after we stored something under it. WhatsApp's retry then makes a new session, as after any lost session.
+- **The move is not blocked after a failure.** The other choice was to refuse the LID until the move worked. That would also stop messages that need no old session, and it does not help after a restart.
+- **It is repeated once in the call, without a pause.** This helps when a connection was cut. In a longer outage every message fails at the same place as before: whatsmeow looks up the message in the database first, and does not confirm it when that fails, so WhatsApp sends it again after the next connect.
+- **whatsmeow's own function still does the move.** It runs in a store that is used once, so that its memory of moved contacts does not count. Our SQL only finds the rows, and a test fails when whatsmeow gets another table.
+- **One query first finds out if there is anything to move.** Mostly there is nothing, and whatsmeow's six queries each read all rows of the device. With 20,000 sessions and 50,000 sender keys, a first message to a group is about as fast as before, instead of 60% slower.
+
 ## 2026-12-26 — Mentions of an edited message (§15.6, §29.7)
 
 An edit carries the whole new message, so one built from the text alone named nobody any more ([#84](https://github.com/benalexb/zappaz-go/issues/84)).
 
-- **An edit without `mentions` keeps them.** Most callers only correct the text, and the web app has no way to send the list. An answer of 400 or an empty list would lose them without a sign.
+- **An edit without `mentions` keeps them.** Most callers only correct the text, and the web app has no way to send the list. A 400 would break those callers, and an empty list would lose the mentions without a sign.
 - **A mention goes only when the edit removes its `@number` from the text.** One that was never in the text notifies someone without showing it, which the API allows. The text says nothing about it, so it stays; `[]` removes it.
 - **A new `@number` in the text does not become a mention.** A send does not do that either, and the number can be something else.
 - **The number in the text can be longer than the one in the JID.** `CreateJID` drops a digit of some Brazilian, Mexican and Argentine numbers, so both forms count.
 - **An edit goes on when its request ends, like a send.** Otherwise WhatsApp can have the edit while the stored message keeps the old mentions, and the next edit without `mentions` would bring them back.
+- **The identifier of a bot (`@bot`), such as Meta AI, is accepted in every route.** `CreateJID` made a phone number of it. A caller who reads the mentions of a message and adds a person sends it back.
 - **Mentions of everyone (`@all`) and of community groups, written on the phone, are still lost.** They are not in `mentions` but in other fields, which Zappaz does not read or send.

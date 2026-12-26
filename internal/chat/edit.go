@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -132,7 +131,7 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	if mentions == nil {
 		mentions = keptMentions(loaded.dto.Mentions, before, edit.Text)
 	}
-	if before == edit.Text && slices.Equal(mentions, loaded.dto.Mentions) {
+	if before == edit.Text && sameMentions(mentions, loaded.dto.Mentions) {
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}

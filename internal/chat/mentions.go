@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,6 +40,19 @@ func ResolveMentions(mentions []string) ([]string, error) {
 		out = append(out, jid)
 	}
 	return out, nil
+}
+
+// sameMentions reports whether both lists mention the same people. The order and repeated entries do not matter.
+func sameMentions(a, b []string) bool {
+	return maps.Equal(mentionSet(a), mentionSet(b))
+}
+
+func mentionSet(mentions []string) map[string]bool {
+	set := map[string]bool{}
+	for _, mention := range mentions {
+		set[jidutil.NormalizedUser(mention)] = true
+	}
+	return set
 }
 
 // keptMentions leaves out the mentions whose @number is in the text before the edit and not in the one after it.
