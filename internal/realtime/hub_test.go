@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/coder/websocket"
@@ -248,6 +250,76 @@ func TestRealtimeChatOrder(t *testing.T) {
 	if loads.Load() != 1 {
 		t.Fatalf("loads %d", loads.Load())
 	}
+}
+
+// TestRealtimeChatLoadFailure checks that a change that cannot be loaded is not lost silently.
+func TestRealtimeChatLoadFailure(t *testing.T) {
+	pool := testdb.New(t)
+	logs := logging.Capture(t)
+	loader := loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+		return ChatSnapshot{}, errors.New("database down")
+	})
+	bus := &events.Bus{}
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: 20 * time.Millisecond}))
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
+	clients := []*wsClient{subscribed(t, srv, cookie, session.ID), subscribed(t, srv, cookie, session.ID)}
+	bus.PublishChat(events.ChatChange{SessionID: session.ID, ConversationID: "cv", MessageID: "m"})
+	for _, client := range clients {
+		frame, ok := readUntil(t, client, time.Now().Add(3*time.Second))
+		if !ok || !strings.Contains(string(frame), `"event":"app.resync"`) {
+			t.Fatalf("frame %s", frame)
+		}
+	}
+	if n := strings.Count(logs.String(), "database down"); n != 1 {
+		t.Fatalf("logged %d times", n)
+	}
+}
+
+// TestRealtimeChatLoadOutlivesSocket closes the socket whose notification started the shared
+// load. The other sockets still get the event.
+func TestRealtimeChatLoadOutlivesSocket(t *testing.T) {
+	pool := testdb.New(t)
+	loading, release := make(chan struct{}), make(chan struct{})
+	loader := loaderFunc(func(ctx context.Context, _ events.ChatChange) (ChatSnapshot, error) {
+		close(loading)
+		select {
+		case <-release:
+			return ChatSnapshot{Message: json.RawMessage(`{"id":"m"}`)}, nil
+		case <-ctx.Done():
+			return ChatSnapshot{}, ctx.Err()
+		}
+	})
+	bus := &events.Bus{}
+	hub, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
+	// Which notification starts the load is up to the scheduler, so every socket but the
+	// last one closes. Three of four starters are covered in each run, whatever the order.
+	clients := make([]*wsClient, 4)
+	for i := range clients {
+		clients[i] = subscribed(t, srv, cookie, session.ID)
+	}
+	bus.PublishChat(events.ChatChange{SessionID: session.ID, ConversationID: "cv", MessageID: "m"})
+	<-loading
+	for _, client := range clients[:3] {
+		_ = client.conn.CloseNow()
+	}
+	for deadline := time.Now().Add(3 * time.Second); len(hub.sockets()) > 1; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("sockets still open")
+		}
+	}
+	close(release)
+	readEvent(t, clients[3], "chat.message.upserted")
+}
+
+func subscribed(t *testing.T, srv *httptest.Server, cookie, sessionID string) *wsClient {
+	t.Helper()
+	client := dial(t, srv, cookie, true)
+	readEvent(t, client, "open")
+	emit(t, client.conn, 1, "chat.session.subscribe", fmt.Sprintf(`{"sessionId":%q}`, sessionID))
+	readEvent(t, client, "ack")
+	readEvent(t, client, "chat.session.state")
+	return client
 }
 
 type loaderFunc func(context.Context, events.ChatChange) (ChatSnapshot, error)

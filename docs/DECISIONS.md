@@ -72,7 +72,7 @@ The socket runs two tickers. Both default to 15 seconds. One sends pings. The ot
 
 ## 2026-12-02 — chat loader and engine are unset until later milestones (§10, §11)
 
-`ChatLoader` and `Engine` are interfaces on the hub. M3 passes nil. A nil loader emits an empty chat snapshot. A nil engine reports the session disconnected and acks presence and sync with `{ok:false}`. The chat store arrives in M6 and the WhatsApp engine in M4. Callers pass them in then.
+`ChatLoader` and `Engine` are interfaces on the hub. M3 passes nil. A nil loader emits an empty chat snapshot. A nil engine reports the session disconnected and acks presence and sync with `{ok:false}`. The chat store arrives in M6 and the WhatsApp engine in M4. Callers pass them in then. (M4 connected the engine. The loader was forgotten until issue #69; see "The chat store feeds the realtime hub" below.)
 
 ## 2026-12-02 — frontend test packages put back (§24.2)
 
@@ -241,3 +241,12 @@ It had two causes, and only the first was in the app.
 - **A shutdown and a logout end whatsmeow's context before they disconnect.** `Disconnect` alone does not stop a reconnect that is about to start. A message that was stored but not yet acknowledged comes again after the restart, and its webhook can then be sent twice. That was already possible, because the disconnect came while handlers ran.
 - **A delete disables the row before it unloads the session.** The other order left a session that was still enabled when the request ended early, and a connect in between could open a client that nobody owned. When a later step fails, the session stays disabled, and repeating the delete finishes it.
 - **The warning about a device that was not unlinked says that it may stay on the phone.** An earlier attempt can have unlinked it and then failed to delete the login.
+
+## 2026-12-26 — The chat store feeds the realtime hub (§11.8, §29.7)
+
+The hub never got its `ChatLoader`, so an open chat showed no new message, tick, edit or media until a reload ([#69](https://github.com/benalexb/zappaz-go/issues/69)). The hub's tests used a fake loader and passed.
+
+- **`httpapi.New` sets the loader from the store given to `WithChat`.** It is not a separate option, because a server with chat routes and no loader is always a mistake, and nothing reported it.
+- **A load that fails sends `app.resync`.** The change is already committed and no later event repeats it, so only an HTTP refetch can show it. The signal is limited to one per second for each socket.
+- **The load does not use the context of the socket that started it.** The other sockets share the result, and closing one tab would have cost them the event.
+- **The last message is the one in the database, also after the retention job.** The plan described zappaz-lite as leaving it out whenever messages were pruned, which hides a conversation that still has messages. An empty conversation is sent only after messages were removed, as `docs/chat/conversations.md` says.

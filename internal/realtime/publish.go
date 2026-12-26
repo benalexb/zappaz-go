@@ -17,9 +17,18 @@ func (h *Hub) onChat(change events.ChatChange) {
 			targets = append(targets, item)
 		}
 	}
-	var once sync.Once
-	var snap ChatSnapshot
-	var loadErr error
+	// One load serves every socket, so it runs on the hub's context: a socket that closes
+	// meanwhile must not cancel it for the others.
+	load := sync.OnceValues(func() (ChatSnapshot, error) {
+		if h.loader == nil {
+			return ChatSnapshot{}, nil
+		}
+		snap, err := h.loader.Load(h.ctx, change)
+		if err != nil && h.ctx.Err() == nil {
+			slog.Error("Chat notification failed", "sessionId", change.SessionID, "err", err)
+		}
+		return snap, err
+	})
 	for _, item := range targets {
 		release := h.budgets.Acquire(item.budget)
 		if release == nil {
@@ -46,16 +55,10 @@ func (h *Hub) onChat(change events.ChatChange) {
 				}
 				return
 			}
-			once.Do(func() {
-				if h.loader == nil {
-					return
-				}
-				snap, loadErr = h.loader.Load(item.ctx, change)
-			})
-			if loadErr != nil {
-				if item.ctx.Err() == nil {
-					slog.Error("Chat notification failed", "err", loadErr)
-				}
+			snap, err := load()
+			if err != nil {
+				// The change is committed, so the client has to fetch what it missed.
+				item.armResync()
 				return
 			}
 			if !item.allow(change.SessionID) {

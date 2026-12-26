@@ -46,7 +46,6 @@ type Engine interface {
 }
 
 // ChatSnapshot is the DTO payload for one ChatChange. Empty fields are not emitted.
-// The chat store supplies this from M6; tests can supply it sooner.
 type ChatSnapshot struct {
 	Conversation json.RawMessage
 	Contact      json.RawMessage
@@ -67,7 +66,8 @@ func WithBus(bus *events.Bus) Option {
 	return func(h *Hub) { h.bus = bus }
 }
 
-// WithLoader sets the chat snapshot loader.
+// WithLoader sets the chat snapshot loader. Without one, no contact, message, media or
+// conversation event is sent.
 func WithLoader(loader ChatLoader) Option {
 	return func(h *Hub) { h.loader = loader }
 }
