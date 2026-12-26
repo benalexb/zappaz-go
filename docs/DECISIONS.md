@@ -378,7 +378,8 @@ One message with a bad link, coordinate or time made the whole chat fail to load
 
 A send to such a number answered 500 "Internal server error" ([#94](https://github.com/benalexb/zappaz-go/issues/94)).
 
-- **400, not 404.** The number in the request cannot be used, as with an invalid JID. A group invite already answered 400 for it, so only the code changes there.
+- **400, not 404.** The number in the request cannot be used, as with an invalid JID. A group invite already answered 400 for it, so only the code and the message change there.
 - **No check of our own before a send.** whatsmeow already looks up each number that the session does not know, and nothing is sent when WhatsApp has no account for it. A second lookup would cost a query for each send.
-- **Edits and deletions keep their 502.** They change a message that was sent before, so the number had an account.
+- **Edits and deletions keep their answers.** That is a 502, or `"deleted": null` in the integration API. They change a message that was sent before, so the number had an account.
 - **The web chat shows the reason for every request that the server refuses, not only for this one.** Until now it said that the sending was not confirmed, also when nothing could have been sent.
+- **A message that may have left is a 500, also when its session ends at that moment.** It was a 409 "Session is disconnected". The web chat lets a person repeat a request that got a 4xx, and the contact could have received the message twice.

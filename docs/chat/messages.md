@@ -72,7 +72,7 @@ Enter sends; Shift + Enter adds a line. Drafts are kept per session and conversa
 
 The floating surface follows the selected theme's corner radius (`--radius`) and border color (`--input`). The inner textarea has no border, to avoid a double outline.
 
-Chat text has a body of up to 32 KiB and 1–4096 characters that are not all blank. A send returns HTTP 201 with `{status:'success',data:MessageDTO}`. `clientRequestId` matches the optimistic send; after a timeout or 5xx, the POST is never repeated automatically. The message then shows as uncertain, because it may have been sent. A request that the server refuses (4xx) shows as not sent, with the reason, for example that the number is not on WhatsApp. Uploads and recording are in [media](media.md).
+Chat text has a body of up to 32 KiB and 1–4096 characters that are not all blank. A send returns HTTP 201 with `{status:'success',data:MessageDTO}`. `clientRequestId` matches the optimistic send; after a timeout or 5xx, the POST is never repeated automatically. The message then shows as uncertain, because it may have been sent. A request that the server refuses (4xx) shows as not sent, with the reason, for example that the number is not on WhatsApp; a 401 or 403 closes the chat instead. Uploads and recording are in [media](media.md).
 
 ## Mentions
 

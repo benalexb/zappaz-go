@@ -62,6 +62,25 @@ func TestNumberWithoutWhatsApp(t *testing.T) {
 	}
 }
 
+// The session ends when WhatsApp has the message but has not confirmed it yet. A 4xx would say that nothing was sent.
+func TestSessionEndsAfterTheMessage(t *testing.T) {
+	to := phoneJID("5511888000002")
+	lid := waBinary.Node{Tag: "lid", Attrs: waBinary.Attrs{"val": types.NewJID("777", types.HiddenUserServer)}}
+	var eng *Engine
+	wire := &fakeWire{
+		users:     []waBinary.Node{{Tag: "user", Attrs: waBinary.Attrs{"jid": to}, Content: []waBinary.Node{lid}}},
+		onMessage: func() { eng.runtime("s").cancel() },
+	}
+	eng = sendEngine(t, "open", wire.client(t), &sendSink{}, nil, &sendForward{})
+	_, err := eng.Send(t.Context(), "s", SendRequest{To: to, Content: textMessage("oi"), Type: "text"})
+	if !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error") || !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if got := wire.received(); !slices.Contains(got, "message") {
+		t.Fatal("the message did not leave", got)
+	}
+}
+
 func requireNotOnWhatsApp(t *testing.T, err error) {
 	t.Helper()
 	if !isCode(err, http.StatusBadRequest, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp") || !errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
@@ -69,9 +88,11 @@ func requireNotOnWhatsApp(t *testing.T, err error) {
 	}
 }
 
-// fakeWire is a WhatsApp server after the handshake. It answers each user query with the same users.
+// fakeWire is a WhatsApp server after the handshake. It answers each user query with the same users, and a message
+// not at all.
 type fakeWire struct {
-	users []waBinary.Node
+	users     []waBinary.Node
+	onMessage func()
 
 	mu  sync.Mutex
 	got []string
@@ -90,7 +111,7 @@ func (w *fakeWire) client(t *testing.T) Client {
 	t.Cleanup(server.Close)
 
 	quiet := &store.NoopStore{}
-	device := &store.Device{ID: &types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}}
+	device := &store.Device{ID: &types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}, LID: types.JID{User: "999", Device: 1, Server: types.HiddenUserServer}}
 	device.SetAllStores(quiet)
 	device.LIDs, device.Container = quiet, quiet
 	cli := whatsmeow.NewClient(device, waLog.Noop)
@@ -123,6 +144,7 @@ func (w *fakeWire) serve(rw http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	fromClient, toClient := wireKeys()
 	header := len(socket.WAConnHeader)
+	var answers uint32
 	for count := uint32(0); ; count++ {
 		_, frame, err := conn.Read(r.Context())
 		if err != nil {
@@ -137,7 +159,11 @@ func (w *fakeWire) serve(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		sealed := toClient.Seal(nil, wireIV(count), answer, nil)
+		if answer == nil {
+			continue
+		}
+		sealed := toClient.Seal(nil, wireIV(answers), answer, nil)
+		answers++
 		size := []byte{byte(len(sealed) >> 16), byte(len(sealed) >> 8), byte(len(sealed))}
 		if conn.Write(r.Context(), websocket.MessageBinary, append(size, sealed...)) != nil {
 			return
@@ -157,6 +183,10 @@ func (w *fakeWire) answer(plain []byte) ([]byte, error) {
 	w.mu.Lock()
 	w.got = append(w.got, strings.TrimSpace(node.Tag+" "+node.AttrGetter().OptionalString("xmlns")))
 	w.mu.Unlock()
+	if node.Tag == "message" {
+		w.onMessage()
+		return nil, nil
+	}
 	return waBinary.Marshal(waBinary.Node{
 		Tag:   "iq",
 		Attrs: waBinary.Attrs{"id": node.Attrs["id"], "type": "result", "from": types.ServerJID},

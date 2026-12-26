@@ -211,9 +211,11 @@ A binary upload tied to a conversation has its [own chat media contract](chat/me
 
 ### Recipients without WhatsApp
 
-A send to a phone number that has no WhatsApp account returns 400 `RECIPIENT_NOT_ON_WHATSAPP`. Nothing was sent or stored, so do not repeat the request with the same number. To check a number without sending, use `GET /api/v1/session/:sessionId/is-on-whatsapp/:jid`.
+A send to a phone number for which WhatsApp returns no account gets 400 `RECIPIENT_NOT_ON_WHATSAPP`. Nothing was sent or stored, so do not repeat the request automatically. To check a number without sending, use `GET /api/v1/session/:sessionId/is-on-whatsapp/:jid`.
 
-WhatsApp is asked only about a number that the session does not know yet. A number that it knows and that left WhatsApp later does not return this error.
+The server drops a digit from some Brazilian, Mexican and Argentine numbers, and WhatsApp may know the account only by the full number. If the check finds an account but the send gets this error, send to `NUMBER@s.whatsapp.net`, which stays as it is.
+
+WhatsApp is asked only about a number that the server does not know yet; all sessions share what it learned. A number that it knows and that left WhatsApp later does not return this error.
 
 ### Sending a contact
 
@@ -301,7 +303,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `SESSION_NOT_FOUND`, `SESSION_NOT_ENABLED`, `SESSION_NOT_CONNECTED`, `SESSION_ALREADY_CONNECTED`, `SESSION_LIMIT_REACHED` | State of the WhatsApp session, or the limit per user |
 | `CONVERSATION_NOT_FOUND`, `CONVERSATION_EMPTY`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
 | `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
-| `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp has no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
+| `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp returned no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |

@@ -21,6 +21,6 @@ test.skipIf(!chrome)('voice recorder browser lifecycle', async () => {
     if (!match?.[1]) throw new Error(`Missing results: ${output}`)
     const results = JSON.parse(match[1]) as { name: string; ok: boolean; error?: string }[]
     expect(results.filter(result => !result.ok)).toEqual([])
-    expect(results).toHaveLength(12)
+    expect(results).toHaveLength(13)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }, 60000)

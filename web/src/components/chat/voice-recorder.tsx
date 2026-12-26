@@ -144,7 +144,12 @@ export default function VoiceRecorder({
       />
       {(error || recorderErrorText) && (
         <p role="alert" className="px-3 pb-2 text-xs text-destructive">
-          {error ? errorText(error.cause, t(`voice.errors.${error.key}`)) : recorderErrorText}
+          {error
+            ? errorText(
+                error.cause,
+                t(isRefused(error.cause) ? 'composer.errors.send' : `voice.errors.${error.key}`),
+              )
+            : recorderErrorText}
         </p>
       )}
     </>

@@ -191,6 +191,19 @@ await check('a refused voice message says why and can be sent again', async () =
   await click('Enviar áudio')
   assert(calls === 2 && !document.querySelector('[role="alert"]'), 'refused voice message could not be sent again')
 })
+await check('a refusal without a known code does not ask to check the history', async () => {
+  let calls = 0
+  send = () => {
+    if (++calls === 1) throw new ApiError('Request failed', 413, '<html>413 Request Entity Too Large</html>')
+    return true
+  }
+  await click('Gravar áudio')
+  await click('Pausar gravação')
+  await click('Enviar áudio')
+  assert(document.querySelector('[role="alert"]')?.textContent === 'Não foi possível enviar a mensagem', 'wrong reason')
+  await click('Enviar áudio')
+  assert(calls === 2, 'refused voice message could not be sent again')
+})
 await check('a recording over the limit shows the limit', async () => {
   chunk = new Uint8Array(1024 * 1024 + 1)
   await click('Gravar áudio')
