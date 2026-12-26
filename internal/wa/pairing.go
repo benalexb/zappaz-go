@@ -89,8 +89,10 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	if used == "" && deviceJID != "" {
 		rt.mu.Lock()
 		rt.deviceJID = ""
+		rt.endLoginLocked()
 		rt.mu.Unlock()
 		rt.persist(ctx)
+		rt.publishState() // the history progress is gone
 	}
 	var ok bool
 	if gen, ok = rt.adopt(cli, started); !ok {

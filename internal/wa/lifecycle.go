@@ -54,7 +54,7 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 	case *events.Receipt:
 		return rt.onReceipt(ctx, evt)
 	case *events.HistorySync:
-		return rt.onHistory(ctx, evt)
+		return rt.onHistory(gen, evt)
 	case *events.Contact:
 		return rt.onContact(ctx, evt)
 	case *events.PushName:
@@ -294,6 +294,7 @@ func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, 
 	rt.qrB64 = nil
 	rt.client = nil
 	rt.gen++
+	rt.endLoginLocked()
 	rt.changedLocked()
 	rt.mu.Unlock()
 	if cli != nil {
