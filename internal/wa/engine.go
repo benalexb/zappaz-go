@@ -389,7 +389,7 @@ func (e *Engine) Archive(ctx context.Context, id string, mark func(context.Conte
 				return err
 			}
 			// In the map, a connect finds this runtime and cannot dial while the cleanup runs.
-			rt = e.add(row)
+			rt = e.addMissing(row)
 		}
 		op, mine := rt.claimLogout()
 		if !mine {
@@ -567,6 +567,23 @@ func (e *Engine) runtime(id string) *Runtime {
 	return e.runtimes[id]
 }
 
+// addMissing is add for a row that can be out of date: a runtime that was added meanwhile stays as it is.
+func (e *Engine) addMissing(row Row) *Runtime {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if rt := e.runtimes[row.ID]; rt != nil {
+		return rt
+	}
+	return e.newLocked(row)
+}
+
+func (e *Engine) newLocked(row Row) *Runtime {
+	rt := newRuntime(e, row, e.ctx)
+	rt.stopping = e.stopping // Stop has already taken its list of clients to disconnect
+	e.runtimes[row.ID] = rt
+	return rt
+}
+
 func (e *Engine) add(row Row) *Runtime {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -585,10 +602,7 @@ func (e *Engine) add(row Row) *Runtime {
 		rt.mu.Unlock()
 		return rt
 	}
-	rt := newRuntime(e, row, e.ctx)
-	rt.stopping = e.stopping // Stop has already taken its list of clients to disconnect
-	e.runtimes[row.ID] = rt
-	return rt
+	return e.newLocked(row)
 }
 
 // remove unloads the webhooks and takes rt, which is marked, out of the map. In this order, and with webhooksMu held,

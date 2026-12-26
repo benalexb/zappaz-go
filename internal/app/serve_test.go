@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -360,6 +361,62 @@ func TestServeListensWhileSessionsConnect(t *testing.T) {
 	}
 }
 
+// TestServeShutdownDuringDisables: WhatsApp does not answer the logout of two disables. The admin has given up on one
+// and still waits for the other. Neither may hold up the ordered shutdown.
+func TestServeShutdownDuringDisables(t *testing.T) {
+	dsn, port, cfg := serveConfig(t)
+	logs := logging.Capture(t)
+	storeSessions(t, dsn)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opener := silentOpener{logouts: make(chan struct{}, 2)}
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, cfg, opener.engine) }()
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	waitHealthy(t, base, served)
+	cookie := serveSignIn(t, base)
+
+	disable := func(ctx context.Context, id string) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/admin/session/"+id, strings.NewReader(`{"enabled":false}`))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", base)
+		req.Header.Set("Cookie", cookie)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_ = res.Body.Close()
+		}
+	}
+	reqCtx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	var requests sync.WaitGroup
+	requests.Go(func() { disable(reqCtx, "s0") })
+	requests.Go(func() { disable(t.Context(), "s1") })
+	for range 2 {
+		select {
+		case <-opener.logouts:
+		case <-time.After(20 * time.Second):
+			t.Fatal("no logout")
+		}
+	}
+	giveUp()
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	requests.Wait()
+	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
+		t.Fatal(logs.String())
+	}
+}
+
 // TestServeStopsSessionsWhenListenFails: the sessions already connect when the server cannot listen. serve has to
 // wait for them and disconnect them before it returns.
 func TestServeStopsSessionsWhenListenFails(t *testing.T) {
@@ -512,4 +569,37 @@ func serveConfig(t *testing.T) (string, int, *config.Config) {
 		t.Fatal(err)
 	}
 	return dsn, port, cfg
+}
+
+// silentOpener opens clients that connect at once and whose logout gets no answer.
+type silentOpener struct{ logouts chan struct{} }
+
+func (o silentOpener) engine(_ *sql.DB, store wa.Store, sink wa.MessageSink) *wa.Engine {
+	return wa.NewWith(wa.Deps{Store: store, Opener: o, Sink: sink})
+}
+
+func (o silentOpener) Open(_ context.Context, _, device string, _ func() (string, bool), _ func(error) bool) (wa.Client, string, error) {
+	return silentClient{logouts: o.logouts}, device, nil
+}
+
+type silentClient struct {
+	wa.Client
+	logouts chan struct{}
+}
+
+func (silentClient) QR(context.Context) (<-chan wa.QRItem, error) { return nil, wa.ErrAlreadyPaired }
+func (silentClient) OnEvent(func(any) bool)                       {}
+func (silentClient) SetAutoReconnect(bool)                        {}
+func (silentClient) Connect() error                               { return nil }
+func (silentClient) Disconnect()                                  {}
+func (silentClient) Delete(context.Context) error                 { return nil }
+
+func (c silentClient) Logout(ctx context.Context) error {
+	c.logouts <- struct{}{}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(75 * time.Second): // as whatsmeow
+		return errors.New("timed out")
+	}
 }

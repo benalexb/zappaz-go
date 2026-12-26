@@ -298,20 +298,27 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 		b.fault = limits.ErrBodyTooLarge
 		return n - int(b.read-b.max), b.fault
 	}
+	if err != nil {
+		b.doneLocked()
+	}
 	return n, err
+}
+
+// doneLocked gives the slot back once nothing is left to read. The handler can go on for much longer.
+func (b *limitedBody) doneLocked() {
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	if b.release != nil {
+		b.release()
+		b.release = nil
+	}
 }
 
 func (b *limitedBody) Close() error {
 	b.mu.Lock()
-	if b.timer != nil {
-		b.timer.Stop()
-	}
-	release := b.release
-	b.release = nil
+	b.doneLocked()
 	b.mu.Unlock()
-	if release != nil {
-		release()
-	}
 	return b.src.Close()
 }
 

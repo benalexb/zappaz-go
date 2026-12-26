@@ -310,6 +310,9 @@ func (e removalEngine) Unload(ctx context.Context, id string, _ wa.UnloadMode) e
 	return e.onUnload(ctx, id)
 }
 
+// Enabled says that no session is running. A failed removal asks.
+func (removalEngine) Enabled(string) bool { return false }
+
 // breakCleanup makes sessions.Remove fail with STORAGE_UNAVAILABLE: the receipt names a storage that does not exist.
 func breakCleanup(t *testing.T, pool *pgxpool.Pool, sessionID string) {
 	t.Helper()

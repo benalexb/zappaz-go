@@ -29,6 +29,10 @@ type Service struct {
 	quotaPerUser int64
 	engine       Engine
 	clean        *Cleaner
+	locks        sessionLocks
+	serving      context.Context // see StopWith
+	storeWait    time.Duration
+	graceWait    time.Duration
 }
 
 // New builds the service. quotaPerUser is the most sessions one user can have. clean may be nil; a private cleaner is used then.
@@ -36,8 +40,16 @@ func New(pool *pgxpool.Pool, store config.MediaStorage, quotaPerUser int64, engi
 	if clean == nil {
 		clean = NewCleaner(pool, store)
 	}
-	return &Service{pool: pool, quotaPerUser: quotaPerUser, engine: engine, clean: clean}
+	return &Service{
+		pool: pool, quotaPerUser: quotaPerUser, engine: engine, clean: clean,
+		serving: context.Background(), storeWait: storeWait, graceWait: graceWait,
+	}
 }
+
+// StopWith ends the work that goes on after its request soon after serving has ended, so that it cannot hold up the
+// shutdown.
+// Call it before the first request.
+func (s *Service) StopWith(serving context.Context) { s.serving = serving }
 
 func (s *Service) q() *dbq.Queries { return dbq.New(s.pool) }
 
@@ -159,11 +171,18 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 		stored, err = q.GetPublicSession(ctx, id)
 		return err
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, db.ErrCommit):
+		row, settleErr := s.settleCommit(ctx, id, s.newRow(caller.UserID))
+		if settleErr != nil || row.UserID == "" {
+			s.publish(ctx, id, caller.UserID, false)
+			return detailDTO{}, errors.Join(err, settleErr)
+		}
+		// The session is stored and runs. After an error, the caller would create a second one.
+	case err != nil:
 		return detailDTO{}, err
-	}
-	if in.Enabled && s.engine != nil {
-		if err := s.engine.Load(ctx, runtimeRow(stored)); err != nil {
+	case in.Enabled:
+		if err := s.load(ctx, runtimeRow(stored)); err != nil {
 			return detailDTO{}, err
 		}
 	}
@@ -179,7 +198,8 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 	return out, nil
 }
 
-// Update changes the row, then loads, reconfigures or disables the runtime.
+// Update changes the row, then loads, reconfigures or disables the runtime. Once the row is stored, the runtime follows
+// it even when the request ends.
 func (s *Service) Update(ctx context.Context, caller Caller, id string, body map[string]any) (detailDTO, error) {
 	if caller.UserID == "" {
 		return detailDTO{}, apperr.Unauthorized("Invalid user")
@@ -191,18 +211,60 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 	if caller.Role != "ADMIN" && in.HasEnabled {
 		return detailDTO{}, apperr.Forbidden("Only administrators can enable or disable sessions")
 	}
-	current, err := s.q().GetPublicSession(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return detailDTO{}, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
+	row, loaded, err := s.change(ctx, id, in)
+	if errors.Is(err, db.ErrCommit) {
+		_, settleErr := s.settleCommit(ctx, id, s.storedRow)
+		s.publish(ctx, id, row.UserID, false) // not earlier: another tab would read the old row and hear nothing more
+		return detailDTO{}, errors.Join(err, settleErr)
 	}
 	if err != nil {
 		return detailDTO{}, err
 	}
+	started := s.engine != nil && !loaded && row.Enabled
+	if started {
+		if err := s.load(ctx, row); err != nil {
+			return detailDTO{}, err
+		}
+		_ = s.engine.WaitForQR(ctx, id, qrWait)
+	}
+	stored, err := s.q().GetPublicSession(ctx, id)
+	if err != nil {
+		return detailDTO{}, err
+	}
+	out := detailDTO{sessionDTO: dtoFromPublic(stored), QR: s.qr(id)}
+	if loaded && !row.Enabled {
+		closed := "close"
+		out.Status = &closed
+	}
+	if started {
+		if status, ok := s.engine.Status(id); ok {
+			out.Status = &status
+		}
+	}
+	return out, nil
+}
+
+// change stores in and applies it to a running runtime, before another update of the session can. An error with
+// db.ErrCommit leaves open whether row is stored.
+func (s *Service) change(ctx context.Context, id string, in updateInput) (row wa.Row, loaded bool, err error) {
+	unlock, err := s.locks.lock(ctx, id)
+	if err != nil {
+		return wa.Row{}, false, err
+	}
+	defer unlock()
+	current, err := s.q().GetPublicSession(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return wa.Row{}, false, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
+	}
+	if err != nil {
+		return wa.Row{}, false, err
+	}
 	merged := mergeConfig(current, in)
 	if blankSignature(merged.SignatureEnabled, merged.SignatureName) {
-		return detailDTO{}, apperr.New(http.StatusBadRequest, apperr.CodeSignatureNameRequired, "Enter a name to turn on the signature")
+		return wa.Row{}, false, apperr.New(http.StatusBadRequest, apperr.CodeSignatureNameRequired, "Enter a name to turn on the signature")
 	}
 	now := clock.Now()
+	var stored dbq.GetRuntimeSessionRow
 	err = db.InTx(ctx, s.pool, func(q *dbq.Queries, _ pgx.Tx) error {
 		if err := q.UpdateWASessionFields(ctx, dbq.UpdateWASessionFieldsParams{
 			SetEnabled: in.HasEnabled, Enabled: in.Enabled,
@@ -222,57 +284,19 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 			}); err != nil {
 				return err
 			}
-			return nil
+		} else if err := q.InsertWAConfig(ctx, merged.params(id, now)); err != nil {
+			return err
 		}
-		return q.InsertWAConfig(ctx, merged.params(id, now))
+		stored, err = q.GetRuntimeSession(ctx, id)
+		return err
 	})
+	row = runtimeFromGet(stored)
 	if err != nil {
-		return detailDTO{}, err
+		return row, false, err
 	}
-	owner := ""
-	if current.UserID != nil {
-		owner = *current.UserID
-	}
-	s.publish(ctx, id, owner, false)
-	// An archive gives a disabled session a runtime for its cleanup. That one does not count as loaded.
-	loaded := s.engine != nil && s.engine.Enabled(id)
-	enabled := current.Enabled
-	if in.HasEnabled {
-		enabled = in.Enabled
-	}
-	if s.engine != nil && !loaded && enabled {
-		row, err := s.q().GetRuntimeSession(ctx, id)
-		if err != nil {
-			return detailDTO{}, err
-		}
-		if err := s.engine.Load(ctx, runtimeFromGet(row)); err != nil {
-			return detailDTO{}, err
-		}
-		_ = s.engine.WaitForQR(ctx, id, qrWait)
-	}
-	if s.engine != nil && loaded && enabled {
-		s.engine.Reconfigure(id, merged.wa(), displayOf(in, current))
-	}
-	if s.engine != nil && loaded && !enabled {
-		if err := s.engine.Unload(ctx, id, wa.UnloadDisable); err != nil {
-			return detailDTO{}, err
-		}
-	}
-	stored, err := s.q().GetPublicSession(ctx, id)
-	if err != nil {
-		return detailDTO{}, err
-	}
-	out := detailDTO{sessionDTO: dtoFromPublic(stored), QR: s.qr(id)}
-	if s.engine != nil && loaded && !enabled {
-		closed := "close"
-		out.Status = &closed
-	}
-	if s.engine != nil && !loaded && enabled {
-		if status, ok := s.engine.Status(id); ok {
-			out.Status = &status
-		}
-	}
-	return out, nil
+	s.publish(ctx, id, row.UserID, false)
+	loaded, err = s.apply(ctx, row)
+	return row, loaded, err
 }
 
 // Connect starts the socket and waits up to 30s for a QR.
@@ -280,7 +304,11 @@ func (s *Service) Connect(ctx context.Context, id string) (any, error) {
 	if s.engine == nil {
 		return nil, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
-	if err := s.engine.Connect(ctx, id); err != nil {
+	err := s.engine.Connect(ctx, id)
+	// An update meanwhile can have missed the runtime that the connect added, or the connect can have given it the
+	// settings from before the update.
+	s.settleAndLog(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 	return map[string]*string{"qrCodeBase64": s.engine.WaitForQR(ctx, id, qrWait)}, nil
@@ -311,6 +339,9 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 	}
 	if s.engine != nil {
 		err = s.engine.Archive(ctx, id, mark)
+		// An enable can have come after the mark and before the runtime went, or the mark can have failed after it was
+		// stored.
+		s.settleAndLog(ctx, id)
 	} else {
 		err = mark(ctx)
 	}
@@ -356,10 +387,23 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if err := s.remove(ctx, id); err != nil {
+		// The row can be disabled already, or an enable can have come after the unload.
+		if _, settleErr := s.settleCommit(ctx, id, s.storedRow); settleErr != nil {
+			slog.Error("match the session runtime with the stored row", "sessionId", id, "err", settleErr)
+		}
+		return err
+	}
+	s.publish(ctx, id, deref(row.UserID), true)
+	slog.Info("Session removed: " + id)
+	return nil
+}
+
+func (s *Service) remove(ctx context.Context, id string) error {
 	// The row comes first, and even when the request has ended: a connect during the unload then finds a disabled
 	// session, and a failure from here on leaves one that stays off until the delete is repeated.
-	disableCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	err = s.q().UpdateWASessionFields(disableCtx, dbq.UpdateWASessionFieldsParams{
+	disableCtx, cancel := s.storeContext(ctx)
+	err := s.q().UpdateWASessionFields(disableCtx, dbq.UpdateWASessionFieldsParams{
 		SetEnabled: true, Enabled: false, SetStatus: true, Status: strPtr("close", true), Now: clock.Now(), ID: id,
 	})
 	cancel()
@@ -380,12 +424,6 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 			slog.Error("unload deleted session", "sessionId", id, "err", err)
 		}
 	}
-	owner := ""
-	if row.UserID != nil {
-		owner = *row.UserID
-	}
-	s.publish(ctx, id, owner, true)
-	slog.Info("Session removed: " + id)
 	return nil
 }
 
@@ -465,15 +503,6 @@ func (m mergedConfig) params(id string, now time.Time) dbq.InsertWAConfigParams 
 	}
 }
 
-func (m mergedConfig) wa() wa.Config {
-	return wa.Config{
-		SyncFullHistory: m.SyncFullHistory, MarkOnlineOnConnect: m.MarkOnlineOnConnect,
-		IgnoreGroups: m.IgnoreGroups, ClientConnectionName: m.ClientConnectionName,
-		RejectCalls: m.RejectCalls, MessageOnCall: m.MessageOnCall,
-		SignatureEnabled: m.SignatureEnabled, SignatureName: m.SignatureName,
-	}
-}
-
 func configParams(id string, cfg configInput, now time.Time) dbq.InsertWAConfigParams {
 	return mergedConfig{cfg}.params(id, now)
 }
@@ -511,13 +540,6 @@ func runtimeFromGet(row dbq.GetRuntimeSessionRow) wa.Row {
 		ID: row.ID, UserID: deref(row.UserID), DisplayName: deref(row.DisplayName), Enabled: row.Enabled,
 		JID: deref(row.Jid), DeviceJID: deref(row.DeviceJid), Status: deref(row.Status), Config: cfg,
 	}
-}
-
-func displayOf(in updateInput, row dbq.GetPublicSessionRow) string {
-	if in.HasDisplayName {
-		return in.DisplayName
-	}
-	return deref(row.DisplayName)
 }
 
 func strPtr(s string, ok bool) *string {

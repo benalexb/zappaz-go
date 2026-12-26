@@ -38,6 +38,10 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, *sql.DB, erro
 	return pool, stdlib.OpenDBFromPool(pool), nil
 }
 
+// ErrCommit is in the error of InTx when the commit failed. The changes can be stored even so, because the
+// connection can break after the database has committed. Any other error means that nothing was stored.
+var ErrCommit = errors.New("commit")
+
 // InTx runs fn in a read-committed transaction. A nil error commits.
 // An error or a panic rolls back, and a panic is raised again.
 func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *dbq.Queries, tx pgx.Tx) error) (err error) {
@@ -58,7 +62,7 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *dbq.Queries, tx pg
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return fmt.Errorf("%w: %w", ErrCommit, err)
 	}
 	return nil
 }

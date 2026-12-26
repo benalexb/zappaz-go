@@ -23,7 +23,8 @@ func TestUpdateReconfiguresRunningSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loadsAfterCreate := engine.snapshot().loads
+	// The create checks its new runtime against the row, and that applies the same settings again.
+	afterCreate := engine.snapshot()
 
 	body := map[string]any{
 		"displayName": "Vendas",
@@ -33,10 +34,11 @@ func TestUpdateReconfiguresRunningSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := engine.snapshot()
-	if len(got.reconfigured) != 1 {
-		t.Fatalf("reconfigure calls %d", len(got.reconfigured))
+	calls := got.reconfigured[len(afterCreate.reconfigured):]
+	if len(calls) != 1 {
+		t.Fatalf("reconfigure calls %d", len(calls))
 	}
-	call := got.reconfigured[0]
+	call := calls[0]
 	if call.id != created.ID || call.name != "Vendas" {
 		t.Fatalf("reconfigure %s %q", call.id, call.name)
 	}
@@ -44,19 +46,19 @@ func TestUpdateReconfiguresRunningSession(t *testing.T) {
 	if !cfg.IgnoreGroups || !cfg.RejectCalls || !cfg.MarkOnlineOnConnect || cfg.MessageOnCall != "ocupado" {
 		t.Fatalf("config %+v", cfg)
 	}
-	if got.loads != loadsAfterCreate || got.connects != 0 || got.unloads != 0 {
-		t.Fatalf("loads %d (after create %d) connects %d unloads %d", got.loads, loadsAfterCreate, got.connects, got.unloads)
+	if got.loads != afterCreate.loads || got.connects != 0 || got.unloads != 0 {
+		t.Fatalf("loads %d (after create %d) connects %d unloads %d", got.loads, afterCreate.loads, got.connects, got.unloads)
 	}
 
 	// A partial edit keeps the stored values it does not name.
 	if _, err := svc.Update(context.Background(), caller, created.ID, map[string]any{"config": map[string]any{"rejectCalls": false}}); err != nil {
 		t.Fatal(err)
 	}
-	got = engine.snapshot()
-	if len(got.reconfigured) != 2 {
-		t.Fatalf("reconfigure calls %d", len(got.reconfigured))
+	calls = engine.snapshot().reconfigured[len(afterCreate.reconfigured):]
+	if len(calls) != 2 {
+		t.Fatalf("reconfigure calls %d", len(calls))
 	}
-	cfg = got.reconfigured[1].cfg
+	cfg = calls[1].cfg
 	if !cfg.IgnoreGroups || cfg.RejectCalls || !cfg.MarkOnlineOnConnect || cfg.MessageOnCall != "ocupado" {
 		t.Fatalf("partial config %+v", cfg)
 	}
