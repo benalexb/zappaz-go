@@ -524,6 +524,30 @@ func forwardMessage(t *testing.T, fwd *sendForward) map[string]any {
 	return message
 }
 
+// The same end of a session, before and after WhatsApp can have the message.
+func TestSendInterrupted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cause   error
+		timings whatsmeow.MessageDebugTimings
+		arrived bool
+	}{
+		"before the message":           {cause: context.Canceled},
+		"no connection to write to":    {cause: whatsmeow.ErrNotConnected, timings: whatsmeow.MessageDebugTimings{Send: 1}},
+		"waiting for the confirmation": {cause: context.Canceled, timings: whatsmeow.MessageDebugTimings{Send: 1}, arrived: true},
+		"writing it again":             {cause: whatsmeow.ErrNotConnected, timings: whatsmeow.MessageDebugTimings{Send: 1, Retry: 1}, arrived: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := &sendClient{sendErr: tc.cause, timings: tc.timings}
+			eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+			cli.onSend = eng.runtime("s").cancel
+			_, err := eng.Send(t.Context(), "s", SendRequest{To: phoneJID("5511888000001"), Content: textMessage("oi"), Type: "text"})
+			if isDisconnected(err) == tc.arrived || !errors.Is(err, tc.cause) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func isDisconnected(err error) bool {
 	return isCode(err, http.StatusConflict, apperr.CodeSessionNotConnected, "Session is disconnected")
 }
@@ -549,6 +573,7 @@ type sendClient struct {
 	id          string
 	at          time.Time
 	sendErr     error
+	timings     whatsmeow.MessageDebugTimings
 	presenceErr error
 	subErr      error
 	altErr      error
@@ -567,7 +592,7 @@ func (c *sendClient) SendMessage(ctx context.Context, to types.JID, message *waE
 	}
 	c.sent = append(c.sent, sentMsg{to: to, msg: message})
 	if c.sendErr != nil {
-		return whatsmeow.SendResponse{}, c.sendErr
+		return whatsmeow.SendResponse{DebugTimings: c.timings}, c.sendErr
 	}
 	if err := ctx.Err(); err != nil {
 		return whatsmeow.SendResponse{}, err

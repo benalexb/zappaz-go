@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAttachmentQueue } from '../../src/components/chat/use-attachment-queue'
 import AttachmentWorkspace from '../../src/components/chat/attachment-workspace'
+import { ApiError } from '../../src/lib/api-error'
 import { createStore, getDefaultStore, Provider } from 'jotai'
 import { QueryClient } from '@tanstack/react-query'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -50,6 +51,16 @@ await check('sequential confirmed sends and double submit protection', async () 
   assert(calls.join() === 'a.pdf:hello,b.pdf:' && queue.items.length === 1 && queue.items[0].file === b, 'send order or confirmed removal incorrect')
   await act(async () => { resolve?.(true); await first; await second })
   assert(queue.items.length === 0 && !queue.sending, 'confirmed queue not cleared')
+})
+await check('a refused send stops the queue and can be sent again', async () => {
+  let calls = 0
+  send = () => { if (++calls === 1) throw new ApiError('refused', 400); return true }
+  await act(async () => { queue.add([a, b]) })
+  await act(async () => { await queue.send() })
+  assert(calls === 1 && queue.items.length === 2, 'a refused send did not stop the queue')
+  assert(queue.error?.key === 'refused' && !queue.items[0].uncertain, 'a refused send shown as unconfirmed')
+  await act(async () => { await queue.send() })
+  assert(calls === 3 && queue.items.length === 0 && !queue.error, 'the refused file could not be sent again')
 })
 await check('unconfirmed and thrown sends stop queue and prevent retry', async () => {
   for (const throws of [false, true]) {

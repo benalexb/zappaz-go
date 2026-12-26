@@ -33,3 +33,10 @@ export class ApiError extends Error {
     this.issues = details?.issues ?? []
   }
 }
+
+/**
+ * The server refused the request, so it did nothing. Any other failure, such as a timeout or a 5xx,
+ * can come after the work was done.
+ */
+export const isRefused = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500

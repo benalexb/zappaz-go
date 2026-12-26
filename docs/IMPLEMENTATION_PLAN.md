@@ -1693,7 +1693,7 @@ All actions go through `Engine.Conn(sessionID)`, which returns 409 `SESSION_NOT_
 | get display picture | `cli.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{Preview:false})`; `nil` or `ErrProfilePictureNotSet`/`ErrProfilePictureUnauthorized` → 404 "Display picture not found"; download the URL through the SSRF client and return base64 | `{url, base64}` |
 | is on WhatsApp | phone JIDs only (else 400 "Invalid JID"); `cli.IsOnWhatsApp(ctx, []string{"+" + user})` | `{isOnWhatsApp: bool}` |
 | get about | `cli.GetUserInfo(ctx, []types.JID{jid})`; missing → 404 "Unable to determine status of contact: <jid>" | `[{id, status:{status, setAt:null}}]` (§29) |
-| block / unblock | `cli.UpdateBlocklist(ctx, jid, events.BlocklistChangeActionBlock\|Unblock, "")` | `{status:"success", message:"Contact <jid> blocked\|unblocked"}` |
+| block / unblock | `cli.UpdateBlocklist(ctx, jid, events.BlocklistChangeActionBlock\|Unblock, "")` | `{status:"success", message:"Contact <jid> blocked\|unblocked"}`; a phone number without WhatsApp → 400 `RECIPIENT_NOT_ON_WHATSAPP` (§15.1) |
 | get privacy | `cli.TryFetchPrivacySettings(ctx, true)` | flat map keyed by WhatsApp category names: `last`, `online`, `profile`, `status`, `groupadd`, `readreceipts`, `calladd`, `messages`, `defense`, `stickers` (Baileys `reduceBinaryNodeToDictionary`; omit unknown) |
 | update one privacy setting | `cli.SetPrivacySetting(ctx, types.PrivacySettingType…, value)` | `{status:"success", message:"<X> privacy updated", privacy}` with TS's `<X>` texts (`Last seen`, `Online`, `Profile picture`, `Status`, `Read receipts`, `Groups add`) |
 | default disappearing mode | `cli.SetDefaultDisappearingTimer(ctx, d)` with `ONE_DAY` 86400 s, `ONE_WEEK` 604800 s, `THREE_MONTHS` 7776000 s, `OFF` 0 | `{status:"success", message:"Default disappearing mode updated", mode}` |
@@ -1704,7 +1704,7 @@ All actions go through `Engine.Conn(sessionID)`, which returns 409 `SESSION_NOT_
 | revoke invite | `cli.GetGroupInviteLink(ctx, jid, true)` | `{status:"success", message:"Invite code revoked", newInviteCode, newInviteCodeUrl}` |
 | leave group | `cli.LeaveGroup(ctx, jid)` | `{status:"success", message:"Left group"}` |
 | participants add/remove/promote/demote | `cli.UpdateGroupParticipants(ctx, jid, jids, whatsmeow.ParticipantChangeAdd\|Remove\|Promote\|Demote)` returns `[]types.GroupParticipant` | array of `{status, jid}` per participant (TS passed Baileys' result through): `status` is `"200"` when `Error == 0`, otherwise `strconv.Itoa(Error)` (for example `"403"`, `"409"`) |
-| send group invite | text "Join my group with this invite link 👇\n<link>" (or the given message) sent with link preview through §15 | `{status:"success", message:<send result>}`; error → 400 "Failed to send group invite" |
+| send group invite | text "Join my group with this invite link 👇\n<link>" (or the given message) sent with link preview through §15 | `{status:"success", message:<send result>}`; error → 400 "Failed to send group invite", but a phone number without WhatsApp → 400 `RECIPIENT_NOT_ON_WHATSAPP` (§15.1) |
 | refresh own profile picture (`refreshProfilePicture`, also hourly §22) | `GetProfilePictureInfo(own jid)`; not set → `null` | conditional update of `profile_picture_url` (only when different and session still open/enabled/not archived), publish sessions invalidation on change |
 
 **GroupDTO** (Baileys `GroupMetadata` field names, mapped from `types.GroupInfo`):
@@ -2167,11 +2167,11 @@ func (c *Conn) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 
 `Conn.Send` steps (TS `WhatsappSession.sendMessage`):
 
-1. **Detach from the request.** `ctx = context.WithoutCancel(ctx)` with a timeout of `DelayMS + 120 s`. A client that disconnects mid-send must not leave a message that was sent but not stored. The runtime context still bounds it: if the session is logged out or deleted, the send aborts with 409 `SESSION_NOT_CONNECTED`.
+1. **Detach from the request.** `ctx = context.WithoutCancel(ctx)` with a timeout of `DelayMS + 120 s`. A client that disconnects mid-send must not leave a message that was sent but not stored. The runtime context still bounds it: if the session is logged out or deleted, the send aborts with 409 `SESSION_NOT_CONNECTED`, or with the 500 of step 5 when WhatsApp can already have the message.
 2. **Delay and typing** (§15.5) when `DelayMS > 0`.
 3. **Auto link preview** (§15.3) when `AutoLinkPreview` and the content is text.
 4. **Quote** (§15.4) when `QuotedID != ""`.
-5. `resp, err := cli.SendMessage(ctx, req.To, msg)`. Error mapping: generation changed, `whatsmeow.ErrNotConnected`, `ErrNotLoggedIn` or `ErrClientIsNil` → 409 `SESSION_NOT_CONNECTED` "Session is disconnected"; anything else → 500 (cause logged with `sessionId`, recipient and type; the body is the generic 500 of §8). TS let Baileys errors become 500 too.
+5. `resp, err := cli.SendMessage(ctx, req.To, msg)`. Error mapping: `whatsmeow.ErrRecipientNotOnWhatsApp` → 400 `RECIPIENT_NOT_ON_WHATSAPP` "The recipient is not on WhatsApp" (whatsmeow asks WhatsApp for the LID of a phone number that it does not know yet, and stops before it sends anything when there is none; not logged, because the error names the number); generation changed, `whatsmeow.ErrNotConnected`, `ErrNotLoggedIn` or `ErrClientIsNil` → 409 `SESSION_NOT_CONNECTED` "Session is disconnected", but only while the message has not left (`resp.DebugTimings.Send` and `Retry`), because the web chat lets a person repeat a request that got a 4xx; anything else → 500 (cause logged with `sessionId` and type; the body is the generic 500 of §8). TS let Baileys errors become 500 too.
 6. **Envelope** (§12.8, "our own sends"): `Key{RemoteJID: req.To.String(), FromMe: true, ID: resp.ID}`, `Message = msg` (final, with quote and preview), `MessageTimestamp = resp.Timestamp.Unix()`, `Status = PENDING (1)`. For groups and `status@broadcast`, also set `Info.Participant = own phone JID` (Baileys `participant: userJid`). For a LID recipient, resolve `RemoteJIDAlt` with `cli.Store.LIDs.GetPNForLID` (and for a phone recipient, `GetLIDForPN`), like the live pipeline (TS `resolveMessagePhone`); lookup errors are ignored.
 7. **Store**: `ref, err := sink.StoreMessage(ctx, sessionID, env, events.SourceSend, ownJID, req.ClientRequestID)`. An identity conflict is logged (warn) and gives `ref = nil`. Any other error is logged as `Sent message could not be stored` (error) and also gives `ref = nil`: the message **was** sent, so API callers still get success and do not retry into a duplicate (TS returned 500 here; §29). The chat composer turns a missing row into its own 500 (§15.8).
 8. **Forward** `messages.send` with `{message: webhookMessage(normalizeWithThumbnails(env), ref)}` (§13.12, §17.6).
@@ -2363,6 +2363,7 @@ API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted`; `mention
 - `result.Env.Key.ID == ""` → 500 `INTERNAL_SERVER_ERROR` "Send result is uncertain; do not retry automatically" (defensive; whatsmeow always returns an id).
 - `FindLegacyMessage(sessionID, id, jid)` finds nothing → 500 `INTERNAL_SERVER_ERROR` "Sent message could not be confirmed in storage".
 - Return 201 `{status:"success", data: MessageDTO}` via the chat read service (§14.7).
+- A 4xx means that nothing was sent. The web app then shows the reason and lets the person send again; after a 5xx, a timeout or no answer it shows the message as uncertain and never repeats it. So no 4xx may follow a message that can have left (§15.1 step 5).
 
 **Text route** `POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/text`. Body limit 32,768 bytes (413 `PAYLOAD_TOO_LARGE` "Request body is too large"). Body `SendTextSchema` (strict):
 - the signature fields of §15.2;
@@ -4210,6 +4211,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 79 | An edit dropped the mentions of the message, and the edit call had no field for them. An identifier that ends in `@bot`, such as the one of Meta AI, became a phone number, so a list read from a message could not be sent back | an edit keeps the mentions, except the ones whose `@number` it removes from the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)). A `@bot` identifier stays as it is, also as a recipient | Fix | §12.14, §15.6, §20.3 |
 | 81 | The web app and its routes left out groups, and the chat routes had no `mentions` | groups are listed while `ignoreGroups` is off, with name, history, live messages, unread count, sends and deletion. `GET …/conversations/{conversationId}/members` lists the members, and the chat text and media routes accept `mentions`. An edit or a deletion from WhatsApp is applied only for the author of the message or, for a deletion, a group admin; before, any member could change any message ([#85](https://github.com/benalexb/zappaz-go/issues/85)) | Fix | §14.2, §14.7, §15.8, §16.5 |
 | 82 | One message with a value that the web app's schemas refuse, such as a link preview to port 99999 or a latitude of 91, made its page of messages or of conversations fail to load. Any contact could send one | the value is left out and the message stays, also for stored messages. The web app skips an entry that it still cannot read ([#75](https://github.com/benalexb/zappaz-go/issues/75)) | Fix | §14.5 |
+| 83 | A send did not check whether the phone number has WhatsApp. whatsmeow does, and the Go port answered 500 "Internal server error" | 400 `RECIPIENT_NOT_ON_WHATSAPP`, also for a group invite, block and unblock. The web chat says why a request was refused, and marks as unconfirmed only what may have been sent ([#94](https://github.com/benalexb/zappaz-go/issues/94)) | Fix | §12.15, §15.1, §15.8 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4371,6 +4373,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
 | `CONTACT_IDENTITY_CONFLICT` | 409 | `Conflicting WhatsApp contact identifiers; existing history was preserved` | §14.1 |
 | `MESSAGE_NOT_EDITABLE` | 409 | `Only existing text messages and text replies can be edited` | §15.6 |
+| `RECIPIENT_NOT_ON_WHATSAPP` | 400 | `The recipient is not on WhatsApp` (sends, group invites, block and unblock) | §12.15, §15.1 |
 | `MESSAGE_EDIT_FAILED` | 502 | `WhatsApp edit could not be confirmed; do not retry automatically` | §15.6 |
 | `MEDIA_UNAVAILABLE` | 404 | `Media is no longer available` | §16.5 |
 | `PROFILE_PICTURE_UNAVAILABLE` | 503 | `Could not update the profile picture` | §14.8 (contact avatar refresh) |

@@ -87,6 +87,7 @@ export default function ChatPage() {
           }}
           onSend={async (text, file, voice, mentions) => {
             if (!selectedId) return false
+            setAnnouncement(null)
             const sent = await sendApiMessage({
               conversationId: selectedId,
               text,

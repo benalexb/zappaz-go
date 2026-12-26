@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import AIVoice from '@/components/kokonutui/ai-voice'
 import { useErrorText } from '@/hooks/use-error-text'
 import { useFormat } from '@/hooks/use-format'
+import { isRefused } from '@/lib/api-error'
 import { useVoiceRecorder } from './use-voice-recorder'
 
 export default function VoiceRecorder({
@@ -86,7 +87,7 @@ export default function VoiceRecorder({
       }
     } catch (cause) {
       if (mounted.current) {
-        setUncertain(true)
+        setUncertain(!isRefused(cause))
         setError({ key: 'send', cause })
       }
     } finally {
@@ -143,7 +144,12 @@ export default function VoiceRecorder({
       />
       {(error || recorderErrorText) && (
         <p role="alert" className="px-3 pb-2 text-xs text-destructive">
-          {error ? errorText(error.cause, t(`voice.errors.${error.key}`)) : recorderErrorText}
+          {error
+            ? errorText(
+                error.cause,
+                t(isRefused(error.cause) ? 'composer.errors.send' : `voice.errors.${error.key}`),
+              )
+            : recorderErrorText}
         </p>
       )}
     </>

@@ -27,7 +27,7 @@ The inline recorder replaces the composer's surface. It uses `@kokonutui/ai-voic
 
 It needs permission, HTTPS or localhost, MediaRecorder and Web Audio. The browser picks Ogg/Opus, WebM/Opus or MP4. The send includes `voice=true`. Typed text is kept while you record, cancel or send, and does not become the audio's caption. A disconnection pauses the recording and blocks sending and resuming until you reconnect. Canceling, changing the session or conversation, or unmounting releases the microphone and the audio context; a pending permission does not start a recording after you cancel.
 
-Audio does not persist between conversations or reloads, and empty files are not sent. The recorder closes only after confirmation. An unconfirmed result keeps the preview and blocks another send, to avoid duplicates.
+Audio does not persist between conversations or reloads, and empty files are not sent. The recorder closes only after confirmation. An unconfirmed result keeps the preview and blocks another send, to avoid duplicates. A request that the server refused (4xx) shows the reason and can be sent again.
 
 The server needs `ffmpeg` in the PATH with `libmp3lame` (already in the Docker image; install it locally with your system's package manager). It checks the bytes and converts to mono MP3 at 48 kHz and 128 kbps, MIME `audio/mpeg`, `ptt=false`. It uses pipes with no temporary files, limits the output by `MEDIA_MAX_FILE_SIZE_MB` and times out after 30 seconds. A failed conversion returns 415, too much output 413 and a missing executable 503, all before anything is sent to WhatsApp.
 
@@ -39,7 +39,7 @@ The edit action (**Editar**) loads `@image-ultra/react` 0.1.1 on demand, with pt
 
 Applying replaces only the file in the queue; the original can be restored before sending and is never modified. Closing the preparation or canceling an edit asks for confirmation. While you edit, the preparation header is hidden. Only the editor's own X cancels: it confirms the discard and returns to the preparation with the previous file. There is no duplicate bar or close button.
 
-Sending is sequential, with no batch endpoint. Only confirmed items leave the queue. A failure or an unconfirmed result stops it and blocks further sends until you check the history and remove the marked item. A disconnection keeps the queue while the conversation is open. Changing the session or conversation unmounts the queue and stops the next sends, without canceling a request already started. The queue does not persist between conversations or reloads.
+Sending is sequential, with no batch endpoint. Only confirmed items leave the queue. A failure or an unconfirmed result stops it and blocks further sends until you check the history and remove the marked item. A request that the server refused (4xx) sent nothing, so its item is not marked and can be sent again. A disconnection keeps the queue while the conversation is open. Changing the session or conversation unmounts the queue and stops the next sends, without canceling a request already started. The queue does not persist between conversations or reloads.
 
 ## Persistence, thumbnails and downloads
 

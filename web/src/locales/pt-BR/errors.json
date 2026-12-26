@@ -31,6 +31,7 @@
     "AMBIGUOUS_MESSAGE_ID": "Esta mensagem existe em mais de uma conversa.",
     "MESSAGE_NOT_EDITABLE": "Só é possível editar mensagens e respostas de texto.",
     "MESSAGE_EDIT_FAILED": "Não foi possível confirmar a edição. Confira a mensagem antes de tentar novamente.",
+    "RECIPIENT_NOT_ON_WHATSAPP": "Este número não está no WhatsApp.",
     "CONTACT_NOT_FOUND": "Este contato não foi encontrado.",
     "CONTACT_PHONE_TAKEN": "Este telefone já está salvo nos contatos desta sessão.",
     "CONTACT_IDENTITY_CONFLICT": "O WhatsApp enviou identificadores conflitantes para este contato. O histórico existente foi mantido.",

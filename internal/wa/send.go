@@ -99,7 +99,7 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 	ctx, cancel := boundSendContext(ctx, slot.run, req.DelayMS)
 	defer cancel()
 	if err := slot.typing(ctx, req); err != nil {
-		return nil, e.sendFailure(slot, sessionID, req, err)
+		return nil, e.sendFailure(slot, sessionID, req, err, false)
 	}
 	msg := req.Content
 	if req.AutoLinkPreview {
@@ -112,7 +112,7 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 	}
 	resp, err := slot.sender.SendMessage(ctx, req.To, msg)
 	if err != nil {
-		return nil, e.sendFailure(slot, sessionID, req, err)
+		return nil, e.sendFailure(slot, sessionID, req, err, mayHaveArrived(resp, err))
 	}
 	env := sentEnvelope(req.To.String(), msg, resp.ID, resp.Timestamp, true, sendParticipant(req.To, own))
 	slot.rt.fillSendAlt(ctx, env)
@@ -187,15 +187,40 @@ func (e *Engine) sendSlot(sessionID string) (sendSlot, error) {
 	return slot, nil
 }
 
-func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, err error) error {
+// sendFailure maps a failed send. A 4xx says that nothing was sent, and the web app then lets the person send again.
+// So a message that may have arrived is a 500, also when the session is gone by now.
+func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, err error, arrived bool) error {
 	if err == nil {
 		return nil
 	}
-	if slot.rt.stale(slot.gen) || runtimeDone(slot) || errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || errors.Is(err, whatsmeow.ErrClientIsNil) {
+	if missing := notOnWhatsApp(err); missing != nil {
+		return missing
+	}
+	if !arrived && (slot.rt.stale(slot.gen) || runtimeDone(slot) || errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || errors.Is(err, whatsmeow.ErrClientIsNil)) {
 		return disconnected(err)
 	}
 	slog.Error("send whatsapp message", "sessionId", sessionID, "type", string(req.Type), "err", err)
 	app := apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error")
+	app.Cause = err
+	return app
+}
+
+// mayHaveArrived reports whether WhatsApp can have the message although the send failed. whatsmeow measures Send when it
+// writes the message, and Retry when it writes it again after a new connection. ErrNotConnected without a retry means
+// that there was no connection to write to.
+func mayHaveArrived(resp whatsmeow.SendResponse, err error) bool {
+	timings := resp.DebugTimings
+	return timings.Retry > 0 || timings.Send > 0 && !errors.Is(err, whatsmeow.ErrNotConnected)
+}
+
+// notOnWhatsApp returns the error for a phone number that has no WhatsApp account, or nil for any other failure.
+// whatsmeow looks the number up before it sends anything, so nothing was sent.
+// The cause names the number, so it must not be logged.
+func notOnWhatsApp(err error) error {
+	if !errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
+		return nil
+	}
+	app := apperr.New(http.StatusBadRequest, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp")
 	app.Cause = err
 	return app
 }

@@ -1,7 +1,7 @@
 import { hasWhatsAppLink } from '@shared/whatsapp-format'
 import { atom } from 'jotai'
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
-import { ApiError } from '@/lib/api-error'
+import { ApiError, isRefused } from '@/lib/api-error'
 import { chatKeys } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
 import { markChatRead, sendChatMedia, sendChatText } from '@/services/chat'
@@ -93,6 +93,7 @@ export const markApiChatReadAtom = atom(
   },
 )
 
+/** Sends to the open chat. False means not sent or not confirmed; a request the server refused throws. */
 export const sendApiChatTextAtom = atom(
   null,
   async (
@@ -206,16 +207,17 @@ export const sendApiChatTextAtom = atom(
         set(chatAccessDeniedAtom, true)
         return false
       }
-      const uncertain = !(error instanceof ApiError) || error.status === 0 || error.status >= 500
+      const refused = isRefused(error)
       set(chatOptimisticMessagesAtom, (items) =>
         items.map((item) =>
           item.clientRequestId === clientRequestId
-            ? { ...item, localStatus: uncertain ? 'uncertain' : 'failed' }
+            ? { ...item, localStatus: refused ? 'failed' : 'uncertain' }
             : item,
         ),
       )
-      if (uncertain)
-        void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
+      // The caller tells the person why.
+      if (refused) throw error
+      void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
       return false
     }
   },

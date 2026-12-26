@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
+import { isRefused } from '@/lib/api-error'
 import { encodeMentions, type Mention } from '@/lib/chat/mentions'
 
 export interface PendingAttachment {
@@ -15,7 +16,7 @@ export interface PendingAttachment {
 /** The workspace translates it, so that the text follows a language change. */
 export type AttachmentQueueError =
   | { key: 'limitUnavailable' | 'files' | 'unconfirmed' }
-  | { key: 'unconfirmedReason'; cause: unknown }
+  | { key: 'unconfirmedReason' | 'refused'; cause: unknown }
 
 /** WhatsApp gets the numbers of the mentioned members, which can be longer than the names. */
 export const captionTooLong = ({ caption, mentions }: PendingAttachment) =>
@@ -110,13 +111,15 @@ export function useAttachmentQueue(
           const caption = encodeMentions(item.caption, item.mentions)
           confirmed = await onSend(caption.text, item.file, undefined, caption.mentions)
         } catch (cause) {
-          failure = { key: 'unconfirmedReason', cause }
+          failure = { key: isRefused(cause) ? 'refused' : 'unconfirmedReason', cause }
         }
         if (!active.current) break
         if (!confirmed) {
           setItems((previous) =>
             previous.map((current) =>
-              current.id === item.id ? { ...current, uncertain: true } : current,
+              current.id === item.id
+                ? { ...current, uncertain: failure.key !== 'refused' }
+                : current,
             ),
           )
           setError(failure)

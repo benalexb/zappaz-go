@@ -32,6 +32,7 @@ const (
 	CodeContactIdentityConflict   Code = "CONTACT_IDENTITY_CONFLICT"
 	CodeMessageNotEditable        Code = "MESSAGE_NOT_EDITABLE"
 	CodeMessageEditFailed         Code = "MESSAGE_EDIT_FAILED"
+	CodeRecipientNotOnWhatsApp    Code = "RECIPIENT_NOT_ON_WHATSAPP"
 	CodeUntrustedOrigin           Code = "UNTRUSTED_ORIGIN"
 
 	CodeSessionNotFound         Code = "SESSION_NOT_FOUND"
