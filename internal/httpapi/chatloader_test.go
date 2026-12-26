@@ -73,8 +73,8 @@ func TestStoredChangesReachTheSocket(t *testing.T) {
 	socket.next(t, "chat.conversation.upserted")
 
 	// A message of a broadcast list sends nothing: the next event belongs to the message after it.
-	group := liveEnvelope("1700000000@broadcast", "g1", &waE2E.Message{Conversation: proto.String("group")})
-	if _, err := store.StoreMessage(t.Context(), session.ID, group, events.SourceLive, "", ""); err != nil {
+	list := liveEnvelope("1700000000@broadcast", "b1", &waE2E.Message{Conversation: proto.String("list")})
+	if _, err := store.StoreMessage(t.Context(), session.ID, list, events.SourceLive, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	edit := chat.MessageUpdate{Message: &waE2E.Message{Conversation: proto.String("edited")}}
@@ -86,6 +86,24 @@ func TestStoredChangesReachTheSocket(t *testing.T) {
 		t.Fatalf("edited %v", edited)
 	}
 	socket.next(t, "chat.conversation.upserted")
+
+	// A group is a chat like the others. Its members are not contacts, so it sends no contact.
+	if err := store.StoreGroupNames(t.Context(), session.ID, []chat.GroupName{{JID: "120363000000000001@g.us", Name: "Vendas"}}); err != nil {
+		t.Fatal(err)
+	}
+	team := liveEnvelope("120363000000000001@g.us", "g2", &waE2E.Message{Conversation: proto.String("oi")})
+	team.Info.Key.Participant = proto.String("1001@lid")
+	if _, err := store.StoreMessage(t.Context(), session.ID, team, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	said := socket.next(t, "chat.message.upserted")["message"].(map[string]any)
+	if said["text"] != "oi" || said["sender"].(map[string]any)["jid"] != "1001@lid" {
+		t.Fatalf("group message %v", said)
+	}
+	shown := socket.next(t, "chat.conversation.upserted")["conversation"].(map[string]any)
+	if shown["displayName"] != "Vendas" || shown["isGroup"] != true || shown["unreadCount"].(float64) != 1 {
+		t.Fatalf("group %v", shown)
+	}
 }
 
 type chatSocket struct{ conn *websocket.Conn }

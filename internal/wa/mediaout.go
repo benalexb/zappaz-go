@@ -44,6 +44,7 @@ type MediaInput struct {
 	Data        []byte
 	Mimetype    string
 	Caption     string
+	Mentions    []string // JIDs
 	FileName    string
 	GifPlayback bool
 	PTT         bool
@@ -181,12 +182,14 @@ func jpegThumb(src image.Image, width, height int) ([]byte, error) {
 func assemble(in MediaInput, up whatsmeow.UploadResponse, meta mediaMeta) *waE2E.Message {
 	base := carry(up, in.Mimetype)
 	caption := optionalCaption(in.Kind, in.Caption)
+	mentions := MentionContext(in.Mentions)
 	switch in.Kind {
 	case "image":
 		msg := &waE2E.ImageMessage{
 			URL: base.url, DirectPath: base.direct, Mimetype: base.mime,
 			MediaKey: base.key, FileEncSHA256: base.encSHA, FileSHA256: base.sha,
 			FileLength: base.length, MediaKeyTimestamp: base.stamp, Caption: caption,
+			ContextInfo: mentions,
 		}
 		if meta.hasSize {
 			msg.Width = proto.Uint32(meta.width)
@@ -201,6 +204,7 @@ func assemble(in MediaInput, up whatsmeow.UploadResponse, meta mediaMeta) *waE2E
 			URL: base.url, DirectPath: base.direct, Mimetype: base.mime,
 			MediaKey: base.key, FileEncSHA256: base.encSHA, FileSHA256: base.sha,
 			FileLength: base.length, MediaKeyTimestamp: base.stamp, Caption: caption,
+			ContextInfo: mentions,
 			GifPlayback: proto.Bool(in.GifPlayback),
 		}
 		if len(meta.thumb) > 0 {
@@ -212,7 +216,7 @@ func assemble(in MediaInput, up whatsmeow.UploadResponse, meta mediaMeta) *waE2E
 			URL: base.url, DirectPath: base.direct, Mimetype: base.mime,
 			MediaKey: base.key, FileEncSHA256: base.encSHA, FileSHA256: base.sha,
 			FileLength: base.length, MediaKeyTimestamp: base.stamp,
-			PTT: proto.Bool(in.PTT),
+			ContextInfo: mentions, PTT: proto.Bool(in.PTT),
 		}
 		if meta.hasSeconds {
 			msg.Seconds = proto.Uint32(meta.seconds)
@@ -223,7 +227,8 @@ func assemble(in MediaInput, up whatsmeow.UploadResponse, meta mediaMeta) *waE2E
 			URL: base.url, DirectPath: base.direct, Mimetype: base.mime,
 			MediaKey: base.key, FileEncSHA256: base.encSHA, FileSHA256: base.sha,
 			FileLength: base.length, MediaKeyTimestamp: base.stamp, Caption: caption,
-			FileName: proto.String(in.FileName),
+			ContextInfo: mentions,
+			FileName:    proto.String(in.FileName),
 		}}
 	}
 }

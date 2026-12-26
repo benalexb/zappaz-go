@@ -10491,7 +10491,7 @@
         "tags": [
           "Messages"
         ],
-        "description": "Sends a text message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nText of 1 to 4096 characters, not empty after trimming. clientRequestId is a new UUID for each logical send; reuse it when you repeat the same request. replyToMessageRecordId is an optional internal UUID. Body limit: 32 KiB. 201 response: {status:\"success\",data:MessageDTO}.\n\n### Pagination\nThis operation is not paginated.",
+        "description": "Sends a text message.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nText of 1 to 4096 characters, not empty after trimming. clientRequestId is a new UUID for each logical send; reuse it when you repeat the same request. replyToMessageRecordId is an optional internal UUID. mentions is an optional list of the members that the text mentions. Body limit: 32 KiB. 201 response: {status:\"success\",data:MessageDTO}.\n\n### Pagination\nThis operation is not paginated.",
         "parameters": [
           {
             "name": "sessionId",
@@ -10544,6 +10544,15 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
+                  },
+                  "mentions": {
+                    "description": "Identifiers that the message mentions, such as the jid of a member. The text needs @ and the part of the identifier before its @.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   },
                   "replyToMessageRecordId": {
                     "anyOf": [
@@ -10680,6 +10689,15 @@
                   "caption": {
                     "type": "string",
                     "maxLength": 4096
+                  },
+                  "mentions": {
+                    "description": "Identifiers that the caption mentions, such as the jid of a member; repeat the field for each one. The caption needs @ and the part of the identifier before its @.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
                   },
                   "voice": {
                     "default": "false",

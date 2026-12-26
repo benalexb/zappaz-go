@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -196,5 +197,46 @@ func TestStoreGroupNames(t *testing.T) {
 	}
 	if got, err := store.GetConversation(t.Context(), sessionID, ref.ConversationID); err != nil || got.DisplayName != "Novo" {
 		t.Fatal(err, got.DisplayName)
+	}
+}
+
+func TestSendToGroupWithMentions(t *testing.T) {
+	store, _, sessionID := testStore(t)
+	fake := &sendFake{connected: true, store: store}
+	ref, err := store.StoreMessage(t.Context(), sessionID, groupEnv(teamJID, "g1", "oi", "1001@lid", "Bia", 1700000001), events.SourceLive, "", "")
+	if err != nil || ref == nil {
+		t.Fatal(err, ref)
+	}
+	in := SendTextInput{Text: "oi @1001", Mentions: []string{"1001@lid", "5511988887777"}, ClientRequestID: sendClientID}
+	if _, err := store.SendChatText(t.Context(), sessionID, ref.ConversationID, in, fake); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"1001@lid", "5511988887777@s.whatsapp.net"}
+	if got := fake.reqs[0]; got.To.String() != teamJID || !slices.Equal(got.Content.GetExtendedTextMessage().GetContextInfo().GetMentionedJID(), want) {
+		t.Fatalf("text %+v", got)
+	}
+	photo := SendMediaInput{Kind: "image", File: png1x1, Caption: "@1001", Mentions: []string{"1001@lid"}, ClientRequestID: sendClientID}
+	if _, err := store.SendChatMedia(t.Context(), sessionID, ref.ConversationID, photo, fake, 8<<20, 8); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(fake.media[0].Mentions, []string{"1001@lid"}) {
+		t.Fatalf("media %+v", fake.media[0])
+	}
+	in.Mentions = nil
+	if _, err := store.SendChatText(t.Context(), sessionID, ref.ConversationID, in, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.reqs[2].Content.GetExtendedTextMessage(); got.ContextInfo != nil {
+		t.Fatalf("without mentions %+v", got)
+	}
+	tooMany := make([]any, 101)
+	for i := range tooMany {
+		tooMany[i] = "1001@lid"
+	}
+	if _, err := ParseSendText(map[string]any{"text": "oi", "mentions": tooMany, "clientRequestId": sendClientID}); err == nil {
+		t.Fatal("accepted 101 mentions")
+	}
+	if _, err := ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": sendClientID}, []string{strings.Repeat("1", 129)}, "a.png", []byte{1}, true); err == nil {
+		t.Fatal("accepted a long mention")
 	}
 }

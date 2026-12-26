@@ -53,13 +53,13 @@ func TestParseSendMedia(t *testing.T) {
 	id := sendClientID
 	_, err := ParseSendMedia(map[string]string{
 		"kind": "image", "voice": "true", "clientRequestId": id,
-	}, "a.png", []byte{1}, true)
+	}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "", Code: "custom", Message: "voice is only valid for audio"}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": id, "extra": "1"}, "a.png", []byte{1}, true)
+	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": id, "extra": "1"}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "", Code: "unrecognized_keys", Message: `Unrecognized key: "extra"`}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": "nope"}, "a.png", []byte{1}, true)
+	_, err = ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": "nope"}, nil, "a.png", []byte{1}, true)
 	requireIssues(t, err, []apperr.Issue{{Path: "clientRequestId", Code: "invalid_format", Message: "Invalid UUID"}})
-	_, err = ParseSendMedia(map[string]string{"kind": "image"}, "", nil, false)
+	_, err = ParseSendMedia(map[string]string{"kind": "image"}, nil, "", nil, false)
 	requireIssues(t, err, []apperr.Issue{
 		{Path: "file", Code: "invalid_type", Message: "Invalid input: expected file, received undefined"},
 		{Path: "clientRequestId", Code: "invalid_type", Message: "Invalid input: expected string, received undefined"},

@@ -74,12 +74,12 @@ func (h chatSendAPI) media(w http.ResponseWriter, r *http.Request) {
 	if !takeBody(w, r, h.multipartMax, "Upload body is too large") {
 		return
 	}
-	fields, fileName, data, hasFile, err := readMultipart(r, h.multipartMax)
+	form, err := readMultipart(r, h.multipartMax)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	in, err := chat.ParseSendMedia(fields, fileName, data, hasFile)
+	in, err := chat.ParseSendMedia(form.fields, form.mentions, form.fileName, form.file, form.hasFile)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -199,55 +199,65 @@ func payloadTooLarge(message string) error {
 	return apperr.New(http.StatusRequestEntityTooLarge, apperr.CodePayloadTooLarge, message)
 }
 
-func readMultipart(r *http.Request, max int64) (map[string]string, string, []byte, bool, error) {
+// multipartForm is a media upload. A form repeats mentions, and of any other field only the first value counts.
+type multipartForm struct {
+	fields   map[string]string
+	mentions []string
+	fileName string
+	file     []byte
+	hasFile  bool
+}
+
+func readMultipart(r *http.Request, max int64) (multipartForm, error) {
 	reader, err := r.MultipartReader()
 	if err != nil {
-		return nil, "", nil, false, apperr.BadRequest("Invalid multipart body")
+		return multipartForm{}, apperr.BadRequest("Invalid multipart body")
 	}
-	fields := map[string]string{}
-	var fileName string
-	var data []byte
-	hasFile := false
+	form := multipartForm{fields: map[string]string{}}
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, "", nil, false, apperr.BadRequest("Invalid multipart body")
+			return multipartForm{}, apperr.BadRequest("Invalid multipart body")
 		}
 		buf, readErr := io.ReadAll(io.LimitReader(part, max+1))
 		closeErr := part.Close()
 		if readErr != nil {
-			return nil, "", nil, false, fmt.Errorf("read upload part: %w", readErr)
+			return multipartForm{}, fmt.Errorf("read upload part: %w", readErr)
 		}
 		if closeErr != nil {
-			return nil, "", nil, false, fmt.Errorf("close upload part: %w", closeErr)
+			return multipartForm{}, fmt.Errorf("close upload part: %w", closeErr)
 		}
 		if int64(len(buf)) > max {
-			return nil, "", nil, false, payloadTooLarge("Upload body is too large")
+			return multipartForm{}, payloadTooLarge("Upload body is too large")
 		}
 		name := part.FormName()
 		if name == "file" {
-			if hasFile {
+			if form.hasFile {
 				continue
 			}
-			hasFile = true
-			fileName = part.FileName()
-			data = buf
+			form.hasFile = true
+			form.fileName = part.FileName()
+			form.file = buf
 			continue
 		}
 		if name == "" {
 			continue
 		}
-		if _, ok := fields[name]; ok {
+		if name == "mentions" {
+			form.mentions = append(form.mentions, string(buf))
+			continue
+		}
+		if _, ok := form.fields[name]; ok {
 			continue
 		}
 		if part.FileName() != "" {
-			fields[name] = ""
+			form.fields[name] = ""
 			continue
 		}
-		fields[name] = string(buf)
+		form.fields[name] = string(buf)
 	}
-	return fields, fileName, data, hasFile, nil
+	return form, nil
 }
