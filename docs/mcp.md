@@ -411,7 +411,7 @@ Or, with base64 (replace the value with the full file content):
 { "data": { "number": "5511999999999", "source": "FILE_BASE64", "fileName": "image.jpg" } }
 ```
 
-Videos also accept `gifPlayback`, and audio accepts `asVoiceNote`. The optional fields and their defaults are in each tool's schema in `tools/list`.
+Videos also accept `gifPlayback`, and audio accepts `asVoiceNote`. All send tools accept [`mentions`](api.md#mentions). The optional fields and their defaults are in each tool's schema in `tools/list`.
 
 `list_groups` omits the `participants` field to reduce the payload. To read the participants of a specific group, call `get_group_participants` with `{ "groupId": "group@g.us" }`.
 

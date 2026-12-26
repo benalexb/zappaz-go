@@ -69,10 +69,10 @@ func SendText(ctx context.Context, sessionID string, body map[string]any, sender
 	if err != nil {
 		return nil, err
 	}
-	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(signed)}}
-	if len(mentions) > 0 {
-		content.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentions}
-	}
+	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String(signed),
+		ContextInfo: wa.MentionContext(mentions),
+	}}
 	return deliver(ctx, sessionID, sender, to, content, "text", in.Quoted, in.Delay, types.ChatPresenceMediaText, in.LinkPreview)
 }
 
@@ -124,7 +124,8 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	if err != nil {
 		return nil, err
 	}
-	if _, err := resolveMentions(in.Mentions); err != nil {
+	mentions, err := resolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	vcard, display, err := wa.BuildVCard(wa.VCardContact{
@@ -142,6 +143,7 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	content := &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
 		DisplayName: proto.String(display),
 		Vcard:       proto.String(vcard),
+		ContextInfo: wa.MentionContext(mentions),
 	}}
 	return deliver(ctx, sessionID, sender, to, content, "contact", "", in.Delay, types.ChatPresenceMediaText, false)
 }
@@ -158,7 +160,8 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 	if err != nil {
 		return nil, err
 	}
-	if _, err := resolveMentions(in.Mentions); err != nil {
+	mentions, err := resolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	lat, lon := in.Latitude, in.Longitude
@@ -180,7 +183,9 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 			lon = &gotLon
 		}
 	}
-	content := &waE2E.Message{LocationMessage: locationMessage(lat, lon, in)}
+	pin := locationMessage(lat, lon, in)
+	pin.ContextInfo = wa.MentionContext(mentions)
+	content := &waE2E.Message{LocationMessage: pin}
 	return deliver(ctx, sessionID, sender, to, content, "location", "", in.Delay, types.ChatPresenceMediaText, false)
 }
 
@@ -231,7 +236,8 @@ func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInp
 	if err != nil {
 		return nil, err
 	}
-	if _, err := resolveMentions(in.Mentions); err != nil {
+	mentions, err := resolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	if decode == nil {
@@ -244,7 +250,7 @@ func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInp
 	if err != nil {
 		return nil, asRequestError(err)
 	}
-	media := wa.MediaInput{Kind: kind, Data: data, Mimetype: mimeType, Caption: in.Caption, GifPlayback: in.GIF, PTT: in.Voice}
+	media := wa.MediaInput{Kind: kind, Data: data, Mimetype: mimeType, Caption: in.Caption, Mentions: mentions, GifPlayback: in.GIF, PTT: in.Voice}
 	if kind == "document" {
 		media.FileName = wa.FileName(in.FileName, mimeType)
 	}
@@ -325,6 +331,10 @@ func resolveMentions(mentions []string) ([]string, error) {
 		parsed, err := resolveJID(mention)
 		if err != nil {
 			return nil, err
+		}
+		// A value without digits, such as "abc", parses to the bare server.
+		if parsed.User == "" {
+			return nil, apperr.BadRequest("Invalid JID")
 		}
 		out = append(out, parsed.String())
 	}
