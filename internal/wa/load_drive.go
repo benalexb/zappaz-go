@@ -146,6 +146,7 @@ func (s *loadMemStore) DeviceJIDs(context.Context) (map[string]struct{}, error) 
 	return map[string]struct{}{}, nil
 }
 func (s *loadMemStore) Active(context.Context) ([]Row, error) { return nil, nil }
+func (s *loadMemStore) MarkConnecting(context.Context) error  { return nil }
 func (s *loadMemStore) Conversation(context.Context, string, string) (string, bool, bool, error) {
 	return "", false, false, nil
 }

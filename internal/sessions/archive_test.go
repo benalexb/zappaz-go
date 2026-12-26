@@ -273,7 +273,7 @@ func (a *archiveFixture) restart(t *testing.T) {
 	t.Helper()
 	a.engine.Stop(context.Background())
 	a.start(t)
-	if err := a.engine.Start(t.Context()); err != nil {
+	if err := a.engine.Start(t.Context(), t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }

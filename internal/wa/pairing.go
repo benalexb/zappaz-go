@@ -12,8 +12,17 @@ import (
 
 const qrCodeLimit = 6
 
-func (rt *Runtime) beginConnect(ctx context.Context) error {
+func (rt *Runtime) beginConnect(ctx context.Context) error { return rt.dial(ctx, false) }
+
+// connectQueued is the session's turn in the startup queue. It does nothing when a connect or a logout came first.
+func (rt *Runtime) connectQueued(ctx context.Context) error { return rt.dial(ctx, true) }
+
+func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	rt.mu.Lock()
+	if turn && !rt.queued {
+		rt.mu.Unlock()
+		return nil
+	}
 	// A saved status of open is not a live socket. After a restart the row is still open and client is nil.
 	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
 	// later logout or delete can still remove the device. Connecting again replaces that client, but not
@@ -27,6 +36,8 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 		rt.client = nil
 		rt.gen++ // events still arriving from the old client are now stale
 	}
+	rt.queued = false
+	started := rt.gen
 	rt.dialing = true
 	done := make(chan struct{})
 	rt.dialDone = done
@@ -42,7 +53,12 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 		stale.SetAutoReconnect(false)
 		stale.Disconnect()
 	}
+	rt.loadWebhooks(ctx)
 	rt.mu.Lock()
+	if rt.abandonedLocked(started) {
+		rt.mu.Unlock()
+		return nil
+	}
 	if rt.cancel != nil {
 		rt.cancel()
 	}
@@ -62,11 +78,12 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 	rt.mu.Lock()
 	deviceJID := rt.deviceJID
 	rt.mu.Unlock()
+	var gen uint64 // set before Connect, and whatsmeow asks only after that
 	cli, used, err := rt.engine.opener.Open(rt.bg, rt.id, deviceJID, rt.payloadConfig, func(error) bool {
-		return rt.allowReconnect()
+		return rt.allowReconnect(gen)
 	})
 	if err != nil {
-		rt.failConnect(ctx, nil, "connect_failed")
+		rt.failConnect(ctx, nil, started, "connect_failed")
 		return err
 	}
 	if used == "" && deviceJID != "" {
@@ -75,33 +92,52 @@ func (rt *Runtime) beginConnect(ctx context.Context) error {
 		rt.mu.Unlock()
 		rt.persist(ctx)
 	}
-	gen := rt.adopt(cli)
+	var ok bool
+	if gen, ok = rt.adopt(cli, started); !ok {
+		return nil
+	}
 	cli.OnEvent(func(evt any) bool { return rt.handle(gen, evt) })
 	qrCh, err := cli.QR(rt.bg)
 	if err != nil && !errors.Is(err, ErrAlreadyPaired) {
 		if errors.Is(err, ErrQRConnected) {
 			slog.Error("qr channel requested while connected", "sessionId", rt.id)
 		}
-		rt.failConnect(ctx, cli, "connect_failed")
+		rt.failConnect(ctx, cli, gen, "connect_failed")
 		return err
 	}
-	if err == nil {
-		rt.pending.Add(1)
-		go rt.consumeQR(gen, cli, qrCh)
+	rt.mu.Lock()
+	abandoned := rt.abandonedLocked(gen)
+	if !abandoned && err == nil {
+		rt.pending.Add(1) // under the lock, as in handle
+		go rt.consumeQR(rt.bg, gen, cli, qrCh)
+	}
+	rt.mu.Unlock()
+	if abandoned {
+		return nil
 	}
 	if err := cli.Connect(); err != nil {
-		rt.failConnect(ctx, cli, "connect_failed")
+		rt.failConnect(ctx, cli, gen, "connect_failed")
 		return err
+	}
+	rt.mu.Lock()
+	abandoned = rt.abandonedLocked(gen)
+	rt.mu.Unlock()
+	if abandoned {
+		cli.Disconnect() // an earlier Disconnect can have come before Connect opened the socket
 	}
 	return nil
 }
 
-func (rt *Runtime) failConnect(ctx context.Context, cli Client, reason string) {
+func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reason string) {
 	if cli != nil {
 		cli.Disconnect()
 	}
 	now := clock.Now()
 	rt.mu.Lock()
+	if rt.abandonedLocked(gen) {
+		rt.mu.Unlock()
+		return
+	}
 	rt.client = nil
 	rt.gen++
 	rt.status = "close"
@@ -115,11 +151,11 @@ func (rt *Runtime) failConnect(ctx context.Context, cli Client, reason string) {
 	rt.publishState()
 }
 
-func (rt *Runtime) consumeQR(gen uint64, cli Client, ch <-chan QRItem) {
+func (rt *Runtime) consumeQR(ctx context.Context, gen uint64, cli Client, ch <-chan QRItem) {
 	defer rt.pending.Done()
 	for {
 		select {
-		case <-rt.bg.Done():
+		case <-ctx.Done():
 			return
 		case item, ok := <-ch:
 			if !ok || rt.stale(gen) {
@@ -127,25 +163,25 @@ func (rt *Runtime) consumeQR(gen uint64, cli Client, ch <-chan QRItem) {
 			}
 			if item.Passkey {
 				slog.Warn("WhatsApp requested passkey confirmation; pairing with passkeys is not supported", "sessionId", rt.id)
-				rt.failPair(cli, gen, "passkey_required", nil)
+				rt.failPair(ctx, cli, gen, "passkey_required", nil)
 				return
 			}
 			switch item.Event {
 			case "code":
-				if rt.acceptCode(cli, gen, item.Code) {
+				if rt.acceptCode(ctx, cli, gen, item.Code) {
 					return
 				}
 			case "success":
 				return
 			case "timeout":
-				rt.failPair(cli, gen, "qr_timeout", intPtr(408))
+				rt.failPair(ctx, cli, gen, "qr_timeout", intPtr(408))
 				return
 			default:
 				if item.Event == "" {
 					continue
 				}
 				slog.Warn("whatsapp pairing failed", "sessionId", rt.id, "reason", item.Event)
-				rt.failPair(cli, gen, item.Event, nil)
+				rt.failPair(ctx, cli, gen, item.Event, nil)
 				return
 			}
 		}
@@ -153,7 +189,7 @@ func (rt *Runtime) consumeQR(gen uint64, cli Client, ch <-chan QRItem) {
 }
 
 // acceptCode stores one QR. It returns true when the code limit closed the session.
-func (rt *Runtime) acceptCode(cli Client, gen uint64, code string) bool {
+func (rt *Runtime) acceptCode(ctx context.Context, cli Client, gen uint64, code string) bool {
 	rt.mu.Lock()
 	if rt.gen != gen || rt.marked || rt.logout != nil {
 		rt.mu.Unlock()
@@ -163,7 +199,7 @@ func (rt *Runtime) acceptCode(cli Client, gen uint64, code string) bool {
 	over := rt.qrCount > qrCodeLimit
 	rt.mu.Unlock()
 	if over {
-		rt.failPair(cli, gen, "qr_timeout", intPtr(408))
+		rt.failPair(ctx, cli, gen, "qr_timeout", intPtr(408))
 		return true
 	}
 	png, err := QRCodePNG(code)
@@ -180,14 +216,14 @@ func (rt *Runtime) acceptCode(cli Client, gen uint64, code string) bool {
 	rt.qrB64 = &png
 	rt.changedLocked()
 	rt.mu.Unlock()
-	rt.persist(rt.bg)
+	rt.persist(ctx)
 	raw := code
 	rt.forwardConnection("connecting", &raw, false, nil)
 	rt.publishState()
 	return false
 }
 
-func (rt *Runtime) failPair(cli Client, gen uint64, reason string, code *int) {
+func (rt *Runtime) failPair(ctx context.Context, cli Client, gen uint64, reason string, code *int) {
 	if cli != nil {
 		cli.Disconnect()
 	}
@@ -205,7 +241,7 @@ func (rt *Runtime) failPair(cli Client, gen uint64, reason string, code *int) {
 	rt.disconnected = &now
 	rt.changedLocked()
 	rt.mu.Unlock()
-	rt.persist(rt.bg)
+	rt.persist(ctx)
 	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: code, Reason: reason, Date: iso(now)})
 	rt.publishState()
 }
@@ -214,11 +250,8 @@ func intPtr(n int) *int { return &n }
 
 func (e *Engine) Connect(ctx context.Context, id string) error {
 	if rt := e.runtime(id); rt != nil {
-		switch rt.statusNow() {
-		case "connecting":
-			return nil
-		case "open":
-			return apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
+		if dial, err := rt.needsDial(); !dial {
+			return err
 		}
 	}
 	row, err := e.store.Get(ctx, id)
@@ -228,30 +261,39 @@ func (e *Engine) Connect(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	before := e.runtime(id)
-	rt := e.add(row)
-	// An archive or a disable can finish between the read and the add. Then this runtime is new, and nothing
-	// would stop a client that it dials.
-	row, err = e.store.Get(ctx, id)
-	if err != nil || !row.Enabled {
-		if rt != before {
-			e.dropUnused(rt)
-		}
-		if errors.Is(err, ErrNotFound) {
-			return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
-		}
-		if err != nil {
-			return err
-		}
+	if !row.Enabled {
+		// Adding this row would disable the runtime that the disable or the archive still has to log out.
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled")
 	}
-	switch rt.statusNow() {
-	case "connecting":
-		return nil
-	case "open":
-		return apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
+	rt, err := e.addCurrent(ctx, row)
+	if err != nil {
+		return err
+	}
+	if dial, err := rt.needsDial(); !dial {
+		return err
 	}
 	return rt.beginConnect(ctx)
+}
+
+// addCurrent adds the runtime of an enabled row and reads the row again. An archive, a disable or a delete can finish
+// between the first read and the add. Then this runtime is new, and nothing would stop a client that it dials.
+func (e *Engine) addCurrent(ctx context.Context, row Row) (*Runtime, error) {
+	before := e.runtime(row.ID)
+	rt := e.add(row)
+	row, err := e.store.Get(ctx, row.ID)
+	if err == nil && row.Enabled {
+		return rt, nil
+	}
+	if rt != before {
+		e.dropUnused(rt)
+	}
+	if errors.Is(err, ErrNotFound) {
+		return nil, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return nil, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled")
 }
 
 // dropUnused takes a runtime out of the map unless another call has started to use it.
@@ -260,7 +302,7 @@ func (e *Engine) dropUnused(rt *Runtime) {
 	defer e.mu.Unlock()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if e.runtimes[rt.id] == rt && rt.client == nil && !rt.dialing && rt.logout == nil {
+	if e.runtimes[rt.id] == rt && rt.client == nil && !rt.dialing && !rt.webhooks && rt.logout == nil {
 		rt.marked = true
 		delete(e.runtimes, rt.id)
 	}

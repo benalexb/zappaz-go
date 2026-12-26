@@ -80,6 +80,14 @@ var mediaHTTP = sync.OnceValue(func() *http.Client {
 // It uses the safe dialer, no proxy, and at most three redirects. It has no request deadline.
 func MediaHTTPClient() *http.Client { return mediaHTTP() }
 
+// WhatsAppSocketHTTPClient opens whatsmeow's websockets. It is what whatsmeow uses by default, a copy of
+// http.DefaultTransport with the proxy from the environment, plus a time limit: a server or a proxy that never answers
+// would block the connect for good. The websocket library applies Timeout only until the socket is open. The address is
+// a constant in whatsmeow, so the address policy of this package does not apply.
+func WhatsAppSocketHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Timeout: timeout}
+}
+
 func newHTTPClient(dialer *safeDialer, maxRedirects int) *http.Client {
 	transport := &http.Transport{
 		Proxy:                 nil, // nil skips ProxyFromEnvironment; DefaultTransport is the one that reads it

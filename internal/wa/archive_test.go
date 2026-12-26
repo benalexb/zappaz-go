@@ -490,12 +490,12 @@ type rowStore struct {
 }
 
 func (s *rowStore) Get(ctx context.Context, id string) (Row, error) {
-	if s.getErr != nil {
-		return Row{}, s.getErr
-	}
 	row, err := s.memStore.Get(ctx, id)
 	if s.onGet != nil {
 		s.onGet()
+	}
+	if s.getErr != nil {
+		return Row{}, s.getErr
 	}
 	return row, err
 }

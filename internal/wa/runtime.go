@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"go.mau.fi/whatsmeow"
@@ -25,10 +27,15 @@ type logoutOp struct {
 	err  error
 }
 
+// errUnfinished is what the waiters of a logout get when it panicked.
+var errUnfinished = errors.New("the session cleanup did not finish")
+
 type releaseKey struct{}
 
-// Runtime is one loaded session. The mutex is never held across a socket, database or file call.
+// Runtime is one loaded session. mu is never held across a socket, database or file call.
 type Runtime struct {
+	saveMu      sync.Mutex // held from reading the state until it is stored. Lock it before mu
+	webhooksMu  sync.Mutex // held while the webhooks load or unload. Lock it before Engine.mu and mu
 	engine      *Engine
 	id          string
 	userID      string
@@ -49,11 +56,14 @@ type Runtime struct {
 	connected    *time.Time
 	disconnected *time.Time
 	client       Client
+	queued       bool // the startup has not connected this session yet; status is already connecting
 	dialing      bool
 	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
 	marked       bool
 	stopping     bool
+	drained      bool // Stop waits for pending, so no new work may start
+	webhooks     bool // the session's webhooks are loaded
 	logout       *logoutOp
 	notify       chan struct{}
 	pending      sync.WaitGroup
@@ -120,13 +130,47 @@ func (rt *Runtime) info() RuntimeInfo {
 func (rt *Runtime) stale(gen uint64) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	return rt.staleLocked(gen)
+}
+
+func (rt *Runtime) staleLocked(gen uint64) bool {
 	return gen != rt.gen || rt.marked || rt.logout != nil
 }
 
-func (rt *Runtime) allowReconnect() bool {
+// background is the context of the current connection. A new dial replaces it.
+func (rt *Runtime) background() context.Context {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return !rt.stopping && !rt.marked && rt.logout == nil
+	return rt.bg
+}
+
+// allowReconnect reports whether the client that was adopted as gen may connect again.
+func (rt *Runtime) allowReconnect(gen uint64) bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return !rt.stopping && !rt.staleLocked(gen)
+}
+
+// loadWebhooks loads the session's webhooks, unless an earlier dial did or the runtime is being removed.
+func (rt *Runtime) loadWebhooks(ctx context.Context) {
+	rt.webhooksMu.Lock()
+	defer rt.webhooksMu.Unlock()
+	rt.mu.Lock()
+	skip := rt.webhooks || rt.marked
+	rt.mu.Unlock()
+	if skip {
+		return
+	}
+	rt.engine.mu.RLock()
+	fn := rt.engine.onLoad
+	rt.engine.mu.RUnlock()
+	if fn != nil {
+		// The dial that follows goes on after the request ends, and it needs the webhooks.
+		fn(context.WithoutCancel(ctx), rt.id)
+	}
+	rt.mu.Lock()
+	rt.webhooks = true
+	rt.mu.Unlock()
 }
 
 func (rt *Runtime) payloadConfig() (string, bool) {
@@ -139,12 +183,36 @@ func (rt *Runtime) payloadConfig() (string, bool) {
 	return name, rt.cfg.SyncFullHistory
 }
 
-func (rt *Runtime) adopt(cli Client) uint64 {
+// adopt makes cli the session's client. ok is false when the dial that opened it was abandoned.
+func (rt *Runtime) adopt(cli Client, dial uint64) (gen uint64, ok bool) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if rt.abandonedLocked(dial) {
+		return 0, false
+	}
 	rt.gen++
 	rt.client = cli
-	return rt.gen
+	return rt.gen, true
+}
+
+// abandonedLocked reports that the engine is stopping, or that a logout or a delete finished without waiting for
+// the dial that started at gen, because its request ended first. Nobody else would disconnect that dial's client.
+func (rt *Runtime) abandonedLocked(gen uint64) bool { return rt.stopping || rt.gen != gen }
+
+// needsDial reports whether a connect has work to do. An open session is an error. A queued one is connecting by
+// status only, so a connect takes its turn.
+func (rt *Runtime) needsDial() (bool, error) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	switch {
+	case rt.queued:
+		return true, nil
+	case rt.status == "connecting":
+		return false, nil
+	case rt.status == "open":
+		return false, apperr.New(http.StatusBadRequest, apperr.CodeSessionAlreadyConnected, "Session is already connected")
+	}
+	return true, nil
 }
 
 func (rt *Runtime) persistedLocked() Persisted {
@@ -156,21 +224,28 @@ func (rt *Runtime) persistedLocked() Persisted {
 }
 
 func (rt *Runtime) persist(ctx context.Context) {
-	if err := rt.save(ctx); err != nil {
+	if err := rt.save(ctx, false); err != nil {
 		slog.Error("persist session", "sessionId", rt.id, "err", err)
 	}
 }
 
-func (rt *Runtime) save(ctx context.Context) error {
+// save stores the current state. A runtime that left the engine no longer owns the row, so only its last save, with
+// final set, goes through.
+func (rt *Runtime) save(ctx context.Context, final bool) error {
+	// Without this lock, a slow write of an older state could land after a newer one.
+	rt.saveMu.Lock()
 	rt.mu.Lock()
-	if rt.marked {
+	if rt.marked && !final {
 		rt.mu.Unlock()
+		rt.saveMu.Unlock()
 		return nil
 	}
 	state := rt.persistedLocked()
 	id, userID := rt.id, rt.userID
 	rt.mu.Unlock()
-	if err := rt.engine.store.Persist(context.WithoutCancel(ctx), id, state); err != nil {
+	err := rt.engine.store.Persist(context.WithoutCancel(ctx), id, state)
+	rt.saveMu.Unlock()
+	if err != nil {
 		return fmt.Errorf("save session state: %w", err)
 	}
 	// Origin stays empty: this write is the socket, not the HTTP request that caused it.
@@ -192,10 +267,20 @@ func (rt *Runtime) publishState() {
 }
 
 func (rt *Runtime) handle(gen uint64, evt any) (ok bool) {
-	if rt.stale(gen) {
+	// A logout, a delete and Stop change what is checked here before they wait for pending, so with both under the
+	// lock no Add runs at the same time as Wait.
+	rt.mu.Lock()
+	if rt.staleLocked(gen) {
+		rt.mu.Unlock()
 		return true
 	}
+	if rt.drained {
+		rt.mu.Unlock()
+		return false // not processed: WhatsApp sends it again after the restart
+	}
 	rt.pending.Add(1)
+	bg := rt.bg
+	rt.mu.Unlock()
 	released := false
 	release := func() {
 		if released {
@@ -211,7 +296,7 @@ func (rt *Runtime) handle(gen uint64, evt any) (ok bool) {
 		}
 		release()
 	}()
-	ctx := context.WithValue(rt.bg, releaseKey{}, release)
+	ctx := context.WithValue(bg, releaseKey{}, release)
 	return rt.dispatch(ctx, gen, evt)
 }
 
@@ -230,6 +315,7 @@ func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 		return rt.logout, false
 	}
 	rt.logout = &logoutOp{done: make(chan struct{})}
+	rt.queued = false // the session stays closed until someone connects it again
 	return rt.logout, true
 }
 
@@ -251,11 +337,18 @@ func (op *logoutOp) wait(ctx context.Context) error {
 	}
 }
 
-func (rt *Runtime) beginLogout(ctx context.Context, remote bool) error {
+func (rt *Runtime) beginLogout(ctx context.Context, remote bool) (err error) {
 	op, mine := rt.claimLogout()
 	if !mine {
 		return op.wait(ctx)
 	}
+	err = errUnfinished
+	defer func() { rt.finishLogout(op, err) }()
+	return rt.runLogout(ctx, remote)
+}
+
+// runLogout waits for a running dial and cleans up. The caller holds the logout.
+func (rt *Runtime) runLogout(ctx context.Context, remote bool) error {
 	// rt.logout now stops new dials. A dial already running would adopt its client after completeLogout read
 	// rt.client, so wait for it and log out the client it opened.
 	// When ctx ends first, still clean up locally: completeLogout does not need the request context.
@@ -265,9 +358,7 @@ func (rt *Runtime) beginLogout(ctx context.Context, remote bool) error {
 		// The startup removes a device that no session row names.
 		slog.Error("delete whatsapp login", "sessionId", rt.id, "err", res.login)
 	}
-	err := errors.Join(waitErr, res.unlink, res.data)
-	rt.finishLogout(op, err)
-	return err
+	return errors.Join(waitErr, res.unlink, res.data)
 }
 
 // archive logs out and reports only what is left here. The caller holds the logout and waited for the dial.
@@ -316,9 +407,23 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 	if !remote && cli != nil {
 		res.unlink = cli.Logout(ctx)
 	}
-	if cli != nil {
-		cli.Disconnect()
+	rt.forget(cli)
+	saveErr := rt.save(ctx, false)
+	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
+		rel()
 	}
+	rt.pending.Wait()
+	res.login = errors.Join(saveErr, rt.deleteLogin(ctx, cli, device))
+	if rt.engine.sink != nil {
+		res.data = rt.engine.sink.ClearSessionMessages(context.WithoutCancel(ctx), rt.id)
+	}
+	rt.publishState()
+	return res
+}
+
+// forget drops the identity and the client, which is cli, and closes it for good. After it, the caller can wait for
+// pending and delete the device.
+func (rt *Runtime) forget(cli Client) {
 	now := clock.Now()
 	rt.mu.Lock()
 	rt.client = nil
@@ -333,21 +438,14 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 	rt.connected = nil
 	rt.disconnected = &now
 	rt.changedLocked()
+	cancel := rt.cancel
 	rt.mu.Unlock()
-	saveErr := rt.save(ctx)
-	if rt.cancel != nil {
-		rt.cancel()
+	// In this order. whatsmeow can be reconnecting in the background, and a Disconnect alone does not stop that. Once
+	// the context has ended it opens no connection, and Disconnect waits for one that it was opening.
+	cancel()
+	if cli != nil {
+		cli.Disconnect()
 	}
-	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
-		rel()
-	}
-	rt.pending.Wait()
-	res.login = errors.Join(saveErr, rt.deleteLogin(ctx, cli, device))
-	if rt.engine.sink != nil {
-		res.data = rt.engine.sink.ClearSessionMessages(context.WithoutCancel(ctx), rt.id)
-	}
-	rt.publishState()
-	return res
 }
 
 // deleteLogin removes the stored device. A session that failed to connect has one but no client.
@@ -361,6 +459,9 @@ func (rt *Runtime) deleteLogin(ctx context.Context, cli Client, device string) e
 	if cli != nil {
 		err = cli.Delete(ctx)
 	} else {
+		if device != "" {
+			warnNotUnlinked(rt.id)
+		}
 		err = rt.engine.deleteDevice(ctx, device)
 	}
 	if err == nil && old != device {
@@ -379,6 +480,12 @@ func (rt *Runtime) deleteLogin(ctx context.Context, cli Client, device string) e
 	rt.undeleted = old
 	rt.mu.Unlock()
 	return err
+}
+
+// warnNotUnlinked reports a login that goes without a connection to unlink the device through. An earlier attempt
+// can have unlinked it, so the message does not claim more.
+func warnNotUnlinked(id string) {
+	slog.Warn("Deleting a WhatsApp login without unlinking the device; it may stay listed on the phone", "sessionId", id)
 }
 
 func (e *Engine) deleteDevice(ctx context.Context, id string) error {

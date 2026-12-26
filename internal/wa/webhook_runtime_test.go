@@ -59,13 +59,21 @@ func TestEngineSessionWatch(t *testing.T) {
 	var loads atomic.Int32
 	var unloads atomic.Int32
 	e.WatchSessions(func(context.Context, string) { loads.Add(1) }, func(string) { unloads.Add(1) })
-	e.add(Row{ID: "s", Enabled: true})
-	e.sessionLoaded(t.Context(), "s")
-	e.remove("s")
+	rt := e.add(Row{ID: "s", Enabled: true})
+	rt.loadWebhooks(t.Context())
+	e.drop(rt)
+	e.drop(rt)
 	if loads.Load() != 1 || unloads.Load() != 1 {
 		t.Fatalf("loads %d unloads %d", loads.Load(), unloads.Load())
 	}
 	if e.Loaded("s") {
 		t.Fatal("runtime remained")
+	}
+	// A dial can claim the runtime just before it is dropped, and get here after that.
+	rt = e.add(Row{ID: "s", Enabled: true})
+	e.drop(rt)
+	rt.loadWebhooks(t.Context())
+	if loads.Load() != 1 {
+		t.Fatalf("a dropped runtime loaded webhooks: %d loads", loads.Load())
 	}
 }

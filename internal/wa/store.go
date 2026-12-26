@@ -67,6 +67,13 @@ func (s *dbStore) Active(ctx context.Context) ([]Row, error) {
 	return out, nil
 }
 
+func (s *dbStore) MarkConnecting(ctx context.Context) error {
+	if err := s.q().MarkSessionsConnecting(ctx, clock.Now()); err != nil {
+		return fmt.Errorf("mark sessions as connecting: %w", err)
+	}
+	return nil
+}
+
 func (s *dbStore) Get(ctx context.Context, id string) (Row, error) {
 	row, err := s.q().GetRuntimeSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {

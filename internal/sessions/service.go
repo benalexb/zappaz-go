@@ -347,7 +347,7 @@ func (s *Service) Unarchive(ctx context.Context, id string) error {
 	return nil
 }
 
-// Remove unloads the socket, deletes the data and tells other tabs the session is gone.
+// Remove disables the session, unloads the socket, deletes the data and tells other tabs the session is gone.
 func (s *Service) Remove(ctx context.Context, id string) error {
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -356,18 +356,29 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	// The row comes first, and even when the request has ended: a connect during the unload then finds a disabled
+	// session, and a failure from here on leaves one that stays off until the delete is repeated.
+	disableCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	err = s.q().UpdateWASessionFields(disableCtx, dbq.UpdateWASessionFieldsParams{
+		SetEnabled: true, Enabled: false, SetStatus: true, Status: strPtr("close", true), Now: clock.Now(), ID: id,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
 	if s.engine != nil {
 		if err := s.engine.Unload(ctx, id, wa.UnloadDelete); err != nil {
 			return err
 		}
 	}
-	if err := s.q().UpdateWASessionFields(ctx, dbq.UpdateWASessionFieldsParams{
-		SetEnabled: true, Enabled: false, SetStatus: true, Status: strPtr("close", true), Now: clock.Now(), ID: id,
-	}); err != nil {
-		return err
-	}
 	if err := s.clean.DeleteSessionData(ctx, id); err != nil {
 		return err
+	}
+	if s.engine != nil {
+		// An enable since the first unload can have started the session again. From here on it finds no row.
+		if err := s.engine.Unload(ctx, id, wa.UnloadDelete); err != nil {
+			slog.Error("unload deleted session", "sessionId", id, "err", err)
+		}
 	}
 	owner := ""
 	if row.UserID != nil {

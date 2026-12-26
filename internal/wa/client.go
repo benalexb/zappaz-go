@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/outbound"
@@ -25,12 +26,19 @@ func Open(sqlDB *sql.DB, db Store, sink MessageSink) *Engine {
 	return NewWith(Deps{
 		Store:   db,
 		Devices: &sqlDevices{container: container},
-		Opener:  &meowOpener{container: container},
+		Opener:  &meowOpener{container: container, socketTimeout: socketTimeout},
 		Sink:    sink,
 	})
 }
 
-type meowOpener struct{ container *sqlstore.Container }
+// socketTimeout limits the time until the websocket is open. whatsmeow has no limit there. It is the time that
+// whatsmeow gives the next step, the noise handshake.
+const socketTimeout = 20 * time.Second
+
+type meowOpener struct {
+	container     *sqlstore.Container
+	socketTimeout time.Duration
+}
 
 func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payload func() (string, bool), reconnect func(error) bool) (Client, string, error) {
 	var device *store.Device
@@ -55,6 +63,12 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 	}
 	cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(sessionID))
 	cli.SetMediaHTTPClient(outbound.MediaHTTPClient())
+	socket := outbound.WhatsAppSocketHTTPClient(o.socketTimeout)
+	cli.SetWebsocketHTTPClient(socket)
+	cli.SetPreLoginHTTPClient(socket)
+	// Without it, a client that was closed during a background reconnect can connect again. Every acknowledgement uses
+	// this context too, so nothing is acknowledged after the handlers can no longer store.
+	cli.BackgroundEventCtx = ctx
 	cli.EnableAutoReconnect = true
 	cli.InitialAutoReconnect = true
 	cli.SynchronousAck = true

@@ -75,6 +75,13 @@ UPDATE wa_sessions SET
   updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
+-- name: MarkSessionsConnecting :exec
+UPDATE wa_sessions SET
+  status = 'connecting',
+  updated_at = sqlc.arg(now)
+WHERE enabled = true
+  AND archived = false;
+
 -- name: UpdateWASessionPicture :execrows
 -- Same value, including NULL, matches nothing. A different URL, NULL to a URL, or a URL to NULL does.
 UPDATE wa_sessions SET

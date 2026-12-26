@@ -23,7 +23,7 @@ The first startup with an empty database creates the administrator from `ADMIN_E
 
 ## Image
 
-`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`.
+`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`. It does not wait for the WhatsApp sessions, which connect [in the background](backend.md#startup-and-shutdown).
 
 ```text
 APP_ENV=production

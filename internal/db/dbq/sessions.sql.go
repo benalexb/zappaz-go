@@ -757,6 +757,19 @@ func (q *Queries) ListUserWASessionIDs(ctx context.Context, userID *string) ([]s
 	return items, nil
 }
 
+const markSessionsConnecting = `-- name: MarkSessionsConnecting :exec
+UPDATE wa_sessions SET
+  status = 'connecting',
+  updated_at = $1
+WHERE enabled = true
+  AND archived = false
+`
+
+func (q *Queries) MarkSessionsConnecting(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, markSessionsConnecting, now)
+	return err
+}
+
 const persistWASession = `-- name: PersistWASession :exec
 UPDATE wa_sessions SET
   status = $1,

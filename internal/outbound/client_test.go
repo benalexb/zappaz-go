@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/coder/websocket"
 )
 
 func TestClientRedirectNotFollowed(t *testing.T) {
@@ -319,5 +322,90 @@ func TestScrubTransportErrDropsQuery(t *testing.T) {
 	err := scrubTransportErr(&url.Error{Op: "Get", URL: "http://example.com/a?token=secret", Err: errors.New("boom")})
 	if strings.Contains(err.Error(), "token") || strings.Contains(err.Error(), "secret") {
 		t.Fatal(err)
+	}
+}
+
+// The socket client differs from whatsmeow's default, a copy of http.DefaultTransport, only in the time limit.
+func TestWhatsAppSocketHTTPClient(t *testing.T) {
+	t.Parallel()
+	base := http.DefaultTransport.(*http.Transport)
+	client := WhatsAppSocketHTTPClient(time.Second)
+	got := client.Transport.(*http.Transport)
+	if got == base || client.Timeout != time.Second {
+		t.Fatalf("limit %s, shared transport %v", client.Timeout, got == base)
+	}
+	if reflect.ValueOf(got.Proxy).Pointer() != reflect.ValueOf(base.Proxy).Pointer() ||
+		reflect.ValueOf(got.DialContext).Pointer() != reflect.ValueOf(base.DialContext).Pointer() ||
+		got.TLSHandshakeTimeout != base.TLSHandshakeTimeout || got.ForceAttemptHTTP2 != base.ForceAttemptHTTP2 {
+		t.Fatal("proxy, dial or TLS settings changed")
+	}
+}
+
+// Whoever accepts the connection and then stays silent, the server or a proxy, cannot block the dial.
+func TestWhatsAppSocketSilentPeer(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	addr := ln.Addr().String()
+	for name, tc := range map[string]struct{ target, proxy string }{
+		"server":             {target: "ws://" + addr},
+		"TLS server":         {target: "wss://" + addr},
+		"SOCKS proxy":        {target: "wss://whatsapp.invalid", proxy: "socks5://" + addr},
+		"HTTP proxy":         {target: "wss://whatsapp.invalid", proxy: "http://" + addr},
+		"HTTP proxy, no TLS": {target: "ws://whatsapp.invalid", proxy: "http://" + addr},
+		"HTTPS proxy":        {target: "wss://whatsapp.invalid", proxy: "https://" + addr},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := WhatsAppSocketHTTPClient(100 * time.Millisecond)
+			if tc.proxy != "" {
+				proxy, err := url.Parse(tc.proxy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client.Transport.(*http.Transport).Proxy = http.ProxyURL(proxy)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second) // under every limit of the transport
+			defer cancel()
+			_, _, err := websocket.Dial(ctx, tc.target, &websocket.DialOptions{HTTPClient: client}) //nolint:bodyclose // it fails
+			if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+				t.Fatalf("dial %v, test limit %v", err, ctx.Err())
+			}
+		})
+	}
+}
+
+// The limit must not close a socket that is open.
+func TestWhatsAppSocketOutlivesLimit(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = ws.CloseNow() }()
+		for {
+			kind, data, err := ws.Read(r.Context())
+			if err != nil || ws.Write(r.Context(), kind, data) != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	const limit = time.Second
+	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPClient: WhatsAppSocketHTTPClient(limit)}) //nolint:bodyclose // the socket owns it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	time.Sleep(limit + 200*time.Millisecond)
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err := ws.Read(t.Context()); err != nil || string(data) != "hello" {
+		t.Fatalf("read %q %v", data, err)
 	}
 }
