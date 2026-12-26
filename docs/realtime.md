@@ -17,16 +17,18 @@ A socket can hold up to 100 session subscriptions and one log subscription. Arbi
 | 4401 | `UNAUTHORIZED`, access denied | does not reconnect by itself |
 | 4429 | `RATE_LIMITED`, `retryAfterMs` 10000 | the interface tries again on its own timer |
 | 4408 | no `pong` within 10 s | treats it as a timeout and reconnects |
-| 4000 | credential revoked, or the access check failed; reason `server disconnect` | the socket does not reconnect by itself |
+| 4000 | credential revoked; reason `server disconnect` | the socket does not reconnect by itself |
 | 1001 | process shutdown | reconnects |
 | 1003 | binary frame | reconnects |
 | 1008 | invalid frame | reconnects |
 
 The server sends a `ping` every 15 s and the client answers with a `pong`. After 25 s without a `ping`, the client treats the connection as timed out. When the authenticated area sees the server disconnect reason, it opens again, and receives 4401 if the session no longer exists.
 
-Log and global invalidation notices share the user's four work slots with the periodic recheck, without using the 30 attempts reserved for client input. Chat changes take no slot: they wait in one queue per session, with up to 256 changes, and four sessions are read at the same time. There is no unlimited notice queue. When the slots or a queue are full, notices can be dropped, but the connection receives an `app.resync` signal with `{ version: 1 }`, merged to at most one per second. The signal carries no IDs or private data, and a pending one is removed on disconnect. It asks for an HTTP reconciliation, not a replay of the dropped messages.
+Log and global invalidation notices share the user's four work slots with the periodic recheck, without using the 30 attempts reserved for client input. Chat changes take no slot: they wait in one queue per session, for up to 5 seconds and 256 changes, and four of them are read at the same time. There is no unlimited notice queue. When the slots or a queue are full, notices can be dropped, but the connection receives an `app.resync` signal with `{ version: 1 }`, merged to at most one per second. The signal carries no IDs or private data, and a pending one is removed on disconnect. It asks for an HTTP reconciliation, not a replay of the dropped messages.
 
-When capacity or budget runs out temporarily in the handshake, the server returns `RATE_LIMITED` with `retryAfterMs: 10000`, not `UNAUTHORIZED`. Invalid authentication is still an authorization error. A temporary outage must not block reconnection permanently or delete drafts.
+An access check that the server cannot complete, because the database failed, is not a revocation. The socket and its subscriptions stay. Meanwhile the server delivers nothing that needs a check: notices are withheld, chat actions answer `ok: false` and new subscriptions answer `INTERNAL_SERVER_ERROR`. The periodic recheck tries again every 15 seconds. The first one that works reports the access that was really lost, then sends `app.resync`, so that the interface reloads what was withheld. The server logs one error per socket, not one per notice.
+
+When capacity or budget runs out temporarily in the handshake, or when the server cannot read the login because the database failed, the server returns `RATE_LIMITED` with `retryAfterMs: 10000`, not `UNAUTHORIZED`. Invalid authentication is still an authorization error. A temporary outage must not block reconnection permanently or delete drafts.
 
 The interface's shared connection tries again after `RATE_LIMITED`, with a single timer and a backoff of 10, 20 and at most 30 seconds. Success, a real authentication failure or leaving the authenticated area cancels the timer. `app.resync` is checked by version and refreshes HTTP queries without a reconnection. Signals that arrive during a running query are merged into one later refresh, so the same query is not restarted again and again. The log table keeps its pagination and automatically refetches only the active first page.
 
@@ -78,6 +80,6 @@ The connection modal uses an initial query and global invalidations, with no pol
 
 ## Integration revocation
 
-Authorization checks the key, its scope and permissions, and whether the owner is banned. Revocation, expiry and a password change or reset close the connection at the next recheck (within 15 seconds). HTTP and MCP reject the next request.
+Authorization checks the key, its scope and permissions, and whether the owner is banned. Revocation, expiry and a password change or reset close the connection at the next recheck (within 15 seconds, or when the database answers again). HTTP and MCP reject the next request.
 
-Regression test with real authentication and PostgreSQL: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. The test creates a disposable PostgreSQL, opens the WebSocket on loopback, deletes the login session and waits for the socket to close. It does not wait the 15 seconds of production, and does not replace checking your proxy. `TestRealtimeAPIKeyRevocation` does the same with an API key that is disabled, deleted or expired, or whose owner is blocked or removed.
+Regression test with real authentication and PostgreSQL: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. The test creates a disposable PostgreSQL, opens the WebSocket on loopback, deletes the login session and waits for the socket to close. It does not wait the 15 seconds of production, and does not replace checking your proxy. `TestRealtimeAPIKeyRevocation` does the same with an API key that is disabled, deleted or expired, or whose owner is blocked or removed. The tests in `internal/realtime/outage_test.go` make the database fail.

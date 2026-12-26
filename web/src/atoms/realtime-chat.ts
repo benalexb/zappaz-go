@@ -1,4 +1,9 @@
-import type { InfiniteData, Query } from '@tanstack/react-query'
+import {
+  CancelledError,
+  type InfiniteData,
+  type Query,
+  type QueryFilters,
+} from '@tanstack/react-query'
 import { atom } from 'jotai'
 import { atomEffect } from 'jotai-effect'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -145,14 +150,39 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
   let refreshing = false
   let refreshPending = false
   let stateRefreshPending = false
+  // What the next pass of a reconciliation reloads: everything, or only what the last one missed.
+  let reloadAll = false
+  let missed = new Set<Query>()
+  let staleOverlay = new Set<unknown>()
   const events = new Set<string>()
   const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let retrySubscription = false
   const retrySoon = () => {
     retryTimer ??= setTimeout(() => {
+      const refreshState = retrySubscription
       retryTimer = undefined
-      void reconcile()
+      retrySubscription = false
+      void reconcile(refreshState, false)
     }, 10000)
+  }
+  /**
+   * Refetches and returns the queries whose request was cut off. Loading another page and
+   * deleting a conversation do that, and the query then looks fresh but has the old pages.
+   */
+  const refetch = async (filters: QueryFilters) => {
+    const done = queryClient.refetchQueries(filters, { cancelRefetch: false })
+    const running = queryClient
+      .getQueryCache()
+      .findAll(filters)
+      .filter((query) => query.state.fetchStatus !== 'idle')
+    const results = Promise.allSettled(running.map((query) => query.promise))
+    await done
+    return (await results).flatMap((result, index) =>
+      result.status === 'rejected' && result.reason instanceof CancelledError
+        ? [running[index]]
+        : [],
+    )
   }
   // A burst of events asks for the same lists again and again. One request per second is
   // enough, and it does not use up the request limit that the rest of the page needs.
@@ -167,7 +197,12 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
       for (const key of queryKeys) {
         // A running request can be older than the event, so ask again after it.
         if (queryClient.isFetching({ queryKey: key, type: 'active' })) refetchSoon(key)
-        else void queryClient.invalidateQueries({ queryKey: key })
+        else {
+          void queryClient.invalidateQueries({ queryKey: key, refetchType: 'none' })
+          void refetch({ queryKey: key, type: 'active' }).then((cut) => {
+            if (cut.length && !disposed && !authBlocked) refetchSoon(key)
+          })
+        }
       }
     }, 1000)
   }
@@ -176,6 +211,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     clearTimeout(refetchTimer)
     retryTimer = undefined
     refetchTimer = undefined
+    retrySubscription = false
     pendingRefetches.clear()
   }
   const clearTyping = (conversationId: string) => {
@@ -248,6 +284,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
           const fail = () => {
             // A refused refresh leaves the subscription that the server already has.
             if (!get.peek(chatSubscribedAtom)) set(chatConnectionStatusAtom, 'error')
+            retrySubscription = true
             retrySoon()
             resolve(false)
           }
@@ -272,53 +309,76 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     })
     return request
   }
-  const reconcile = async (refreshState = true) => {
+  const reconcile = async (refreshState = true, all = true) => {
     if (disposed || authBlocked || !socket.connected) return
     refreshPending = true
     stateRefreshPending ||= refreshState
+    reloadAll ||= all
     if (refreshing) return
     refreshing = true
     try {
       do {
         refreshPending = false
-        // A transient subscription-budget denial must not prevent HTTP recovery.
         const refreshSessionState = stateRefreshPending
         stateRefreshPending = false
         if (refreshSessionState) await subscribe()
         const generation = subscriptionGeneration
         if (disposed || authBlocked || !socket.connected) return
-        const overlay = get.peek(chatLiveCacheAtom)
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.session(sessionId),
-          refetchType: 'none',
-        })
+        // Without a subscription nothing loads. With one, a refused refresh, for example over
+        // the budget, must not prevent the HTTP recovery.
+        if (!get.peek(chatSubscribedAtom)) return
+        const everything = reloadAll
+        reloadAll = false
+        if (everything) {
+          staleOverlay = new Set(Object.values(get.peek(chatLiveCacheAtom)).flat())
+          await queryClient.invalidateQueries({
+            queryKey: chatKeys.session(sessionId),
+            refetchType: 'none',
+          })
+        }
         if (disposed || authBlocked || generation !== subscriptionGeneration) continue
         // Infinite queries refetch every loaded page, including late history/edits.
-        const filters = {
+        const again = missed
+        const filters: QueryFilters = {
           queryKey: chatKeys.session(sessionId),
           type: 'all',
           // An avatar query asks WhatsApp for the picture; it is not a snapshot.
           predicate: (query: Query) =>
-            !query.isDisabled() && !query.isStatic() && query.queryKey[2] !== 'avatar',
-        } as const
-        if (refreshSessionState && queryClient.isFetching(filters)) refreshPending = true
-        await queryClient.refetchQueries(filters, { cancelRefetch: false })
+            (everything || again.has(query)) &&
+            !query.isDisabled() &&
+            !query.isStatic() &&
+            query.queryKey[2] !== 'avatar',
+        }
+        // A request that already runs can be older than what this pass has to load. Right after
+        // the first subscription it is not.
+        const joined =
+          refreshSessionState || !everything
+            ? queryClient
+                .getQueryCache()
+                .findAll(filters)
+                .filter((query) => query.state.fetchStatus !== 'idle')
+            : []
+        const cut = await refetch(filters)
         if (disposed || authBlocked || generation !== subscriptionGeneration) continue
+        // A closed conversation that fails is loaded when it opens, so only what is on the
+        // screen is worth another request.
         const failed = queryClient
           .getQueryCache()
-          .findAll(filters)
-          .some(
+          .findAll({ ...filters, type: 'active' })
+          .filter(
             ({ queryKey, state }) =>
               ['conversations', 'conversation', 'messages'].includes(String(queryKey[2])) &&
               !!state.error &&
               isTemporaryReadError(state.error),
           )
-        if (failed) retrySoon()
+        missed = new Set([...joined, ...cut, ...failed])
+        if (joined.length || cut.length) refreshPending = true
+        else if (failed.length) retrySoon()
         // Drop the overlay that the snapshot replaces, not drafts or pending sends, so that
         // absent/deleted entities cannot return. Until the snapshot is there, the overlay is
         // the only copy of what arrived live. Events that came meanwhile stay.
-        else if (!refreshPending) {
-          const replaced = new Set<unknown>(Object.values(overlay).flat())
+        else if (!reloadAll) {
+          const replaced = staleOverlay
           set(chatLiveCacheAtom, (cache) => ({
             contacts: cache.contacts.filter((item) => !replaced.has(item)),
             conversations: cache.conversations.filter((item) => !replaced.has(item)),
@@ -354,6 +414,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     }
   }
   const connected = () => {
+    reloadAll = true
     void subscribe().then((ok) => {
       if (ok) void reconcile(false)
     })
@@ -405,7 +466,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
         sessionId,
         conversationId: result.data.data.conversationId,
       })
-      void queryClient.invalidateQueries({ queryKey: [...chatKeys.session(sessionId), 'library'] })
+      refetchSoon([...chatKeys.session(sessionId), 'library'])
     }
   })
   const refetchMedia = ({ type, conversationId }: MessageDTO) => {

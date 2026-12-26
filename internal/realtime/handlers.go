@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -111,8 +112,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 			return
 		}
 		if !isNoRows(err) {
-			slog.Error("Socket subscription failed", "err", err)
-			c.ack(*frame.Ack, ackErr(apperr.CodeInternalServerError, "Subscription failed"))
+			c.subFailed(*frame.Ack, err)
 			return
 		}
 		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
@@ -123,8 +123,7 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 		if c.ctx.Err() != nil {
 			return
 		}
-		slog.Error("Socket subscription failed", "err", err)
-		c.ack(*frame.Ack, ackErr(apperr.CodeInternalServerError, "Subscription failed"))
+		c.subFailed(*frame.Ack, err)
 		return
 	}
 	if !allowed {
@@ -146,6 +145,13 @@ func (c *conn) sessionSub(frame inbound, subscribe bool) {
 	c.mu.Unlock()
 	c.ack(*frame.Ack, ackSub(sessionID, true))
 	c.chatEvent("chat.session.state", sessionID, c.statePayload(sessionID, row.Enabled))
+}
+
+// subFailed answers a subscription whose check could not be completed. The app.resync that follows
+// makes the interface subscribe to its open chat or log again.
+func (c *conn) subFailed(ack int64, err error) {
+	c.checkFailed("Socket subscription failed", err)
+	c.ack(ack, ackErr(apperr.CodeInternalServerError, "Subscription failed"))
 }
 
 func (c *conn) presence(frame inbound) {
@@ -214,10 +220,15 @@ func (c *conn) logsSub(frame inbound) {
 	}
 	c.clearLog()
 	version := c.currentLogVersion()
-	if !c.webhookAllowed(sessionID, webhookID) {
-		if c.ctx.Err() != nil {
-			return
-		}
+	allowed, err := c.webhookAllowed(sessionID, webhookID)
+	if c.ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		c.subFailed(*frame.Ack, err)
+		return
+	}
+	if !allowed {
 		c.ack(*frame.Ack, ackErr(apperr.CodeForbidden, "Access denied"))
 		return
 	}
@@ -248,31 +259,36 @@ func (c *conn) logsUnsub(frame inbound) {
 }
 
 // webhookAllowed reports whether the socket's caller, read again now, may see the webhook's logs.
-func (c *conn) webhookAllowed(sessionID, webhookID string) bool {
-	session, found := c.webhookSession(sessionID, webhookID)
-	if !found {
-		return false
+// An error means that the check could not be completed.
+func (c *conn) webhookAllowed(sessionID, webhookID string) (bool, error) {
+	session, found, err := c.webhookSession(sessionID, webhookID)
+	if err != nil || !found {
+		return false, err
 	}
 	ok, err := c.authorize(session)
-	return err == nil && ok && c.alive()
+	return ok && c.alive(), err
 }
 
-// webhookSession loads the session when the webhook belongs to it.
-func (c *conn) webhookSession(sessionID, webhookID string) (auth.WASession, bool) {
-	_, err := dbq.New(c.hub.pool).WebhookBelongsToSession(c.ctx, dbq.WebhookBelongsToSessionParams{
+// webhookSession loads the session when the webhook belongs to it. found is false when either
+// does not exist. A database failure is returned.
+func (c *conn) webhookSession(sessionID, webhookID string) (session auth.WASession, found bool, err error) {
+	_, err = dbq.New(c.hub.pool).WebhookBelongsToSession(c.ctx, dbq.WebhookBelongsToSessionParams{
 		ID: webhookID, SessionID: sessionID,
 	})
+	if isNoRows(err) {
+		return auth.WASession{}, false, nil
+	}
 	if err != nil {
-		if c.ctx.Err() == nil && !isNoRows(err) {
-			slog.Error("Log subscription failed", "err", err)
-		}
-		return auth.WASession{}, false
+		return auth.WASession{}, false, fmt.Errorf("load webhook: %w", err)
 	}
 	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
-	if err != nil {
-		return auth.WASession{}, false
+	if isNoRows(err) {
+		return auth.WASession{}, false, nil
 	}
-	return waSession(row), true
+	if err != nil {
+		return auth.WASession{}, false, fmt.Errorf("load session: %w", err)
+	}
+	return waSession(row), true, nil
 }
 
 func (c *conn) clearLog() {
@@ -289,16 +305,20 @@ func (c *conn) currentLogVersion() uint64 {
 }
 
 // recheckLog revokes the log subscription when principal, just resolved, may no longer see it.
-func (c *conn) recheckLog(sub logSub, principal *auth.Principal) {
+// An error means that the check could not be completed, and nothing is revoked.
+func (c *conn) recheckLog(sub logSub, principal *auth.Principal) error {
 	c.mu.Lock()
 	current := c.log
 	c.mu.Unlock()
 	if current == nil || current.version != sub.version {
-		return
+		return nil
 	}
-	session, found := c.webhookSession(sub.sessionID, sub.webhookID)
+	session, found, err := c.webhookSession(sub.sessionID, sub.webhookID)
+	if err != nil {
+		return err
+	}
 	if found && c.hub.auth.SessionAllowed(principal, session) && c.alive() {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	if c.log != nil && c.log.version == sub.version {
@@ -307,6 +327,7 @@ func (c *conn) recheckLog(sub logSub, principal *auth.Principal) {
 	}
 	c.mu.Unlock()
 	c.send("logs.revoked", map[string]string{"sessionId": sub.sessionID, "webhookId": sub.webhookID})
+	return nil
 }
 
 func (c *conn) statePayload(sessionID string, enabled bool) map[string]any {

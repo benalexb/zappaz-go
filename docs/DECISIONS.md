@@ -242,14 +242,21 @@ It had two causes, and only the first was in the app.
 - **A delete disables the row before it unloads the session.** The other order left a session that was still enabled when the request ended early, and a connect in between could open a client that nobody owned. When a later step fails, the session stays disabled, and repeating the delete finishes it.
 - **The warning about a device that was not unlinked says that it may stay on the phone.** An earlier attempt can have unlinked it and then failed to delete the login.
 
+## 2026-12-26 — A delete waits for a running logout (§12.7, §29.7)
+
+- **It waits even when its request has ended, like a disable.** Giving up would leave a runtime that still counts as enabled, with its webhooks loaded. A connection attempt, the request that unlinks the device and the cleanup of the data have time limits, so in the worst case it takes some minutes. The short writes to the session row and the login have none: while the database hangs, the delete hangs too.
+- **A temporary ban deletes the login only when it closed the client itself.** When a logout or a delete is already running, that one deletes the login.
+- **A login that a disable could not delete stays until the next startup**, unless a delete was waiting for that disable and could delete it. No row names it and its runtime is gone. The startup deletes it as an orphan.
+
 ## 2026-12-26 — The chat store feeds the realtime hub (§11.8, §29.7)
 
 The hub never got its `ChatLoader`, so an open chat showed no new message, tick, edit or media until a reload ([#69](https://github.com/benalexb/zappaz-go/issues/69)). The hub's tests used a fake loader and passed.
 
 - **`httpapi.New` sets the loader from the store given to `WithChat`.** It is not a separate option, because a server with chat routes and no loader is always a mistake, and nothing reported it.
-- **A load that fails sends `app.resync`.** The change is already committed and no later event repeats it, so only an HTTP refetch can show it. The signal is limited to one per second for each socket.
-- **Chat changes wait in one queue per session and take no work slot.** With the slots of zappaz-lite, one change used a slot per tab for as long as the load took: from three tabs on, a few messages at once lost events, and the resync that followed was refused as well. The queue also keeps the events of a session in order. It holds 256 changes, and four sessions load at once, so a history import cannot take the whole database pool.
-- **The load belongs to the hub, not to a socket, and has 5 seconds.** All tabs share the result, so closing one must not cancel it. Later events of the session wait for it, so it cannot wait for a slow database without a limit.
-- **The web app keeps live messages until a resync has loaded the pages.** They are its only copy until then. After a temporary failure it tries again in 10 seconds.
+- **A load that fails counts as a failed access check.** The change is already committed and no later event repeats it, so only an HTTP refetch can show it. `app.resync` follows the next periodic check that works, as in [#66](https://github.com/benalexb/zappaz-go/issues/66).
+- **Chat changes wait in one queue per session and take no work slot.** With the slots of zappaz-lite, one change used a slot per tab for as long as the load took: from three tabs on, a few messages at once lost events, and the resync that followed was refused as well. The queue also keeps the events of a session in order. Four snapshots load at once, so a history import cannot take the whole database pool. A load takes its turn for one change only: with a turn for the whole queue, imports in other sessions delayed a new message by seconds.
+- **A queue with 256 changes, or whose oldest one waited 5 seconds, is replaced by `app.resync` and its newest change.** The reload is then the faster way to show them. On a reload the web app subscribes again and gets the current session state, and an older state sent after it would stay on the screen.
+- **The load belongs to the hub, not to a socket, and has 5 seconds.** All tabs share the result, so closing one must not cancel it. Each query of an access check has 5 seconds too, and the tabs are checked at the same time. Later events of the session wait for both.
+- **The web app keeps live messages until a resync has loaded the pages.** They are its only copy until then. After a temporary failure it asks again every 10 seconds, but only for what is on the screen and did not load. A reload that another request cuts off runs again.
 - **Imported messages refetch the pages of the open conversation.** Adding thousands of them one by one froze the tab.
 - **The last message is the one in the database, also after the retention job.** The plan described zappaz-lite as leaving it out whenever messages were pruned, which hides a conversation that still has messages. An empty conversation is sent only after messages were removed, as `docs/chat/conversations.md` says.

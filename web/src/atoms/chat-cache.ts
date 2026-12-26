@@ -103,7 +103,7 @@ export const forgetChatConversationAtom = atom(
 
 /** A failure that a later attempt can fix, such as an outage or the request limit. */
 export const isTemporaryReadError = (error: Error) =>
-  !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500
+  error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500)
 const retryRead = (count: number, error: Error) => count < 2 && isTemporaryReadError(error)
 // The request limit counts in windows of 5 seconds, so an earlier attempt fails again.
 const retryReadDelay = (count: number, error: Error) =>

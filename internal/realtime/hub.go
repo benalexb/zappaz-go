@@ -29,7 +29,6 @@ type Timings struct {
 	Refresh   time.Duration
 	Resync    time.Duration
 	AuthCache time.Duration
-	Load      time.Duration
 }
 
 // SyncView is the history-sync half of chat.session.state.
@@ -78,7 +77,7 @@ func WithEngine(engine Engine) Option {
 	return func(h *Hub) { h.engine = engine }
 }
 
-// WithTimings overrides heartbeat, refresh, resync, auth-cache and snapshot-load intervals.
+// WithTimings overrides heartbeat, refresh, resync and auth-cache intervals.
 func WithTimings(timings Timings) Option {
 	return func(h *Hub) {
 		if timings.Ping > 0 {
@@ -95,9 +94,6 @@ func WithTimings(timings Timings) Option {
 		}
 		if timings.AuthCache > 0 {
 			h.authCache = timings.AuthCache
-		}
-		if timings.Load > 0 {
-			h.loadWait = timings.Load
 		}
 	}
 }
@@ -125,7 +121,6 @@ type Hub struct {
 	refreshEvery time.Duration
 	resyncAfter  time.Duration
 	authCache    time.Duration
-	loadWait     time.Duration
 	outbound     int
 	beforeWrite  func()
 
@@ -135,7 +130,7 @@ type Hub struct {
 	mu     sync.Mutex
 	closed bool
 	conns  map[*conn]struct{}
-	chats  map[string][]events.ChatChange // waiting changes by session; see deliverChats
+	chats  map[string][]queuedChat // waiting changes by session; see deliverChats
 	wg     sync.WaitGroup
 	unsub  []func()
 
@@ -156,13 +151,12 @@ func New(cfg *config.Config, sessions *auth.Auth, pool *pgxpool.Pool, opts ...Op
 		refreshEvery: 15 * time.Second,
 		resyncAfter:  time.Second,
 		authCache:    5 * time.Second,
-		loadWait:     5 * time.Second,
 		outbound:     256,
 		ctx:          ctx,
 		cancel:       cancel,
 		conns:        map[*conn]struct{}{},
-		chats:        map[string][]events.ChatChange{},
-		chatSlots:    make(chan struct{}, chatWorkers),
+		chats:        map[string][]queuedChat{},
+		chatSlots:    make(chan struct{}, chatLoads),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -266,7 +260,9 @@ func (h *Hub) handshake(ws *websocket.Conn, cookie, apiKey, ip string) {
 		if err != nil && !authFailure(err) {
 			slog.Error("Socket authentication failed", "err", err)
 		}
-		if err != nil && authRate(err) {
+		// UNAUTHORIZED would make the web app sign out and delete its drafts. A login that could not be read,
+		// because the database failed or the server stops, says nothing about access.
+		if err != nil && (authRate(err) || !authFailure(err)) {
 			reject(ws, limitedFrame(), closeLimited, "")
 			return
 		}

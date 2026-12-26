@@ -28,7 +28,9 @@ let removed = 0
 let options: unknown
 let snapshots = 0
 let recoverySnapshot: ((cursor: string | undefined) => Promise<unknown>) | undefined
-let recoveryMessages: ((before: string | undefined) => Promise<unknown>) | undefined
+let recoveryMessages:
+  | ((before: string | undefined, conversationId: string) => Promise<unknown>)
+  | undefined
 const managerHandlers = new Map<string, () => void>()
 const socket = {
   io: {
@@ -94,8 +96,8 @@ mock.module('../../src/services/chat.ts', () => ({
     if (recoverySnapshot) return recoverySnapshot(params.cursor)
     return { status: 'success', data: [], page: { nextCursor: null, hasMore: false } }
   },
-  getChatMessages: async (_session: string, _conversation: string, params: { before?: string }) => {
-    if (recoveryMessages) return recoveryMessages(params.before)
+  getChatMessages: async (_session: string, conversation: string, params: { before?: string }) => {
+    if (recoveryMessages) return recoveryMessages(params.before, conversation)
     throw new Error('unexpected messages request')
   },
   getChatConversation: async () => {
@@ -134,6 +136,53 @@ const success = () => {
   ack(null, { ok: true, data: { sessionId, subscribed: true } })
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const messageAt = (conversationId: string, id: number, minute: number) => ({
+  ...mockMessage(id, conversationId),
+  orderAt: `2026-10-31T12:${String(minute).padStart(2, '0')}:00.000Z`,
+})
+const shownMessages = (conversationId: string) =>
+  store
+    .get(cache.apiChatConversationsAtom)
+    .find((item) => item.id === conversationId)
+    ?.messages.map((item) => item.id)
+let messageEventId = 500
+const message = (data: ReturnType<typeof messageAt>, source = 'live') =>
+  fire('chat.message.upserted', {
+    version: 1,
+    eventId: `00000000-0000-4000-8000-${String(messageEventId++).padStart(12, '0')}`,
+    occurredAt: '2026-10-31T12:00:00.000Z',
+    sessionId,
+    data: { message: data, source },
+  })
+const realSetTimeout = globalThis.setTimeout
+const realClearTimeout = globalThis.clearTimeout
+// The retry after 10 s runs on demand, and the shorter waits almost at once.
+let retry: (() => void) | undefined
+const fakeRetryTimer = () => {
+  globalThis.setTimeout = ((run: () => void, delay: number) => {
+    if (delay === 10000) {
+      retry = run
+      return -1
+    }
+    return realSetTimeout(run, delay >= 1000 ? 20 : delay)
+  }) as typeof setTimeout
+  globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
+    if ((id as unknown) === -1) retry = undefined
+    else realClearTimeout(id)
+  }) as typeof clearTimeout
+}
+const restoreTimers = () => {
+  globalThis.setTimeout = realSetTimeout
+  globalThis.clearTimeout = realClearTimeout
+}
+const until = async (condition: () => boolean, label: string) => {
+  for (let i = 0; i < 300; i++) {
+    if (condition()) return
+    await new Promise((resolve) => realSetTimeout(resolve, 5))
+  }
+  throw new Error(`timed out: ${label}`)
+}
+const idle = () => new Promise((resolve) => realSetTimeout(resolve, 80))
 const stopApp = store.sub(realtimeAppEffectAtom, () => {})
 const stop = store.sub(realtimeChatEffectAtom, () => {})
 const scenario = process.argv[2]
@@ -881,10 +930,7 @@ if (scenario === 'subscription') {
 } else if (scenario === 'resync-overlay' || scenario === 'bursts') {
   const { ApiError } = await import('../../src/lib/api-error.ts')
   const target = mockConversations[0]
-  const at = (id: number, minute: number) => ({
-    ...mockMessage(id, target.id),
-    orderAt: `2026-10-31T12:${String(minute).padStart(2, '0')}:00.000Z`,
-  })
+  const at = (id: number, minute: number) => messageAt(target.id, id, minute)
   const stored = at(1, 30)
   let page = [stored]
   let hasMore = false
@@ -910,43 +956,8 @@ if (scenario === 'subscription') {
       page: { nextCursor: hasMore ? 'older' : null, hasMore },
     }
   }
-  const realSetTimeout = globalThis.setTimeout
-  const realClearTimeout = globalThis.clearTimeout
-  // The retry after 10 s and the wait between query attempts run on demand or at once.
-  let retry: (() => void) | undefined
-  globalThis.setTimeout = ((run: () => void, delay: number) => {
-    if (delay === 10000) {
-      retry = run
-      return -1
-    }
-    return realSetTimeout(run, delay >= 1000 ? 20 : delay)
-  }) as typeof setTimeout
-  globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
-    if ((id as unknown) === -1) retry = undefined
-    else realClearTimeout(id)
-  }) as typeof clearTimeout
-  const until = async (condition: () => boolean, label: string) => {
-    for (let i = 0; i < 300; i++) {
-      if (condition()) return
-      await new Promise((resolve) => realSetTimeout(resolve, 5))
-    }
-    throw new Error(`timed out: ${label}`)
-  }
-  const idle = () => new Promise((resolve) => realSetTimeout(resolve, 80))
-  const shown = () =>
-    store
-      .get(cache.apiChatConversationsAtom)
-      .find((item) => item.id === target.id)
-      ?.messages.map((item) => item.id)
-  let eventId = 500
-  const message = (data: ReturnType<typeof at>, source = 'live') =>
-    fire('chat.message.upserted', {
-      version: 1,
-      eventId: `00000000-0000-4000-8000-${String(eventId++).padStart(12, '0')}`,
-      occurredAt: '2026-10-31T12:00:00.000Z',
-      sessionId,
-      data: { message: data, source },
-    })
+  fakeRetryTimer()
+  const shown = () => shownMessages(target.id)
   store.set(ui.selectedChatIdAtom, target.id)
   const stops = [cache.chatConversationPagesAtom, cache.chatMessagePagesAtom].map((item) =>
     store.sub(item, () => {}),
@@ -980,7 +991,10 @@ if (scenario === 'subscription') {
     again()
     await until(() => shown()?.length === 2, 'recovered snapshot')
     assert.deepEqual(shown(), [stored.id, during.id])
-    assert.deepEqual(store.get(cache.chatLiveCacheAtom).messages, [])
+    assert.deepEqual(
+      store.get(cache.chatLiveCacheAtom).messages.map((item) => item.id),
+      [during.id],
+    )
 
     // The server refuses to subscribe again, but the subscription it has still works.
     autoSubscribe = false
@@ -1036,8 +1050,156 @@ if (scenario === 'subscription') {
     library()
   }
   for (const end of stops) end()
-  globalThis.setTimeout = realSetTimeout
-  globalThis.clearTimeout = realClearTimeout
+  restoreTimers()
+} else if (scenario === 'cut-off' || scenario === 'unreadable' || scenario === 'refused') {
+  const { ApiError } = await import('../../src/lib/api-error.ts')
+  const target = mockConversations[0]
+  const closed = mockConversations[1]
+  const at = (id: number, minute: number) => messageAt(target.id, id, minute)
+  let page = [at(1, 30)]
+  let hold: (() => void) | undefined
+  let slow = false
+  const calls: string[] = []
+  recoverySnapshot = async () => {
+    calls.push('list')
+    return { status: 'success', data: [target], page: { nextCursor: null, hasMore: false } }
+  }
+  const failures = new Map<string, Error>()
+  recoveryMessages = async (before, conversationId) => {
+    calls.push(before ? 'older' : conversationId)
+    const failure = failures.get(conversationId)
+    if (failure) throw failure
+    if (before)
+      return { status: 'success', data: [at(9, 1)], page: { nextCursor: null, hasMore: false } }
+    const data = page
+    if (slow && conversationId === target.id) await new Promise<void>((resolve) => (hold = resolve))
+    return { status: 'success', data, page: { nextCursor: 'older', hasMore: true } }
+  }
+  fakeRetryTimer()
+  const shown = () => shownMessages(target.id)
+  const stops = [cache.chatConversationPagesAtom, cache.chatMessagePagesAtom].map((item) =>
+    store.sub(item, () => {}),
+  )
+  connect()
+  success()
+  autoSubscribe = true
+  // Open one conversation and leave it for another. Its pages stay in the cache.
+  store.set(ui.selectedChatIdAtom, closed.id)
+  await until(() => calls.includes(closed.id) && !client.isFetching(), 'closed conversation')
+  store.set(ui.selectedChatIdAtom, target.id)
+  await until(() => shown()?.length === 1 && !client.isFetching(), 'open conversation')
+  await idle()
+
+  if (scenario === 'cut-off') {
+    // Loading an older page cuts off the reload. The live message must survive it, and the
+    // message that the socket missed must still come.
+    const live = at(2, 40)
+    message(live)
+    slow = true
+    fire('app.resync', { version: 1 })
+    await until(() => !!hold, 'slow reload')
+    const missed = at(3, 41)
+    page = [at(1, 30), live, missed]
+    slow = false
+    const older = store.get(cache.chatMessagePagesAtom).fetchNextPage()
+    hold?.()
+    await older
+    assert.ok(shown()?.includes(live.id), 'the live message must stay')
+    await until(() => !!shown()?.includes(missed.id), 'missed message')
+    await idle()
+    assert.deepEqual(shown(), [at(9, 1).id, at(1, 30).id, live.id, missed.id])
+
+    // The same for the refetch that brings imported messages.
+    hold = undefined
+    slow = true
+    const imported = at(4, 42)
+    message(imported, 'history')
+    await until(() => !!hold, 'slow import refetch')
+    slow = false
+    page = [...page, imported]
+    const again = client.refetchQueries({ queryKey: cache.chatKeys.messages(sessionId, target.id) })
+    hold?.()
+    await again
+    await until(() => !!shown()?.includes(imported.id), 'imported message')
+  } else if (scenario === 'unreadable') {
+    // A closed conversation that cannot be read is not worth another request.
+    failures.set(closed.id, new ApiError('broken', 500))
+    calls.length = 0
+    message(at(2, 40))
+    fire('app.resync', { version: 1 })
+    await until(() => calls.filter((id) => id === closed.id).length === 3, 'attempts')
+    await idle()
+    assert.equal(retry, undefined)
+    assert.deepEqual(store.get(cache.chatLiveCacheAtom).messages, [])
+
+    // An answer that the interface cannot read does not get better.
+    failures.set(target.id, new Error('not the expected shape'))
+    fire('app.resync', { version: 1 })
+    await idle()
+    assert.equal(retry, undefined)
+
+    // Only the open conversation is asked for again while it fails, without a new subscription.
+    failures.set(target.id, new ApiError('broken', 500))
+    fire('app.resync', { version: 1 })
+    await until(() => !!retry, 'retry')
+    await idle()
+    calls.length = 0
+    ack = undefined
+    const again: () => void = retry ?? assert.fail()
+    retry = undefined
+    again()
+    await until(() => !!retry, 'next retry')
+    assert.deepEqual(new Set(calls), new Set([target.id]))
+    assert.equal(ack, undefined)
+  } else {
+    // After a reconnection, the server refuses the subscription. Nothing can load, so what is on
+    // the screen stays, and the accepted subscription loads everything.
+    const live = at(2, 40)
+    message(live)
+    autoSubscribe = false
+    ack = undefined
+    fire('disconnect', undefined)
+    connect()
+    const refusal = {
+      ok: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many subscription requests' },
+    }
+    await until(() => !!ack, 'subscription')
+    calls.length = 0
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const refuse: (error: Error | null, raw: unknown) => void = ack ?? assert.fail()
+      ack = undefined
+      refuse(null, refusal)
+      await until(() => !!retry, 'retry of the subscription')
+      await idle()
+      assert.equal(store.get(cache.chatConnectionStatusAtom), 'error')
+      assert.deepEqual(calls, [])
+      assert.deepEqual(
+        store.get(cache.chatLiveCacheAtom).messages.map((item) => item.id),
+        [live.id],
+      )
+      const again: () => void = retry ?? assert.fail()
+      retry = undefined
+      again()
+      await until(() => !!ack, 'next subscription')
+    }
+    success()
+    await until(() => calls.includes(target.id) && calls.includes('list'), 'reload')
+    await until(() => !store.get(cache.chatLiveCacheAtom).messages.length, 'loaded')
+    assert.equal(store.get(cache.chatConnectionStatusAtom), 'open')
+
+    // Losing the connection cancels what was planned.
+    autoSubscribe = false
+    ack = undefined
+    fire('app.resync', { version: 1 })
+    await until(() => !!ack, 'renewal')
+    ;(ack ?? assert.fail())(null, refusal)
+    await until(() => !!retry, 'planned retry')
+    fire('disconnect', undefined)
+    assert.equal(retry, undefined)
+  }
+  for (const end of stops) end()
+  restoreTimers()
 } else if (scenario === 'cleanup') {
   connect()
   success()

@@ -47,6 +47,9 @@ describe('frontend realtime chat in an isolated runtime', () => {
       'keeps live messages until the snapshot loads and keeps a subscription that cannot be renewed',
     ],
     ['bursts', 'merges the refreshes of a burst and leaves old messages to their page'],
+    ['cut-off', 'reloads again when another page cuts the reload off'],
+    ['unreadable', 'does not ask again and again for what cannot be read'],
+    ['refused', 'keeps the chat while the subscription is refused and loads it afterwards'],
     ['cleanup', 'unsubscribes and removes socket and browser listeners on unmount'],
   ]) {
     test(description, async () => {

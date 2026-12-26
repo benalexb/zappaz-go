@@ -3,11 +3,11 @@ package realtime
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +18,6 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
-	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/coder/websocket"
@@ -252,32 +251,22 @@ func TestRealtimeChatOrder(t *testing.T) {
 	}
 }
 
-// TestRealtimeChatLoadFailure checks that a change that cannot be loaded is not lost silently.
-func TestRealtimeChatLoadFailure(t *testing.T) {
-	pool := testdb.New(t)
-	logs := logging.Capture(t)
-	loader := loaderFunc(func(_ context.Context, change events.ChatChange) (ChatSnapshot, error) {
-		if change.MessageID == "panic" {
+// TestRealtimeChatLoadPanic: a load that panics counts as a failed one, and the next change is sent.
+func TestRealtimeChatLoadPanic(t *testing.T) {
+	var broken atomic.Bool
+	o := startOutage(t, false, WithLoader(loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+		if broken.Load() {
 			panic("loader blew up")
 		}
-		return ChatSnapshot{}, errors.New("database down")
-	})
-	bus := &events.Bus{}
-	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: 20 * time.Millisecond}))
-	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
-	clients := []*wsClient{subscribed(t, srv, cookie, session.ID), subscribed(t, srv, cookie, session.ID)}
-	for id, message := range map[string]string{"m": "database down", "panic": "loader blew up"} {
-		bus.PublishChat(events.ChatChange{SessionID: session.ID, ConversationID: "cv", MessageID: id})
-		for _, client := range clients {
-			frame, ok := readUntil(t, client, time.Now().Add(3*time.Second))
-			if !ok || !strings.Contains(string(frame), `"event":"app.resync"`) {
-				t.Fatalf("%s: frame %s", id, frame)
-			}
-		}
-		if n := strings.Count(logs.String(), message); n != 1 {
-			t.Fatalf("%s: logged %d times", id, n)
-		}
-	}
+		return ChatSnapshot{Message: json.RawMessage(`{"id":"m"}`)}, nil
+	})))
+	broken.Store(true)
+	o.bus.PublishChat(events.ChatChange{SessionID: o.session, MessageID: "m"})
+	o.quiet()
+	broken.Store(false)
+	o.recovered()
+	o.bus.PublishChat(events.ChatChange{SessionID: o.session, MessageID: "m"})
+	readEvent(t, o.client, "chat.message.upserted")
 }
 
 // TestRealtimeChatManyTabs sends a burst to as many tabs as one user can open. No tab may
@@ -312,6 +301,7 @@ func TestRealtimeChatManyTabs(t *testing.T) {
 // TestRealtimeChatSlowLoad hangs the database under a load. The user can still open tabs and
 // subscribe, the load ends at its deadline, and the next change is delivered.
 func TestRealtimeChatSlowLoad(t *testing.T) {
+	setDuration(t, &queryTimeout, 500*time.Millisecond)
 	pool := testdb.New(t)
 	loading := make(chan struct{}, 1)
 	loader := loaderFunc(func(ctx context.Context, change events.ChatChange) (ChatSnapshot, error) {
@@ -323,7 +313,7 @@ func TestRealtimeChatSlowLoad(t *testing.T) {
 		return ChatSnapshot{Message: json.RawMessage(`{"id":"next"}`)}, nil
 	})
 	bus := &events.Bus{}
-	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond, Load: 500 * time.Millisecond}))
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond}))
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
 	first := subscribed(t, srv, cookie, session.ID)
 	bus.PublishChat(events.ChatChange{SessionID: session.ID, MessageID: "slow"})
@@ -338,38 +328,137 @@ func TestRealtimeChatSlowLoad(t *testing.T) {
 	}
 }
 
-// TestRealtimeChatQueueFull drops what does not fit and tells the client to reload.
+// TestRealtimeChatQueueFull replaces the waiting changes with a reload and the newest change. The
+// client subscribes again on a reload, so an older state sent after it would stay on the screen.
 func TestRealtimeChatQueueFull(t *testing.T) {
+	setDuration(t, &queryTimeout, time.Minute)
+	setDuration(t, &chatWaitMax, time.Minute)
+	client, loads := blockedChat(t, chatQueueMax+1, nil)
+	assertReload(t, client, chatQueueMax+1)
+	if loads != 2 {
+		t.Fatalf("%d loads, want the running one and the newest", loads)
+	}
+}
+
+// TestRealtimeChatQueueLate does the same when the changes waited for too long.
+func TestRealtimeChatQueueLate(t *testing.T) {
+	setDuration(t, &queryTimeout, time.Minute)
+	setDuration(t, &chatWaitMax, 20*time.Millisecond)
+	client, loads := blockedChat(t, 20, func() { time.Sleep(40 * time.Millisecond) })
+	assertReload(t, client, 20)
+	if loads != 2 {
+		t.Fatalf("%d loads, want the running one and the newest", loads)
+	}
+}
+
+// assertReload expects a reload signal and one state, in any order.
+func assertReload(t *testing.T, client *wsClient, state int) {
+	t.Helper()
+	var got []string
+	for range 2 {
+		frame, _ := readUntil(t, client, time.Now().Add(3*time.Second))
+		got = append(got, string(frame))
+	}
+	slices.SortFunc(got, func(a, b string) int { return len(a) - len(b) })
+	if !strings.Contains(got[0], "app.resync") || !strings.Contains(got[1], fmt.Sprintf(`"syncStatus":"%d"`, state)) {
+		t.Fatalf("got %q, want a reload and state %d", got, state)
+	}
+}
+
+// blockedChat holds the load of a change while it publishes numbered states, runs wait, and
+// returns when the hub has nothing left to send, with the number of loads.
+func blockedChat(t *testing.T, states int, wait func()) (*wsClient, int32) {
+	t.Helper()
 	pool := testdb.New(t)
-	release := make(chan struct{})
+	loading, release := make(chan struct{}), make(chan struct{})
 	var loads atomic.Int32
-	loader := loaderFunc(func(ctx context.Context, _ events.ChatChange) (ChatSnapshot, error) {
-		loads.Add(1)
-		select {
-		case <-release:
-		case <-ctx.Done():
+	loader := loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+		if loads.Add(1) == 1 {
+			close(loading)
+			<-release
 		}
-		return ChatSnapshot{}, ctx.Err()
+		return ChatSnapshot{}, nil
 	})
 	bus := &events.Bus{}
-	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond, Load: time.Minute}))
+	hub, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond}))
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: userID(t, pool, "ada@example.com")})
 	client := subscribed(t, srv, cookie, session.ID)
-	for range chatQueueMax + 10 {
-		bus.PublishChat(events.ChatChange{SessionID: session.ID, MessageID: "m"})
+	bus.PublishChat(events.ChatChange{SessionID: session.ID, MessageID: "m"})
+	<-loading
+	for i := range states {
+		bus.PublishChat(events.ChatChange{SessionID: session.ID, State: &events.SessionState{SyncStatus: fmt.Sprint(i + 1)}})
 	}
-	readEvent(t, client, "app.resync")
+	if wait != nil {
+		wait()
+	}
 	close(release)
-	for deadline := time.Now().Add(3 * time.Second); loads.Load() < chatQueueMax; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("queue did not drain: %d loads", loads.Load())
+	waitIdle(t, hub.sockets()[0])
+	return client, loads.Load()
+}
+
+// TestRealtimeChatBusySessions: sessions with long queues do not keep another one waiting.
+func TestRealtimeChatBusySessions(t *testing.T) {
+	pool := testdb.New(t)
+	var loads atomic.Int32
+	loader := loaderFunc(func(_ context.Context, change events.ChatChange) (ChatSnapshot, error) {
+		if change.MessageID == "live" {
+			return ChatSnapshot{Message: json.RawMessage(`{"id":"live"}`)}, nil
+		}
+		loads.Add(1)
+		time.Sleep(5 * time.Millisecond)
+		return ChatSnapshot{}, nil
+	})
+	bus := &events.Bus{}
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond}))
+	owner := userID(t, pool, "ada@example.com")
+	live := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
+	client := subscribed(t, srv, cookie, live)
+	const queued = 200
+	for i := range chatLoads + 1 {
+		busy := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
+		subscribe(t, client, i+2, busy)
+		for range queued {
+			bus.PublishChat(events.ChatChange{SessionID: busy, MessageID: "import"})
 		}
 	}
-	bus.PublishChat(events.ChatChange{SessionID: session.ID, Typing: &events.Typing{ConversationID: "cv"}})
-	readEvent(t, client, "chat.typing")
-	if n := loads.Load(); n > chatQueueMax+1 {
-		t.Fatalf("loads %d", n)
+	bus.PublishChat(events.ChatChange{SessionID: live, MessageID: "live"})
+	readEvent(t, client, "chat.message.upserted")
+	if n := loads.Load(); n > chatLoads*queued/2 {
+		t.Fatalf("the live message waited for %d loads of the other sessions", n)
 	}
+}
+
+// TestRealtimeChatHungCheck: an access check that hangs holds back neither the other tabs nor
+// the worker of the session for long.
+func TestRealtimeChatHungCheck(t *testing.T) {
+	setDuration(t, &queryTimeout, 500*time.Millisecond)
+	o := startOutage(t, true)
+	tab := subscribed(t, o.srv, signIn(t, o.srv, "ada@example.com", "password1"), o.session)
+	o.advance(6 * time.Second)
+	tx, err := o.db.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(context.Background(), "LOCK TABLE api_keys IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	o.publishTyping()
+	readEvent(t, tab, "chat.typing")
+	if n := o.socket.failureCount(); n != 0 {
+		t.Fatal("the other tab waited for the check that hangs")
+	}
+	o.quiet()
+	if n := o.socket.failureCount(); n != 1 {
+		t.Fatalf("%d failures, want 1", n)
+	}
+}
+
+func setDuration(t *testing.T, target *time.Duration, value time.Duration) {
+	t.Helper()
+	before := *target
+	*target = value
+	t.Cleanup(func() { *target = before })
 }
 
 func subscribed(t *testing.T, srv *httptest.Server, cookie, sessionID string) *wsClient {

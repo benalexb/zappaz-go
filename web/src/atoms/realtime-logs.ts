@@ -82,7 +82,9 @@ export const realtimeLogsEffectAtom = atomEffect((get, set) => {
     }
   }
   const resync = (raw: unknown) => {
-    if (appResyncSchema.safeParse(raw).success) void refresh()
+    if (!appResyncSchema.safeParse(raw).success) return
+    if (subscribed) void refresh()
+    else if (get.peek(realtimeLogsStatusAtom) === 'error') subscribe()
   }
   const subscribe = () => {
     const current = ++generation

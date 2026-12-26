@@ -54,7 +54,7 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 	case *events.Receipt:
 		return rt.onReceipt(ctx, evt)
 	case *events.HistorySync:
-		return rt.onHistory(ctx, evt)
+		return rt.onHistory(gen, evt)
 	case *events.Contact:
 		return rt.onContact(ctx, evt)
 	case *events.PushName:
@@ -241,11 +241,7 @@ func (rt *Runtime) onLoggedOut(ctx context.Context, gen uint64, evt *events.Logg
 
 func (rt *Runtime) onTemporaryBan(ctx context.Context, gen uint64, evt *events.TemporaryBan) {
 	slog.Warn("whatsapp temporary ban", "sessionId", rt.id, "code", int(evt.Code), "expire", evt.Expire.String())
-	rt.mu.Lock()
-	cli, device := rt.client, rt.deviceJID
-	rt.mu.Unlock()
-	rt.keepMessagesClose(ctx, gen, 402, "temporary_ban")
-	if cli != nil {
+	if cli, device := rt.keepMessagesClose(ctx, gen, 402, "temporary_ban"); cli != nil {
 		if err := rt.deleteLogin(ctx, cli, device); err != nil {
 			slog.Warn("delete whatsapp login after a ban", "sessionId", rt.id, "err", err)
 		}
@@ -278,15 +274,16 @@ func (rt *Runtime) onConnectFailure(ctx context.Context, gen uint64, evt *events
 	rt.publishState()
 }
 
-// keepMessagesClose clears the identity columns and leaves chat rows in place.
-func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, reason string) {
+// keepMessagesClose clears the identity columns and leaves chat rows in place. It returns the client that it closed and
+// the device, or nil when a logout or a delete already uses that client.
+func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, reason string) (cli Client, device string) {
 	now := clock.Now()
 	rt.mu.Lock()
 	if rt.gen != gen || rt.marked || rt.logout != nil {
 		rt.mu.Unlock()
-		return
+		return nil, ""
 	}
-	cli := rt.client
+	cli, device = rt.client, rt.deviceJID
 	rt.status = "close"
 	rt.jid = ""
 	rt.jidAlt = ""
@@ -297,6 +294,7 @@ func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, 
 	rt.qrB64 = nil
 	rt.client = nil
 	rt.gen++
+	rt.endLoginLocked()
 	rt.changedLocked()
 	rt.mu.Unlock()
 	if cli != nil {
@@ -306,6 +304,7 @@ func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, 
 	rt.persist(ctx)
 	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: reason, Date: iso(now)})
 	rt.publishState()
+	return cli, device
 }
 
 func (rt *Runtime) setClosed(gen uint64, now time.Time, dropIdentity bool) bool {

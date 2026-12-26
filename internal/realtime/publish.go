@@ -3,18 +3,33 @@ package realtime
 import (
 	"context"
 	"fmt"
-	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/events"
 )
 
 const (
-	// chatQueueMax bounds the changes of one session that wait to be loaded.
+	// chatQueueMax bounds the changes of one session that wait to be sent.
 	chatQueueMax = 256
-	// chatWorkers bounds the sessions that load at the same time, so that history imports
-	// leave most of the database pool to the requests.
-	chatWorkers = 4
+	// chatLoads bounds the snapshots that load at the same time, so that history imports leave
+	// most of the database pool to the requests.
+	chatLoads = 4
 )
+
+// Variables for tests.
+var (
+	// queryTimeout limits the load of a snapshot and each query of an access check. Nothing else
+	// ends one that hangs, and the later events of the session wait for it.
+	queryTimeout = 5 * time.Second
+	// chatWaitMax is how long a change can wait before a reload is the faster way to show it.
+	chatWaitMax = 5 * time.Second
+)
+
+type queuedChat struct {
+	change events.ChatChange
+	at     time.Time
+}
 
 // onChat queues a change for the sockets that are subscribed to its session. Each session has
 // one worker, which keeps its events in order. The sockets do not take a work slot of their
@@ -34,10 +49,12 @@ func (h *Hub) onChat(change events.ChatChange) {
 	}
 	queue, running := h.chats[change.SessionID]
 	if len(queue) >= chatQueueMax {
+		// The reload covers all of them. Sending the old ones after it would bring back old
+		// states, and dropping the new one would lose the state that is true now.
+		queue = nil
 		armResync(targets)
-		return
 	}
-	h.chats[change.SessionID] = append(queue, change)
+	h.chats[change.SessionID] = append(queue, queuedChat{change: change, at: time.Now()})
 	if !running {
 		h.wg.Add(1)
 		go h.deliverChats(change.SessionID)
@@ -47,8 +64,6 @@ func (h *Hub) onChat(change events.ChatChange) {
 // deliverChats runs until the session's queue is empty. The map entry exists while it runs.
 func (h *Hub) deliverChats(sessionID string) {
 	defer h.wg.Done()
-	h.chatSlots <- struct{}{}
-	defer func() { <-h.chatSlots }()
 	for {
 		h.mu.Lock()
 		queue := h.chats[sessionID]
@@ -57,9 +72,16 @@ func (h *Hub) deliverChats(sessionID string) {
 			h.mu.Unlock()
 			return
 		}
+		late := len(queue) > 1 && time.Since(queue[0].at) > chatWaitMax
+		if late {
+			queue = queue[len(queue)-1:]
+		}
 		h.chats[sessionID] = queue[1:]
 		h.mu.Unlock()
-		h.deliverChat(queue[0])
+		if late {
+			armResync(h.subscribers(sessionID))
+		}
+		h.deliverChat(queue[0].change)
 	}
 }
 
@@ -69,32 +91,37 @@ func (h *Hub) deliverChat(change events.ChatChange) {
 		return
 	}
 	snap, err := h.loadChat(change)
-	if err != nil {
-		if h.ctx.Err() == nil {
-			slog.Error("Chat notification failed", "sessionId", change.SessionID, "err", err)
-		}
-		// The change is committed, so the clients have to fetch what they missed.
-		armResync(targets)
-		return
-	}
+	// At the same time, so that a check that hangs does not hold back the other sockets.
+	var wg sync.WaitGroup
 	for _, item := range targets {
-		if item.allow(change.SessionID) {
-			item.sendChat(change, snap)
-		}
+		wg.Go(func() {
+			defer item.recoverLog("Chat notification failed")
+			if err != nil {
+				item.checkFailed("Chat notification failed", err)
+				return
+			}
+			if item.allow(change.SessionID) {
+				item.sendChat(change, snap)
+			}
+		})
 	}
+	wg.Wait()
 }
 
-// loadChat has a deadline because the session's later events wait for it.
 func (h *Hub) loadChat(change events.ChatChange) (snap ChatSnapshot, err error) {
 	if h.loader == nil || change.Typing != nil || change.DeletedConversation != nil {
 		return ChatSnapshot{}, nil
 	}
+	// For one change only: a long import must not keep the other sessions waiting.
+	h.chatSlots <- struct{}{}
+	defer func() { <-h.chatSlots }()
 	defer func() {
 		if rec := recover(); rec != nil {
 			err = fmt.Errorf("load chat snapshot: panic: %v", rec)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(h.ctx, h.loadWait)
+	// Not a socket's context: the subscribers share the result, so one that closes must not cancel it.
+	ctx, cancel := context.WithTimeout(h.ctx, queryTimeout)
 	defer cancel()
 	return h.loader.Load(ctx, change)
 }
@@ -177,9 +204,7 @@ func (h *Hub) onApp(change events.AppInvalidation) {
 			defer item.recoverLog("App notification failed")
 			principal, _, err := item.principal(false)
 			if err != nil {
-				if item.ctx.Err() == nil && !authFailure(err) {
-					slog.Error("App notification failed", "err", err)
-				}
+				item.checkFailed("App notification failed", err)
 				return
 			}
 			if principal == nil || !item.alive() {
@@ -221,7 +246,11 @@ func (h *Hub) onLog(created events.WebhookLogCreated) {
 			defer h.wg.Done()
 			defer release()
 			defer item.recoverLog("Log notification failed")
-			allowed := item.webhookAllowed(sessionID, webhookID)
+			allowed, err := item.webhookAllowed(sessionID, webhookID)
+			if err != nil {
+				item.checkFailed("Log notification failed", err)
+				return
+			}
 			item.mu.Lock()
 			same := item.log != nil && item.log.version == sub.version
 			if same && !allowed {

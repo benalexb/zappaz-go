@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,7 +15,6 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/coder/websocket"
-	"github.com/jackc/pgx/v5"
 )
 
 type accessEntry struct {
@@ -54,6 +53,7 @@ type conn struct {
 	awaitingPong    bool
 	refreshing      bool
 	resyncArmed     bool
+	failures        uint64
 	principalSet    bool
 	principalAt     time.Time
 	principalCached *auth.Principal
@@ -136,6 +136,46 @@ func (c *conn) armResync() {
 		case c.resyncC <- struct{}{}:
 		}
 	})
+}
+
+// checkFailed records that something this socket needed could not be read, so an event was withheld
+// or an action refused. That says nothing about access: subscriptions stay. Cached answers go, so
+// that nothing is delivered until a check works. The next refresh that works sends app.resync.
+//
+// Only the first failure is logged. In an outage every event and every refresh fails alike.
+func (c *conn) checkFailed(message string, err error) {
+	// The queries of a closing socket are canceled.
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	c.failures++
+	first := c.failures == 1
+	c.principalSet = false
+	clear(c.access)
+	c.mu.Unlock()
+	if first {
+		slog.Error(message, "err", err)
+	}
+}
+
+func (c *conn) failureCount() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.failures
+}
+
+// checksWork asks the client to reload what was withheld, after a refresh that began when there
+// had been seen failures. A failure since then may be newer than what the refresh read, so it is
+// left for the next one, but does not delay this signal.
+func (c *conn) checksWork(seen uint64) {
+	if seen == 0 {
+		return
+	}
+	c.mu.Lock()
+	c.failures -= seen
+	c.mu.Unlock()
+	c.armResync()
 }
 
 func (c *conn) writer() {
@@ -252,21 +292,36 @@ func (c *conn) refresh() {
 			c.refreshing = false
 			c.mu.Unlock()
 		}()
-		principal, at, err := c.principal(true)
-		if err != nil || principal == nil {
-			if err != nil && !authFailure(err) {
-				slog.Error("Socket authorization refresh failed", "err", err)
-			}
-			c.shutdown(closeRevoked, "server disconnect")
+		seen := c.failureCount()
+		if err := c.recheck(); err != nil {
+			// The next tick tries again. Trying sooner would add load to a struggling database.
+			c.checkFailed("Socket authorization refresh failed", err)
 			return
 		}
-		for _, id := range c.sessionIDs() {
-			c.recheckSession(id, principal, at)
-		}
-		if sub := c.logSubscription(); sub != nil {
-			c.recheckLog(*sub, principal)
-		}
+		c.checksWork(seen)
 	}()
+}
+
+// recheck reads the caller and checks every subscription again. It stops at the first check that
+// cannot be completed and returns its error.
+func (c *conn) recheck() error {
+	principal, at, err := c.principal(true)
+	if err != nil {
+		return err
+	}
+	if principal == nil {
+		c.shutdown(closeRevoked, "server disconnect")
+		return nil
+	}
+	for _, id := range c.sessionIDs() {
+		if _, err := c.recheckSession(id, principal, at); err != nil {
+			return err
+		}
+	}
+	if sub := c.logSubscription(); sub != nil {
+		return c.recheckLog(*sub, principal)
+	}
+	return nil
 }
 
 func (c *conn) onFrame(data []byte) {
@@ -306,6 +361,7 @@ func (c *conn) request() *http.Request {
 
 // principal resolves the stored credentials without charging the API key's rate limit, and
 // reports when it started to read them. The handshake was charged already.
+// Rejected credentials are a nil principal. An error means that they could not be checked.
 // Lookups can overlap, and the last one to finish is cached even if it read an older state, so
 // a caller that needs the result of its own lookup must not read it back from the cache.
 func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
@@ -319,8 +375,10 @@ func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 		c.mu.Unlock()
 	}
 	at := clock.Now()
-	principal, err := c.hub.auth.RecheckUser(c.request())
-	if err != nil {
+	ctx, cancel := context.WithTimeout(c.ctx, queryTimeout)
+	defer cancel()
+	principal, err := c.hub.auth.RecheckUser(c.request().WithContext(ctx))
+	if err != nil && !authFailure(err) {
 		return nil, at, err
 	}
 	c.mu.Lock()
@@ -332,13 +390,10 @@ func (c *conn) principal(bypass bool) (*auth.Principal, time.Time, error) {
 }
 
 // authorize reports whether the socket's caller, read again now, may see the session.
-// Rejected credentials are (false, nil). Other failures are returned.
+// An error means that the check could not be completed.
 func (c *conn) authorize(session auth.WASession) (bool, error) {
 	principal, _, err := c.principal(true)
 	if err != nil {
-		if authFailure(err) {
-			return false, nil
-		}
 		return false, err
 	}
 	return c.hub.auth.SessionAllowed(principal, session), nil
@@ -346,6 +401,7 @@ func (c *conn) authorize(session auth.WASession) (bool, error) {
 
 // allow reports whether the socket is subscribed to the session and may still see it, and
 // revokes the subscription when it may not. The answer can be as old as the auth cache.
+// When the check cannot be completed, the answer is no and the subscription stays.
 func (c *conn) allow(sessionID string) bool {
 	if !c.alive() || !c.hasSession(sessionID) {
 		return false
@@ -354,38 +410,46 @@ func (c *conn) allow(sessionID string) bool {
 		return c.alive() && c.hasSession(sessionID)
 	}
 	principal, at, err := c.principal(false)
+	allowed := false
+	if err == nil {
+		allowed, err = c.recheckSession(sessionID, principal, at)
+	}
 	if err != nil {
-		if c.ctx.Err() == nil && !authFailure(err) {
-			slog.Error("Socket authorization refresh failed", "err", err)
-		}
-		c.revoke(sessionID)
+		c.checkFailed("Socket authorization check failed", err)
 		return false
 	}
-	return c.recheckSession(sessionID, principal, at)
+	return allowed
 }
 
 // recheckSession is allow for a caller that is already resolved: principal, read at the time at.
-func (c *conn) recheckSession(sessionID string, principal *auth.Principal, at time.Time) bool {
+// An error means that the check could not be completed, and nothing is revoked.
+func (c *conn) recheckSession(sessionID string, principal *auth.Principal, at time.Time) (bool, error) {
 	if !c.alive() || !c.hasSession(sessionID) {
-		return false
+		return false, nil
 	}
-	row, err := dbq.New(c.hub.pool).GetWASession(c.ctx, sessionID)
+	if principal == nil {
+		c.revoke(sessionID)
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, queryTimeout)
+	defer cancel()
+	row, err := dbq.New(c.hub.pool).GetWASession(ctx, sessionID)
+	if isNoRows(err) {
+		c.revoke(sessionID)
+		return false, nil
+	}
 	if err != nil {
-		if c.ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
-			slog.Error("Socket authorization refresh failed", "err", err)
-		}
-		c.revoke(sessionID)
-		return false
+		return false, fmt.Errorf("load session: %w", err)
 	}
-	if principal == nil || !c.hub.auth.SessionAllowed(principal, waSession(row)) || !c.alive() || !c.hasSession(sessionID) {
+	if !c.hub.auth.SessionAllowed(principal, waSession(row)) || !c.alive() || !c.hasSession(sessionID) {
 		c.revoke(sessionID)
-		return false
+		return false, nil
 	}
 	c.mu.Lock()
 	// As old as the principal it used: a later time would keep a revoked caller past the cache.
 	c.access[sessionID] = accessEntry{at: at, ok: true}
 	c.mu.Unlock()
-	return true
+	return true, nil
 }
 
 func (c *conn) accessFresh(sessionID string) bool {

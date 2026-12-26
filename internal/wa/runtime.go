@@ -60,6 +60,7 @@ type Runtime struct {
 	dialing      bool
 	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
+	loginGen     uint64 // the clients before this generation belong to a login that has ended
 	marked       bool
 	stopping     bool
 	drained      bool // Stop waits for pending, so no new work may start
@@ -72,7 +73,7 @@ type Runtime struct {
 	pollDecryptMiss sync.Once
 	calls           map[string]callOffer
 	parent          context.Context
-	bg              context.Context
+	bg              context.Context // the context of the current connection. A new dial replaces it
 	cancel          context.CancelFunc
 }
 
@@ -135,13 +136,6 @@ func (rt *Runtime) stale(gen uint64) bool {
 
 func (rt *Runtime) staleLocked(gen uint64) bool {
 	return gen != rt.gen || rt.marked || rt.logout != nil
-}
-
-// background is the context of the current connection. A new dial replaces it.
-func (rt *Runtime) background() context.Context {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.bg
 }
 
 // allowReconnect reports whether the client that was adopted as gen may connect again.
@@ -224,18 +218,17 @@ func (rt *Runtime) persistedLocked() Persisted {
 }
 
 func (rt *Runtime) persist(ctx context.Context) {
-	if err := rt.save(ctx, false); err != nil {
+	if err := rt.save(ctx); err != nil {
 		slog.Error("persist session", "sessionId", rt.id, "err", err)
 	}
 }
 
-// save stores the current state. A runtime that left the engine no longer owns the row, so only its last save, with
-// final set, goes through.
-func (rt *Runtime) save(ctx context.Context, final bool) error {
+// save stores the current state. A runtime that left the engine no longer owns the row, so it stores nothing.
+func (rt *Runtime) save(ctx context.Context) error {
 	// Without this lock, a slow write of an older state could land after a newer one.
 	rt.saveMu.Lock()
 	rt.mu.Lock()
-	if rt.marked && !final {
+	if rt.marked {
 		rt.mu.Unlock()
 		rt.saveMu.Unlock()
 		return nil
@@ -270,13 +263,13 @@ func (rt *Runtime) handle(gen uint64, evt any) (ok bool) {
 	// A logout, a delete and Stop change what is checked here before they wait for pending, so with both under the
 	// lock no Add runs at the same time as Wait.
 	rt.mu.Lock()
-	if rt.staleLocked(gen) {
+	if rt.staleLocked(rt.historyGenLocked(gen, evt)) {
 		rt.mu.Unlock()
 		return true
 	}
 	if rt.drained {
 		rt.mu.Unlock()
-		return false // not processed: WhatsApp sends it again after the restart
+		return false // not processed: WhatsApp sends it again after the restart, except a history batch (§12.10)
 	}
 	rt.pending.Add(1)
 	bg := rt.bg
@@ -319,7 +312,20 @@ func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 	return rt.logout, true
 }
 
-// finishLogout clears rt.logout before it wakes the waiters, so that a waiting archive can claim it.
+// awaitLogout starts a logout after the running ones. It waits even when the request ends: the row is disabled by then,
+// and a runtime left behind would still count as enabled. The logouts end by themselves, unless the database hangs:
+// each of their network calls has a time limit.
+func (rt *Runtime) awaitLogout() *logoutOp {
+	for {
+		op, mine := rt.claimLogout()
+		if mine {
+			return op
+		}
+		<-op.done
+	}
+}
+
+// finishLogout clears rt.logout before it wakes the waiters, so that a waiting operation can claim it.
 func (rt *Runtime) finishLogout(op *logoutOp, err error) {
 	op.err = err
 	rt.mu.Lock()
@@ -382,7 +388,7 @@ func (rt *Runtime) archive(ctx context.Context) error {
 	return errors.Join(res.login, res.data)
 }
 
-// waitDial returns once no beginConnect is running. Call it after setting logout or marked, which stop new dials.
+// waitDial returns once no beginConnect is running. Call it after claiming the logout, which stops new dials.
 func (rt *Runtime) waitDial(ctx context.Context) error {
 	rt.mu.Lock()
 	done := rt.dialDone
@@ -408,7 +414,7 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 		res.unlink = cli.Logout(ctx)
 	}
 	rt.forget(cli)
-	saveErr := rt.save(ctx, false)
+	saveErr := rt.save(ctx)
 	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
 		rel()
 	}
@@ -428,6 +434,7 @@ func (rt *Runtime) forget(cli Client) {
 	rt.mu.Lock()
 	rt.client = nil
 	rt.gen++
+	rt.endLoginLocked()
 	rt.status = "close"
 	rt.picture = ""
 	rt.qrCode = ""
