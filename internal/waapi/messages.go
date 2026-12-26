@@ -322,21 +322,19 @@ func resolveJID(number string) (types.JID, error) {
 	return parsed, nil
 }
 
+// resolveMentions returns the phone or LID JID of each person. ParseJID is not enough here: it also accepts
+// groups, "abc@lid" and the bare server that "abc" becomes, and the send would succeed without mentioning anyone.
 func resolveMentions(mentions []string) ([]string, error) {
 	if len(mentions) == 0 {
 		return nil, nil
 	}
 	out := make([]string, 0, len(mentions))
 	for _, mention := range mentions {
-		parsed, err := resolveJID(mention)
-		if err != nil {
-			return nil, err
-		}
-		// A value without digits, such as "abc", parses to the bare server.
-		if parsed.User == "" {
+		jid := jidutil.PrivateIdentifier(jidutil.CreateJID(mention))
+		if jid == "" {
 			return nil, apperr.BadRequest("Invalid JID")
 		}
-		out = append(out, parsed.String())
+		out = append(out, jid)
 	}
 	return out, nil
 }

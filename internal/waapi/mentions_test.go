@@ -78,7 +78,7 @@ func TestEverySendRouteKeepsMentions(t *testing.T) {
 				return content.ContextInfo
 			}
 
-			got := contextInfo(`,"mentions":["551188887777","5511977776666@s.whatsapp.net","123456789@lid"]`)
+			got := contextInfo(`,"mentions":["+55 (11) 8888-7777","5511977776666:3@s.whatsapp.net","123456789@lid"]`)
 			want := map[string]any{"mentionedJid": []any{mustJID(t, "551188887777"), "5511977776666@s.whatsapp.net", "123456789@lid"}}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("context info %v, want %v", got, want)
@@ -93,7 +93,10 @@ func TestEverySendRouteKeepsMentions(t *testing.T) {
 				}
 			}
 
-			for _, invalid := range []string{"1.2.3@s.whatsapp.net", "abc", "", "@lid"} {
+			for _, invalid := range []string{
+				"", "abc", "@lid", "abc@lid", "1.2.3@s.whatsapp.net", "+551188887777@s.whatsapp.net", "551188887777@s.whatsapp.net ",
+				"120363000000000000@g.us", "551188887777, 5511977776666",
+			} {
 				sender.called, decoded = false, false
 				rec := serve(h, http.MethodPost, path, "{"+group+","+route.content+`,"mentions":["551188887777","`+invalid+`"]}`)
 				requireHTTPError(t, rec, http.StatusBadRequest, "BAD_REQUEST", "Invalid JID")

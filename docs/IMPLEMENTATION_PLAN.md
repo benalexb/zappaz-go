@@ -2172,7 +2172,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 | Contact | Base + `contact{firstName, lastName, phoneNumber, displayName?, organization?, url?, email?}` (all strings) |
 | Location | Base + `location{degreesLatitude?, degreesLongitude?, name?, address?, url?, comment?}` (numbers / strings) |
 
-These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through the same two steps, and one without a user part, such as `abc`, is a 400 too. Every route sends them (§15.3).
+These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through `jidutil.CreateJID` and then `jidutil.PrivateIdentifier`, because only a person can be mentioned: anything but a phone or LID JID, such as a group or `abc`, gives the same 400. Every route sends them (§15.3).
 
 **Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `SESSION_NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
 
@@ -4124,7 +4124,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 36 | URL media over the size limit answered a generic 400 | `413 PAYLOAD_TOO_LARGE` "File exceeds N MiB" | Fix | §15.7 |
 | 37 | Base64 media with an unknown type | `400` "Could not determine mimetype from the provided source" when sniffing and the file name both fail | Fix | §15.7 |
 | 38 | Single contact sent without `displayName` | `ContactMessage.DisplayName` set | Fix | §15.9 |
-| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. One without a number, such as `abc`, was sent as the JID `@s.whatsapp.net` | sent, as with text; one without a number is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
+| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. In text, any JID went out, also `abc` as `@s.whatsapp.net` | sent, as with text; one that is not the phone or LID JID of a person is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
 
 ### 29.5 Media
 

@@ -311,4 +311,4 @@ The API took `mentions` for media, contacts and locations and dropped them ([#83
 
 - **Audio and contacts carry them too, although they have no text to highlight.** WhatsApp has the field in every one of these messages, and Baileys filled it for all of them. Refusing it there would break clients that send the same fields to every route.
 - **The text is not compared with the list and not changed.** Text messages never did that either. A client may want to mention someone without an `@number`.
-- **A mention without a number is refused, also for text.** It became the JID `@s.whatsapp.net`, which names nobody. On the other routes it did no harm until now, because it was dropped.
+- **A mention that does not name a person is refused, also for text.** `abc` became the JID `@s.whatsapp.net`, two numbers in one entry became a group, and the send still succeeded without mentioning anyone. On the other routes this did no harm until now, because the mentions were dropped.

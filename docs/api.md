@@ -219,7 +219,7 @@ The send routes and the MCP tools `send_*_message` accept `mentions`, up to 100 
 
 Use the `id` from the group's list of participants, which can also end in `@lid`. A phone number works too, but the server drops a digit from some Brazilian, Mexican and Argentine numbers, as it does for `number`. The `@number` in the text then needs the shorter number, which the answer shows in `mentionedJid`.
 
-The server does not compare `mentions` with the text. Audio and contacts have no text, but they carry the mentions too. An entry without a number, or a JID that cannot be read, returns 400 `BAD_REQUEST`, and nothing is sent.
+The server does not compare `mentions` with the text. Audio, contacts and locations have no caption, but they carry the mentions too. An entry that is not a phone number or the JID of a person returns 400 `BAD_REQUEST`, and nothing is sent. That includes the JID of a group.
 
 ## Text message signature
 
