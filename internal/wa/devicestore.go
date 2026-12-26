@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/pgtext"
@@ -50,7 +51,10 @@ func newDeviceContainer(sqlDB *sql.DB) *deviceContainer {
 func (c *deviceContainer) attach(device *store.Device) {
 	device.Container = c
 	if device.Initialized {
-		device.SetAllStores(&deviceStore{SQLStore: sqlstore.NewSQLStore(c.Container, *device.ID), db: c.db, moves: map[string]*contactMove{}})
+		device.SetAllStores(&deviceStore{
+			SQLStore: sqlstore.NewSQLStore(c.Container, *device.ID), db: c.db, lids: c.lids,
+			moves: map[string]*contactMove{}, renewed: map[string]time.Time{},
+		})
 		device.LIDs = c.lids
 	}
 }
@@ -76,10 +80,14 @@ func (c *deviceContainer) PutDevice(ctx context.Context, device *store.Device) e
 // deviceStore is the storage of one device.
 type deviceStore struct {
 	*sqlstore.SQLStore
-	db *dbutil.Database
+	db   *dbutil.Database
+	lids *lidMap
 
 	movesLock sync.Mutex
 	moves     map[string]*contactMove // by the phone number, as in a Signal address
+
+	renewedLock sync.Mutex           // also held while identity keys are deleted
+	renewed     map[string]time.Time // when a message brought a new identity key, by Signal address
 }
 
 func (s *deviceStore) PutPushName(ctx context.Context, user types.JID, name string) (changed bool, previous string, err error) {
