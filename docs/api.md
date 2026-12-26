@@ -112,9 +112,15 @@ curl -X PATCH 'http://localhost:3001/api/v1/session/SESSION_ID/message/WHATSAPP_
   -d '{"text":"Hello! Updated text."}'
 ```
 
-The body accepts only `text`: 1–65,536 characters, not just whitespace; spaces and line breaks are kept. Send the full text, including the signature if you want to keep it: an edit does not reapply the session signature. Plain text and text replies can be edited, and the quote is kept. Received messages, deleted messages, media and captions, and interactive templates cannot. WhatsApp's own editing restrictions still apply.
+The body accepts `text` and, optionally, `mentions`. `text` has 1–65,536 characters, not just whitespace; spaces and line breaks are kept. Send the full text, including the signature if you want to keep it: an edit does not reapply the session signature. Plain text and text replies can be edited, and the quote is kept. Received messages, deleted messages, media and captions, and interactive templates cannot. WhatsApp's own editing restrictions still apply.
 
-It returns HTTP 200 with `{status:"success",data:MessageDTO}` for the updated original message (`id`, `messageId`, `text`, `editedAt`, `revision` and the other fields of the [chat contract](chat/messages.md)). It does not create a new message or change the original time. The change is stored and the chat is notified over WebSocket. Unchanged text is not sent again.
+Without `mentions`, the message keeps its mentions, except the ones whose `@number` the edit removes from the text. With it, the list replaces the current one, in the [format of a send](#mentions). To mention someone new, send the whole list and write the `@number` in the text; `[]` removes all mentions.
+
+```json
+{"text":"@5511988887777 and @5511977776666, the meeting is at 3 pm.","mentions":["5511988887777","5511977776666"]}
+```
+
+It returns HTTP 200 with `{status:"success",data:MessageDTO}` for the updated original message (`id`, `messageId`, `text`, `editedAt`, `revision` and the other fields of the [chat contract](chat/messages.md)). It does not create a new message or change the original time. The change is stored and the chat is notified over WebSocket. An edit that changes neither the text nor the mentions is not sent.
 
 Errors:
 
@@ -219,7 +225,7 @@ The send routes and the MCP tools `send_*_message` accept `mentions`, up to 100 
 
 Use the `id` from the group's list of participants, which can also end in `@lid`. A phone number works too, but the server drops a digit from some Brazilian, Mexican and Argentine numbers, as it does for `number`. The `@number` in the text then needs the shorter number, which the answer shows in `mentionedJid`.
 
-The server does not compare `mentions` with the text. Audio, contacts and locations have no caption, but they carry the mentions too. An entry that is not a phone number or the JID of a person returns 400 `BAD_REQUEST`, and nothing is sent. That includes the JID of a group.
+The server does not compare `mentions` with the text. Audio, contacts and locations have no caption, but they carry the mentions too. An entry that is not a phone number or the JID of a person or a bot (`@bot`, such as Meta AI) returns 400 `BAD_REQUEST`, and nothing is sent. That includes the JID of a group.
 
 ## Text message signature
 

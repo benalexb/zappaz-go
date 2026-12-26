@@ -100,6 +100,8 @@ func TestCreateJID(t *testing.T) {
 	cases := map[string]string{
 		"5511999999999@s.whatsapp.net": "5511999999999@s.whatsapp.net",
 		"abc@lid":                      "abc@lid",
+		"867051314767696@bot":          "867051314767696@bot",
+		"5511987654321@botx":           "5511987654321@s.whatsapp.net",
 		"1203630@g.us":                 "1203630@g.us",
 		"status@broadcast":             "status@broadcast",
 		"+55 (11) 98765-4321":          "5511987654321@s.whatsapp.net",

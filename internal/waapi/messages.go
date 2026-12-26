@@ -9,7 +9,6 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/outbound"
-	"github.com/benalexb/zappaz-go/internal/validate"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -46,7 +45,7 @@ var (
 // MessageStore is the chat lookup edit and delete use. *chat.Store implements it.
 type MessageStore interface {
 	FindRawMessage(ctx context.Context, sessionID, waID, chatJID string) (*chat.RawMessage, error)
-	EditMessage(ctx context.Context, sessionID, conversationID, recordID, text string, editor chat.MessageEditor) (chat.MessageDTO, error)
+	EditMessage(ctx context.Context, sessionID, conversationID, recordID string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error)
 	DeleteMessageForEveryone(ctx context.Context, sessionID, messageID string, editor chat.MessageEditor) chat.APIDeleteResult
 }
 
@@ -61,7 +60,7 @@ func SendText(ctx context.Context, sessionID string, body map[string]any, sender
 	if err != nil {
 		return nil, err
 	}
-	mentions, err := resolveMentions(in.Mentions)
+	mentions, err := chat.ResolveMentions(in.Mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +123,7 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	if err != nil {
 		return nil, err
 	}
-	mentions, err := resolveMentions(in.Mentions)
+	mentions, err := chat.ResolveMentions(in.Mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +159,7 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 	if err != nil {
 		return nil, err
 	}
-	mentions, err := resolveMentions(in.Mentions)
+	mentions, err := chat.ResolveMentions(in.Mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -189,15 +188,9 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 	return deliver(ctx, sessionID, sender, to, content, "location", "", in.Delay, types.ChatPresenceMediaText, false)
 }
 
-// EditMessage edits by WhatsApp id. Unknown keys are rejected before chat.ParseEditMessage,
-// which only checks text. None is 404. Two matches is the store's 409.
+// EditMessage edits by WhatsApp id. None is 404. Two matches is the store's 409.
 func EditMessage(ctx context.Context, sessionID, messageID string, body map[string]any, sender Sender, store MessageStore) (chat.MessageDTO, error) {
-	strict := validate.New(body)
-	strict.Strict("text")
-	if err := strict.Err(); err != nil {
-		return chat.MessageDTO{}, err
-	}
-	text, err := chat.ParseEditMessage(body)
+	edit, err := chat.ParseEditMessage(body)
 	if err != nil {
 		return chat.MessageDTO{}, err
 	}
@@ -215,7 +208,7 @@ func EditMessage(ctx context.Context, sessionID, messageID string, body map[stri
 	if raw == nil {
 		return chat.MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
-	return store.EditMessage(ctx, sessionID, raw.ConversationID, raw.ID, text, editor)
+	return store.EditMessage(ctx, sessionID, raw.ConversationID, raw.ID, edit, editor)
 }
 
 // DeleteMessage revokes by WhatsApp id. The store turns a miss into a nil Deleted with the reason in Err.
@@ -236,7 +229,7 @@ func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInp
 	if err != nil {
 		return nil, err
 	}
-	mentions, err := resolveMentions(in.Mentions)
+	mentions, err := chat.ResolveMentions(in.Mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -320,23 +313,6 @@ func resolveJID(number string) (types.JID, error) {
 		return types.JID{}, apperr.BadRequest("Invalid JID")
 	}
 	return parsed, nil
-}
-
-// resolveMentions returns the phone or LID JID of each person. ParseJID is not enough here: it also accepts
-// groups, "abc@lid" and the bare server that "abc" becomes, and the send would succeed without mentioning anyone.
-func resolveMentions(mentions []string) ([]string, error) {
-	if len(mentions) == 0 {
-		return nil, nil
-	}
-	out := make([]string, 0, len(mentions))
-	for _, mention := range mentions {
-		jid := jidutil.PrivateIdentifier(jidutil.CreateJID(mention))
-		if jid == "" {
-			return nil, apperr.BadRequest("Invalid JID")
-		}
-		out = append(out, jid)
-	}
-	return out, nil
 }
 
 func asEditor(sender Sender) (chat.MessageEditor, error) {

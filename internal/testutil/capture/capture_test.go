@@ -47,6 +47,31 @@ func TestCompareRejectsShape(t *testing.T) {
 	}
 }
 
+func TestCompareAdded(t *testing.T) {
+	t.Parallel()
+	captured := []byte(`{"a/b":{"x":1},"c":[2]}`)
+	for name, document := range map[string]string{
+		"first":  `{"a/b":{"new":{"deep":[1]},"x":1},"c":[2]}`,
+		"last":   `{"a/b":{"x":1,"new":null},"c":[2]}`,
+		"listed": `{"a/b":{"x":3,"new":5},"c":[2]}`,
+	} {
+		got, err := Compare(captured, []byte(document), "/a~1b/new")
+		if err != nil || (len(got) != 0) != (name == "listed") {
+			t.Errorf("%s: %v %v", name, got, err)
+		}
+	}
+	for name, document := range map[string]string{
+		"not there":     `{"a/b":{"x":1},"c":[2]}`,
+		"elsewhere":     `{"a/b":{"x":1},"new":5,"c":[2]}`,
+		"and one more":  `{"a/b":{"x":1,"new":5,"other":6},"c":[2]}`,
+		"and one fewer": `{"a/b":{"new":5},"c":[2]}`,
+	} {
+		if got, err := Compare(captured, []byte(document), "/a~1b/new"); err == nil {
+			t.Errorf("%s: no error, differences %v", name, got)
+		}
+	}
+}
+
 func TestIsText(t *testing.T) {
 	t.Parallel()
 	for pointer, want := range map[string]bool{

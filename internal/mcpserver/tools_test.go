@@ -25,8 +25,43 @@ import (
 )
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
-	assertCatalog(t, userToolsJSON, "mcp-tools-user.json")
-	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json")
+	// zappaz-lite cannot edit the mentions of a message (§29.7, entry 79).
+	const editMentions = "/inputSchema/properties/data/properties/mentions"
+	assertCatalog(t, userToolsJSON, "mcp-tools-user.json", "/15"+editMentions)
+	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json", "/8"+editMentions)
+}
+
+// The comparison with the reference does not look into the members that it lists as added.
+func TestEditTakesTheMentionsOfASend(t *testing.T) {
+	for name, catalog := range map[string][]byte{"user": userToolsJSON, "session": sessionToolsJSON} {
+		var tools []struct {
+			Name        string `json:"name"`
+			InputSchema struct {
+				Properties struct {
+					Data struct {
+						Properties map[string]map[string]any `json:"properties"`
+					} `json:"data"`
+				} `json:"properties"`
+			} `json:"inputSchema"`
+		}
+		if err := json.Unmarshal(catalog, &tools); err != nil {
+			t.Fatal(err)
+		}
+		mentions := map[string]map[string]any{}
+		for _, tool := range tools {
+			if tool.Name == "send_text_message" || tool.Name == "edit_message" {
+				field := tool.InputSchema.Properties.Data.Properties["mentions"]
+				if field["description"] == nil {
+					t.Fatalf("%s %s: mentions %v", name, tool.Name, field)
+				}
+				delete(field, "description")
+				mentions[tool.Name] = field
+			}
+		}
+		if diff := cmp.Diff(mentions["send_text_message"], mentions["edit_message"]); len(mentions) != 2 || diff != "" {
+			t.Errorf("%s: %d tools %s", name, len(mentions), diff)
+		}
+	}
 }
 
 func TestLogDateFormat(t *testing.T) {
@@ -574,13 +609,13 @@ func TestToolCalls(t *testing.T) {
 }
 
 // assertCatalog allows only the prose to differ from the capture: names, schemas and annotations are the contract.
-func assertCatalog(t *testing.T, catalog []byte, name string) {
+func assertCatalog(t *testing.T, catalog []byte, name string, added ...string) {
 	t.Helper()
 	captured, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, err := capture.Compare(captured, catalog)
+	found, err := capture.Compare(captured, catalog, added...)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}

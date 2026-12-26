@@ -276,7 +276,7 @@ func TestEditUnknownKeyAndDeleteNil(t *testing.T) {
 	store.dto = chat.MessageDTO{ID: "rec-1", MessageID: "wamid"}
 	sender := &captureSender{}
 	dto, err := EditMessage(context.Background(), "sess", "wamid", map[string]any{"text": "novo"}, sender, store)
-	if err != nil || dto.ID != "rec-1" || store.editConv != "conv-1" || store.editRecord != "rec-1" || store.editText != "novo" {
+	if err != nil || dto.ID != "rec-1" || store.editConv != "conv-1" || store.editRecord != "rec-1" || store.edit.Text != "novo" || store.edit.Mentions != nil {
 		t.Fatalf("%+v %v %+v", dto, err, store)
 	}
 	store.raw = nil
@@ -629,7 +629,7 @@ func (c *captureSender) Send(_ context.Context, sessionID string, req wa.SendReq
 
 func (c *captureSender) Connected(string) bool { return true }
 
-func (c *captureSender) EditText(context.Context, string, normalize.Key, string) (*waE2E.Message, error) {
+func (c *captureSender) EditText(context.Context, string, normalize.Key, string, []string) (*waE2E.Message, error) {
 	return nil, nil
 }
 
@@ -644,7 +644,7 @@ type fakeStore struct {
 	dto        chat.MessageDTO
 	editConv   string
 	editRecord string
-	editText   string
+	edit       chat.MessageEdit
 	deleted    chat.APIDeleteResult
 }
 
@@ -653,13 +653,13 @@ func (f *fakeStore) FindRawMessage(context.Context, string, string, string) (*ch
 	return f.raw, f.findErr
 }
 
-func (f *fakeStore) EditMessage(_ context.Context, _, conversationID, recordID, text string, editor chat.MessageEditor) (chat.MessageDTO, error) {
+func (f *fakeStore) EditMessage(_ context.Context, _, conversationID, recordID string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error) {
 	if editor == nil {
 		return chat.MessageDTO{}, errors.New("nil editor")
 	}
 	f.editConv = conversationID
 	f.editRecord = recordID
-	f.editText = text
+	f.edit = edit
 	return f.dto, nil
 }
 

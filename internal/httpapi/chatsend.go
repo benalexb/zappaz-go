@@ -107,12 +107,12 @@ func (h chatSendAPI) edit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	text, err := chat.ParseEditMessage(body)
+	edit, err := chat.ParseEditMessage(body)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	dto, err := h.store.EditMessage(r.Context(), chi.URLParam(r, "sessionId"), conversationID, recordID, text, h.editor())
+	dto, err := h.store.EditMessage(r.Context(), chi.URLParam(r, "sessionId"), conversationID, recordID, edit, h.editor())
 	if err != nil {
 		WriteError(w, r, err)
 		return

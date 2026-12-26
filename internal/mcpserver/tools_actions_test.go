@@ -416,8 +416,8 @@ func TestActionToolCalls(t *testing.T) {
 	}{
 		{
 			name: "edit_message",
-			args: map[string]any{"messageId": "msg-1", "data": map[string]any{"text": "novo"}},
-			want: actionCall{method: "EditMessage", messageID: "msg-1", data: map[string]any{"text": "novo"}},
+			args: map[string]any{"messageId": "msg-1", "data": map[string]any{"text": "novo", "mentions": []any{"5511988887777"}}},
+			want: actionCall{method: "EditMessage", messageID: "msg-1", data: map[string]any{"text": "novo", "mentions": []any{"5511988887777"}}},
 		},
 		{
 			name: "get_group_participants",

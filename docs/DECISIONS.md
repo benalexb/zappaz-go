@@ -311,7 +311,7 @@ The API took `mentions` for media, contacts and locations and dropped them ([#83
 
 - **Audio and contacts carry them too, although they have no text to highlight.** WhatsApp has the field in every one of these messages, and Baileys filled it for all of them. Refusing it there would break clients that send the same fields to every route.
 - **The text is not compared with the list and not changed.** Text messages never did that either. A client may want to mention someone without an `@number`.
-- **A mention that does not name a person is refused, also for text.** `abc` became the JID `@s.whatsapp.net`, two numbers in one entry became a group, and the send still succeeded without mentioning anyone. On the other routes this did no harm until now, because the mentions were dropped.
+- **A mention that names neither a person nor a bot is refused, also for text.** `abc` became the JID `@s.whatsapp.net`, two numbers in one entry became a group, and the send still succeeded without mentioning anyone. On the other routes this did no harm until now, because the mentions were dropped.
 
 ## 2026-12-26 — A failed move of encryption sessions to the LID (§12.4)
 
@@ -325,3 +325,15 @@ A move that failed was not repeated on the same client, and the one of the next 
 - **It is repeated once in the call, without a pause.** This helps when a connection was cut. In a longer outage every message fails at the same place as before: whatsmeow looks up the message in the database first, and does not confirm it when that fails, so WhatsApp sends it again after the next connect.
 - **whatsmeow's own function still does the move.** It runs in a store that is used once, so that its memory of moved contacts does not count. Our SQL only finds the rows, and a test fails when whatsmeow gets another table.
 - **One query first finds out if there is anything to move.** Mostly there is nothing, and whatsmeow's six queries each read all rows of the device. With 20,000 sessions and 50,000 sender keys, a first message to a group is about as fast as before, instead of 60% slower.
+
+## 2026-12-26 — Mentions of an edited message (§15.6, §29.7)
+
+An edit carries the whole new message, so one built from the text alone named nobody any more ([#84](https://github.com/benalexb/zappaz-go/issues/84)).
+
+- **An edit without `mentions` keeps them.** Most callers only correct the text, and the web app has no way to send the list. A 400 would break those callers, and an empty list would lose the mentions without a sign.
+- **A mention goes only when the edit removes its `@number` from the text.** One that was never in the text notifies someone without showing it, which the API allows. The text says nothing about it, so it stays; `[]` removes it.
+- **A new `@number` in the text does not become a mention.** A send does not do that either, and the number can be something else.
+- **The number in the text can be longer than the one in the JID.** `CreateJID` drops a digit of some Brazilian, Mexican and Argentine numbers, so both forms count.
+- **An edit goes on when its request ends, like a send.** Otherwise WhatsApp can have the edit while the stored message keeps the old mentions, and the next edit without `mentions` would bring them back.
+- **The identifier of a bot (`@bot`), such as Meta AI, is accepted in every route.** `CreateJID` made a phone number of it. A caller who reads the mentions of a message and adds a person sends it back.
+- **Mentions of everyone (`@all`) and of community groups, written on the phone, are still lost.** They are not in `mentions` but in other fields, which Zappaz does not read or send.
