@@ -29,10 +29,13 @@ type historyJob struct {
 	complete bool
 }
 
-// historySync is one runtime's history queue. The mutex covers the counters.
+// historySync is the history queue of one login. ctx ends with the login, not with the connection: whatsmeow delivers a
+// batch only once, so a reconnect must not drop one that has arrived. The mutex covers the counters.
 // Publish runs only after the mutex is released.
 type historySync struct {
 	rt       *Runtime
+	ctx      context.Context
+	cancel   context.CancelFunc
 	queue    chan historyJob
 	mu       sync.Mutex
 	pending  int
@@ -44,14 +47,41 @@ type historySync struct {
 
 var errHistoryPanic = errors.New("history batch panicked")
 
-func (rt *Runtime) ensureHistory() *historySync {
+// ensureHistory returns the queue for an event of the client gen, or nil when the login of that client has ended.
+// The caller is an event handler, which counts in pending.
+func (rt *Runtime) ensureHistory(gen uint64) *historySync {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if gen < rt.loginGen {
+		return nil
+	}
 	if rt.history == nil {
-		rt.history = &historySync{rt: rt, queue: make(chan historyJob, 4)}
-		go rt.history.loop()
+		ctx, cancel := context.WithCancel(rt.parent)
+		h := &historySync{rt: rt, ctx: ctx, cancel: cancel, queue: make(chan historyJob, 4)}
+		rt.history = h
+		// A logout waits for the batch that is being stored before it clears the data.
+		rt.pending.Go(h.loop)
 	}
 	return rt.history
+}
+
+// endLoginLocked drops the waiting history batches and the progress. The next login gets a new queue. Call it where
+// the stored device is given up, after gen has moved past the clients that used it.
+func (rt *Runtime) endLoginLocked() {
+	rt.loginGen = rt.gen
+	if rt.history != nil {
+		rt.history.cancel()
+		rt.history = nil
+	}
+}
+
+// historyGenLocked is the generation that evt counts as. A history batch from an earlier client of the same login is
+// as good as one from the current client.
+func (rt *Runtime) historyGenLocked(gen uint64, evt any) uint64 {
+	if _, ok := evt.(*events.HistorySync); ok && gen >= rt.loginGen {
+		return rt.gen
+	}
+	return gen
 }
 
 func (rt *Runtime) syncSnapshot() (string, json.RawMessage) {
@@ -67,7 +97,7 @@ func (rt *Runtime) syncSnapshot() (string, json.RawMessage) {
 func (h *historySync) loop() {
 	for {
 		select {
-		case <-h.rt.background().Done():
+		case <-h.ctx.Done():
 			return
 		case job := <-h.queue:
 			h.finish(job.complete, h.work(job))
@@ -82,10 +112,11 @@ func (h *historySync) work(job historyJob) (err error) {
 			err = errHistoryPanic
 		}
 	}()
-	return job.work(h.rt.background())
+	return job.work(h.ctx)
 }
 
-func (h *historySync) enqueue(ctx context.Context, work func(context.Context) error, complete bool) {
+// enqueue waits while the queue is full, until the login ends.
+func (h *historySync) enqueue(work func(context.Context) error, complete bool) {
 	h.mu.Lock()
 	if h.progress == nil {
 		h.progress = &historyProgress{Phase: "saving"}
@@ -95,7 +126,7 @@ func (h *historySync) enqueue(ctx context.Context, work func(context.Context) er
 	h.mu.Unlock()
 	h.rt.publishState()
 	select {
-	case <-ctx.Done():
+	case <-h.ctx.Done():
 		h.abandon()
 	case h.queue <- historyJob{work: work, complete: complete}:
 	}
@@ -233,21 +264,24 @@ func (h *historySync) onComplete() {
 	if sink == nil {
 		return
 	}
-	err := sink.EnrichContactPhones(h.rt.background(), h.rt.id, h.rt.pnForLID, nil)
+	err := sink.EnrichContactPhones(h.ctx, h.rt.id, h.rt.pnForLID, nil)
 	if err != nil {
 		slog.Error("Post-sync contact enrichment failed", "sessionId", h.rt.id, "err", err)
 	}
 }
 
-func (rt *Runtime) onHistory(ctx context.Context, evt *events.HistorySync) bool {
+func (rt *Runtime) onHistory(gen uint64, evt *events.HistorySync) bool {
 	if evt == nil || evt.Data == nil || !rt.config().SyncFullHistory {
 		return true
 	}
 	rt.forward("messaging-history.set", historyForward(evt.Data))
-	h := rt.ensureHistory()
+	h := rt.ensureHistory(gen)
+	if h == nil {
+		return true
+	}
 	data := evt.Data
 	complete := data.SyncType != nil && *data.SyncType == waHistorySync.HistorySync_FULL && data.Progress != nil && *data.Progress == 100
-	h.enqueue(ctx, func(ctx context.Context) error {
+	h.enqueue(func(ctx context.Context) error {
 		return rt.importHistory(ctx, h, data)
 	}, complete)
 	return true

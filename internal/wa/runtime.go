@@ -60,6 +60,7 @@ type Runtime struct {
 	dialing      bool
 	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
+	loginGen     uint64 // the clients before this generation belong to a login that has ended
 	marked       bool
 	stopping     bool
 	drained      bool // Stop waits for pending, so no new work may start
@@ -72,7 +73,7 @@ type Runtime struct {
 	pollDecryptMiss sync.Once
 	calls           map[string]callOffer
 	parent          context.Context
-	bg              context.Context
+	bg              context.Context // the context of the current connection. A new dial replaces it
 	cancel          context.CancelFunc
 }
 
@@ -135,13 +136,6 @@ func (rt *Runtime) stale(gen uint64) bool {
 
 func (rt *Runtime) staleLocked(gen uint64) bool {
 	return gen != rt.gen || rt.marked || rt.logout != nil
-}
-
-// background is the context of the current connection. A new dial replaces it.
-func (rt *Runtime) background() context.Context {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.bg
 }
 
 // allowReconnect reports whether the client that was adopted as gen may connect again.
@@ -269,13 +263,13 @@ func (rt *Runtime) handle(gen uint64, evt any) (ok bool) {
 	// A logout, a delete and Stop change what is checked here before they wait for pending, so with both under the
 	// lock no Add runs at the same time as Wait.
 	rt.mu.Lock()
-	if rt.staleLocked(gen) {
+	if rt.staleLocked(rt.historyGenLocked(gen, evt)) {
 		rt.mu.Unlock()
 		return true
 	}
 	if rt.drained {
 		rt.mu.Unlock()
-		return false // not processed: WhatsApp sends it again after the restart
+		return false // not processed: WhatsApp sends it again after the restart, except a history batch (§12.10)
 	}
 	rt.pending.Add(1)
 	bg := rt.bg
@@ -440,6 +434,7 @@ func (rt *Runtime) forget(cli Client) {
 	rt.mu.Lock()
 	rt.client = nil
 	rt.gen++
+	rt.endLoginLocked()
 	rt.status = "close"
 	rt.picture = ""
 	rt.qrCode = ""
