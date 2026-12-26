@@ -305,6 +305,14 @@ One bad message ID in a history batch lost the secrets of all its messages, and 
 - **A write that fails for a passing reason makes the import try the batch again.** The secrets are only in that batch, and WhatsApp does not send it twice. The price is another download of the batch. If it never works, the last attempt imports the batch all the same: its messages are worth more than the secrets.
 - **A companion nonce with such a character is dropped.** It is an identifier, and PostgreSQL would refuse every later change of the device row. Without it, whatsmeow deletes an imported batch without the header that carries it.
 
+## 2026-12-26 — Mentions in every kind of message (§15.2, §15.3, §15.7, §29.4)
+
+The API took `mentions` for media, contacts and locations and dropped them ([#83](https://github.com/benalexb/zappaz-go/issues/83)).
+
+- **Audio and contacts carry them too, although they have no text to highlight.** WhatsApp has the field in every one of these messages, and Baileys filled it for all of them. Refusing it there would break clients that send the same fields to every route.
+- **The text is not compared with the list and not changed.** Text messages never did that either. A client may want to mention someone without an `@number`.
+- **A mention that does not name a person is refused, also for text.** `abc` became the JID `@s.whatsapp.net`, two numbers in one entry became a group, and the send still succeeded without mentioning anyone. On the other routes this did no harm until now, because the mentions were dropped.
+
 ## 2026-12-26 — A failed move of encryption sessions to the LID (§12.4)
 
 A move that failed was not repeated on the same client, and the one of the next connect replaced newer sessions with old ones ([#82](https://github.com/benalexb/zappaz-go/issues/82)). A cancelled request was enough to make it fail.

@@ -2181,7 +2181,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 | Contact | Base + `contact{firstName, lastName, phoneNumber, displayName?, organization?, url?, email?}` (all strings) |
 | Location | Base + `location{degreesLatitude?, degreesLongitude?, name?, address?, url?, comment?}` (numbers / strings) |
 
-These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through the same two steps.
+These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through `jidutil.CreateJID` and then `jidutil.PrivateIdentifier`, because only a person can be mentioned: anything but a phone or LID JID, such as a group or `abc`, gives the same 400. Every route sends them (§15.3).
 
 **Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `SESSION_NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
 
@@ -2207,6 +2207,8 @@ if len(mentionJIDs) > 0 {
     msg.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentionJIDs} // []string of JID strings
 }
 ```
+
+**Mentions.** The other kinds carry them in the `ContextInfo` of their own content message, built by the same `wa.MentionContext(jids)`: `MediaInput.Mentions` for media (§15.7), and `ContactMessage` and `LocationMessage` directly. Without mentions the field stays unset. The server does not write or check the `@number` in the text or caption; WhatsApp highlights a mention only where the text has it. TS checked the mentions of these kinds and then dropped them (§29.4).
 
 API text: `AutoLinkPreview = linkPreview` (TS passed `linkPreview: undefined` when true, so `sendMessage` computed the safe preview, and `null` when false). Chat text: always `AutoLinkPreview = true` (TS `linkPreview: undefined`). `messageOnCall`: `true` (it goes through the same `sendMessage`).
 
@@ -2306,6 +2308,7 @@ type MediaInput struct {
     Data        []byte
     Mimetype    string
     Caption     string // set only when non-empty; ignored for audio
+    Mentions    []string // JIDs, for ContextInfo; unset when there are none
     FileName    string // document only
     GifPlayback bool   // video only
     PTT         bool   // audio only
@@ -2325,7 +2328,7 @@ type MediaInput struct {
    - `AudioMessage{…common, PTT: proto.Bool(in.PTT), Seconds?}`
    - `DocumentMessage{…common, Caption?, FileName}`
 
-API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted` and no mentions (TS dropped them for media); `delay` is honoured; `Presence` = recording for audio, composing otherwise; `Type` = the route kind.
+API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted`; `mentions` are sent (TS dropped them for media, §29.4); `delay` is honoured; `Presence` = recording for audio, composing otherwise; `Type` = the route kind.
 - Image: `{Kind: image, Caption}`.
 - Video: `{Kind: video, Caption, GifPlayback}`.
 - Audio: `{Kind: audio, PTT: asVoiceNote}`. The bytes are sent as given, with no transcoding (TS parity; WhatsApp only renders voice notes for `audio/ogg; codecs=opus`, which is documented in the OpenAPI description, §21).
@@ -2440,6 +2443,7 @@ Other shapes:
 - Auto link preview: `httptest` server pages with `og:title`, `<title>` only, `name="og:title"`, description order, `image/png` (no preview), `application/json` (no preview), missing content type (parsed), 1 MiB + 1 body (no preview), redirect (no preview), UTF-16 truncation at 512 / 2048 with an emoji at the boundary. (The SSRF client needs a test hook that allows loopback, §18.6.)
 - Quote builder: quoted from me vs. from others (participant precedence), group (`remoteJid` set only when different), ephemeral/view-once-wrapped quoted content, `contextInfo` stripped from the quoted copy, mentions preserved, missing content field.
 - `BuildMedia` with a fake uploader interface (`Upload(ctx, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)`), so tests do not need a live client: image thumbnail is 32 px wide JPEG with original dimensions; video thumbnail via ffmpeg (skipped when ffmpeg is absent, `t.Skip`); audio seconds via ffprobe; caption omitted when empty; `GifPlayback` and `PTT` set.
+- Mentions: for all seven kinds, over REST and MCP, in the content that is sent, the answer, the webhook and the stored message; no `ContextInfo` without them; an invalid one stops the send before the media is loaded.
 - `DecodeMediaSource`: data-URL prefix, invalid base64, oversize base64 (413), URL 404, URL oversize (413), header with parameters, octet-stream fallback to sniffing then extension, no MIME → 400.
 - `getFileName` table: `file`/`image/jpeg` → `file.jpg`, `a.b.pdf`, `.env`, unknown type → `.bin`.
 - vCard builder: escaping of each special character, optional lines, the exact output for the TS test fixtures (copy `test/**/vcard*.test.ts` cases).
@@ -4129,6 +4133,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 36 | URL media over the size limit answered a generic 400 | `413 PAYLOAD_TOO_LARGE` "File exceeds N MiB" | Fix | §15.7 |
 | 37 | Base64 media with an unknown type | `400` "Could not determine mimetype from the provided source" when sniffing and the file name both fail | Fix | §15.7 |
 | 38 | Single contact sent without `displayName` | `ContactMessage.DisplayName` set | Fix | §15.9 |
+| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. In text, any JID went out, also `abc` as `@s.whatsapp.net` | sent, as with text; one that is not the phone or LID JID of a person is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
 
 ### 29.5 Media
 
