@@ -360,14 +360,22 @@ func (f *fakeHistory) DownloadHistorySync(ctx context.Context, notif *waE2E.Hist
 	f.historyMu.Lock()
 	download := f.download
 	f.historyMu.Unlock()
+	data := &waHistorySync.HistorySync{}
+	if err := proto.Unmarshal(notif.GetInitialHistBootstrapInlinePayload(), data); err != nil {
+		return nil, err
+	}
 	if download != nil {
-		if err := download(ctx, notif.GetDirectPath()[1:]); err != nil {
+		if err := download(ctx, notif.GetDirectPath()[1:]); errors.Is(err, errLostPart) {
+			return data, err
+		} else if err != nil {
 			return nil, err
 		}
 	}
-	data := &waHistorySync.HistorySync{}
-	return data, proto.Unmarshal(notif.GetInitialHistBootstrapInlinePayload(), data)
+	return data, nil
 }
+
+// errLostPart is a download after which whatsmeow could not store its part.
+var errLostPart = errors.New("store for whatsmeow")
 
 func (f *fakeHistory) DeleteHistorySync(_ context.Context, notif *waE2E.HistorySyncNotification) error {
 	f.historyMu.Lock()

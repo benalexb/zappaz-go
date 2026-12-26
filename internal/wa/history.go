@@ -313,7 +313,7 @@ func (h *historySync) process(batch *HistoryBatch) {
 	err = errHistoryAttempts
 	if attempts <= historyAttempts {
 		err = h.guard(func() (err error) {
-			complete, clean, err = h.run(cli, batch)
+			complete, clean, err = h.run(cli, batch, attempts == historyAttempts)
 			return err
 		})
 	}
@@ -359,8 +359,9 @@ func (h *historySync) guard(work func() error) (err error) {
 }
 
 // run downloads and imports one batch. complete is true for the last one of a full history. clean deletes the batch from
-// the media server. With a lostItems error the batch is imported, and complete and clean are set.
-func (h *historySync) run(cli Client, batch *HistoryBatch) (complete bool, clean func() error, err error) {
+// the media server. With a lostItems error the batch is imported, and complete and clean are set. The last attempt also
+// imports a batch when whatsmeow could not store its part of it.
+func (h *historySync) run(cli Client, batch *HistoryBatch, last bool) (complete bool, clean func() error, err error) {
 	down, ok := cli.(historyDownloader)
 	if !ok {
 		return false, nil, errors.New("client cannot download history")
@@ -375,6 +376,10 @@ func (h *historySync) run(cli Client, batch *HistoryBatch) (complete bool, clean
 	ctx, cancel := context.WithTimeout(h.ctx, historyDownloadTimeout)
 	data, err := down.DownloadHistorySync(ctx, notif)
 	cancel()
+	if last && err != nil && data != nil {
+		slog.Error("history sync batch goes on without whatsmeow's part", "sessionId", h.rt.id, "err", err)
+		err = nil
+	}
 	if err != nil {
 		err = fmt.Errorf("download history batch: %w", err)
 		if !finalDownload(err) {

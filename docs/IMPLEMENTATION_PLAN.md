@@ -1238,6 +1238,7 @@ internal/wa/
 ├── runtime.go       # Runtime: per-session state machine and its mutex (TS WhatsappSession)
 ├── client.go        # whatsmeow client construction and settings (§12.5)
 ├── device.go        # device store mapping and orphan cleanup (§12.4)
+├── devicestore.go   # whatsmeow's stores, adapted to what PostgreSQL refuses (§12.4)
 ├── pairing.go       # QR channel loop and PNG rendering (§12.6)
 ├── lifecycle.go     # connection events → status, persistence, webhooks (§12.7)
 ├── dispatch.go      # the single event handler and its routing table (§12.9)
@@ -1341,6 +1342,12 @@ Rules:
 - Loading: if `device_jid` is set, `container.GetDevice(ctx, jid)`; if that returns `nil` (device row gone), clear `device_jid` and fall back to `container.NewDevice()` (a fresh, unpaired device: the session shows a QR again).
 - **Orphan cleanup at startup** (before any client connects and before the HTTP server listens, so that a new pairing cannot look like an orphan): `container.GetAllDevices(ctx)`, and for every device whose `ID.String()` is not referenced by any `wa_sessions.device_jid`, call `device.Delete(ctx)` and log info `Deleted orphan WhatsApp device`. Orphans come from crashes between pairing and persistence, or from sessions deleted while offline.
 - Never expose `device_jid` in any DTO, log line or webhook.
+- **Text that PostgreSQL refuses in whatsmeow's tables** ([#80](https://github.com/benalexb/zappaz-go/issues/80)). whatsmeow writes a list in one transaction or one statement and in most places only logs the error, so one bad entry lost the whole list. `deviceContainer.attach` replaces the stores of each device that is opened, and `PutDevice` does it for one that has just paired, because whatsmeow sets the stores there. The rules are those of §14.2:
+  - Names get U+FFFD: contact names, push names, business names, redacted phone numbers, and our own push name, business name and platform in the device row. whatsmeow compares the cleaned name with the stored one, so there is one `events.PushName` for each change. The event has the name as WhatsApp sent it.
+  - A list goes on without the entries whose identifier PostgreSQL refuses: message secrets, LID mappings, contacts, redacted phone numbers, privacy tokens and Signal sessions. The same goes for the queries for many sessions or many LIDs at once, because an error there stops a message for the whole group. One log line per list says how many entries were left out.
+  - A call for a single identifier (a session, an identity, a sender key, a chat setting, one message secret, a lookup) is passed on. It fails and loses nothing else. Bytes are never touched.
+- `PutPrivacyTokens` gets one token for each contact, the newest. A history batch has two when the contact has a phone number chat and a LID chat, and PostgreSQL refuses an `INSERT … ON CONFLICT` that has the same row twice.
+- whatsmeow adds a LID mapping to its cache before the transaction commits, and does not write a mapping that is in the cache. After any failed write, `lidMap` therefore goes on with an empty cache, which fills itself from the table. All devices share it.
 
 ### 12.5 Client construction
 
@@ -1403,7 +1410,7 @@ func (e *Engine) newClient(ctx context.Context, rt *Runtime, deviceJID *types.JI
 - Device props only matter during pairing (that is when `DevicePairingData` is sent). Changing `clientConnectionName` or `syncFullHistory` on a paired session takes effect at the next pairing, exactly as with Baileys.
 - Call `cli.SetMediaHTTPClient(outbound.MediaHTTPClient())` right after `NewClient` (§16.5, §18.3). whatsmeow builds media URLs from a host list plus the message's `directPath`, so a crafted `directPath` could otherwise redirect a download to an internal address. The engine also validates `directPath` before every download (§16.5).
 - whatsmeow does not limit the time until the websocket is open, so a server or a proxy that accepts the connection and stays silent would hold one of the 4 startup connects (§12.16) for good. `outbound.WhatsAppSocketHTTPClient` gives up after 20 s in all (name lookup, connection, proxy, TLS and the answer to the upgrade), the time whatsmeow gives the noise handshake that follows. whatsmeow treats it like any failed dial: it logs it and, for a paired device, tries again in the background.
-- One `sqlstore.Container` for the whole process (created in `internal/app` with `sqlstore.NewWithDB(sqlDB, "postgres", waLog)` and upgraded at startup, §7.5).
+- One `sqlstore.Container` for the whole process, on the shared `*sql.DB` (created in `wa.Open`; the startup has upgraded its tables, §7.5). `deviceContainer` (`wa/devicestore.go`) wraps it.
 
 ### 12.6 Pairing and QR
 
@@ -1583,8 +1590,9 @@ Reference: TS `onMessagingHistorySet`, `ChatHistorySync`, `enrichContactPhones`.
   - One worker goroutine per login takes the batches in the order in which they came: download, import, mark the row as done (`notification = NULL`), then `cli.DeleteMedia`, as whatsmeow does after its own download. The row stays, so a notification that WhatsApp delivers twice is imported once.
   - `DownloadHistorySync` runs with `synchronousStorage`. In the background, whatsmeow could write to the device's tables after a logout deleted the device.
   - A batch is `complete` when `syncType == FULL && progress == 100`.
+- whatsmeow only logs an error when it stores its own part of a batch. For a passing one, such as a connection that is cut, `DownloadHistorySync` of the engine's client returns it with the batch, and the batch is tried again. The writes report it through the context (`noteLostWrite`, `wa/devicestore.go`). The last attempt logs it and imports the batch without whatsmeow's part. Any other error costs only what whatsmeow could not store.
 - **Failures:** a batch gets 8 attempts, with 5 s after the first one, then twice as long each time, up to 5 minutes: about 10 minutes of waiting in all. The batches behind it wait, so the order stays. An attempt is counted in the row before it starts, so a batch that crashes the process does not do it for ever. A download has 10 minutes, so a media server that hangs can hold the batches up for about 90 minutes.
-  - Tried again: every failed download that is not in the next line, and an import that failed for a transient reason (`transient`, §12.9). An import that starts over is harmless, because the chat store ignores a history message that it has. Only the progress counts the messages again.
+  - Tried again: every failed download that is not in the next line, a passing error when whatsmeow stores its part, and an import that failed for a transient reason (`transient`, §12.9). An import that starts over is harmless, because the chat store ignores a history message that it has. Only the progress counts the messages again.
   - Final at once: HTTP 4xx except 408 and 429, a wrong hash or key, content that is not zlib or not a `HistorySync`, a path that `validDirectPath` refuses (§16.5), and a panic.
   - A contact, chat or message that is refused for good, or a final error of the phone lookup, costs only that item: the rest of the batch is imported. The batch is then over like any other (marked as done, `complete`, deleted from the media server), but it is logged once with the number of such items and the first error, and it sets `markFailed`. When a transient failure follows, the whole batch is tried again and reports its refused items at the end.
   - A batch that failed for good is logged as `history sync batch failed`, sets `markFailed` and is marked as done. The next one goes on.
@@ -1947,6 +1955,8 @@ Every function below runs in **one transaction holding the session lock** (`db.L
 
 - **Text** is stored with U+FFFD for each NUL and each such byte: the text columns of a message and its media (`normalizeStored`), every string in `content` (`marshalContent`), and the names of a contact (`ensureContact`). The cleaning works on the result of the normalizer, so the caller's protobuf stays as it is, `raw_content` has the original, and the hash of a poll option still matches its votes. The JSON is cleaned by escape sequence: a text with the six characters `\u0000` does not change.
 - **Identifiers** that name a message, a chat, a contact or a sender are never cleaned, because two of them could become equal and a later receipt would not find the message. A message with such an ID, chat or sender is refused with a final error, and so is such a contact. An update or a reaction for such a message ID is a no-op, because no message is stored under it. The other JID of a chat or a sender (`RemoteJIDAlt`, `ParticipantAlt`) and the addressing mode only help to find the contact, so a bad one is left out and the message is stored. Inside a message, a quote loses such an ID and keeps its content, and a reaction or vote of such a sender is left out. IDs that are only shown, such as mentions, are cleaned with the rest of `content`.
+
+whatsmeow's own tables follow the same rules (§12.4).
 
 **`StoreMessage(ctx, sessionID, env, source, ownJID, clientRequestID)`** (TS `storeChatMessage`), returns the stored row reference or nil:
 

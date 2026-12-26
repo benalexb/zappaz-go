@@ -23,10 +23,10 @@ import (
 
 // Open builds the process engine on the shared SQL connection.
 func Open(sqlDB *sql.DB, db Store, sink MessageSink) *Engine {
-	container := sqlstore.NewWithDB(sqlDB, "postgres", logging.WhatsmeowLogger(""))
+	container := newDeviceContainer(sqlDB)
 	return NewWith(Deps{
 		Store:   db,
-		Devices: &sqlDevices{container: container},
+		Devices: &sqlDevices{container: container.Container},
 		Opener:  &meowOpener{container: container, socketTimeout: socketTimeout},
 		Sink:    sink,
 	})
@@ -37,7 +37,7 @@ func Open(sqlDB *sql.DB, db Store, sink MessageSink) *Engine {
 const socketTimeout = 20 * time.Second
 
 type meowOpener struct {
-	container     *sqlstore.Container
+	container     *deviceContainer
 	socketTimeout time.Duration
 }
 
@@ -62,6 +62,7 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 		device = o.container.NewDevice()
 		used = ""
 	}
+	o.container.attach(device)
 	cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(sessionID))
 	cli.SetMediaHTTPClient(outbound.MediaHTTPClient())
 	socket := outbound.WhatsAppSocketHTTPClient(o.socketTimeout)
@@ -261,9 +262,20 @@ func (m *meowClient) DownloadToFile(ctx context.Context, msg whatsmeow.Downloada
 }
 
 // DownloadHistorySync also makes whatsmeow store what it needs from the batch, such as LID mappings and message secrets.
-// That is done when it returns. In the background, it could store after a logout deleted the device.
+// That is done when it returns. In the background, it could store after a logout deleted the device. When a write failed
+// for a reason that can pass, it returns the batch and an error, so that the batch is tried again.
 func (m *meowClient) DownloadHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, error) {
-	return m.cli.DownloadHistorySync(ctx, notif, true)
+	lost := &lostWrite{}
+	data, err := m.cli.DownloadHistorySync(context.WithValue(ctx, lostWriteKey{}, lost), notif, true)
+	if err != nil {
+		return nil, err
+	}
+	lost.mu.Lock()
+	defer lost.mu.Unlock()
+	if lost.err != nil {
+		return data, fmt.Errorf("store for whatsmeow: %w", lost.err)
+	}
+	return data, nil
 }
 
 func (m *meowClient) DeleteHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) error {
