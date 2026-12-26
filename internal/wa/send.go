@@ -123,8 +123,9 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 }
 
 // EditText sends a text edit and returns the inner extended-text body, including its link preview.
+// WhatsApp replaces the whole message, so a mention that is not in mentions is gone.
 // The protocol wrapper is not stored. A disconnected session is a plain error so chat can map it to 502.
-func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.Key, text string) (*waE2E.Message, error) {
+func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
 	slot, err := e.sendSlot(sessionID)
 	if err != nil {
 		return nil, errors.New("session disconnected")
@@ -133,7 +134,7 @@ func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.K
 	if !ok {
 		return nil, errors.New("session disconnected")
 	}
-	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
+	msg := BuildEditContent(text, mentions)
 	applyAutoPreview(ctx, msg)
 	chat, err := types.ParseJID(key.RemoteJID)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -415,13 +416,13 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	bare := sendEngine(t, "", nil, sink, hist, fwd)
 	start := time.Now()
 	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
-	_, editErr := bare.EditText(t.Context(), "missing", key, "novo")
+	_, editErr := bare.EditText(t.Context(), "missing", key, "novo", nil)
 	_, revokeErr := bare.Revoke(t.Context(), "missing", key)
 	var app *apperr.Error
 	if time.Since(start) > time.Second || editErr == nil || errors.As(editErr, &app) || revokeErr == nil || errors.As(revokeErr, &app) {
 		t.Fatal(time.Since(start), editErr, revokeErr)
 	}
-	msg, err := eng.EditText(t.Context(), "s", key, "see https://ex.test/a")
+	msg, err := eng.EditText(t.Context(), "s", key, "see https://ex.test/a", []string{"5511888000002@s.whatsapp.net"})
 	if err != nil || msg.GetExtendedTextMessage().GetTitle() != "T" || msg.GetExtendedTextMessage().GetDescription() != "d" {
 		t.Fatal(err, msg)
 	}
@@ -431,6 +432,11 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	inner := cli.sent[0].msg.GetEditedMessage().GetMessage().GetProtocolMessage().GetEditedMessage()
 	if inner.GetExtendedTextMessage().GetMatchedText() != "https://ex.test/a" {
 		t.Fatal(inner)
+	}
+	for _, content := range []*waE2E.Message{msg, inner} {
+		if got := content.GetExtendedTextMessage().GetContextInfo().GetMentionedJID(); !slices.Equal(got, []string{"5511888000002@s.whatsapp.net"}) {
+			t.Fatal(content)
+		}
 	}
 	cli.id = "R1"
 	revokeKey := key

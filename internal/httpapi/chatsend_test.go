@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,6 +65,10 @@ func TestChatSend(t *testing.T) {
 	edited := chatData(t, res)
 	if edited.ID != sent.ID || edited.Text == nil || *edited.Text != "novo" || edited.EditedAt == nil || edited.DeletedAt != nil || fake.edited != "novo" {
 		t.Fatalf("edit %s", res.Body)
+	}
+	res = sessionCall(t, srv, http.MethodPatch, base+sent.ID, `{"text":"novo","mentions":["5511988887777"]}`, cookie, "")
+	if mentions := []string{"5511988887777@s.whatsapp.net"}; res.Code != http.StatusOK || !slices.Equal(chatData(t, res).Mentions, mentions) || !slices.Equal(fake.mentions, mentions) {
+		t.Fatalf("mentions %d %s sent %v", res.Code, res.Body, fake.mentions)
 	}
 	res = sessionCall(t, srv, http.MethodDelete, base+sent.ID, "", cookie, "")
 	if res.Code != http.StatusOK {
@@ -146,13 +151,14 @@ func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, 
 }
 
 type chatSendFake struct {
-	store   *chat.Store
-	called  bool
-	got     wa.SendRequest
-	media   wa.MediaInput
-	edited  string
-	revoked normalize.Key
-	ids     int
+	store    *chat.Store
+	called   bool
+	got      wa.SendRequest
+	media    wa.MediaInput
+	edited   string
+	mentions []string
+	revoked  normalize.Key
+	ids      int
 }
 
 func (f *chatSendFake) Connected(string) bool { return true }
@@ -164,8 +170,9 @@ func (f *chatSendFake) BuildMedia(_ context.Context, _ string, in wa.MediaInput)
 	}}, nil
 }
 
-func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, text string) (*waE2E.Message, error) {
+func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
 	f.edited = text
+	f.mentions = mentions
 	return nil, nil
 }
 

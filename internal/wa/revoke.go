@@ -28,6 +28,10 @@ func BuildRevoke(key normalize.Key) *waE2E.Message {
 
 // BuildEditContent is the inner text whatsmeow's Client.BuildEdit wraps.
 // BuildEdit needs a live client and stamps time.Now, so this stops at the content.
-func BuildEditContent(text string) *waE2E.Message {
-	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}}
+func BuildEditContent(text string, mentions []string) *waE2E.Message {
+	content := &waE2E.ExtendedTextMessage{Text: proto.String(text)}
+	if len(mentions) > 0 {
+		content.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentions}
+	}
+	return &waE2E.Message{ExtendedTextMessage: content}
 }
