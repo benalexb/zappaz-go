@@ -458,6 +458,23 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	}
 }
 
+func TestEditTextOutlivesTheRequest(t *testing.T) {
+	cli := &sendClient{}
+	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.onSend = cancel
+	if _, err := eng.EditText(ctx, "s", key, "novo", nil); err != nil || ctx.Err() == nil {
+		t.Fatalf("the end of the request stopped the edit: %v", err)
+	}
+	cli.onSend = nil
+	eng.runtime("s").cancel()
+	if _, err := eng.EditText(t.Context(), "s", key, "novo", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a logout did not stop the edit: %v", err)
+	}
+}
+
 func slowRequest() SendRequest {
 	return SendRequest{
 		To: phoneJID("5511888000001"), Content: textMessage("oi"), Type: "text", DelayMS: 10000,

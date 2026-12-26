@@ -10,6 +10,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/wa"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -55,7 +56,7 @@ func SendText(ctx context.Context, sessionID string, body map[string]any, sender
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +119,7 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +153,7 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +220,7 @@ func DeleteMessage(ctx context.Context, sessionID, messageID string, sender Send
 }
 
 func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInput, kind string, decode DecodeFunc, up wa.MediaUploader) (*wa.SendResult, error) {
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -298,6 +299,14 @@ func coordsReal(lat, lon *float64) bool {
 		return true
 	}
 	return lon != nil && *lon != 0
+}
+
+func resolveJID(number string) (types.JID, error) {
+	parsed, err := types.ParseJID(jidutil.CreateJID(number))
+	if err != nil {
+		return types.JID{}, apperr.BadRequest("Invalid JID")
+	}
+	return parsed, nil
 }
 
 func asEditor(sender Sender) (chat.MessageEditor, error) {

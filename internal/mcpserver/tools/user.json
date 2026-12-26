@@ -872,7 +872,7 @@
   },
   {
     "name": "edit_message",
-    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote and the mentions that are still in the text. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
+    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote and the mentions, except the ones whose @number the edit removes from the text. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

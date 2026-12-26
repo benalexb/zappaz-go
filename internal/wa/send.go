@@ -123,7 +123,7 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 }
 
 // EditText sends a text edit and returns the inner extended-text body, including its link preview.
-// WhatsApp replaces the whole message, so a mention that is not in mentions is gone.
+// An edit carries the whole new message, so a mention that is not in mentions is gone.
 // The protocol wrapper is not stored. A disconnected session is a plain error so chat can map it to 502.
 func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
 	slot, err := e.sendSlot(sessionID)
@@ -134,6 +134,8 @@ func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.K
 	if !ok {
 		return nil, errors.New("session disconnected")
 	}
+	ctx, cancel := boundSendContext(ctx, slot.run, 0)
+	defer cancel()
 	msg := BuildEditContent(text, mentions)
 	applyAutoPreview(ctx, msg)
 	chat, err := types.ParseJID(key.RemoteJID)
@@ -208,7 +210,7 @@ func runtimeDone(slot sendSlot) bool {
 	return slot.run != nil && slot.run.Err() != nil
 }
 
-// boundSendContext detaches from the caller so a dropped HTTP request still stores a message that was sent.
+// boundSendContext detaches from the caller so a dropped HTTP request still stores a message or an edit that was sent.
 // Logout and engine stop cancel it through the runtime context.
 func boundSendContext(ctx, run context.Context, delayMS int) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(delayMS)*time.Millisecond+sendExtra)

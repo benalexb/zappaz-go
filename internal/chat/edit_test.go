@@ -65,8 +65,8 @@ func TestParseEditMessage(t *testing.T) {
 }
 
 func TestParseEditMessageMentions(t *testing.T) {
-	got, err := ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"5511988887777", "+55 (31) 98888-7777", "123@lid"}})
-	want := MessageEdit{Text: "a", Mentions: []string{"5511988887777@s.whatsapp.net", "553188887777@s.whatsapp.net", "123@lid"}}
+	got, err := ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"5511988887777", "+55 (31) 98888-7777", "5511988887777:4@s.whatsapp.net", "123@lid", "867051314767696@bot"}})
+	want := MessageEdit{Text: "a", Mentions: []string{"5511988887777@s.whatsapp.net", "553188887777@s.whatsapp.net", "5511988887777@s.whatsapp.net", "123@lid", "867051314767696@bot"}}
 	if diff := cmp.Diff(want, got); err != nil || diff != "" {
 		t.Fatal(err, diff)
 	}
@@ -82,9 +82,10 @@ func TestParseEditMessageMentions(t *testing.T) {
 		{Path: "mentions.1", Code: "invalid_type", Message: "Invalid input: expected string, received number"},
 		{Path: "", Code: "unrecognized_keys", Message: `Unrecognized key: "extra"`},
 	})
-	_, err = ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"a.b.c@s.whatsapp.net"}})
-	if !isCode(err, 400, apperr.CodeBadRequest, "Invalid JID") {
-		t.Fatal(err)
+	for _, bad := range []string{"", "Ana", "@lid", "ana@lid", "@bot", "120363000000000001@g.us", "status@broadcast", "5511988887777@s.whatsapp.net,5511977776666@s.whatsapp.net"} {
+		if got, err := ParseEditMessage(map[string]any{"text": "a", "mentions": []any{"5511988887777", bad}}); !isCode(err, 400, apperr.CodeBadRequest, "Invalid JID") {
+			t.Fatalf("%q: %v %v", bad, got, err)
+		}
 	}
 }
 
@@ -142,6 +143,27 @@ func TestEditMessageMentions(t *testing.T) {
 				t.Fatal(err, stored)
 			}
 		})
+	}
+}
+
+func TestEditMessageOutlivesTheRequest(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	const mentioned = "5511988887777@s.whatsapp.net"
+	env := textEnv("120363000000000001@g.us", "cut-off", "oi", true, 1700000000, "")
+	env.Info.Message = wa.BuildEditContent("@5511988887777 oi", []string{mentioned})
+	ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceSend, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	editor := &editFake{connected: true, onEdit: cancel}
+	dto, err := store.EditMessage(ctx, sessionID, ref.ConversationID, ref.ID, MessageEdit{Text: "@5511988887777 novo", Mentions: []string{}}, editor)
+	if err != nil || ctx.Err() == nil || dto.Text == nil || *dto.Text != "@5511988887777 novo" || len(dto.Mentions) != 0 {
+		t.Fatalf("%v %+v", err, dto)
+	}
+	if text, _, edited := messageState(t, pool, ref.ID); !edited || text == nil || *text != "@5511988887777 novo" {
+		t.Fatalf("text %v edited %v", text, edited)
 	}
 }
 
@@ -404,6 +426,7 @@ type editFake struct {
 	revokeErr error
 	edits     []editCall
 	revokes   []normalize.Key
+	onEdit    func()
 	onRevoke  func()
 }
 
@@ -411,6 +434,9 @@ func (f *editFake) Connected(string) bool { return f != nil && f.connected }
 
 func (f *editFake) EditText(_ context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error) {
 	f.edits = append(f.edits, editCall{sessionID: sessionID, key: key, text: text, mentions: mentions})
+	if f.onEdit != nil {
+		f.onEdit()
+	}
 	return nil, f.editErr
 }
 

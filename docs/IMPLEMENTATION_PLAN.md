@@ -1662,7 +1662,7 @@ Pure functions with table tests, no whatsmeow client:
 - `ContactIdentifiers(jids ...string) (phone, lid string, err error)`: port `contactIdentifiers`, including the `CONTACT_IDENTITY_CONFLICT` error (409, "Conflicting WhatsApp contact identifiers; existing history was preserved") when two different phones or two different LIDs appear.
 - `MessageContactIdentifiers(key normalize.Key) ([]string, error)`: primary = `PrivateIdentifier(RemoteJID)`; none → empty; if `AddressingMode` is set and disagrees with the primary's kind (`lid` vs `pn`) → conflict; returns `[primary, PrivateIdentifier(RemoteJIDAlt)]`.
 - `IsStatusBroadcast(jid)` (`status@broadcast`), `IsGroup` (`@g.us`), `IsNewsletter` (`@newsletter`), `IsPrivate` (`@s.whatsapp.net` or `@lid`, TS `privateJid`).
-- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
+- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Unlike TS, an identifier with `@bot` is returned as is (§29.7, entry 79). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
 
 ### 12.15 WhatsApp actions
 
@@ -2239,7 +2239,7 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 ### 15.6 Editing and deleting
 
-**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, turned into JIDs as in a send (§15.2, §29). Route body limit: 512 KiB.
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, turned into JIDs as in a send (§15.2), where one without a number, such as `abc`, is a 400 `BAD_REQUEST` "Invalid JID" (§29.7, entry 79). Route body limit: 512 KiB.
 
 1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `MESSAGE_NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
@@ -2254,6 +2254,8 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
    - Any error (including not found) → 502 `MESSAGE_EDIT_FAILED` "WhatsApp edit could not be confirmed; do not retry automatically" (cause logged).
 8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
 9. Reload the row; missing → 404 "Message not found"; return its DTO.
+
+From step 7 on, the edit goes on when the request ends, as in TS. Otherwise WhatsApp could show an edit that the stored message does not have. A logout or a stop of the engine still cancels the send.
 
 Routes:
 - Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
@@ -4175,7 +4177,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
 | 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
-| 79 | An edit dropped the mentions of the message, and the edit call had no field for them | an edit keeps the mentions that are still in the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)) | Fix | §15.6, §20.3 |
+| 79 | An edit dropped the mentions of the message, and the edit call had no field for them. An identifier that ends in `@bot`, such as the one of Meta AI, became a phone number, so a list read from a message could not be sent back | an edit keeps the mentions, except the ones whose `@number` it removes from the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)). A `@bot` identifier stays as it is, also as a recipient | Fix | §12.14, §15.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

@@ -8,40 +8,37 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/validate"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
-	"go.mau.fi/whatsmeow/types"
 )
 
-// mentionToken is how WhatsApp writes a mention in the text: the number of the JID after an @.
-var mentionToken = regexp.MustCompile(`@(\d+)`)
+var (
+	// mentionToken is how WhatsApp writes a mention in the text: the number of the JID after an @.
+	mentionToken = regexp.MustCompile(`@(\d+)`)
+	botJID       = regexp.MustCompile(`^\d+@bot$`)
+)
 
 // TakeMentions reads the optional mentions field of a send or an edit. Nil means that it was not sent.
 func TakeMentions(v *validate.V) []string {
 	return v.Strings("mentions", 128, 100)
 }
 
-// ResolveMentions turns the numbers and identifiers of TakeMentions into JIDs. Nil stays nil.
+// ResolveMentions turns the numbers and JIDs of TakeMentions into JIDs. Nil stays nil.
+// Only a person or a bot, such as Meta AI, can be mentioned. A group or "abc" would go out and mention nobody.
 func ResolveMentions(mentions []string) ([]string, error) {
 	if mentions == nil {
 		return nil, nil
 	}
 	out := make([]string, 0, len(mentions))
 	for _, mention := range mentions {
-		parsed, err := ResolveJID(mention)
-		if err != nil {
-			return nil, err
+		jid := jidutil.CreateJID(mention)
+		if !botJID.MatchString(jid) {
+			jid = jidutil.PrivateIdentifier(jid)
 		}
-		out = append(out, parsed.String())
+		if jid == "" {
+			return nil, apperr.BadRequest("Invalid JID")
+		}
+		out = append(out, jid)
 	}
 	return out, nil
-}
-
-// ResolveJID is the JID of a number or an identifier that an API client sent.
-func ResolveJID(number string) (types.JID, error) {
-	parsed, err := types.ParseJID(jidutil.CreateJID(number))
-	if err != nil {
-		return types.JID{}, apperr.BadRequest("Invalid JID")
-	}
-	return parsed, nil
 }
 
 // keptMentions leaves out the mentions whose @number is in the text before the edit and not in the one after it.

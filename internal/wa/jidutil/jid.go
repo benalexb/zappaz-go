@@ -133,6 +133,7 @@ func isJID(number string) bool {
 	return strings.Contains(number, "@g.us") ||
 		strings.Contains(number, "@s.whatsapp.net") ||
 		strings.Contains(number, "@lid") ||
+		strings.Contains(number, "@bot") ||
 		strings.Contains(number, "@broadcast")
 }
 
