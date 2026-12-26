@@ -28,7 +28,7 @@ type ConversationQuery struct {
 	LabelID string
 }
 
-// ConversationList is one page of private chats that have a message.
+// ConversationList is one page of listed chats that have a message.
 type ConversationList struct {
 	Data       []ConversationDTO
 	HasMore    bool
@@ -137,9 +137,13 @@ func (s *Store) conversationDTOs(ctx context.Context, sessionID string, rows []d
 	contactIDs := make([]string, 0, len(rows))
 	messageIDs := make([]string, 0, len(rows))
 	conversationIDs := make([]string, len(rows))
+	var groupJIDs []string
 	seenContact := map[string]struct{}{}
 	for i, row := range rows {
 		conversationIDs[i] = row.ID
+		if row.IsGroup {
+			groupJIDs = append(groupJIDs, row.Jid)
+		}
 		if row.ContactID != nil {
 			if _, ok := seenContact[*row.ContactID]; !ok {
 				seenContact[*row.ContactID] = struct{}{}
@@ -151,6 +155,10 @@ func (s *Store) conversationDTOs(ctx context.Context, sessionID string, rows []d
 		}
 	}
 	contacts, err := contactsByID(ctx, s.pool, sessionID, contactIDs)
+	if err != nil {
+		return nil, err
+	}
+	names, err := s.groupNames(ctx, sessionID, groupJIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +193,7 @@ func (s *Store) conversationDTOs(ctx context.Context, sessionID string, rows []d
 				last = &mapped
 			}
 		}
-		out[i] = ConversationDTOOf(row, contact, labels[row.ID], last)
+		out[i] = ConversationDTOOf(row, contact, names[row.Jid], labels[row.ID], last)
 	}
 	return out, nil
 }

@@ -46,7 +46,7 @@ func TestContract(t *testing.T) {
 		ID: contractID(2), SessionID: sessionID, ContactID: contractStr(contact.ID), Jid: contactRow.Jid,
 		LastActivityAt: &contractAt, UnreadCount: 2, LastReadMessageID: contractStr(text.ID),
 		Revision: 1, CreatedAt: contractAt, UpdatedAt: contractAt,
-	}, &contactRow, []string{contractID(4)}, &text)
+	}, &contactRow, "", []string{contractID(4)}, &text)
 
 	checkContract(t, "event-contact.json", chatEvent(contractID(60), sessionID, map[string]any{"contact": contact}))
 	checkContract(t, "event-typing.json", chatEvent(contractID(61), sessionID, map[string]string{"conversationId": contractID(2)}))

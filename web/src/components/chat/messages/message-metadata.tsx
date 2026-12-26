@@ -1,5 +1,7 @@
+import { useAtomValue } from 'jotai'
 import { AlertCircle, Check, CheckCheck, Clock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { selectedChatIsGroupAtom } from '@/atoms/chat-cache'
 import { useFormat } from '@/hooks/use-format'
 import type { ChatMessage } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
@@ -24,7 +26,10 @@ export default function MessageMetadata({
 }) {
   const { t } = useTranslation('chat')
   const format = useFormat()
-  const status = message.fromMe ? message.status : null
+  const group = useAtomValue(selectedChatIsGroupAtom)
+  // In a group, the status is that of the first member who got or read the message, not of all.
+  const received = ['delivered', 'read', 'played'].includes(message.status ?? '')
+  const status = message.fromMe ? (group && received ? 'sent' : message.status) : null
   const StatusIcon = status && statusIcons[status]
   return (
     <div

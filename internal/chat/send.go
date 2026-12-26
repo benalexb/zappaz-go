@@ -43,6 +43,7 @@ type SendTextInput struct {
 	Text            string
 	SignMessage     *bool
 	SignatureName   *string
+	Mentions        []string
 	ReplyID         string
 	ClientRequestID string
 }
@@ -53,6 +54,7 @@ type SendMediaInput struct {
 	FileName        string
 	Kind            string
 	Caption         string
+	Mentions        []string
 	Voice           bool
 	ReplyID         string
 	ClientRequestID string
@@ -68,24 +70,34 @@ func ParseSendText(data map[string]any) (SendTextInput, error) {
 	err = joinErr(err, nameErr)
 	text, textErr := sendTextValue(data)
 	err = joinErr(err, textErr)
+	mentions, mentionsErr := optionalMentions(data)
+	err = joinErr(err, mentionsErr)
 	reply, replyErr := nullishUUID(data, "replyToMessageRecordId")
 	err = joinErr(err, replyErr)
 	clientID, idErr := requiredUUID(data, "clientRequestId")
 	err = joinErr(err, idErr)
-	err = joinErr(err, strictKeys(data, "signMessage", "signatureName", "text", "replyToMessageRecordId", "clientRequestId"))
+	err = joinErr(err, strictKeys(data, "signMessage", "signatureName", "text", "mentions", "replyToMessageRecordId", "clientRequestId"))
 	if err != nil {
 		return SendTextInput{}, err
 	}
 	return SendTextInput{
-		Text: text, SignMessage: sign, SignatureName: name, ReplyID: reply, ClientRequestID: clientID,
+		Text: text, SignMessage: sign, SignatureName: name, Mentions: mentions, ReplyID: reply, ClientRequestID: clientID,
 	}, nil
 }
 
 // ParseSendMedia reads SendMediaSchema. hasFile is the file part, which is not a string field.
-func ParseSendMedia(fields map[string]string, fileName string, data []byte, hasFile bool) (SendMediaInput, error) {
+// mentions has each value of that field, which a form repeats.
+func ParseSendMedia(fields map[string]string, mentions []string, fileName string, data []byte, hasFile bool) (SendMediaInput, error) {
 	parsed := make(map[string]any, len(fields))
 	for key, value := range fields {
 		parsed[key] = value
+	}
+	if len(mentions) > 0 {
+		items := make([]any, len(mentions))
+		for i, mention := range mentions {
+			items[i] = mention
+		}
+		parsed["mentions"] = items
 	}
 	var err error
 	if !hasFile {
@@ -97,6 +109,8 @@ func ParseSendMedia(fields map[string]string, fileName string, data []byte, hasF
 	err = joinErr(err, kindErr)
 	caption, capErr := mediaCaption(parsed)
 	err = joinErr(err, capErr)
+	mentioned, mentionsErr := optionalMentions(parsed)
+	err = joinErr(err, mentionsErr)
 	voice, voiceErr := mediaVoice(parsed)
 	err = joinErr(err, voiceErr)
 	reply, replyErr := optionalUUID(parsed, "replyToMessageRecordId")
@@ -106,18 +120,22 @@ func ParseSendMedia(fields map[string]string, fileName string, data []byte, hasF
 	if voiceErr == nil && voice && kind != "audio" {
 		err = joinErr(err, validation([]apperr.Issue{{Path: "", Code: "custom", Message: voiceNotAudio}}))
 	}
-	err = joinErr(err, strictKeys(parsed, "file", "kind", "caption", "voice", "replyToMessageRecordId", "clientRequestId"))
+	err = joinErr(err, strictKeys(parsed, "file", "kind", "caption", "mentions", "voice", "replyToMessageRecordId", "clientRequestId"))
 	if err != nil {
 		return SendMediaInput{}, err
 	}
 	return SendMediaInput{
-		File: data, FileName: fileName, Kind: kind, Caption: caption, Voice: voice,
+		File: data, FileName: fileName, Kind: kind, Caption: caption, Mentions: mentioned, Voice: voice,
 		ReplyID: reply, ClientRequestID: clientID,
 	}, nil
 }
 
-// SendChatText signs the text and sends it to a private chat.
+// SendChatText signs the text and sends it to a listed chat.
 func (s *Store) SendChatText(ctx context.Context, sessionID, conversationID string, in SendTextInput, composer Composer) (MessageDTO, error) {
+	mentions, err := ResolveMentions(in.Mentions)
+	if err != nil {
+		return MessageDTO{}, err
+	}
 	jid, quoted, err := s.sendContext(ctx, sessionID, conversationID, in.ReplyID, composer)
 	if err != nil {
 		return MessageDTO{}, err
@@ -130,7 +148,10 @@ func (s *Store) SendChatText(ctx context.Context, sessionID, conversationID stri
 	if err != nil {
 		return MessageDTO{}, err
 	}
-	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(signed)}}
+	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String(signed),
+		ContextInfo: wa.MentionContext(mentions),
+	}}
 	return s.dispatch(ctx, sessionID, conversationID, jid, quoted, content, "text", true, in.ClientRequestID, composer)
 }
 
@@ -139,6 +160,10 @@ func (s *Store) SendChatText(ctx context.Context, sessionID, conversationID stri
 func (s *Store) SendChatMedia(ctx context.Context, sessionID, conversationID string, in SendMediaInput, composer Composer, maxFile int64, maxMB int) (MessageDTO, error) {
 	if in.Voice && in.Kind != "audio" {
 		return MessageDTO{}, validation([]apperr.Issue{{Path: "", Code: "custom", Message: voiceNotAudio}})
+	}
+	mentions, err := ResolveMentions(in.Mentions)
+	if err != nil {
+		return MessageDTO{}, err
 	}
 	if int64(len(in.File)) > maxFile {
 		return MessageDTO{}, apperr.New(http.StatusRequestEntityTooLarge, apperr.CodePayloadTooLarge, fmt.Sprintf("File exceeds %d MiB", maxMB))
@@ -164,7 +189,7 @@ func (s *Store) SendChatMedia(ctx context.Context, sessionID, conversationID str
 	if err != nil {
 		return MessageDTO{}, err
 	}
-	content, err := composer.BuildMedia(ctx, sessionID, mediaInput(in, data, mimeType))
+	content, err := composer.BuildMedia(ctx, sessionID, mediaInput(in, mentions, data, mimeType))
 	if err != nil {
 		return MessageDTO{}, passSend(err, "build chat media")
 	}
@@ -210,7 +235,7 @@ func (s *Store) sendContext(ctx context.Context, sessionID, conversationID, repl
 	if !zodUUID.MatchString(conversationID) {
 		return "", "", invalidID("conversationId")
 	}
-	jid, err := s.privateJID(ctx, sessionID, conversationID)
+	jid, err := s.listedChatJID(ctx, sessionID, conversationID)
 	if err != nil {
 		return "", "", err
 	}
@@ -290,8 +315,8 @@ func parseChatJID(jid string) (types.JID, error) {
 	return parsed, nil
 }
 
-func mediaInput(in SendMediaInput, data []byte, mimeType string) wa.MediaInput {
-	out := wa.MediaInput{Kind: in.Kind, Data: data, Mimetype: mimeType}
+func mediaInput(in SendMediaInput, mentions []string, data []byte, mimeType string) wa.MediaInput {
+	out := wa.MediaInput{Kind: in.Kind, Data: data, Mimetype: mimeType, Mentions: mentions}
 	if in.Kind == "audio" {
 		// Browsers record webm/mp4. The MP3 is a normal audio message, not a voice note.
 		out.PTT = false
@@ -395,6 +420,11 @@ func mediaKind(data map[string]any) (string, error) {
 	v := validate.New(data)
 	kind, _ := v.String("kind").Required().Enum("image", "video", "audio", "document").Value()
 	return kind, v.Err()
+}
+
+func optionalMentions(data map[string]any) ([]string, error) {
+	v := validate.New(data)
+	return TakeMentions(v), v.Err()
 }
 
 func mediaCaption(data map[string]any) (string, error) {

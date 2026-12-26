@@ -16,7 +16,7 @@ Base: `/api/v1/session/:sessionId`.
 | `POST /conversation-labels` | Creates a label and returns it (201). |
 | `PATCH /conversation-labels/:labelId` | Updates the label. |
 | `DELETE /conversation-labels/:labelId` | Deletes the label and its links; keeps conversations, contacts and messages. Returns `{status:'success',data:{labelId}}`. |
-| `PUT /conversations/:conversationId/labels` | Replaces the links with `{labelIds:string[]}`: up to 100 distinct IDs, and `[]` removes them all. Needs a private conversation and labels of the same session; returns `ConversationDTO`. |
+| `PUT /conversations/:conversationId/labels` | Replaces the links with `{labelIds:string[]}`: up to 100 distinct IDs, and `[]` removes them all. Needs a visible conversation and labels of the same session; returns `ConversationDTO`. |
 
 Create and update both take the three fields `{name,description,color}`. The name is required, unique in the session and up to 60 characters. The description has up to 500 characters; send `""` when there is none. The color is hexadecimal, `#rrggbb`. A repeated name returns 409. `LabelDTO` also includes `id` and `sessionId`. `ConversationDTO.labelIds: string[]` is always present.
 

@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, secret string, storage config.MediaStorage) {
-	h := conversationAPI{chat: store, secret: secret, media: storage}
+func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, groups chat.GroupDirectory, secret string, storage config.MediaStorage) {
+	h := conversationAPI{chat: store, groups: groups, secret: secret, media: storage}
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations", h.list)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Post("/api/v1/session/{sessionId}/conversations", h.create)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}", h.one)
@@ -20,10 +20,12 @@ func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages", h.messages)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}", h.message)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/media", h.mediaList)
+	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/members", h.members)
 }
 
 type conversationAPI struct {
 	chat   *chat.Store
+	groups chat.GroupDirectory
 	secret string
 	media  config.MediaStorage
 }
@@ -47,6 +49,15 @@ func (h conversationAPI) list(w http.ResponseWriter, r *http.Request) {
 		"data":   body.Data,
 		"page":   map[string]any{"hasMore": body.HasMore, "nextCursor": body.NextCursor},
 	})
+}
+
+func (h conversationAPI) members(w http.ResponseWriter, r *http.Request) {
+	members, err := h.chat.ListMembers(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "conversationId"), h.groups)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": members})
 }
 
 func (h conversationAPI) create(w http.ResponseWriter, r *http.Request) {

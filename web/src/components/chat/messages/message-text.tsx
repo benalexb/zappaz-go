@@ -6,16 +6,18 @@ import MessageYouTube from './message-youtube'
 
 export default function MessageText({
   text,
+  mentions,
   linkPreview = null,
 }: {
   text: string | null
+  mentions?: MessageDTO['mentions']
   linkPreview?: MessageDTO['linkPreview']
 }) {
   if (!text) return null
   const videos = youtubeVideosInText(text)
   const content = (
     <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-      <MessageFormattedText text={text} />
+      <MessageFormattedText text={text} mentions={mentions} />
     </p>
   )
   if (!videos.length)
@@ -30,7 +32,12 @@ export default function MessageText({
   return (
     <div className="space-y-2">
       {videos.map((videoId, index) => (
-        <MessageYouTube key={videoId} videoId={videoId} text={index === 0 ? text : undefined} />
+        <MessageYouTube
+          key={videoId}
+          videoId={videoId}
+          text={index === 0 ? text : undefined}
+          mentions={mentions}
+        />
       ))}
     </div>
   )

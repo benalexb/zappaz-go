@@ -35,6 +35,9 @@ var contractChanges = map[string]string{
 var contractAdditions = []string{
 	"/paths/~1api~1v1~1session~1{sessionId}~1message~1{messageId}/patch" + editMentions,
 	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1{messageRecordId}/patch" + editMentions,
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1members",
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1text/post/requestBody/content/application~1json/schema/properties/mentions",
+	"/paths/~1api~1v1~1session~1{sessionId}~1conversations~1{conversationId}~1messages~1media/post/requestBody/content/multipart~1form-data/schema/properties/mentions",
 }
 
 const editMentions = "/requestBody/content/application~1json/schema/properties/mentions"

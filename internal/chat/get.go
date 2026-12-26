@@ -6,16 +6,17 @@ import (
 	"net/http"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/jackc/pgx/v5"
 )
 
-// GetConversation returns one private chat, including a chat that has no messages yet.
+// GetConversation returns one listed chat, including a chat that has no messages yet.
 func (s *Store) GetConversation(ctx context.Context, sessionID, conversationID string) (ConversationDTO, error) {
 	if !zodUUID.MatchString(conversationID) {
 		return ConversationDTO{}, invalidID("conversationId")
 	}
-	found, err := s.privateConversation(ctx, sessionID, conversationID)
+	found, err := s.listedConversation(ctx, sessionID, conversationID)
 	if err != nil {
 		return ConversationDTO{}, err
 	}
@@ -25,9 +26,9 @@ func (s *Store) GetConversation(ctx context.Context, sessionID, conversationID s
 	return *found, nil
 }
 
-// privateConversation returns nil when the row is missing or belongs to a group.
-func (s *Store) privateConversation(ctx context.Context, sessionID, conversationID string) (*ConversationDTO, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+conversationColumns+` FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID)
+// listedConversation returns nil when the row is missing or the web app does not show it.
+func (s *Store) listedConversation(ctx context.Context, sessionID, conversationID string) (*ConversationDTO, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+conversationColumns+` FROM wa_conversations c WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
@@ -45,7 +46,7 @@ func (s *Store) privateConversation(ctx context.Context, sessionID, conversation
 	return &data[0], nil
 }
 
-// GetMessage returns one row of a private chat. A deleted row stays, with an empty body.
+// GetMessage returns one row of a listed chat. A deleted row stays, with an empty body.
 func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messageID string) (MessageDTO, error) {
 	var issues []apperr.Issue
 	if !zodUUID.MatchString(conversationID) {
@@ -59,7 +60,7 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 			Status: 400, Code: apperr.CodeValidationError, Message: "Invalid request data", Issues: issues,
 		}
 	}
-	found, err := s.privateMessage(ctx, sessionID, conversationID, messageID)
+	found, err := s.listedMessage(ctx, sessionID, conversationID, messageID)
 	if err != nil {
 		return MessageDTO{}, err
 	}
@@ -69,14 +70,14 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 	return *found, nil
 }
 
-// privateMessage returns nil when the row is missing or belongs to a group.
-func (s *Store) privateMessage(ctx context.Context, sessionID, conversationID, messageID string) (*MessageDTO, error) {
+// listedMessage returns nil when the row is missing or the web app does not show its chat.
+func (s *Store) listedMessage(ctx context.Context, sessionID, conversationID, messageID string) (*MessageDTO, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+messageColumns+` FROM wa_messages m
 		WHERE m.session_id = $1 AND m.conversation_id = $2 AND m.id = $3
 			AND EXISTS (
 				SELECT 1 FROM wa_conversations c
-				WHERE c.session_id = m.session_id AND c.id = m.conversation_id AND c.is_group = false
+				WHERE c.session_id = m.session_id AND c.id = m.conversation_id AND `+db.ListedChat+`
 			)`, sessionID, conversationID, messageID)
 	if err != nil {
 		return nil, fmt.Errorf("get message: %w", err)

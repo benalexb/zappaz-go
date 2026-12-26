@@ -132,12 +132,12 @@ type rowQueryer interface {
 }
 
 // Retrieve returns the stored object or downloads it once for concurrent callers.
-func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool) (*File, error) {
-	return m.retrieve(ctx, sessionID, conversationID, mediaID, privateOnly, 0)
+func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error) {
+	return m.retrieve(ctx, sessionID, conversationID, mediaID, listedOnly, 0)
 }
 
-func (m *Service) retrieve(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool, attempt int) (*File, error) {
-	if err := m.privateConversation(ctx, sessionID, conversationID, privateOnly); err != nil {
+func (m *Service) retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool, attempt int) (*File, error) {
+	if err := m.listedConversation(ctx, sessionID, conversationID, listedOnly); err != nil {
 		return nil, err
 	}
 	key := retrieveKey(sessionID, conversationID, mediaID)
@@ -145,7 +145,7 @@ func (m *Service) retrieve(ctx context.Context, sessionID, conversationID, media
 	v, err, _ := retrieveFlight.Do(key, func() (any, error) {
 		var share *fileShare
 		defer func() { finishFlight(key, slot, share) }()
-		loaded, bodyErr := m.retrieveBody(ctx, sessionID, conversationID, mediaID, privateOnly)
+		loaded, bodyErr := m.retrieveBody(ctx, sessionID, conversationID, mediaID, listedOnly)
 		share = loaded
 		if bodyErr != nil {
 			return nil, bodyErr
@@ -171,11 +171,11 @@ func (m *Service) retrieve(ctx context.Context, sessionID, conversationID, media
 	if attempt >= 1 {
 		return nil, errors.New("retrieve media: shared file already released")
 	}
-	return m.retrieve(ctx, sessionID, conversationID, mediaID, privateOnly, attempt+1)
+	return m.retrieve(ctx, sessionID, conversationID, mediaID, listedOnly, attempt+1)
 }
 
-func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool) (*fileShare, error) {
-	row, err := m.loadMedia(ctx, sessionID, conversationID, mediaID, privateOnly)
+func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*fileShare, error) {
+	row, err := m.loadMedia(ctx, sessionID, conversationID, mediaID, listedOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -241,14 +241,14 @@ func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, m
 	}, nil
 }
 
-func (m *Service) privateConversation(ctx context.Context, sessionID, conversationID string, privateOnly bool) error {
-	if !privateOnly {
+func (m *Service) listedConversation(ctx context.Context, sessionID, conversationID string, listedOnly bool) error {
+	if !listedOnly {
 		return nil
 	}
 	var one int
 	err := m.Pool.QueryRow(ctx, `
-		SELECT 1 FROM wa_conversations
-		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&one)
+		SELECT 1 FROM wa_conversations c
+		WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.NotFound("Media not found")
 	}
@@ -258,7 +258,7 @@ func (m *Service) privateConversation(ctx context.Context, sessionID, conversati
 	return nil
 }
 
-func (m *Service) loadMedia(ctx context.Context, sessionID, conversationID, mediaID string, privateOnly bool) (mediaRow, error) {
+func (m *Service) loadMedia(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (mediaRow, error) {
 	var row mediaRow
 	err := m.Pool.QueryRow(ctx, `
 		SELECT md.id, md.kind, md.mime_type, md.file_name, md.thumbnail_base64,
@@ -272,8 +272,8 @@ func (m *Service) loadMedia(ctx context.Context, sessionID, conversationID, medi
 		  AND m.deleted_at IS NULL
 		  AND ($4::boolean IS FALSE OR EXISTS (
 		        SELECT 1 FROM wa_conversations c
-		        WHERE c.session_id = md.session_id AND c.id = md.conversation_id AND c.is_group = false
-		  ))`, sessionID, conversationID, mediaID, privateOnly).Scan(
+		        WHERE c.session_id = md.session_id AND c.id = md.conversation_id AND `+db.ListedChat+`
+		  ))`, sessionID, conversationID, mediaID, listedOnly).Scan(
 		&row.id, &row.kind, &row.mime, &row.fileName, &row.thumb,
 		&row.storage, &row.objectKey, &row.messageRowID, &row.waMessageID, &row.raw,
 	)

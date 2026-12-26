@@ -85,9 +85,15 @@ export default function ChatPage() {
             setSelectedId(null)
             requestAnimationFrame(() => selectedButton?.focus())
           }}
-          onSend={async (text, file, voice) => {
+          onSend={async (text, file, voice, mentions) => {
             if (!selectedId) return false
-            const sent = await sendApiMessage({ conversationId: selectedId, text, file, voice })
+            const sent = await sendApiMessage({
+              conversationId: selectedId,
+              text,
+              file,
+              voice,
+              mentions,
+            })
             setAnnouncement(sent ? 'sent' : 'sentUnconfirmed')
             return sent
           }}

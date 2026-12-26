@@ -44,6 +44,12 @@ type ChatSummary struct {
 	Name string
 }
 
+// GroupName is the current name of one group.
+type GroupName struct {
+	JID  string
+	Name string
+}
+
 // BatchCounts counts contacts or chats accepted and identity conflicts skipped.
 type BatchCounts struct {
 	Processed int
@@ -64,6 +70,7 @@ type MessageSink interface {
 	DeleteChatMessages(ctx context.Context, sessionID, jid string) error
 	StoreContacts(ctx context.Context, sessionID string, contacts []ContactChange) (BatchCounts, error)
 	StoreChatSummaries(ctx context.Context, sessionID string, chats []ChatSummary) (BatchCounts, error)
+	StoreGroupNames(ctx context.Context, sessionID string, names []GroupName) error
 	EnrichContactPhones(ctx context.Context, sessionID string, lookup func(context.Context, string) (string, error), lids []string) error
 	FindRawMessage(ctx context.Context, sessionID, waID, chatJID string) (*normalize.Envelope, error)
 }

@@ -1,7 +1,12 @@
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import { chatDraftStorage, chatDraftStorageKey } from '@/lib/chat/draft-storage'
+import {
+  chatDraftMentionStorage,
+  chatDraftMentionStorageKey,
+  chatDraftStorage,
+  chatDraftStorageKey,
+} from '@/lib/chat/draft-storage'
 import { errorText } from '@/lib/error-text'
 import { changePassword, getUser, login, logout, updateUser } from '@/services/auth'
 import type {
@@ -81,6 +86,7 @@ export const logoutAtom = atomWithMutation((get) => ({
     // Clear all queries on logout to ensure no sensitive data is kept in cache
     queryClient.clear()
     chatDraftStorage.removeItem(chatDraftStorageKey)
+    chatDraftMentionStorage.removeItem(chatDraftMentionStorageKey)
     window.location.href = '/sign-in' // Redirect to login page after logout
   },
   onError: (error: Error) => {

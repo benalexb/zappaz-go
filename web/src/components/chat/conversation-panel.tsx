@@ -2,6 +2,7 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatMembersAtom } from '@/atoms/chat-members'
 import { chatTypingAtom } from '@/atoms/chat-typing'
 import { chatContactFormAtom, chatContactPanelAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,12 @@ interface ConversationPanelProps {
   onLoadOlder?: () => Promise<unknown>
   onRead?: (messageId: string) => void
   onBack: () => void
-  onSend: (text: string, file?: File, voice?: boolean) => boolean | Promise<boolean>
+  onSend: (
+    text: string,
+    file?: File,
+    voice?: boolean,
+    mentions?: string[],
+  ) => boolean | Promise<boolean>
 }
 
 type ReadCursor = { id: string; orderAt: string }
@@ -48,6 +54,7 @@ export default function ConversationPanel({
   const conversationId = conversation?.id
   const conversationKey = conversation ? `${conversation.sessionId}/${conversation.id}` : null
   const typing = useAtomValue(chatTypingAtom)
+  const members = useAtomValue(chatMembersAtom).data
   const contactPanelOpen =
     !!conversation &&
     contactPanel?.sessionId === conversation.sessionId &&
@@ -166,6 +173,7 @@ export default function ConversationPanel({
                 <ContactAvatar
                   initials={contactInitials(conversation.displayName)}
                   avatarUrl={conversation.avatarUrl}
+                  group={conversation.isGroup}
                   className="size-10 shrink-0"
                 />
                 <div className="min-w-0">
@@ -177,7 +185,11 @@ export default function ConversationPanel({
                     {conversation.displayName}
                   </h2>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {conversation.contact?.phoneNumber ?? conversation.jid}
+                    {conversation.isGroup
+                      ? members
+                        ? t('conversation.members', { count: members.length })
+                        : t('conversation.group')
+                      : (conversation.contact?.phoneNumber ?? conversation.jid)}
                   </p>
                 </div>
               </button>
@@ -187,8 +199,8 @@ export default function ConversationPanel({
               key={`${conversation.sessionId}/${conversation.id}`}
               draftKey={`${conversation.sessionId}/${conversation.id}`}
               disabled={sendDisabled}
-              onSend={async (text, file, voice) => {
-                const sent = await onSend(text, file, voice)
+              onSend={async (text, file, voice, mentions) => {
+                const sent = await onSend(text, file, voice, mentions)
                 if (sent && conversationKey)
                   setScrollRequest((previous) => ({
                     key: conversationKey,
@@ -201,6 +213,7 @@ export default function ConversationPanel({
                 key={`history/${conversation.sessionId}/${conversation.id}`}
                 conversationId={conversation.id}
                 displayName={conversation.displayName}
+                group={conversation.isGroup}
                 avatarUrl={conversation.avatarUrl}
                 messages={conversation.messages}
                 typing={!!typing[`${conversation.sessionId}/${conversation.id}`]}

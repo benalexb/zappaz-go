@@ -8,6 +8,7 @@ import {
   libraryPageSchema,
   type MediaDTO,
   mediaPageSchema,
+  memberSchema,
   messagePageSchema,
   messageSchema,
   pageSchema,
@@ -130,6 +131,11 @@ export async function openChatConversation(
     await request<unknown>(`${scope(sessionId)}/conversations`, { method: 'POST', body: input }),
   ).data
 }
+export async function getChatMembers(sessionId: string, conversationId: string) {
+  return successSchema(z.array(memberSchema)).parse(
+    await request<unknown>(`${conversationPath(sessionId, conversationId)}/members`),
+  ).data
+}
 const deletionResultSchema = successSchema(
   z.object({ conversationId: z.uuid(), mediaCleanup: z.enum(['complete', 'pending']) }),
 )
@@ -183,6 +189,7 @@ export const editChatMessageSchema = z.strictObject({
     .min(1, { error: () => t('chat:edit.required') })
     .max(65536, { error: () => t('chat:edit.tooLong') })
     .refine((value) => value.trim().length > 0, { error: () => t('chat:edit.required') }),
+  mentions: z.array(z.string()).optional(),
 })
 export async function editChatMessage(
   sessionId: string,
@@ -206,6 +213,7 @@ export const sendChatTextSchema = z.object({
     .refine((value) => value.trim().length > 0),
   clientRequestId: z.uuid(),
   replyToMessageRecordId: z.uuid().nullable().optional(),
+  mentions: z.array(z.string()).optional(),
 })
 export async function sendChatText(
   sessionId: string,

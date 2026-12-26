@@ -36,6 +36,7 @@ type serverOptions struct {
 	realtime  realtime.Engine
 	connected func(string) bool
 	pictures  chat.AvatarPictures
+	groups    chat.GroupDirectory
 	sender    chat.Composer
 	messages  *waapi.Handler
 	media     *media.Service
@@ -66,6 +67,11 @@ func WithRealtime(engine realtime.Engine) Option {
 // WithPictures refreshes contact avatars through the open WhatsApp session.
 func WithPictures(pictures chat.AvatarPictures) Option {
 	return func(o *serverOptions) { o.pictures = pictures }
+}
+
+// WithGroups lists the members of a group through the open WhatsApp session.
+func WithGroups(groups chat.GroupDirectory) Option {
+	return func(o *serverOptions) { o.groups = groups }
 }
 
 // WithSender registers chat text, media, edit and delete.
@@ -155,7 +161,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		mountMCP(r, cfg, accounts, lim, opt.mcp)
 	}
 	if opt.chat != nil {
-		mountConversations(api, accounts, lim, opt.chat, cfg.ClientSecret, cfg.MediaStorage)
+		mountConversations(api, accounts, lim, opt.chat, opt.groups, cfg.ClientSecret, cfg.MediaStorage)
 		mountLabels(api, accounts, lim, opt.chat)
 		mountQuick(api, accounts, lim, opt.chat)
 		mountAvatar(api, accounts, lim, opt.chat, opt.pictures)

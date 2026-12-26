@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/validate"
@@ -160,12 +161,12 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	return saved.dto, nil
 }
 
-// DeleteChatMessage revokes one of the caller's messages in a private chat.
+// DeleteChatMessage revokes one of the caller's messages in a listed chat.
 func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID, recordID string, editor MessageEditor) (MessageDTO, error) {
 	if err := requireMessageIDs(conversationID, recordID); err != nil {
 		return MessageDTO{}, err
 	}
-	jid, err := s.privateJID(ctx, sessionID, conversationID)
+	jid, err := s.listedChatJID(ctx, sessionID, conversationID)
 	if err != nil {
 		return MessageDTO{}, err
 	}
@@ -296,11 +297,12 @@ func (s *Store) loadChatMessage(ctx context.Context, sessionID, conversationID, 
 	return loadedMessage{row: found[0], jid: jid, dto: MessageDTOOf(found[0], attached)}, nil
 }
 
-func (s *Store) privateJID(ctx context.Context, sessionID, conversationID string) (string, error) {
+// listedChatJID is the WhatsApp address of a chat the web app shows.
+func (s *Store) listedChatJID(ctx context.Context, sessionID, conversationID string) (string, error) {
 	var jid string
 	err := s.pool.QueryRow(ctx, `
-		SELECT jid FROM wa_conversations
-		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&jid)
+		SELECT jid FROM wa_conversations c
+		WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID).Scan(&jid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}

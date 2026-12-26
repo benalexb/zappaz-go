@@ -6,7 +6,7 @@ import { queryClientAtom } from 'jotai-tanstack-query'
 
 let activeFetch: typeof fetch = globalThis.fetch
 globalThis.fetch = ((...args: Parameters<typeof fetch>) => activeFetch(...args)) as typeof fetch
-const { authKeys, changePasswordAtom, updateUserAtom } = await import('../../src/atoms/auth.ts')
+const { authKeys, changePasswordAtom, logoutAtom, updateUserAtom } = await import('../../src/atoms/auth.ts')
 const { updateManagedUserAtom, userManagementKeys } = await import('../../src/atoms/users.ts')
 const { apiKeyKeys, createApiKeyAtom, revokeApiKeyAtom } = await import('../../src/atoms/api-keys.ts')
 const { getApiKeys } = await import('../../src/services/api-keys.ts')
@@ -108,5 +108,21 @@ describe('account client and cache', () => {
     expect(client.getQueryState(authKeys.user())?.isInvalidated).toBe(true)
     expect(requests).toEqual(['/api/auth/admin/set-role'])
     client.clear()
+  })
+
+  test('signing out removes the drafts and the people mentioned in them from the browser', async () => {
+    const stored = new Map([['zappaz.chat.drafts', '{}'], ['zappaz.chat.draft-mentions', '{}'], ['other', 'kept']])
+    const { window: previousWindow, sessionStorage: previousStorage } = globalThis
+    Object.assign(globalThis, { window: { location: { href: '/chat' } }, sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: () => {}, removeItem: (key: string) => stored.delete(key) } })
+    try {
+      activeFetch = (async () => Response.json({ success: true })) as typeof fetch
+      const store = createStore()
+      store.set(queryClientAtom, new QueryClient())
+      await store.get(logoutAtom).mutateAsync()
+      expect([...stored.keys()]).toEqual(['other'])
+      expect(window.location.href).toBe('/sign-in')
+    } finally {
+      Object.assign(globalThis, { window: previousWindow, sessionStorage: previousStorage })
+    }
   })
 })

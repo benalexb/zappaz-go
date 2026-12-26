@@ -131,16 +131,27 @@ func TestMessageDTODeletedReplyAndLocation(t *testing.T) {
 
 func TestConversationDTOFallsBackToJID(t *testing.T) {
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	row := dbq.WaConversation{ID: "conv", SessionID: "s", Jid: "5511@s.whatsapp.net", IsGroup: true, Revision: 1, CreatedAt: at, UpdatedAt: at}
-	got := ConversationDTOOf(row, nil, nil, nil)
+	row := dbq.WaConversation{ID: "conv", SessionID: "s", Jid: "5511@s.whatsapp.net", Revision: 1, CreatedAt: at, UpdatedAt: at}
+	got := ConversationDTOOf(row, nil, "", nil, nil)
 	if got.DisplayName != row.Jid || got.Contact != nil || got.AvatarURL != nil || got.IsGroup || len(got.LabelIDs) != 0 || got.LastMessage != nil {
 		t.Fatalf("%+v", got)
 	}
 	name := "Ada"
 	contact := dbq.WaContact{ID: "ct", SessionID: "s", Jid: row.Jid, LocalName: &name, Revision: 1, CreatedAt: at, UpdatedAt: at}
-	with := ConversationDTOOf(row, &contact, []string{"lab"}, &MessageDTO{ID: "m"})
+	with := ConversationDTOOf(row, &contact, "", []string{"lab"}, &MessageDTO{ID: "m"})
 	if with.DisplayName != "Ada" || with.Contact == nil || len(with.LabelIDs) != 1 || with.LastMessage == nil || with.IsGroup {
 		t.Fatalf("%+v", with)
+	}
+}
+
+func TestConversationDTOOfGroup(t *testing.T) {
+	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	row := dbq.WaConversation{ID: "conv", SessionID: "s", Jid: "120363000000000001@g.us", IsGroup: true, Revision: 1, CreatedAt: at, UpdatedAt: at}
+	if got := ConversationDTOOf(row, nil, "Time", nil, nil); !got.IsGroup || got.DisplayName != "Time" || got.Contact != nil || got.AvatarURL != nil {
+		t.Fatalf("%+v", got)
+	}
+	if got := ConversationDTOOf(row, nil, "", nil, nil); !got.IsGroup || got.DisplayName != row.Jid {
+		t.Fatalf("group without a name %+v", got)
 	}
 }
 

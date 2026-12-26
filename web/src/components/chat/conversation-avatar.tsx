@@ -56,6 +56,7 @@ export default function ConversationAvatar({ conversation }: { conversation: Cha
       <ContactAvatar
         initials={contactInitials(conversation.displayName)}
         avatarUrl={conversation.avatarUrl}
+        group={conversation.isGroup}
       />
     </span>
   )

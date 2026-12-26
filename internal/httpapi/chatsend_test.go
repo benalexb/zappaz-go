@@ -100,6 +100,23 @@ func TestChatSend(t *testing.T) {
 	if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "Invalid input: expected file, received undefined") {
 		t.Fatalf("missing file %d %s", res.Code, res.Body)
 	}
+
+	// A form repeats the field for each mention.
+	res = multipartCall(t, srv, base+"media", cookie, map[string]string{
+		"kind": "image", "caption": "@1001 @1002", "clientRequestId": "01900000-0000-7000-8000-0000000000d4",
+	}, "foto.png", png, "1001@lid", "1002@lid")
+	if res.Code != http.StatusCreated || !slices.Equal(fake.media.Mentions, []string{"1001@lid", "1002@lid"}) {
+		t.Fatalf("media mentions %d %s %v", res.Code, res.Body, fake.media.Mentions)
+	}
+	res = sessionCall(t, srv, http.MethodPost, base+"text", `{"text":"oi @1001","mentions":["1001@lid"],"clientRequestId":"01900000-0000-7000-8000-0000000000d5"}`, cookie, "")
+	if got := fake.got.Content.GetExtendedTextMessage().GetContextInfo().GetMentionedJID(); res.Code != http.StatusCreated || !slices.Equal(got, []string{"1001@lid"}) {
+		t.Fatalf("text mentions %d %s %v", res.Code, res.Body, got)
+	}
+	fake.called = false
+	res = sessionCall(t, srv, http.MethodPost, base+"text", `{"text":"oi","mentions":"1001@lid","clientRequestId":"01900000-0000-7000-8000-0000000000d6"}`, cookie, "")
+	if res.Code != http.StatusBadRequest || fake.called {
+		t.Fatalf("text mentions that are not a list %d %s", res.Code, res.Body)
+	}
 }
 
 func chatData(t *testing.T, res *httptest.ResponseRecorder) chat.MessageDTO {
@@ -119,12 +136,17 @@ func chatData(t *testing.T, res *httptest.ResponseRecorder) chat.MessageDTO {
 
 // multipartCall sends fields and an optional file part. An empty fileName
 // leaves the file part out.
-func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, fields map[string]string, fileName string, data []byte) *httptest.ResponseRecorder {
+func multipartCall(t *testing.T, srv *Server, path string, cookie *http.Cookie, fields map[string]string, fileName string, data []byte, mentions ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	form := multipart.NewWriter(&buf)
 	for key, value := range fields {
 		if err := form.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mention := range mentions {
+		if err := form.WriteField("mentions", mention); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,7 +7,7 @@ import (
 )
 
 // ChangeSnapshot is the current state of the rows a ChatChange names, in the shape of the
-// HTTP responses. A row that is gone or belongs to a group is nil. So is a conversation
+// HTTP responses. A row that is gone or that the web app does not show is nil. So is a conversation
 // without messages, which no list shows, unless the change is what emptied it.
 type ChangeSnapshot struct {
 	Conversation *ConversationDTO
@@ -21,7 +21,7 @@ func (s *Store) LoadChange(ctx context.Context, change events.ChatChange) (Chang
 	var out ChangeSnapshot
 	var err error
 	if change.ConversationID != "" {
-		if out.Conversation, err = s.privateConversation(ctx, change.SessionID, change.ConversationID); err != nil {
+		if out.Conversation, err = s.listedConversation(ctx, change.SessionID, change.ConversationID); err != nil {
 			return ChangeSnapshot{}, err
 		}
 		if out.Conversation != nil && out.Conversation.LastMessage == nil && !change.MessagesPruned {
@@ -39,7 +39,7 @@ func (s *Store) LoadChange(ctx context.Context, change events.ChatChange) (Chang
 		}
 	}
 	if change.MessageID != "" {
-		if out.Message, err = s.privateMessage(ctx, change.SessionID, change.ConversationID, change.MessageID); err != nil {
+		if out.Message, err = s.listedMessage(ctx, change.SessionID, change.ConversationID, change.MessageID); err != nil {
 			return ChangeSnapshot{}, err
 		}
 	}

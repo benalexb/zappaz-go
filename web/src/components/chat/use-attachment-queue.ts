@@ -1,12 +1,14 @@
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
 import { mediaMaxFileSizeBytesAtom } from '@/atoms/media'
+import { encodeMentions, type Mention } from '@/lib/chat/mentions'
 
 export interface PendingAttachment {
   id: string
   original: File
   file: File
   caption: string
+  mentions: Mention[]
   uncertain: boolean
 }
 
@@ -15,8 +17,17 @@ export type AttachmentQueueError =
   | { key: 'limitUnavailable' | 'files' | 'unconfirmed' }
   | { key: 'unconfirmedReason'; cause: unknown }
 
+/** WhatsApp gets the numbers of the mentioned members, which can be longer than the names. */
+export const captionTooLong = ({ caption, mentions }: PendingAttachment) =>
+  encodeMentions(caption, mentions).text.length > 4096
+
 export function useAttachmentQueue(
-  onSend: (text: string, file?: File) => boolean | Promise<boolean>,
+  onSend: (
+    text: string,
+    file?: File,
+    voice?: boolean,
+    mentions?: string[],
+  ) => boolean | Promise<boolean>,
   disabled?: boolean,
 ) {
   const maxFileSizeBytes = useAtomValue(mediaMaxFileSizeBytesAtom)
@@ -38,7 +49,7 @@ export function useAttachmentQueue(
     }
   }, [])
   const selected = items.find((item) => item.id === selectedId) ?? items[0]
-  function add(files: File[], caption = '') {
+  function add(files: File[], caption = '', mentions: Mention[] = []) {
     if (busy.current) return
     if (maxFileSizeBytes === null) {
       setError({ key: 'limitUnavailable' })
@@ -51,13 +62,17 @@ export function useAttachmentQueue(
       original: file,
       file,
       caption: index === 0 ? caption : '',
+      mentions: index === 0 ? mentions : [],
       uncertain: false,
     }))
     setItems((previous) => [...previous, ...added])
     if (added[0]) setSelectedId(added[0].id)
     return added.length > 0
   }
-  function update(id: string, changes: Partial<Pick<PendingAttachment, 'file' | 'caption'>>) {
+  function update(
+    id: string,
+    changes: Partial<Pick<PendingAttachment, 'file' | 'caption' | 'mentions'>>,
+  ) {
     if (busy.current) return
     setItems((previous) =>
       previous.map((item) => (item.id === id && !item.uncertain ? { ...item, ...changes } : item)),
@@ -79,7 +94,7 @@ export function useAttachmentQueue(
       maxFileSizeBytes === null ||
       !items.length ||
       items.some(
-        (item) => item.uncertain || item.caption.length > 4096 || item.file.size > maxFileSizeBytes,
+        (item) => item.uncertain || captionTooLong(item) || item.file.size > maxFileSizeBytes,
       )
     )
       return
@@ -92,7 +107,8 @@ export function useAttachmentQueue(
         let confirmed = false
         let failure: AttachmentQueueError = { key: 'unconfirmed' }
         try {
-          confirmed = await onSend(item.caption, item.file)
+          const caption = encodeMentions(item.caption, item.mentions)
+          confirmed = await onSend(caption.text, item.file, undefined, caption.mentions)
         } catch (cause) {
           failure = { key: 'unconfirmedReason', cause }
         }

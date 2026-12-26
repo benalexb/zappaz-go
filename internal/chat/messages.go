@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/jackc/pgx/v5"
@@ -94,7 +95,7 @@ func ParseMessageQuery(values url.Values) (MessageQuery, error) {
 	return query, nil
 }
 
-// ListMessages returns one history page. The conversation must be a private chat.
+// ListMessages returns one history page. The conversation must be a listed chat.
 func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, secret string, query MessageQuery) (MessageList, error) {
 	if !zodUUID.MatchString(conversationID) {
 		return MessageList{}, invalidID("conversationId")
@@ -102,7 +103,7 @@ func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, sec
 	var exists bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT EXISTS (
-			SELECT 1 FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false
+			SELECT 1 FROM wa_conversations c WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat+`
 		)`, sessionID, conversationID).Scan(&exists)
 	if err != nil {
 		return MessageList{}, fmt.Errorf("list messages: %w", err)

@@ -4,11 +4,29 @@
 
 ## Model and visibility
 
-There is one conversation per contact or JID in a session, with no tickets or multiple threads. Groups do not appear in the interface.
+There is one conversation per contact, group or JID in a session, with no tickets or multiple threads. Broadcast lists and channels do not appear, and neither do groups while the session has **Ignore groups** on.
 
-The list, search, pagination and count show only private conversations with at least one stored message, including one of type `unknown` or marked as deleted. Synced contacts and summaries can exist internally without appearing in the list; empty records are not deleted automatically. Optimistic, pending or failed sends do not count as confirmed history.
+The list, search, pagination and count show only private conversations and groups with at least one stored message, including one of type `unknown` or marked as deleted. Synced contacts and summaries can exist internally without appearing in the list; empty records are not deleted automatically. Optimistic, pending or failed sends do not count as confirmed history.
 
 The database applies the "has messages" filter before the limit and cursor, together with the search. The message index by session and conversation serves the query. The detail of an empty conversation stays reachable, so you can start a message.
+
+## Groups
+
+A group has `isGroup: true`, no contact and no picture. `displayName` is the name of the group, or its JID until the name is known. The names are in `wa_groups`. They come from the history sync, from the events of the group, and from one list of all groups that the server asks WhatsApp for on the first connection after a start or a login. Opening a group in the interface also refreshes its name.
+
+`GET /conversations/:conversationId/members` asks WhatsApp for the current members and needs the session enabled and connected:
+
+```json
+{"status":"success","data":[{"jid":"123456789012345@lid","phoneNumber":"5511999999999","lid":"123456789012345@lid","name":"Maria","isAdmin":false,"isMe":false}]}
+```
+
+`jid` is what a [mention](messages.md#mentions) of the member uses. `name` comes from the session's contacts, and is `null` without one; `phoneNumber` and `lid` are `null` when nobody told them to the session. The answer is 400 for a private conversation, 404 when the session is not in the group, and 409 when it is not connected.
+
+The interface asks for the members when you open a group, and again when you type `@` and the list is older than a minute. It shows how many there are below the name. Above the first of the messages that a member sends in a row it shows who sent them, and in the conversation list it shows who sent the last message. In the open group the name is the one in the contacts, else the one the member uses in WhatsApp, else the phone number, else the number of the LID. The conversation list and the library of all conversations use only the name in WhatsApp.
+
+The ticks of a group message never show more than **sent**, because WhatsApp reports the delivery and the reading of each member and the server keeps only the furthest one. Imported notices of the group, such as a member who joined, are not stored.
+
+Creating a group, its settings, its members and its picture are only in the [integration API](../api.md). There is no typing indicator and no **mention everyone**.
 
 ## Opening and listing
 
@@ -22,7 +40,7 @@ Base: `/api/v1/session/:sessionId`.
 - `GET /conversations`: lists the visible conversations. Accepts `q` (up to 200 characters), `limit` (1–100, default 50), `cursor` and `labelId`.
 - `GET /conversations/:conversationId`: a single conversation, even without history.
 
-The search covers name, phone number and JID, not message content. The search delay is described in [contacts](contacts.md#pagination). The interface has an unread filter and a [filter by one label](labels.md#filter-and-display).
+The search covers name (of the contact or the group), phone number and JID, not message content. The search delay is described in [contacts](contacts.md#pagination). The interface has an unread filter and a [filter by one label](labels.md#filter-and-display).
 
 The **All**, **Unread** and **Labels** buttons use the buttons' default corner radius, which comes from the selected theme, with no fixed pill shape.
 
@@ -40,7 +58,7 @@ A new conversation opens the composer with no history, and joins the list when t
 
 ## Local read state
 
-`PATCH /conversations/:conversationId/read-state` takes `{read:boolean}` and returns `{status:'success',data:ConversationDTO}`. It checks the session and that the conversation is private and has history, and works even with WhatsApp disconnected.
+`PATCH /conversations/:conversationId/read-state` takes `{read:boolean}` and returns `{status:'success',data:ConversationDTO}`. It checks the session and that the conversation is visible and has history, and works even with WhatsApp disconnected.
 
 - `read:true`: clears the unread count and moves the read marker to the last stored message.
 - `read:false`: keeps a positive count or sets it to 1 as a manual mark, and clears the marker so that reopening the conversation reads it.

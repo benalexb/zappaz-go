@@ -337,3 +337,20 @@ An edit carries the whole new message, so one built from the text alone named no
 - **An edit goes on when its request ends, like a send.** Otherwise WhatsApp can have the edit while the stored message keeps the old mentions, and the next edit without `mentions` would bring them back.
 - **The identifier of a bot (`@bot`), such as Meta AI, is accepted in every route.** `CreateJID` made a phone number of it. A caller who reads the mentions of a message and adds a person sends it back.
 - **Mentions of everyone (`@all`) and of community groups, written on the phone, are still lost.** They are not in `mentions` but in other fields, which Zappaz does not read or send.
+
+## 2026-12-26 — Groups and mentions in the web app (§14.7, §15.8, §29.7)
+
+A mention needs a group, and the web app showed none ([#85](https://github.com/benalexb/zappaz-go/issues/85)).
+
+- **Groups are chats like the others, not a separate page.** They use the same list, history, search, labels, library and events. `db.ListedChat` is the one condition for what the web app may see, so that a route cannot forget broadcast lists and channels, which also have `is_group = true`.
+- **`ignoreGroups` hides them too.** Its text says that the session ignores groups, and it stores no new messages of them. Half a history without new messages would look like a fault. Nothing is deleted, so turning it off brings the groups back.
+- **The names have a table of their own.** A group is not a contact, and a name often arrives before the first message of the group.
+- **All names are asked for once per login or start, not on each connect.** Events bring the later changes. A change that brings no event is noticed when someone opens the group, because its name comes with its members.
+- **The members are not stored.** A stored list that missed one event would offer people who left. A request costs one query to WhatsApp, for the open group only.
+- **The text of the draft has the name, and the chosen members are kept next to it.** A text field cannot show a name and hold a number. Matching every `@name` with the list of members instead would mention people that nobody chose.
+- **`mentions` is a list of JIDs, as in the integration API.** The server does not look for `@number` in the text, which could be something else.
+- **The mentions of a quote are not known.** WhatsApp sends them only with the quoted message. There a number becomes a name only when it belongs to a person of the open group.
+- **An edit or a deletion from WhatsApp must come from the author, or from a group admin for a deletion.** The edit or the deletion is encrypted, and its sender writes in it which message it changes. So a changed client can name any message, and in a group that client can belong to anyone. Only a deletion that names somebody else's message asks WhatsApp for the admins, at most once a minute for a group. Without an answer the message stays: a message that should be gone is better than one that a stranger removed.
+- **A group message shows at most "sent".** The stored status is that of the first member. "Read" by all would need the receipts of each member, which are not stored.
+- **The migration marks the existing groups as read.** Nobody could read them in the web app, and the first cleanup of old messages would count the rest as unread.
+- **Left out: administration of groups, their pictures, and mentioning everyone.** They are not needed to mention someone.

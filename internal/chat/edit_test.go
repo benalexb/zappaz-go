@@ -284,13 +284,13 @@ func TestEditMessage(t *testing.T) {
 func TestDeleteChatMessage(t *testing.T) {
 	store, pool, sessionID := testStore(t)
 	editor := &editFake{connected: true}
-	groupID := "01900000-0000-7000-8000-0000000000b1"
+	listID := "01900000-0000-7000-8000-0000000000b1"
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
-		VALUES ($1, $2, '120363000000099@g.us', true, now(), now())`, groupID, sessionID); err != nil {
+		VALUES ($1, $2, '1700000099@broadcast', true, now(), now())`, listID, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteChatMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-0000000000b2", editor); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if _, err := store.DeleteChatMessage(t.Context(), sessionID, listID, "01900000-0000-7000-8000-0000000000b2", editor); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	own := seedText(t, store, sessionID, "5511888000201@s.whatsapp.net", "own", "oi", true)

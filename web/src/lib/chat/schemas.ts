@@ -239,12 +239,20 @@ export const conversationSchema = z.object({
   contact: contactSchema.nullable(),
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
-  isGroup: z.literal(false),
+  isGroup: z.boolean(),
   lastMessage: messageSchema.nullable(),
   lastActivityAt: date.nullable(),
   unreadCount: z.number().int().nonnegative(),
   lastReadMessageRecordId: id.nullable(),
   ...timestamps,
+})
+export const memberSchema = z.object({
+  jid: z.string(),
+  phoneNumber: z.string().nullable(),
+  lid: z.string().nullable(),
+  name: z.string().nullable(),
+  isAdmin: z.boolean(),
+  isMe: z.boolean(),
 })
 export const pageSchema = <T extends z.ZodType>(item: T) =>
   z.object({
@@ -265,6 +273,7 @@ export const libraryEntrySchema = z.object({
     sessionId: id,
     displayName: z.string(),
     avatarUrl: z.string().nullable(),
+    isGroup: z.boolean(),
   }),
 })
 export const libraryPageSchema = pageSchema(libraryEntrySchema).extend({
@@ -289,6 +298,7 @@ export const subscribeAckSchema = z.discriminatedUnion('ok', [
 
 export type ContactDTO = z.infer<typeof contactSchema>
 export type ConversationDTO = z.infer<typeof conversationSchema>
+export type MemberDTO = z.infer<typeof memberSchema>
 export type MessageDTO = z.infer<typeof messageSchema>
 export type MediaDTO = z.infer<typeof mediaSchema>
 export type ReplyDTO = z.infer<typeof replySchema>

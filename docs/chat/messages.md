@@ -74,6 +74,24 @@ The floating surface follows the selected theme's corner radius (`--radius`) and
 
 Chat text has a body of up to 32 KiB and 1–4096 characters that are not all blank. A send returns HTTP 201 with `{status:'success',data:MessageDTO}`. `clientRequestId` matches the optimistic send; after a timeout or 5xx, the POST is never repeated automatically. Uploads and recording are in [media](media.md).
 
+## Mentions
+
+In a [group](conversations.md#groups), typing `@` in the composer, in the caption of a file or in the edit field opens the list of its members above the field. It filters by name and phone number, ignoring case and accents. Arrow keys navigate, Enter or a click inserts the name **without sending**, and Esc closes. An `@` inside a word, as in an email address, does not open it. When two members have the same name, the list adds the phone number, or the number of the LID, to both.
+
+The field shows `@Maria`. The send has `@` and the user part of the member's JID in the text, and the JID in `mentions`:
+
+```json
+{"text":"Hi @123456789012345","mentions":["123456789012345@lid"],"clientRequestId":"00000000-0000-4000-8000-000000000001"}
+```
+
+Only chosen members are mentioned: `@Maria` typed by hand is text. The chosen members are kept with the draft in `sessionStorage`. The limit of 4096 characters applies to the text that is sent.
+
+`mentions` accepts up to 100 JIDs or phone numbers of up to 128 characters. The server does not compare it with the text. The [media route](media.md) and the edit accept it too. An edit from the interface sends the members that are still in the text, and those that never had a number in it.
+
+An edit that arrives from WhatsApp is applied only when it comes from the author of the message, and a deletion only from the author or an admin of the group. To know whether someone else is an admin the server asks WhatsApp, and without an answer the message stays.
+
+In a message, a caption, a quote, a link of the library and a copied text, the interface replaces the number of each JID in `mentions` with the name of the member. A number without a known name stays. The conversation list and the library of all conversations show the numbers, because the members of those groups are not loaded.
+
 ## Signature
 
 Under **Session settings** on the session's page, set the name and turn on signing by default. The composer has a **Sign message** switch that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
@@ -107,7 +125,7 @@ Confirmed messages that are not deleted have an actions arrow in the top right c
 
 The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 
-`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` asks WhatsApp to revoke your own message in one of the session's private conversations. It needs the session enabled and connected. It returns `{status:'success',data:MessageDTO}` with the deleted message, and changes the record only after WhatsApp accepts; failures are reported. This is not the same as [deleting the conversation locally](conversations.md#permanent-local-deletion). `messageRecordId` is the internal UUID, not the WhatsApp ID `messageId`.
+`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` asks WhatsApp to revoke your own message in one of the session's visible conversations. It needs the session enabled and connected. It returns `{status:'success',data:MessageDTO}` with the deleted message, and changes the record only after WhatsApp accepts; failures are reported. This is not the same as [deleting the conversation locally](conversations.md#permanent-local-deletion). `messageRecordId` is the internal UUID, not the WhatsApp ID `messageId`.
 
 ## Text editing
 

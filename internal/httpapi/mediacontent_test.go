@@ -88,7 +88,7 @@ func TestMediaContent(t *testing.T) {
 	groupID := uuid.NewString()
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
-		VALUES ($1, $2, '120363000000000001@g.us', true, now(), now())`, groupID, session.ID); err != nil {
+		VALUES ($1, $2, '1700000000@broadcast', true, now(), now())`, groupID, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	groupMessage := fixtures.Message(t, pool, session.ID, groupID)

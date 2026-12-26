@@ -109,14 +109,14 @@ func TestReadConversationAndReadState(t *testing.T) {
 	if unread != 0 {
 		t.Fatal(unread)
 	}
-	group, err := store.StoreMessage(t.Context(), sessionID, textEnv("group@g.us", "g", "g", false, 1700000600, "Ada"), events.SourceLive, "", "")
-	if err != nil || group == nil {
-		t.Fatal(err, group)
+	list, err := store.StoreMessage(t.Context(), sessionID, textEnv("1700000000@broadcast", "g", "g", false, 1700000600, "Ada"), events.SourceLive, "", "")
+	if err != nil || list == nil {
+		t.Fatal(err, list)
 	}
-	if err := store.ReadConversation(t.Context(), sessionID, group.ConversationID, group.ID); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
+	if err := store.ReadConversation(t.Context(), sessionID, list.ConversationID, list.ID); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
-	if err := store.SetReadState(t.Context(), sessionID, group.ConversationID, true); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if err := store.SetReadState(t.Context(), sessionID, list.ConversationID, true); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if err := store.ReadConversation(t.Context(), sessionID, first.ConversationID, "missing"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {

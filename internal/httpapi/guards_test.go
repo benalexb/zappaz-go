@@ -162,6 +162,7 @@ var routeGuards = map[string]guardStack{
 	"GET /api/v1/session/{sessionId}/conversations/{conversationId}/media":                         stackChat,
 	"GET /api/v1/session/{sessionId}/conversations/{conversationId}/media/{mediaId}/content":       stackChat,
 	"HEAD /api/v1/session/{sessionId}/conversations/{conversationId}/media/{mediaId}/content":      stackChat,
+	"GET /api/v1/session/{sessionId}/conversations/{conversationId}/members":                       stackChat,
 	"GET /api/v1/session/{sessionId}/quick-messages":                                               stackChat,
 	"POST /api/v1/session/{sessionId}/quick-messages":                                              stackChat,
 	"PATCH /api/v1/session/{sessionId}/quick-messages/{quickMessageId}":                            stackChat,
