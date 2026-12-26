@@ -3,6 +3,7 @@ package normalize
 import (
 	"strconv"
 
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -224,7 +225,7 @@ func historyReactions(info *waWeb.WebMessageInfo, ownJID string) []Reaction {
 			continue
 		}
 		id, fromMe := reactionSender(reaction.Key, ownJID)
-		if id == "" {
+		if id == "" || !pgtext.Valid(id) { // cleaned, it could become the ID of another sender
 			continue
 		}
 		reactions = append(reactions, Reaction{

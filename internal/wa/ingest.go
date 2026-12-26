@@ -541,6 +541,9 @@ func transient(err error) bool {
 		case "08", "40", "53", "57":
 			return true
 		}
+		if pgErr.Code == "25006" { // read-only for now, as with a full disk or after a failover
+			return true
+		}
 	}
 	var netErr net.Error
 	return errors.As(err, &netErr)

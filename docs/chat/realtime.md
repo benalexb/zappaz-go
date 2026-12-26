@@ -40,7 +40,7 @@ Pending batches are stored. A new connection does not interrupt the import, and 
 
 A batch with rejections logs the warning `WhatsApp batch processed with identity conflicts`, with the `sessionId`. Progress counts items processed without a conflict, which are not necessarily new records: duplicates and ignored items can count too.
 
-A sync with rejections continues with the other items and batches, stays in `saving` while it works, and ends in `error` to show a partial result. A download that fails, or a database that is unavailable for a moment, is tried again for about 10 minutes, with the warning `history sync batch failed; trying again`. The import stays in `saving` meanwhile, and the batches behind it wait. When that does not help, or the file is gone or damaged, the batch is given up with the error `history sync batch failed`. The others go on, and the sync ends in `error`.
+A sync with rejections continues with the other items and batches, stays in `saving` while it works, and ends in `error` to show a partial result. The log then has one line for the batch, with the number of items that were not stored and the first reason. A download that fails, or a database that is unavailable for a moment, is tried again for about 10 minutes, with the warning `history sync batch failed; trying again`. The import stays in `saving` meanwhile, and the batches behind it wait. When that does not help, or the file is gone or damaged, the batch is given up with the error `history sync batch failed`. The others go on, and the sync ends in `error`.
 
 A failed media download logs one `debug` line with the session and message. `MEDIA_UNAVAILABLE` means the download returned no bytes here; it does not prove that the file expired in WhatsApp.
 

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 )
@@ -46,7 +47,8 @@ func NormalizePoll(m *waE2E.Message) *Poll {
 	return out
 }
 
-// NormalizePollVotes decodes history poll updates. A missing voter or vote is skipped.
+// NormalizePollVotes decodes history poll updates. A missing voter or vote is skipped, and so is a voter
+// whose ID PostgreSQL cannot store.
 func NormalizePollVotes(updates []*waWeb.PollUpdate, ownJID string) []PollVote {
 	var votes []PollVote
 	for _, update := range updates {
@@ -62,7 +64,7 @@ func NormalizePollVotes(updates []*waWeb.PollUpdate, ownJID string) []PollVote {
 		} else {
 			voter = deref(key.RemoteJID)
 		}
-		if voter == "" {
+		if voter == "" || !pgtext.Valid(voter) { // cleaned, it could become the ID of another voter
 			continue
 		}
 		selected := make([]string, 0, len(update.Vote.SelectedOptions))

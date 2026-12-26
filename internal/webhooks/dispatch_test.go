@@ -1412,3 +1412,25 @@ func insertLogRow(t *testing.T, pool *pgxpool.Pool, webhookID, sessionID, event 
 	}
 	return id
 }
+
+// A message can have a NUL character. The webhook gets it as WhatsApp sent it, and the log, which PostgreSQL would
+// refuse, has U+FFFD instead. Without the log, a failed delivery could not be sent again.
+func TestDispatchLogsNUL(t *testing.T) {
+	pool, _, sessionID := seed(t)
+	var box inbox
+	srv := serve(t, box.handler(http.StatusInternalServerError))
+	d := newDisp(t, pool, openRuntime(), nil, webhooks.Publish{})
+	hookID := insertWebhook(t, pool, sessionID, srv.URL, "hook", true, flags(t, "messages.update"), "{}")
+	mustReload(t, d, sessionID)
+	d.Forward(sessionID, "messages.update", map[string]string{"text": "a\x00\\u0000"})
+	if body := string(box.wait(t, 1)[0].body); !strings.Contains(body, `"payload":{"text":"a\u0000\\u0000"}`) {
+		t.Errorf("sent %s", body)
+	}
+	row := waitLogs(t, pool, hookID, 1)[0]
+	if got := string(row.Payload); got != `{"text": "a`+"\uFFFD"+`\\u0000"}` {
+		t.Errorf("logged %s", got)
+	}
+	if _, err := d.Retry(t.Context(), sessionID, hookID, row.ID); err != nil {
+		t.Error(err)
+	}
+}

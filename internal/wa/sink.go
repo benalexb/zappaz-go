@@ -50,6 +50,11 @@ type BatchCounts struct {
 	Conflicts int
 }
 
+func (c *BatchCounts) add(other BatchCounts) {
+	c.Processed += other.Processed
+	c.Conflicts += other.Conflicts
+}
+
 // MessageSink persists chat rows and clears them on logout.
 // The engine does not import the chat package; the app adapter implements this.
 type MessageSink interface {

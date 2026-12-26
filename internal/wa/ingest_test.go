@@ -731,6 +731,7 @@ func TestTransient(t *testing.T) {
 		"none":                   {nil, false},
 		"interrupted":            {fmt.Errorf("begin transaction: %w", context.Canceled), true},
 		"server shuts down":      {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "57P01"}), true},
+		"read-only for now":      {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "25006"}), true},
 		"connection cut":         {fmt.Errorf("insert message: %w", io.ErrUnexpectedEOF), true},
 		"command after the cut":  {fmt.Errorf("commit: %w", pgconn.ErrConnClosed), true},
 		"connection refused":     {fmt.Errorf("begin transaction: %w", &net.OpError{Op: "dial", Err: errors.New("refused")}), true},
