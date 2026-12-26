@@ -1,11 +1,15 @@
 package realtime
 
 import (
-	"log/slog"
+	"context"
 	"sync"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/events"
 )
+
+// loadTimeout is a variable for tests.
+var loadTimeout = 15 * time.Second
 
 func (h *Hub) onChat(change events.ChatChange) {
 	if change.SessionID == "" {
@@ -50,12 +54,14 @@ func (h *Hub) onChat(change events.ChatChange) {
 				if h.loader == nil {
 					return
 				}
-				snap, loadErr = h.loader.Load(item.ctx, change)
+				// The subscribers share it, so one socket that closes must not cancel it.
+				// A deadline, because nothing else ends a load that hangs: it holds a slot of every subscriber.
+				ctx, cancel := context.WithTimeout(h.ctx, loadTimeout)
+				defer cancel()
+				snap, loadErr = h.loader.Load(ctx, change)
 			})
 			if loadErr != nil {
-				if item.ctx.Err() == nil {
-					slog.Error("Chat notification failed", "err", loadErr)
-				}
+				item.checkFailed("Chat notification failed", loadErr)
 				return
 			}
 			if !item.allow(change.SessionID) {
@@ -113,9 +119,7 @@ func (h *Hub) onApp(change events.AppInvalidation) {
 			defer item.recoverLog("App notification failed")
 			principal, _, err := item.principal(false)
 			if err != nil {
-				if item.ctx.Err() == nil && !authFailure(err) {
-					slog.Error("App notification failed", "err", err)
-				}
+				item.checkFailed("App notification failed", err)
 				return
 			}
 			if principal == nil || !item.alive() {
@@ -157,7 +161,11 @@ func (h *Hub) onLog(created events.WebhookLogCreated) {
 			defer h.wg.Done()
 			defer release()
 			defer item.recoverLog("Log notification failed")
-			allowed := item.webhookAllowed(sessionID, webhookID)
+			allowed, err := item.webhookAllowed(sessionID, webhookID)
+			if err != nil {
+				item.checkFailed("Log notification failed", err)
+				return
+			}
 			item.mu.Lock()
 			same := item.log != nil && item.log.version == sub.version
 			if same && !allowed {

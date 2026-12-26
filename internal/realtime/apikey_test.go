@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -408,6 +409,12 @@ func movableClock(t *testing.T) func(time.Duration) {
 func refreshNow(t *testing.T, c *conn) {
 	t.Helper()
 	c.refresh()
+	waitIdle(t, c)
+}
+
+// waitIdle waits until no refresh, delivery or client operation of the socket's user is running.
+func waitIdle(t *testing.T, c *conn) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		c.mu.Lock()
@@ -421,15 +428,16 @@ func refreshNow(t *testing.T, c *conn) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("refresh did not finish")
+	t.Fatal("socket still busy")
 }
 
 // queryCounter counts statements by their sqlc name. The hooks run in the goroutine of the
-// query, so a test can hold it there.
+// query, so a test can hold it there. A statement that failing reports returns an error.
 type queryCounter struct {
 	mu            sync.Mutex
 	runs          map[string]int
 	before, after func(name string)
+	failing       func(name string) bool
 }
 
 type queryNameKey struct{}
@@ -461,6 +469,15 @@ func (q *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pg
 	if before != nil {
 		before(name)
 	}
+	q.mu.Lock()
+	failing := q.failing
+	q.mu.Unlock()
+	if failing != nil && failing(name) {
+		// pgx runs the statement with this context, so it returns an error that is not "no rows".
+		broken, cancel := context.WithCancel(ctx)
+		cancel()
+		ctx = broken
+	}
 	return context.WithValue(ctx, queryNameKey{}, name)
 }
 
@@ -478,6 +495,19 @@ func (q *queryCounter) hook(before, after func(name string)) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.before, q.after = before, after
+}
+
+// fail makes the named statements fail until heal. No names means all of them.
+func (q *queryCounter) fail(names ...string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.failing = func(name string) bool { return len(names) == 0 || slices.Contains(names, name) }
+}
+
+func (q *queryCounter) heal() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.failing = nil
 }
 
 func (q *queryCounter) reset() {

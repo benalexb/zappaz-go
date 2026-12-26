@@ -255,7 +255,9 @@ func (h *Hub) handshake(ws *websocket.Conn, cookie, apiKey, ip string) {
 		if err != nil && !authFailure(err) {
 			slog.Error("Socket authentication failed", "err", err)
 		}
-		if err != nil && authRate(err) {
+		// UNAUTHORIZED would make the web app sign out and delete its drafts. A login that could not be read,
+		// because the database failed or the server stops, says nothing about access.
+		if err != nil && (authRate(err) || !authFailure(err)) {
 			reject(ws, limitedFrame(), closeLimited, "")
 			return
 		}
