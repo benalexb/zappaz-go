@@ -1135,7 +1135,7 @@ Every frame is one JSON text message with a short type field `t`. Binary frames 
 | S→C | `{"t":"event","event":"<name>","data":<any>}` | Server event. |
 | S→C | `{"t":"ping"}` every 15 s | Heartbeat. |
 | C→S | `{"t":"pong"}` | Must arrive within 10 s of a ping, or the server closes with `4408`. |
-| S→C | close `4000` "server disconnect" | Server-initiated disconnect (failed periodic re-authentication). The client must **not** auto-reconnect (Socket.IO reason `io server disconnect`). |
+| S→C | close `4000` "server disconnect" | Server-initiated disconnect: the periodic re-authentication found the credentials rejected (§11.4). The client must **not** auto-reconnect (Socket.IO reason `io server disconnect`). |
 | S→C | close `1001` | Server shutting down; the client auto-reconnects. |
 
 Limits: read limit 16,384 bytes per frame (`c.SetReadLimit(16384)`, TS `maxHttpBufferSize`), compression disabled, unknown `t` values or malformed JSON → close `1008`.
@@ -1151,7 +1151,7 @@ Before `websocket.Accept`:
 Then accept (`websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: <hosts of AllowedOrigins>, CompressionMode: websocket.CompressionDisabled})`) and run the handshake **inside** the socket, so rejections reach browser code (a pre-upgrade 401 is invisible to the `WebSocket` API):
 
 1. Handshake budget for identity `address:<ip>` (§11.5) → none → `connect_error` RATE_LIMITED.
-2. `auth.RequestUser` with the upgrade request's `Cookie` and `X-Api-Key` headers. `nil` → UNAUTHORIZED. A rate-limited API key → RATE_LIMITED. Any other error → log `Socket authentication failed` and UNAUTHORIZED.
+2. `auth.RequestUser` with the upgrade request's `Cookie` and `X-Api-Key` headers. `nil` → UNAUTHORIZED. A rate-limited API key → RATE_LIMITED. Any other error, such as a database that fails or a server that stops, says nothing about the credentials → log `Socket authentication failed` and RATE_LIMITED, so that the client tries again and keeps its drafts (§29.7 entry 71).
 3. User budget for identity `user:<id>`: an operation slot, then a connection slot (max 5 per user). Either missing → RATE_LIMITED.
 4. Send `open` with the socket id and start the per-socket goroutines (§11.6).
 
@@ -1172,11 +1172,12 @@ All payloads are validated strictly (unknown keys rejected). A client event with
 
 ### 11.4 Authorization checks
 
-- `conn.authorize(session)` (TS `authorizeSession`; not `auth.AuthorizeSession` of §20.2, which counts a request): `RecheckUser` with the stored credentials; unauthorized errors mean `false` (not an error); then `canAccessSession`.
+- `conn.authorize(session)` (TS `authorizeSession`; not `auth.AuthorizeSession` of §20.2, which counts a request): `RecheckUser` with the stored credentials; unauthorized errors mean `false` (not an error); then `canAccessSession`. Any other error is returned: the check could not be completed.
 - **An open socket does not spend the API key's rate limit** (§29.7 entry 67). The handshake calls `RequestUser` and counts one request. Every later check (refresh, subscription, delivery) calls `RecheckUser` (§9.5), which reads the current key and owner but does not count. A key over its limit because of HTTP calls keeps its sockets and can still subscribe; a new handshake is refused. The realtime budgets (§11.5) bound what a socket can ask for.
-- `socketCanAccess(socket, sessionId)`: the socket must be connected and subscribed; load the session and authorize. On failure, remove the subscription and emit `chat.session.revoked` `{sessionId}`.
+- `socketCanAccess(socket, sessionId)`: the socket must be connected and subscribed; load the session and authorize. If the session does not exist, the credentials are rejected or the caller may not see it, remove the subscription and emit `chat.session.revoked` `{sessionId}`.
+- **A check that cannot be completed is not a refusal** (§29.7 entry 71). When a query of a check fails, the answer is no but nothing is revoked: the event is withheld (chat, `app.invalidate` or log), the chat action answers `ok: false`, a new subscription answers `INTERNAL_SERVER_ERROR`, and the socket and its subscriptions stay. The socket's cached answers are dropped, so nothing is delivered until a check works. The periodic refresh below is the retry, at its normal interval, so an outage adds no retries of its own. Without a cached answer, each event queries again, at most four at a time per user. The first refresh that completes revokes what was really lost, then arms `app.resync` (§11.6), because an earlier one would make the client reload from a database that is still down. A failure to load the chat snapshot (§11.8) counts as well. If a check fails while a refresh is running, the next refresh sends another signal. The client therefore reloads up to about 16 s after the database is back; new events can arrive before that. Only the first failure of a socket is logged until it recovers. Queries canceled because the socket closes are not failures.
 - **Performance deviation (§29):** cache the result of `RecheckUser` per socket and of `socketCanAccess` per (socket, session) for **5 seconds**. TS re-queried the database for every event and every socket; with the cache a busy session costs at most one check per socket every 5 s, and revocation still propagates within 5 s (plus the 15 s periodic sweep below). A cached `socketCanAccess` is as old as the caller it used, so the two ages do not add up.
-- Every 15 s, per socket (skip if a refresh is running or no in-flight slot is free): re-authenticate the stored credentials, bypassing the cache. Failure → close `4000`. Then re-check every subscribed session (revoking as above) and the log subscription, with the caller that this refresh resolved, not with the cached one: an event can overwrite the cache meanwhile with a lookup that started earlier. One refresh reads the key and its owner once, not once per session.
+- Every 15 s, per socket (skip if a refresh is running or no in-flight slot is free): re-authenticate the stored credentials, bypassing the cache. Rejected → close `4000`. Then re-check every subscribed session (revoking as above) and the log subscription, with the caller that this refresh resolved, not with the cached one: an event can overwrite the cache meanwhile with a lookup that started earlier. One refresh reads the key and its owner once, not once per session. It stops at the first query that fails and keeps the socket.
 
 ### 11.5 Budgets (`realtime/limits.ts`)
 
@@ -1203,7 +1204,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 | `chat.typing` | envelope `{conversationId}` | `ChatChange.Typing` |
 | `chat.session.revoked` | `{sessionId}` | authorization lost |
 | `app.invalidate` | `{version:1, eventId: uuid, resource, sessionId, webhookId: string\|null, deleted: bool}` | `AppInvalidation` (§11.8) |
-| `app.resync` | `{version:1}` | saturation (§11.6) |
+| `app.resync` | `{version:1}` | saturation (§11.6); access checks work again after a failure (§11.4) |
 | `logs.entry` | `{version:1, type:"webhook-log.created", data: WebhookLogDTO}` | new webhook log for the socket's log subscription, if still authorized |
 | `logs.revoked` | `{sessionId, webhookId}` | log subscription lost authorization |
 
@@ -1211,7 +1212,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.8 Publishers
 
-**Chat publisher** (TS `realtime/publisher.ts`): for each socket subscribed to `change.SessionID`: take a work slot (else resync); `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change** (lazily, shared by all admitted sockets): the conversation DTO (`ConversationDTO` with `includeLastMessage = !MessagesPruned`), the contact row, and the message (row id, non-group conversations only) with its media; then check access and emit in the order above.
+**Chat publisher** (TS `realtime/publisher.ts`): for each socket subscribed to `change.SessionID`: take a work slot (else resync); `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change** (lazily, shared by all admitted sockets, not canceled when one of them closes, and limited to 15 s): the conversation DTO (`ConversationDTO` with `includeLastMessage = !MessagesPruned`), the contact row, and the message (row id, non-group conversations only) with its media; then check access and emit in the order above.
 
 **App publisher** (TS `realtime/app-publisher.ts`): for each socket: take a work slot (else resync); resolve the principal (cached ≤ 5 s); skip when there is none, when the user is neither admin nor `OwnerID`, when a session-scoped key's session differs, or when `Origin` names this socket and its user (the originating tab already updated its UI). Then emit `app.invalidate` with a fresh `eventId`.
 
@@ -1219,7 +1220,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.9 Tests
 
-`internal/realtime` tests use `httptest.Server` and a real `coder/websocket` client: handshake accepted/unauthorized/rate-limited (assert close codes and frames), subscribe/unsubscribe acks, the 100-session limit, origin rejection, query-credential rejection, the ping/pong timeout, server disconnect on revoked credentials, resync on a full queue, and the event ordering for a `ChatChange`.
+`internal/realtime` tests use `httptest.Server` and a real `coder/websocket` client: handshake accepted/unauthorized/rate-limited (assert close codes and frames), subscribe/unsubscribe acks, the 100-session limit, origin rejection, query-credential rejection, the ping/pong timeout, server disconnect on revoked credentials, resync on a full queue, database failures during a refresh, an event, a chat action and a subscription (nothing revoked or delivered, resync after recovery, real revocations still applied), and the event ordering for a `ChatChange`.
 ---
 
 ## 12. WhatsApp engine (whatsmeow)
@@ -4127,6 +4128,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 68 | The server listened after it had started every stored session, all at once | it listens after it has loaded them. They connect in the background, four at a time, and are `connecting` until their turn; a connect does not wait for the turn. A connection has 20 s to open. Deleting a session disables it first, so that no connect can start meanwhile. A client that is logged out, deleted or stopped while its first attempt fails does not reconnect ([#60](https://github.com/benalexb/zappaz-go/issues/60)) | Perf | §12.5, §12.16, §14.10, §22.3 |
 | 69 | MCP argument errors: the library checked the arguments before the tool ran, with rules and sentences that the advertised schema does not have. It listed unknown keys and webhook headers in the order they were sent. `arguments` that is not an object was a JSON-RPC error (`-32602`) with the zod issues as JSON | the same text and paths ([#61](https://github.com/benalexb/zappaz-go/issues/61)), except: the session's access and connection are checked first, and so is the answer when both are wrong; the rules missing from the schema are checked after it, so their problems come once the others are fixed, and some sentences are the generic ones of the schema; the text has limits (20 problems, 20 unknown keys in one, 100 characters of a name), and TS lists everything; `1e400` for an argument that is not a number is `received number`, not `received Infinity`; an array sent for a string has only the type problem, and TS adds one about its length, such as `Too small: expected array to have >=1 items` for `[]`; a header value with a line break is `invalid webhook header value`, not `Invalid input`; unknown keys and headers are sorted by name; a non-object is an error result like any other argument problem. With protocol version `2026-07-28`, the Go SDK refuses a number such as `1e400` with HTTP 400 before the tool | Platform | §20.3 |
 | 70 | After WhatsApp ended a login with 402, 403 or 406, the history batches already received were still stored. Every connect started the history progress from zero, also for the same login | the waiting batches are dropped with the login, as on a logout. The progress starts from zero only with a new login ([#65](https://github.com/benalexb/zappaz-go/issues/65)) | Fix | §12.10 |
+| 71 | Open WebSocket, when the database failed during an access check: the periodic check closed the socket as if the credentials were revoked. A handshake that could not read the login answered `UNAUTHORIZED`, so the web app deleted the unsent drafts and did not connect again. An event whose check failed was dropped without a signal | the socket stays, and the check is repeated at the next interval. The event is withheld, and `app.resync` makes the web app reload after the first periodic check that works. Such a handshake answers `RATE_LIMITED`, and the web app tries again. Only a definite answer revokes ([#66](https://github.com/benalexb/zappaz-go/issues/66)) | Fix | §11.2, §11.4, §11.7 |
 | 73 | A delete did not wait for a running logout. Both used the same client, so it was logged out and closed twice | a logout, disable, archive and delete of one session run one after the other, and only one of them uses the client. A delete waits even when its request has ended, and then tries again to delete a login that the other one could not ([#68](https://github.com/benalexb/zappaz-go/issues/68)) | Fix | §12.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.

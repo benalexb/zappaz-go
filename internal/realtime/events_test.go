@@ -244,6 +244,7 @@ func assertNoEvent(t *testing.T, client *wsClient, name string) {
 type eventsEngine struct {
 	mu       sync.Mutex
 	presence []string
+	acked    []string
 }
 
 func (e *eventsEngine) Connected(string) bool { return true }
@@ -254,10 +255,22 @@ func (e *eventsEngine) SubscribePresence(_ context.Context, sessionID, conversat
 	e.mu.Unlock()
 	return true, nil
 }
-func (e *eventsEngine) AckSyncError(context.Context, string, string) error { return nil }
+func (e *eventsEngine) AckSyncError(_ context.Context, sessionID, errorID string) error {
+	e.mu.Lock()
+	e.acked = append(e.acked, sessionID+"/"+errorID)
+	e.mu.Unlock()
+	return nil
+}
 
 func (e *eventsEngine) presenceCalls() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]string(nil), e.presence...)
+}
+
+// calls returns every action performed.
+func (e *eventsEngine) calls() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append(append([]string(nil), e.presence...), e.acked...)
 }
