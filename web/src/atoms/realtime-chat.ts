@@ -1,4 +1,4 @@
-import type { Query } from '@tanstack/react-query'
+import type { InfiniteData, Query } from '@tanstack/react-query'
 import { atom } from 'jotai'
 import { atomEffect } from 'jotai-effect'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -12,10 +12,12 @@ import {
   contactSchema,
   conversationSchema,
   historySyncProgressSchema,
+  type MessageDTO,
   mediaSchema,
   messageSchema,
   subscribeAckSchema,
 } from '@/lib/chat/schemas'
+import type { getChatMessages } from '@/services/chat'
 import {
   applyChatConversationsAtom,
   applyChatMessagesAtom,
@@ -29,6 +31,8 @@ import {
   chatSubscribedAtom,
   chatSubscribedSessionIdAtom,
   forgetChatConversationAtom,
+  isBeforeLoadedMessages,
+  isTemporaryReadError,
 } from './chat-cache'
 import { chatTypingAtom } from './chat-typing'
 import { appConnectionStatusAtom, appResyncSchema, appSocketAtom } from './realtime-app'
@@ -51,6 +55,8 @@ import {
   clearChatSessionDraftsAtom,
   selectedChatIdAtom,
 } from './ui'
+
+type MessagePages = InfiniteData<Awaited<ReturnType<typeof getChatMessages>>>
 
 const contactEvent = chatEventSchema(z.object({ contact: contactSchema }))
 const typingEvent = chatEventSchema(z.object({ conversationId: z.uuid() }))
@@ -141,6 +147,37 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
   let stateRefreshPending = false
   const events = new Set<string>()
   const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  const retrySoon = () => {
+    retryTimer ??= setTimeout(() => {
+      retryTimer = undefined
+      void reconcile()
+    }, 10000)
+  }
+  // A burst of events asks for the same lists again and again. One request per second is
+  // enough, and it does not use up the request limit that the rest of the page needs.
+  const pendingRefetches = new Map<string, readonly unknown[]>()
+  let refetchTimer: ReturnType<typeof setTimeout> | undefined
+  const refetchSoon = (queryKey: readonly unknown[]) => {
+    pendingRefetches.set(JSON.stringify(queryKey), queryKey)
+    refetchTimer ??= setTimeout(() => {
+      refetchTimer = undefined
+      const queryKeys = [...pendingRefetches.values()]
+      pendingRefetches.clear()
+      for (const key of queryKeys) {
+        // A running request can be older than the event, so ask again after it.
+        if (queryClient.isFetching({ queryKey: key, type: 'active' })) refetchSoon(key)
+        else void queryClient.invalidateQueries({ queryKey: key })
+      }
+    }, 1000)
+  }
+  const stopTimers = () => {
+    clearTimeout(retryTimer)
+    clearTimeout(refetchTimer)
+    retryTimer = undefined
+    refetchTimer = undefined
+    pendingRefetches.clear()
+  }
   const clearTyping = (conversationId: string) => {
     if (!typingTimers.has(conversationId)) return
     clearTimeout(typingTimers.get(conversationId))
@@ -165,6 +202,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
   }
   const loseAccess = (code: string) => {
     clearAllTyping()
+    stopTimers()
     authBlocked = true
     set(chatAccessDeniedAtom, true)
     set(chatSubscribedAtom, false)
@@ -207,24 +245,21 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
         .emit('chat.session.subscribe', { sessionId }, (error: Error | null, raw: unknown) => {
           if (disposed || authBlocked || generation !== subscriptionGeneration)
             return resolve(false)
-          const result = subscribeAckSchema.safeParse(raw)
-          if (error || !result.success) {
-            set(chatConnectionStatusAtom, 'error')
-            return resolve(false)
+          const fail = () => {
+            // A refused refresh leaves the subscription that the server already has.
+            if (!get.peek(chatSubscribedAtom)) set(chatConnectionStatusAtom, 'error')
+            retrySoon()
+            resolve(false)
           }
+          const result = subscribeAckSchema.safeParse(raw)
+          if (error || !result.success) return fail()
           const ack = result.data
           if (!ack.ok) {
-            if (ack.error.code === 'UNAUTHORIZED' || ack.error.code === 'FORBIDDEN')
-              loseAccess(ack.error.code)
-            else {
-              set(chatConnectionStatusAtom, 'error')
-            }
+            if (ack.error.code !== 'UNAUTHORIZED' && ack.error.code !== 'FORBIDDEN') return fail()
+            loseAccess(ack.error.code)
             return resolve(false)
           }
-          if (ack.data.sessionId !== sessionId || !ack.data.subscribed) {
-            set(chatConnectionStatusAtom, 'error')
-            return resolve(false)
-          }
+          if (ack.data.sessionId !== sessionId || !ack.data.subscribed) return fail()
           set(chatSubscribedAtom, true)
           set(chatSubscribedSessionIdAtom, sessionId)
           set(chatConnectionStatusAtom, 'open')
@@ -252,9 +287,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
         if (refreshSessionState) await subscribe()
         const generation = subscriptionGeneration
         if (disposed || authBlocked || !socket.connected) return
-        // Drop the old overlay, not drafts or pending sends. Events arriving during
-        // the snapshot build a new overlay; absent/deleted entities cannot return.
-        set(chatLiveCacheAtom, { contacts: [], conversations: [], messages: [] })
+        const overlay = get.peek(chatLiveCacheAtom)
         await queryClient.invalidateQueries({
           queryKey: chatKeys.session(sessionId),
           refetchType: 'none',
@@ -264,11 +297,34 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
         const filters = {
           queryKey: chatKeys.session(sessionId),
           type: 'all',
-          predicate: (query: Query) => !query.isDisabled() && !query.isStatic(),
+          // An avatar query asks WhatsApp for the picture; it is not a snapshot.
+          predicate: (query: Query) =>
+            !query.isDisabled() && !query.isStatic() && query.queryKey[2] !== 'avatar',
         } as const
         if (refreshSessionState && queryClient.isFetching(filters)) refreshPending = true
         await queryClient.refetchQueries(filters, { cancelRefetch: false })
         if (disposed || authBlocked || generation !== subscriptionGeneration) continue
+        const failed = queryClient
+          .getQueryCache()
+          .findAll(filters)
+          .some(
+            ({ queryKey, state }) =>
+              ['conversations', 'conversation', 'messages'].includes(String(queryKey[2])) &&
+              !!state.error &&
+              isTemporaryReadError(state.error),
+          )
+        if (failed) retrySoon()
+        // Drop the overlay that the snapshot replaces, not drafts or pending sends, so that
+        // absent/deleted entities cannot return. Until the snapshot is there, the overlay is
+        // the only copy of what arrived live. Events that came meanwhile stay.
+        else if (!refreshPending) {
+          const replaced = new Set<unknown>(Object.values(overlay).flat())
+          set(chatLiveCacheAtom, (cache) => ({
+            contacts: cache.contacts.filter((item) => !replaced.has(item)),
+            conversations: cache.conversations.filter((item) => !replaced.has(item)),
+            messages: cache.messages.filter((item) => !replaced.has(item)),
+          }))
+        }
         for (const query of queryClient
           .getQueryCache()
           .findAll({ queryKey: chatKeys.session(sessionId) })) {
@@ -334,8 +390,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
       ...cache,
       contacts: mergeEntities(cache.contacts, [result.data.data.contact], sessionId),
     }))
-    if (contact.isSaved || wasSaved)
-      void queryClient.invalidateQueries({ queryKey: chatKeys.contacts(sessionId).slice(0, 3) })
+    if (contact.isSaved || wasSaved) refetchSoon(chatKeys.contacts(sessionId).slice(0, 3))
   })
   on('chat.conversation.upserted', (raw: unknown) => {
     const result = conversationEvent.safeParse(raw)
@@ -353,26 +408,28 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
       void queryClient.invalidateQueries({ queryKey: [...chatKeys.session(sessionId), 'library'] })
     }
   })
+  const refetchMedia = ({ type, conversationId }: MessageDTO) => {
+    refetchSoon([...chatKeys.session(sessionId), 'library'])
+    const media = chatKeys.contactMedia(sessionId, conversationId)
+    if (type === 'image' || type === 'video' || type === 'document') refetchSoon(media)
+    else {
+      refetchSoon([...media, 'summary'])
+      refetchSoon([...media, 'library'])
+    }
+  }
   on('chat.message.upserted', (raw: unknown) => {
     const result = messageEvent.safeParse(raw)
     if (result.success && accept(result.data)) {
       const message = result.data.data.message
       if (message.sessionId === sessionId && !message.fromMe && result.data.data.source === 'live')
         clearTyping(message.conversationId)
-      set(applyChatMessagesAtom, [message])
-      void queryClient.invalidateQueries({ queryKey: [...chatKeys.session(sessionId), 'library'] })
-      if (message.type === 'image' || message.type === 'video' || message.type === 'document')
-        void queryClient.invalidateQueries({
-          queryKey: chatKeys.contactMedia(sessionId, message.conversationId),
-        })
-      else {
-        void queryClient.invalidateQueries({
-          queryKey: [...chatKeys.contactMedia(sessionId, message.conversationId), 'summary'],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: [...chatKeys.contactMedia(sessionId, message.conversationId), 'library'],
-        })
-      }
+      if (result.data.data.source === 'history') {
+        // An import brings thousands. The first page shows the newest, and scrolling loads the rest.
+        const queryKey = chatKeys.messages(sessionId, message.conversationId)
+        const data = queryClient.getQueryData<MessagePages>(queryKey)
+        if (!isBeforeLoadedMessages(message, data?.pages)) refetchSoon(queryKey)
+      } else set(applyChatMessagesAtom, [message])
+      refetchMedia(message)
     }
   })
   on('chat.media.updated', (raw: unknown) => {
@@ -386,10 +443,8 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     )
       return
     set(applyChatMessagesAtom, [message])
-    void queryClient.invalidateQueries({ queryKey: [...chatKeys.session(sessionId), 'library'] })
-    void queryClient.invalidateQueries({
-      queryKey: chatKeys.contactMedia(sessionId, message.conversationId),
-    })
+    refetchSoon([...chatKeys.session(sessionId), 'library'])
+    refetchSoon(chatKeys.contactMedia(sessionId, message.conversationId))
   })
   on('chat.session.state', (raw: unknown) => {
     const result = stateEvent.safeParse(raw)
@@ -400,6 +455,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
   on('disconnect', () => {
     clearAllTyping()
     if (disposed || authBlocked) return
+    stopTimers()
     subscriptionGeneration++
     subscriptionRequest = undefined
     set(chatSubscribedAtom, false)
@@ -422,6 +478,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
   return () => {
     disposed = true
     clearAllTyping()
+    stopTimers()
     if (socket.connected) socket.emit('chat.session.unsubscribe', { sessionId }, () => {})
     for (const dispose of disposers) dispose()
     socket.io.off('reconnect_attempt', reconnectAttempt)

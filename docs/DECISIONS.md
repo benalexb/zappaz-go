@@ -248,5 +248,8 @@ The hub never got its `ChatLoader`, so an open chat showed no new message, tick,
 
 - **`httpapi.New` sets the loader from the store given to `WithChat`.** It is not a separate option, because a server with chat routes and no loader is always a mistake, and nothing reported it.
 - **A load that fails sends `app.resync`.** The change is already committed and no later event repeats it, so only an HTTP refetch can show it. The signal is limited to one per second for each socket.
-- **The load does not use the context of the socket that started it.** The other sockets share the result, and closing one tab would have cost them the event.
+- **Chat changes wait in one queue per session and take no work slot.** With the slots of zappaz-lite, one change used a slot per tab for as long as the load took: from three tabs on, a few messages at once lost events, and the resync that followed was refused as well. The queue also keeps the events of a session in order. It holds 256 changes, and four sessions load at once, so a history import cannot take the whole database pool.
+- **The load belongs to the hub, not to a socket, and has 5 seconds.** All tabs share the result, so closing one must not cancel it. Later events of the session wait for it, so it cannot wait for a slow database without a limit.
+- **The web app keeps live messages until a resync has loaded the pages.** They are its only copy until then. After a temporary failure it tries again in 10 seconds.
+- **Imported messages refetch the pages of the open conversation.** Adding thousands of them one by one froze the tab.
 - **The last message is the one in the database, also after the retention job.** The plan described zappaz-lite as leaving it out whenever messages were pruned, which hides a conversation that still has messages. An empty conversation is sent only after messages were removed, as `docs/chat/conversations.md` says.

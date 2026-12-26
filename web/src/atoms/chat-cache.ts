@@ -101,8 +101,13 @@ export const forgetChatConversationAtom = atom(
   },
 )
 
-const retryRead = (count: number, error: Error) =>
-  count < 2 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500)
+/** A failure that a later attempt can fix, such as an outage or the request limit. */
+export const isTemporaryReadError = (error: Error) =>
+  !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500
+const retryRead = (count: number, error: Error) => count < 2 && isTemporaryReadError(error)
+// The request limit counts in windows of 5 seconds, so an earlier attempt fails again.
+const retryReadDelay = (count: number, error: Error) =>
+  error instanceof ApiError && error.status === 429 ? 5000 : 1000 * 2 ** count
 const enabledAtom = atom(
   (get) =>
     !!get(chatSessionIdAtom) &&
@@ -110,6 +115,20 @@ const enabledAtom = atom(
     get(chatSubscribedSessionIdAtom) === get(chatSessionIdAtom) &&
     !get(chatAccessDeniedAtom),
 )
+
+/** Older than everything loaded, with more pages to load: scrolling up brings it in its place. */
+export const isBeforeLoadedMessages = (
+  message: Pick<MessageDTO, 'id' | 'orderAt'>,
+  pages: readonly Awaited<ReturnType<typeof getChatMessages>>[] | undefined,
+) => {
+  if (!pages?.at(-1)?.page.hasMore) return false
+  return pages.every((page) =>
+    page.data.every(
+      (item) =>
+        (message.orderAt.localeCompare(item.orderAt) || message.id.localeCompare(item.id)) < 0,
+    ),
+  )
+}
 
 export const chatConversationPagesAtom = atomWithInfiniteQuery((get) => {
   const sessionId = get(chatSessionIdAtom) ?? ''
@@ -119,6 +138,7 @@ export const chatConversationPagesAtom = atomWithInfiniteQuery((get) => {
     queryKey: chatKeys.conversations(sessionId, q, labelId),
     enabled: get(enabledAtom),
     retry: retryRead,
+    retryDelay: retryReadDelay,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       if (pageParam !== undefined && typeof pageParam !== 'string')
@@ -140,6 +160,7 @@ export const chatMessagePagesAtom = atomWithInfiniteQuery((get) => {
     queryKey: chatKeys.messages(sessionId, conversationId),
     enabled: get(enabledAtom) && !!conversationId,
     retry: retryRead,
+    retryDelay: retryReadDelay,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       if (pageParam !== undefined && typeof pageParam !== 'string')
@@ -157,6 +178,7 @@ export const chatSelectedConversationQueryAtom = atomWithQuery((get) => {
     queryKey: chatKeys.conversation(sessionId, conversationId),
     enabled: get(enabledAtom) && !!conversationId,
     retry: retryRead,
+    retryDelay: retryReadDelay,
     queryFn: ({ signal }) => getChatConversation(sessionId, conversationId, signal),
   }
 })
@@ -212,13 +234,19 @@ export const apiChatConversationsAtom = atom((get) => {
     (conversation) =>
       !(get(chatDeletedConversationIdsAtom)[sessionId] ?? []).includes(conversation.id),
   )
-  const messages = get(chatMessagePagesAtom).data?.pages.flatMap((page) => page.data) ?? []
+  const messagePages = get(chatMessagePagesAtom).data?.pages
+  const messages = messagePages?.flatMap((page) => page.data) ?? []
+  const selectedId = get(selectedChatIdAtom)
+  const liveMessages = live.messages.filter(
+    (message) =>
+      message.conversationId !== selectedId || !isBeforeLoadedMessages(message, messagePages),
+  )
   const optimistic = get(chatOptimisticMessagesAtom)
   return conversations.map((conversation) => {
     const contact = live.contacts.find(
       (item) => item.id === conversation.contactId && item.sessionId === sessionId,
     )
-    const confirmed = mergeMessages(messages, live.messages, sessionId, conversation.id)
+    const confirmed = mergeMessages(messages, liveMessages, sessionId, conversation.id)
     const pending = optimistic.filter(
       (item) =>
         item.sessionId === sessionId &&

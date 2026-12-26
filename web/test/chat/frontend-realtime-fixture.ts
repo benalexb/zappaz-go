@@ -878,6 +878,166 @@ if (scenario === 'subscription') {
     globalThis.setTimeout = realSetTimeout
     globalThis.clearTimeout = realClearTimeout
   }
+} else if (scenario === 'resync-overlay' || scenario === 'bursts') {
+  const { ApiError } = await import('../../src/lib/api-error.ts')
+  const target = mockConversations[0]
+  const at = (id: number, minute: number) => ({
+    ...mockMessage(id, target.id),
+    orderAt: `2026-10-31T12:${String(minute).padStart(2, '0')}:00.000Z`,
+  })
+  const stored = at(1, 30)
+  let page = [stored]
+  let hasMore = false
+  let failing = false
+  let hold: (() => void) | undefined
+  let slow = false
+  let messageCalls = 0
+  recoverySnapshot = async () => ({
+    status: 'success',
+    data: [target],
+    page: { nextCursor: null, hasMore: false },
+  })
+  recoveryMessages = async () => {
+    messageCalls++
+    if (slow)
+      await new Promise<void>((resolve) => {
+        hold = resolve
+      })
+    if (failing) throw new ApiError('down', 503)
+    return {
+      status: 'success',
+      data: page,
+      page: { nextCursor: hasMore ? 'older' : null, hasMore },
+    }
+  }
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  // The retry after 10 s and the wait between query attempts run on demand or at once.
+  let retry: (() => void) | undefined
+  globalThis.setTimeout = ((run: () => void, delay: number) => {
+    if (delay === 10000) {
+      retry = run
+      return -1
+    }
+    return realSetTimeout(run, delay >= 1000 ? 20 : delay)
+  }) as typeof setTimeout
+  globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
+    if ((id as unknown) === -1) retry = undefined
+    else realClearTimeout(id)
+  }) as typeof clearTimeout
+  const until = async (condition: () => boolean, label: string) => {
+    for (let i = 0; i < 300; i++) {
+      if (condition()) return
+      await new Promise((resolve) => realSetTimeout(resolve, 5))
+    }
+    throw new Error(`timed out: ${label}`)
+  }
+  const idle = () => new Promise((resolve) => realSetTimeout(resolve, 80))
+  const shown = () =>
+    store
+      .get(cache.apiChatConversationsAtom)
+      .find((item) => item.id === target.id)
+      ?.messages.map((item) => item.id)
+  let eventId = 500
+  const message = (data: ReturnType<typeof at>, source = 'live') =>
+    fire('chat.message.upserted', {
+      version: 1,
+      eventId: `00000000-0000-4000-8000-${String(eventId++).padStart(12, '0')}`,
+      occurredAt: '2026-10-31T12:00:00.000Z',
+      sessionId,
+      data: { message: data, source },
+    })
+  store.set(ui.selectedChatIdAtom, target.id)
+  const stops = [cache.chatConversationPagesAtom, cache.chatMessagePagesAtom].map((item) =>
+    store.sub(item, () => {}),
+  )
+  connect()
+  success()
+  autoSubscribe = true
+  await until(() => shown()?.length === 1 && !client.isFetching(), 'first page')
+  await idle()
+
+  if (scenario === 'resync-overlay') {
+    const live = at(2, 40)
+    message(live)
+    assert.deepEqual(shown(), [stored.id, live.id])
+    slow = true
+    fire('app.resync', { version: 1 })
+    await until(() => !!hold, 'slow snapshot')
+    assert.deepEqual(shown(), [stored.id, live.id], 'a live message must not blink')
+    const during = at(3, 41)
+    message(during)
+    slow = false
+    failing = true
+    hold?.()
+    await until(() => !!retry, 'retry after a failed snapshot')
+    assert.deepEqual(shown(), [stored.id, live.id, during.id], 'a failed snapshot replaces nothing')
+    // The snapshot is the truth again once it loads: a message it lacks is gone.
+    failing = false
+    page = [stored, during]
+    const again: () => void = retry ?? assert.fail()
+    retry = undefined
+    again()
+    await until(() => shown()?.length === 2, 'recovered snapshot')
+    assert.deepEqual(shown(), [stored.id, during.id])
+    assert.deepEqual(store.get(cache.chatLiveCacheAtom).messages, [])
+
+    // The server refuses to subscribe again, but the subscription it has still works.
+    autoSubscribe = false
+    ack = undefined
+    fire('app.resync', { version: 1 })
+    await until(() => !!ack, 'second subscription')
+    ;(ack ?? assert.fail())(null, {
+      ok: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many subscription requests' },
+    })
+    assert.equal(store.get(cache.chatConnectionStatusAtom), 'open')
+    assert.equal(store.get(cache.chatSubscribedAtom), true)
+    await until(() => !!retry, 'retry of the subscription')
+  } else {
+    const calls = { library: 0, avatar: 0 }
+    const library = new QueryObserver(client, {
+      queryKey: [...cache.chatKeys.session(sessionId), 'library', 'media'],
+      queryFn: async () => ++calls.library,
+      staleTime: Infinity,
+    }).subscribe(() => {})
+    await client.fetchQuery({
+      queryKey: cache.chatKeys.avatar(sessionId, 'contact'),
+      queryFn: async () => ++calls.avatar,
+    })
+    await until(() => calls.library === 1, 'library')
+    for (let id = 10; id < 40; id++) message(at(id, 45))
+    await until(() => calls.library === 2, 'library refresh')
+    await idle()
+    assert.equal(calls.library, 2, 'one refresh for the burst')
+    assert.equal(shown()?.length, 31)
+
+    // Imported messages come from the page, not one by one.
+    const before = messageCalls
+    page = [stored, at(50, 46)]
+    for (let id = 50; id < 80; id++) message(at(id, 46), 'history')
+    assert.equal(shown()?.length, 31)
+    await until(() => shown()?.length === 32, 'imported messages')
+    await idle()
+    assert.equal(messageCalls, before + 1)
+
+    // With older pages left to load, a change to an old message waits for its page.
+    hasMore = true
+    fire('app.resync', { version: 1 })
+    await until(() => shown()?.length === 2 && !client.isFetching(), 'page with older ones')
+    await idle()
+    const settled = messageCalls
+    message(at(90, 1), 'update')
+    message(at(91, 1), 'history')
+    await idle()
+    assert.deepEqual(shown(), [stored.id, at(50, 46).id])
+    assert.equal(messageCalls, settled)
+    assert.equal(calls.avatar, 1, 'a resync must not ask WhatsApp for pictures')
+    library()
+  }
+  for (const end of stops) end()
+  globalThis.setTimeout = realSetTimeout
+  globalThis.clearTimeout = realClearTimeout
 } else if (scenario === 'cleanup') {
   connect()
   success()

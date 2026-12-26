@@ -42,6 +42,11 @@ describe('frontend realtime chat in an isolated runtime', () => {
       'resync-logs',
       'refreshes the bounded log snapshot and first page without refetching historical pages',
     ],
+    [
+      'resync-overlay',
+      'keeps live messages until the snapshot loads and keeps a subscription that cannot be renewed',
+    ],
+    ['bursts', 'merges the refreshes of a burst and leaves old messages to their page'],
     ['cleanup', 'unsubscribes and removes socket and browser listeners on unmount'],
   ]) {
     test(description, async () => {
