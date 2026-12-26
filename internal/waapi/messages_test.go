@@ -412,6 +412,10 @@ func TestSenderErrorMapping(t *testing.T) {
 	_, err := SendText(context.Background(), "sess", body, sender, chat.SignatureConfig{}, testLimits)
 	requireApp(t, err, 404, apperr.CodeSessionNotFound, "Session not found")
 
+	sender.err = apperr.New(400, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp")
+	_, err = SendText(context.Background(), "sess", body, sender, chat.SignatureConfig{}, testLimits)
+	requireApp(t, err, 400, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp")
+
 	sender.err = errors.New("socket failed")
 	_, err = SendText(context.Background(), "sess", body, sender, chat.SignatureConfig{}, testLimits)
 	requireApp(t, err, 500, apperr.CodeInternalServerError, "Internal server error")

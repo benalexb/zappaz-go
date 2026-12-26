@@ -191,11 +191,26 @@ func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, e
 	if err == nil {
 		return nil
 	}
+	if missing := notOnWhatsApp(err); missing != nil {
+		return missing
+	}
 	if slot.rt.stale(slot.gen) || runtimeDone(slot) || errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || errors.Is(err, whatsmeow.ErrClientIsNil) {
 		return disconnected(err)
 	}
 	slog.Error("send whatsapp message", "sessionId", sessionID, "type", string(req.Type), "err", err)
 	app := apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error")
+	app.Cause = err
+	return app
+}
+
+// notOnWhatsApp returns the error for a phone number that has no WhatsApp account, or nil for any other failure.
+// whatsmeow looks the number up before it sends anything, so nothing was sent.
+// The cause names the number, so it must not be logged.
+func notOnWhatsApp(err error) error {
+	if !errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
+		return nil
+	}
+	app := apperr.New(http.StatusBadRequest, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp")
 	app.Cause = err
 	return app
 }

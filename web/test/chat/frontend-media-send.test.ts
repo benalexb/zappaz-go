@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createStore } from 'jotai/vanilla'
 import { QueryClient } from '@tanstack/react-query'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import type { InternalAxiosRequestConfig } from 'axios'
+import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import MessageMedia from '../../src/components/chat/messages/message-media.tsx'
 import { applyChatMessagesAtom, chatConnectionStatusAtom, chatLiveCacheAtom, chatOptimisticMessagesAtom, chatSessionStateAtom } from '../../src/atoms/chat-cache.ts'
 import { sendApiChatTextAtom } from '../../src/atoms/chat-send.ts'
@@ -12,6 +12,8 @@ import { chatRepliesAtom, chatSessionIdAtom } from '../../src/atoms/ui.ts'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
 import { mockThumbnailBase64 } from './mock-thumbnail.ts'
 import { api } from '../../src/lib/api-client.ts'
+import { errorText } from '../../src/lib/error-text.ts'
+import { t } from '../../src/i18n/index.ts'
 
 const conversationId = mockConversations[0].id
 const originalAdapter = api.defaults.adapter
@@ -142,6 +144,17 @@ describe('media sending', () => {
     expect(store.get(chatLiveCacheAtom).messages).toEqual([])
     expect(store.get(chatOptimisticMessagesAtom)).toHaveLength(1)
     expect(store.get(chatOptimisticMessagesAtom)[0].localStatus).toBe('uncertain')
+  })
+
+  test('a request that the server refuses is marked as not sent and gives the caller the reason', async () => {
+    const store = readyStore()
+    const body = { ok: false, error: { code: 'RECIPIENT_NOT_ON_WHATSAPP', message: 'The recipient is not on WhatsApp' } }
+    api.defaults.adapter = async config => {
+      throw new AxiosError('refused', undefined, config, undefined, { data: body, status: 400, statusText: 'Bad Request', headers: {}, config })
+    }
+    const error = await store.set(sendApiChatTextAtom, { conversationId, text: 'oi' }).then(() => null, (cause: unknown) => cause)
+    expect(errorText(error, 'fallback')).toBe(t('errors:codes.RECIPIENT_NOT_ON_WHATSAPP'))
+    expect(store.get(chatOptimisticMessagesAtom).map(message => message.localStatus)).toEqual(['failed'])
   })
 
   test('rejects a file above the configured 1 MiB and captions above 4096 without a request', async () => {

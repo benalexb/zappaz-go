@@ -360,7 +360,7 @@ func (e *Engine) UpdateGroupParticipants(ctx context.Context, sessionID, groupJI
 }
 
 // SendGroupInvite sends the default invite text, or the caller message with the link appended, through Engine.Send.
-// Link preview is on. A send failure is 400 "Failed to send group invite". The link and the JIDs are not logged.
+// Link preview is on. A send failure is 400 "Failed to send group invite", except for a number without WhatsApp. The link and the JIDs are not logged.
 func (e *Engine) SendGroupInvite(ctx context.Context, sessionID, groupJID, number, message string) (GroupInviteSent, error) {
 	_, url, err := e.groupInvite(ctx, sessionID, groupJID, false)
 	if err != nil {
@@ -485,7 +485,7 @@ func groupOpErr(err error, op, validation string) error {
 	}
 	var app *apperr.Error
 	if errors.As(err, &app) {
-		if app.Code == apperr.CodeSessionNotConnected || app.Code == apperr.CodeSessionNotEnabled {
+		if app.Code == apperr.CodeSessionNotConnected || app.Code == apperr.CodeSessionNotEnabled || app.Code == apperr.CodeRecipientNotOnWhatsApp {
 			return err
 		}
 	}

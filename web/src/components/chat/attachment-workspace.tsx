@@ -187,7 +187,9 @@ export default function AttachmentWorkspace({
                   ? t('attachments.errors.unconfirmedReason', {
                       reason: errorText(queue.error.cause, t('attachments.errors.confirm')),
                     })
-                  : t(`attachments.errors.${queue.error.key}`, { max })}
+                  : queue.error.key === 'refused'
+                    ? errorText(queue.error.cause, t('composer.errors.send'))
+                    : t(`attachments.errors.${queue.error.key}`, { max })}
             </p>
           )}
           {editing ? (

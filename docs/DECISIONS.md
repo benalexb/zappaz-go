@@ -373,3 +373,12 @@ One message with a bad link, coordinate or time made the whole chat fail to load
 - **Both sides check the links.** The server refuses what no browser opens, so that API clients do not get it either. But browsers disagree about rare characters, also between their versions, and only the browser knows its own answer. A link that it refuses costs the preview or the link of the button, and the message stays.
 - **The web app skips only what it cannot read, but not a whole page.** After an update an old tab can meet data that it does not know at all. An empty chat would then look as if the messages were gone.
 - **A last message that the app cannot read shows as unknown, not as none.** The list leaves out a chat without a last message, so one message would hide the chat.
+
+## 2026-12-26 — Numbers without WhatsApp (§12.15, §15.1, §29.7)
+
+A send to such a number answered 500 "Internal server error" ([#94](https://github.com/benalexb/zappaz-go/issues/94)).
+
+- **400, not 404.** The number in the request cannot be used, as with an invalid JID. A group invite already answered 400 for it, so only the code changes there.
+- **No check of our own before a send.** whatsmeow already looks up each number that the session does not know, and nothing is sent when WhatsApp has no account for it. A second lookup would cost a query for each send.
+- **Edits and deletions keep their 502.** They change a message that was sent before, so the number had an account.
+- **The web chat shows the reason for every request that the server refuses, not only for this one.** Until now it said that the sending was not confirmed, also when nothing could have been sent.

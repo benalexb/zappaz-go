@@ -25,6 +25,6 @@ test.skipIf(!chrome)('attachment queue and workspace', async () => {
     if (!match?.[1]) throw new Error(`Browser output does not contain test results: ${output}`)
     const results = JSON.parse(match[1]) as { name: string; ok: boolean; error?: string }[]
     expect(results.filter(result => !result.ok)).toEqual([])
-    expect(results).toHaveLength(11)
+    expect(results).toHaveLength(12)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }, 60000)

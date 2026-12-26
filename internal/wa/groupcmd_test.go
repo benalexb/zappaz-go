@@ -3,6 +3,7 @@ package wa
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -264,6 +265,9 @@ func TestInvite(t *testing.T) {
 	if _, err := eng.SendGroupInvite(t.Context(), "s", group, "15550001111", ""); !isCode(err, http.StatusBadRequest, apperr.CodeValidationError, "Failed to send group invite") || !errors.Is(err, cli.sendErr) {
 		t.Fatal(err)
 	}
+	cli.sendErr = fmt.Errorf("%w: no LID found", whatsmeow.ErrRecipientNotOnWhatsApp)
+	_, err = eng.SendGroupInvite(t.Context(), "s", group, "15550001111", "")
+	requireNotOnWhatsApp(t, err)
 }
 
 func TestLeave(t *testing.T) {

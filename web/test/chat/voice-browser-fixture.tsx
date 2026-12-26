@@ -1,4 +1,5 @@
 import '../support/pt-br'
+import { ApiError } from '../../src/lib/api-error'
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createStore, getDefaultStore, Provider } from 'jotai'
@@ -176,6 +177,19 @@ await check('unconfirmed voice keeps preview and blocks another send', async () 
   assert(calls === 1, 'unconfirmed send retried')
   await click('Cancelar gravação')
   assert(textarea().value === 'rascunho', 'uncertain discard lost draft')
+})
+await check('a refused voice message says why and can be sent again', async () => {
+  let calls = 0
+  send = () => {
+    if (++calls === 1) throw new ApiError('refused', 400, { error: { code: 'RECIPIENT_NOT_ON_WHATSAPP' } })
+    return true
+  }
+  await click('Gravar áudio')
+  await click('Pausar gravação')
+  await click('Enviar áudio')
+  assert(document.querySelector('[role="alert"]')?.textContent === 'Este número não está no WhatsApp.', 'missing reason')
+  await click('Enviar áudio')
+  assert(calls === 2 && !document.querySelector('[role="alert"]'), 'refused voice message could not be sent again')
 })
 await check('a recording over the limit shows the limit', async () => {
   chunk = new Uint8Array(1024 * 1024 + 1)

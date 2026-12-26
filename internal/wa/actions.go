@@ -305,6 +305,9 @@ func (e *Engine) setBlocked(ctx context.Context, sessionID, identifier string, a
 		return StatusMessage{}, err
 	}
 	if _, err := cli.UpdateBlocklist(ctx, jid, action, ""); err != nil {
+		if missing := notOnWhatsApp(err); missing != nil {
+			return StatusMessage{}, missing
+		}
 		return StatusMessage{}, err
 	}
 	return StatusMessage{Status: "success", Message: "Contact " + identifier + " " + verb}, nil

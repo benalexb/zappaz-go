@@ -209,6 +209,12 @@ curl -X POST 'http://localhost:3001/api/v1/session/SESSION_ID/message/image' \
 
 A binary upload tied to a conversation has its [own chat media contract](chat/media.md#upload-and-limits).
 
+### Recipients without WhatsApp
+
+A send to a phone number that has no WhatsApp account returns 400 `RECIPIENT_NOT_ON_WHATSAPP`. Nothing was sent or stored, so do not repeat the request with the same number. To check a number without sending, use `GET /api/v1/session/:sessionId/is-on-whatsapp/:jid`.
+
+WhatsApp is asked only about a number that the session does not know yet. A number that it knows and that left WhatsApp later does not return this error.
+
 ### Sending a contact
 
 `POST /api/v1/session/:sessionId/message/contact` takes `number` and `contact` with `firstName`, `lastName` and `phoneNumber`; `displayName`, `organization`, `email` and `url` are optional. The server builds a vCard 3.0 in whatsmeow's contact format. Without `displayName`, the `FN` field uses the first and last name, like the envelope's name. Names, organization and email escape backslashes, line breaks, commas and semicolons so that they cannot create extra fields.
@@ -295,12 +301,13 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `SESSION_NOT_FOUND`, `SESSION_NOT_ENABLED`, `SESSION_NOT_CONNECTED`, `SESSION_ALREADY_CONNECTED`, `SESSION_LIMIT_REACHED` | State of the WhatsApp session, or the limit per user |
 | `CONVERSATION_NOT_FOUND`, `CONVERSATION_EMPTY`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
 | `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
+| `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp has no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
 | `INTERNAL_SERVER_ERROR` | The server failed |
 
-`SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same.
+`SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same, unless it was a 500.
 
 ## History sync
 
