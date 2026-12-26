@@ -209,6 +209,18 @@ A binary upload tied to a conversation has its [own chat media contract](chat/me
 
 The phone number must resolve to a phone number JID (`@s.whatsapp.net`), never a group or a LID. URLs are kept as URIs, but line breaks in them are rejected with HTTP 400. This does not save the contact in the local address book or change contacts in WhatsApp.
 
+### Mentions
+
+The send routes and the MCP tools `send_*_message` accept `mentions`, up to 100 JIDs or phone numbers. WhatsApp highlights a mention only where the text has it, so also write `@` and the part of the JID before its `@` in `message` or `caption`:
+
+```json
+{"number":"120363000000000000@g.us","source":"https://example.com/photo.jpg","caption":"Hi @5511988887777, is this the right one?","mentions":["5511988887777@s.whatsapp.net"]}
+```
+
+Use the `id` from the group's list of participants, which can also end in `@lid`. A phone number works too, but the server drops a digit from some Brazilian, Mexican and Argentine numbers, as it does for `number`. The `@number` in the text then needs the shorter number, which the answer shows in `mentionedJid`.
+
+The server does not compare `mentions` with the text. Audio, contacts and locations have no caption, but they carry the mentions too. An entry that is not a phone number or the JID of a person returns 400 `BAD_REQUEST`, and nothing is sent. That includes the JID of a group.
+
 ## Text message signature
 
 The session configuration includes `signatureEnabled` (default `false`) and `signatureName` (default `""`). Set the name and turn it on in `config` when you create or update the session; public reads return both fields. Turning it on without a name returns 400. The name is trimmed, accepts up to 100 characters and must fit on one line.
