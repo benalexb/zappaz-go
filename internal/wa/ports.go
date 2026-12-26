@@ -91,6 +91,8 @@ type Store interface {
 	UpdatePicture(ctx context.Context, id string, url *string) (changed bool, err error)
 	DeviceJIDs(ctx context.Context) (map[string]struct{}, error)
 	Active(ctx context.Context) ([]Row, error)
+	// MarkConnecting sets the status of every enabled, unarchived session to connecting.
+	MarkConnecting(ctx context.Context) error
 	Get(ctx context.Context, id string) (Row, error)
 	Conversation(ctx context.Context, sessionID, conversationID string) (jid string, group bool, ok bool, err error)
 	PrivateConversation(ctx context.Context, sessionID, jid string) (conversationID string, ok bool, err error)

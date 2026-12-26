@@ -15,6 +15,20 @@ Before `make dev`, fill in `.env` as described in the [README setup](../README.m
 
 Default local URL: `http://localhost:3001`. The development frontend is at `http://localhost:5173`.
 
+## Startup and shutdown
+
+`zappaz serve` runs these steps in order:
+
+1. Apply the migrations and create the administrator if there is none.
+2. Load the global webhooks and start the media cleanup task.
+3. Delete WhatsApp devices that no session uses, then load the enabled sessions and their webhooks. Their status becomes `connecting`.
+4. Listen for HTTP.
+5. Start the hourly tasks.
+
+A failure to migrate, to load the global webhooks or the sessions, or to listen stops the process. A failure to load the webhooks of one session is only logged. The WhatsApp connections start after step 3 and run in the background, four at a time, so `/health` and the API answer while sessions are still connecting. Until its turn comes, a session is `connecting`, and actions that need a connection answer `SESSION_NOT_CONNECTED`. A connect request does not wait for the turn. A connection that is not open within 20 seconds, because WhatsApp or a proxy does not answer, counts as failed, so it cannot hold up the others. A session that is logged out, disabled, archived or deleted before its turn does not connect.
+
+On a shutdown signal, the sessions that still wait are left for the next startup. The server then stops HTTP, the WebSocket, the tasks and the webhook deliveries, and disconnects WhatsApp last. No device is logged out.
+
 ## Cleanup on logout and session deletion
 
 History and the media folder or prefix are cleared by an explicit logout, a logout reported by WhatsApp, disabling the session (`enabled: false`), archiving it and deleting it. Disabling and archiving log the device out too. Archiving does all of this for a disconnected or disabled session as well. Temporary drops, transient errors, restarts, the QR limit, and closes for a locked or banned number keep messages and files.

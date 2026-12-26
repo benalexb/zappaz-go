@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,12 +12,17 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
 )
@@ -276,6 +282,217 @@ func TestServeCanceledDuringStartup(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
 		t.Fatal(logs.String())
+	}
+}
+
+// TestServeListensWhileSessionsConnect: with every WhatsApp connect blocked, the server answers, no session claims
+// that it is connected, a waiting one can be logged out, and a signal still ends in the ordered shutdown.
+func TestServeListensWhileSessionsConnect(t *testing.T) {
+	dsn, port, cfg := serveConfig(t)
+	logs := logging.Capture(t)
+	storeSessions(t, dsn)
+	conn, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+
+	opener := &blockedOpener{gate: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, cfg, opener.engine) }()
+	defer opener.release()
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	waitHealthy(t, base, served)
+
+	cookie := serveSignIn(t, base)
+	for n := range 6 {
+		id := fmt.Sprintf("s%d", n)
+		if code, body := serveCall(t, http.MethodGet, base+"/api/v1/session/"+id, cookie); code != http.StatusOK || !strings.Contains(body, `"status":"connecting"`) {
+			t.Fatalf("%s: %d %s", id, code, body)
+		}
+		// The guard for actions that need a connection.
+		if code, body := serveCall(t, http.MethodGet, base+"/api/v1/session/"+id+"/group", cookie); !strings.Contains(body, "SESSION_NOT_CONNECTED") {
+			t.Fatalf("%s: %d %s", id, code, body)
+		}
+	}
+	var untouched int
+	if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM wa_sessions WHERE id IN ('s6', 's7') AND status = 'open'`).Scan(&untouched); err != nil || untouched != 2 {
+		t.Fatalf("%d of the disabled and archived rows kept their status, %v", untouched, err)
+	}
+	ids := opener.ids()
+	for deadline := time.Now().Add(5 * time.Second); len(ids) < 4 && time.Now().Before(deadline); ids = opener.ids() {
+		time.Sleep(time.Millisecond)
+	}
+	if len(ids) != 4 {
+		t.Fatalf("connecting %v", ids)
+	}
+	for n := range 6 {
+		if id := fmt.Sprintf("s%d", n); !slices.Contains(ids, id) {
+			if code, body := serveCall(t, http.MethodPut, base+"/api/v1/session/"+id+"/logout", cookie); code != http.StatusOK {
+				t.Fatalf("log out %s: %d %s", id, code, body)
+			}
+			break
+		}
+	}
+
+	// The queue has to end with the signal. Released now, it would connect the last session before the shutdown
+	// gets to WhatsApp.
+	cancel()
+	opener.release()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	if got := opener.ids(); len(got) != 4 {
+		t.Fatalf("connected during the shutdown: %v", got)
+	}
+	if n := opener.connected.Load(); n != 0 {
+		t.Fatalf("%d clients are still connected", n)
+	}
+	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
+		t.Fatal(logs.String())
+	}
+}
+
+// TestServeStopsSessionsWhenListenFails: the sessions already connect when the server cannot listen. serve has to
+// wait for them and disconnect them before it returns.
+func TestServeStopsSessionsWhenListenFails(t *testing.T) {
+	_, port, cfg := serveConfig(t)
+	storeSessions(t, cfg.DatabaseURL)
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	opener := &blockedOpener{gate: make(chan struct{})}
+	defer opener.release()
+	served := make(chan error, 1)
+	go func() { served <- serve(context.Background(), cfg, opener.engine) }()
+	for deadline := time.Now().Add(60 * time.Second); len(opener.ids()) < 4; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("connecting %v", opener.ids())
+		}
+	}
+	opener.release()
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "listen") {
+			t.Fatalf("serve %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	if running, n := opener.running.Load(), opener.connected.Load(); running != 0 || n != 0 {
+		t.Fatalf("%d connects still run, %d clients are still connected", running, n)
+	}
+}
+
+// storeSessions migrates the database and stores s0 to s7, as open when the process ended. s6 is disabled and s7
+// archived.
+func storeSessions(t *testing.T, dsn string) {
+	t.Helper()
+	pool, sqlDB, err := db.Open(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	defer func() { _ = sqlDB.Close() }()
+	if err := db.Migrate(t.Context(), sqlDB, logging.WhatsmeowLogger("")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO wa_sessions (id, display_name, status, jid, enabled, archived, created_at, updated_at)
+		SELECT 's' || n, 's' || n, 'open', '1555@s.whatsapp.net', n <> 6, n = 7, now(), now()
+		FROM generate_series(0, 7) n`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func serveCall(t *testing.T, method, url, cookie string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Origin", "http://"+req.URL.Host)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+// blockedOpener opens clients whose connect blocks until release.
+type blockedOpener struct {
+	gate      chan struct{}
+	once      sync.Once
+	running   atomic.Int32 // connects that have not returned
+	connected atomic.Int32
+	mu        sync.Mutex
+	opened    []string
+}
+
+func (o *blockedOpener) release() { o.once.Do(func() { close(o.gate) }) }
+
+func (o *blockedOpener) engine(_ *sql.DB, store wa.Store, sink wa.MessageSink) *wa.Engine {
+	return wa.NewWith(wa.Deps{Store: store, Opener: o, Sink: sink})
+}
+
+func (o *blockedOpener) ids() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.opened)
+}
+
+func (o *blockedOpener) Open(_ context.Context, id, device string, _ func() (string, bool), _ func(error) bool) (wa.Client, string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.opened = append(o.opened, id)
+	return &blockedClient{opener: o}, device, nil
+}
+
+// blockedClient is a paired client. The embedded interface is nil: a method that is not here must not be called.
+type blockedClient struct {
+	wa.Client
+	opener *blockedOpener
+	socket sync.Mutex // as in whatsmeow, Disconnect waits for a running Connect
+	live   bool
+}
+
+func (c *blockedClient) QR(context.Context) (<-chan wa.QRItem, error) {
+	return nil, wa.ErrAlreadyPaired
+}
+func (c *blockedClient) OnEvent(func(any) bool) {}
+
+func (c *blockedClient) Connect() error {
+	c.opener.running.Add(1)
+	defer c.opener.running.Add(-1)
+	c.socket.Lock()
+	defer c.socket.Unlock()
+	<-c.opener.gate
+	c.live = true
+	c.opener.connected.Add(1)
+	return nil
+}
+
+func (c *blockedClient) Disconnect() {
+	c.socket.Lock()
+	defer c.socket.Unlock()
+	if c.live {
+		c.live = false
+		c.opener.connected.Add(-1)
 	}
 }
 

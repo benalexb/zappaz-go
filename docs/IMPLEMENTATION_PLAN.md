@@ -917,7 +917,7 @@ Port Hono's `cors()` behaviour with these options; implement it in ~80 lines, no
 
 ### 8.12 Graceful shutdown
 
-On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, stop the webhook dispatcher after draining (max 10 s), disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), close the DB pool. Exit 0. A second signal exits immediately with code 1.
+On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, stop the webhook dispatcher after draining (max 10 s), disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), close the DB pool. Sessions that are still waiting for their first connection stop waiting at the signal (§12.16). Exit 0. A second signal exits immediately with code 1.
 
 ---
 
@@ -1259,7 +1259,7 @@ internal/wa/
 type Engine struct { /* mu sync.RWMutex; runtimes map[string]*Runtime; deps; root ctx; wg */ }
 
 // Startup / shutdown (§12.16)
-func (e *Engine) Start(ctx context.Context) error        // load sessions (archived=false), connect the enabled ones
+func (e *Engine) Start(ctx, serving context.Context) error // load sessions (archived=false), connect the enabled ones in the background until serving ends
 func (e *Engine) Stop(ctx context.Context)               // Disconnect() every client, wait for handlers
 
 // Lifecycle, used by internal/sessions (§14.10)
@@ -1319,7 +1319,8 @@ One `Runtime` per loaded session. Fields (guarded by `mu sync.Mutex` unless note
 | `jid`, `jidAlt` | `_jid`, `_jidAlt` | own phone JID and own LID, both non-AD |
 | `profilePictureURL` | `_profilePictureUrl` | |
 | `client`, `gen` | `client` | `gen` increments every time a client is created or dropped; handlers capture it (TS `client !== this.client`) |
-| `markedForDeletion` | same | set by delete, and by archive when it drops the runtime; all handlers become no-ops |
+| `markedForDeletion` | same | set by delete, and by disable and archive when they drop the runtime; all handlers become no-ops and no dial starts |
+| `queued` | n/a | the startup has not connected this session yet; `status` is already `connecting` (§12.16). The first connect, logout, archive or disable clears it |
 | `logout` | `logoutTask` | `*logoutOp{done chan struct{}; err error}`: concurrent logouts wait on the same operation |
 | `history` | `historySync` | §12.10; has its own mutex |
 | `calls` | Baileys `callOfferCache` | §12.12 |
@@ -1328,14 +1329,15 @@ One `Runtime` per loaded session. Fields (guarded by `mu sync.Mutex` unless note
 Rules:
 
 - Never hold `mu` across a whatsmeow call, a DB call or any I/O. Copy what you need, release, act, then re-acquire and re-check `gen`, `markedForDeletion` and `logout` before writing state.
-- `persist(ctx, update)` (TS `updatePersistentSessionData`) writes `wa_sessions` only when `!markedForDeletion`, then publishes `AppInvalidation{Resource: sessions, SessionID, OwnerID: userID}` with no origin.
+- `persist(ctx, update)` (TS `updatePersistentSessionData`) writes `wa_sessions` only when `!markedForDeletion`, then publishes `AppInvalidation{Resource: sessions, SessionID, OwnerID: userID}` with no origin. The last write of a delete is the exception. A second mutex, `saveMu`, is held from reading the state until it is stored, so that a slow write cannot land after a newer one. Lock it before `mu`.
+- Check `gen` and add to `pending` in one `mu` section. Whoever waits for `pending` first changes, under `mu`, what that check reads.
 - Disabled sessions get no runtime (TS: "we don't want to waste memory on disabled sessions"). `Info` for a session without a runtime returns `ok=false`; DTO code then uses the DB `status`.
 
 ### 12.4 Device store mapping
 
 - whatsmeow stores devices in its own tables keyed by the full device JID (`user:device@server`). `wa_sessions.device_jid` links a session to its device. It is set from `cli.Store.ID.String()` when `events.PairSuccess` arrives and cleared (NULL) whenever the device is logged out or deleted.
 - Loading: if `device_jid` is set, `container.GetDevice(ctx, jid)`; if that returns `nil` (device row gone), clear `device_jid` and fall back to `container.NewDevice()` (a fresh, unpaired device: the session shows a QR again).
-- **Orphan cleanup at startup** (before any client connects): `container.GetAllDevices(ctx)`, and for every device whose `ID.String()` is not referenced by any `wa_sessions.device_jid`, call `device.Delete(ctx)` and log info `Deleted orphan WhatsApp device`. Orphans come from crashes between pairing and persistence, or from sessions deleted while offline.
+- **Orphan cleanup at startup** (before any client connects and before the HTTP server listens, so that a new pairing cannot look like an orphan): `container.GetAllDevices(ctx)`, and for every device whose `ID.String()` is not referenced by any `wa_sessions.device_jid`, call `device.Delete(ctx)` and log info `Deleted orphan WhatsApp device`. Orphans come from crashes between pairing and persistence, or from sessions deleted while offline.
 - Never expose `device_jid` in any DTO, log line or webhook.
 
 ### 12.5 Client construction
@@ -1357,6 +1359,10 @@ func (e *Engine) newClient(ctx context.Context, rt *Runtime, deviceJID *types.JI
     }
     cli := whatsmeow.NewClient(device, logging.WhatsmeowLogger(rt.id)) // §23 adapter, "Client" module
     cli.SetMediaHTTPClient(e.mediaHTTP)      // outbound.MediaHTTPClient(), one shared instance (§18.3)
+    socket := outbound.WhatsAppSocketHTTPClient(20 * time.Second) // §18.3
+    cli.SetWebsocketHTTPClient(socket)       // logged-in devices
+    cli.SetPreLoginHTTPClient(socket)        // pairing
+    cli.BackgroundEventCtx = ctx             // the connection's context, which ends with the connection (§12.7)
     cli.EnableAutoReconnect = true
     cli.InitialAutoReconnect = true          // only effective once paired (autoReconnect returns early when Store.ID == nil)
     cli.SynchronousAck = true                // ack after our handler commits (§3)
@@ -1393,6 +1399,7 @@ func (e *Engine) newClient(ctx context.Context, rt *Runtime, deviceJID *types.JI
 
 - Device props only matter during pairing (that is when `DevicePairingData` is sent). Changing `clientConnectionName` or `syncFullHistory` on a paired session takes effect at the next pairing, exactly as with Baileys.
 - Call `cli.SetMediaHTTPClient(outbound.MediaHTTPClient())` right after `NewClient` (§16.5, §18.3). whatsmeow builds media URLs from a host list plus the message's `directPath`, so a crafted `directPath` could otherwise redirect a download to an internal address. The engine also validates `directPath` before every download (§16.5).
+- whatsmeow does not limit the time until the websocket is open, so a server or a proxy that accepts the connection and stays silent would hold one of the 4 startup connects (§12.16) for good. `outbound.WhatsAppSocketHTTPClient` gives up after 20 s in all (name lookup, connection, proxy, TLS and the answer to the upgrade), the time whatsmeow gives the noise handshake that follows. whatsmeow treats it like any failed dial: it logs it and, for a paired device, tries again in the background.
 - One `sqlstore.Container` for the whole process (created in `internal/app` with `sqlstore.NewWithDB(sqlDB, "postgres", waLog)` and upgraded at startup, §7.5).
 
 ### 12.6 Pairing and QR
@@ -1441,26 +1448,26 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 | `*events.ClientOutdated` (405) | status `close`, `disconnected_at = now` | close `{statusCode:405, reason:"client_outdated"}` | No reconnect; log **error** `WhatsApp rejected the client version; update whatsmeow` (§30). |
 | `*events.ConnectFailure` (other reasons; whatsmeow disables auto-reconnect for them) | status `close`, `disconnected_at = now` | close `{statusCode:<reason>, reason:"connect_failure"}` | No reconnect; log warn. |
 | `*events.StreamError`, `*events.KeepAliveRestored`, `*events.OfflineSyncPreview`, `*events.OfflineSyncCompleted` | none | none | log debug. |
-| `AutoReconnectHook(err)` (a reconnect attempt failed) | none | none | Cap the linear whatsmeow back-off: `if cli.AutoReconnectErrors > 30 { cli.AutoReconnectErrors = 30 }` (≤ 60 s between attempts). Return `false` when the runtime is stopping, marked for deletion or logging out; `true` otherwise. |
+| `AutoReconnectHook(err)` (a reconnect attempt failed) | none | none | Cap the linear whatsmeow back-off: `if cli.AutoReconnectErrors > 30 { cli.AutoReconnectErrors = 30 }` (≤ 60 s between attempts). Return `false` when the runtime is stopping, marked for deletion or logging out, or no longer uses this client (`gen`); `true` otherwise. |
 
 **`completeLogout(remote bool)`** (TS `completeLogout`), run through the shared `logout` operation so concurrent callers wait for the same result:
 
 1. If `!remote` and a client exists: `cli.Logout(ctx)` (tells WhatsApp to unlink the device). Its error is returned to the caller **after** local cleanup finishes (local state must not stay half-logged-out).
-2. `cli.Disconnect()`, drop the client (`gen++`).
+2. Drop the client (`gen++`), end its context, then `cli.Disconnect()`. The order matters. After a failed attempt whatsmeow reconnects in the background, and an attempt that is about to start undoes a `Disconnect`. Once the context has ended, whatsmeow opens no connection, and `Disconnect` waits for one that it was opening, so that it does not read the device while step 5 deletes it.
 3. status `close`, `profilePictureURL = nil`; persist `{status:"close", jid:NULL, profile_picture_url:NULL, connected_at:NULL, disconnected_at:now, device_jid:NULL}`.
 4. Wait for `rt.pending` (in-flight handlers of the old generation).
-5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found"). Without a client, delete the stored `device_jid` from the device table.
+5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found"). Without a client, delete the stored `device_jid` from the device table and log warn `Deleting a WhatsApp login without unlinking the device; it may stay listed on the phone`.
 6. `sink.ClearSessionMessages(ctx, id)` (TS `clearSessionMessages`: wipes the session's chat data, §14.10).
 
 **Unload modes** (used by `internal/sessions`, TS `updateSession`/`archiveSession`/`removeSession`):
 
 | Mode | Steps |
 |---|---|
-| `Disable` (admin sets `enabled=false`) | `Logout` (full, like TS), then remove the runtime from the map. |
+| `Disable` (admin sets `enabled=false`) | `Logout` (full, like TS), then remove the runtime from the map, before another caller can start a dial or a logout on it. A disable during another logout waits for that one, even when the request ends, and then cleans up again. |
 | `Archive` (its own method, `engine.Archive`) | `Logout` (full) in any status, then mark the row archived, then remove the runtime. A session without a runtime gets one from its row for this, so that its data is cleared too and a connect cannot dial meanwhile. A failed unlink is logged. A failure to save the row, delete the device, clear the data or mark the row is returned: an enabled session keeps its runtime, closed, and `device_jid` stays while the device exists, so a retry or a restart can finish. Once the data is gone, the row is marked even if the request has ended (§29.7, entry 62). |
-| `Delete` (TS `prepareForDeletion`) | `markedForDeletion = true`; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); `Disconnect`; drop the client; wait for `pending`; delete the device; remove the runtime. Data deletion is done by `sessions.Remove` (§14.10). |
+| `Delete` (TS `prepareForDeletion`) | `markedForDeletion = true`; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); step 2 of `completeLogout`; wait for `pending`; delete the device (without a client, the stored `device_jid`), and log the warning of step 5 when nothing could unlink it; store the closed state, which keeps `device_jid` only when its device could not be deleted; remove the runtime. A session without a runtime only gets its stored device deleted. `sessions.Remove` disables the row before all this, and after it deletes the data and unloads once more (§14.10). |
 
-**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it; `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A connect reads the row again after it adds the runtime, and answers 400 `SESSION_NOT_ENABLED` when an archive or a disable finished meanwhile. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened.
+**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it, unless it is still queued by the startup, which connects it now (§12.16); `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A connect, and `Load` for a session that was created or enabled, reads the row again after it adds the runtime. It answers 400 `SESSION_NOT_ENABLED` when an archive, a disable or a delete finished meanwhile, or `SESSION_NOT_FOUND` when the row is gone. One that finishes after that read has marked the runtime, so the connect does nothing. The first dial of a runtime loads the session's webhooks before it opens a client, whichever call added the runtime, and removing the runtime waits for that load and then unloads them. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened. When the request ends first, what a logout, disable or delete does depends on the dial. While it prepares the client, they go on without it, and the dial then drops that client without connecting it. While the client connects, they still wait, because whatsmeow's `Logout` needs the lock that `Connect` holds; then they close that client for good, even when the attempt failed and whatsmeow is trying again. A logout, archive or disable that panics still ends its operation: the next one can run, and one that was waiting gets an error.
 
 ### 12.8 Envelope and `raw_content`
 
@@ -1679,8 +1686,11 @@ Empty JIDs and zero times are `null`. MCP's `list_groups` strips `participants` 
 - whatsmeow calls handlers sequentially per client, in arrival order. Do not spawn goroutines for persistence: ordering (edit after create, receipt after send) depends on it. Only fire-and-forget side work (profile picture refresh, message-on-call, QR loop) runs in goroutines, always tracked by `rt.pending` and bound to the runtime context.
 - Handlers never wait on webhooks or realtime: both are queued (§11.6, §17.3).
 - The chat store serializes writes per session with the advisory lock (§7.4), so API sends and live events for the same session cannot interleave inside a transaction.
-- **Startup** (`Engine.Start`): orphan device cleanup (§12.4); load `wa_sessions` where `archived = false` with their config (TS `loadStoredSessions`); create runtimes only for enabled sessions and connect them concurrently with at most 4 connects in flight; log `Loaded N whatsapp session(s)`.
-- **Shutdown** (`Engine.Stop`, §8.12): mark the engine stopping (the reconnect hook returns false), `cli.Disconnect()` every client (never `Logout`), wait for every runtime's `pending` up to 10 s, then return.
+- **Startup** (`Engine.Start`): orphan device cleanup (§12.4); load `wa_sessions` where `archived = false` with their config (TS `loadStoredSessions`); set the status of the enabled ones to `connecting`, because a row can still say `open` from before the restart; create runtimes and load webhooks only for enabled sessions; log `Loaded N whatsapp session(s)` and return. An error up to here stops the process, except for the webhooks of one session, which is only logged. The sessions then connect in the background, with at most 4 connects in flight. Every network step of a connect has a time limit (20 s until the websocket is open, §12.5, then whatsmeow's 20 s for the noise handshake), so neither a server nor a proxy that does not answer can stop the queue.
+  - A session that waits for its turn is known, enabled and `connecting`. Actions that need a connection answer `SESSION_NOT_CONNECTED`.
+  - A connect on a waiting session starts at once and is not counted in the 4. A logout, disable, archive or delete does its usual cleanup. The turn then does nothing.
+  - When `serving` ends (the shutdown signal), no other turn starts.
+- **Shutdown** (`Engine.Stop`, §8.12): mark the engine stopping (the reconnect hook returns false), end the context of every connection, `cli.Disconnect()` every client (never `Logout`), wait up to 10 s for the running connects and for every runtime's `pending`, then return. An event that arrives while `Stop` waits for `pending` is reported to whatsmeow as not processed, so it is not acknowledged. whatsmeow also decrypts and acknowledges with the connection's context, so from the start of the shutdown nothing is acknowledged. A message that was being handled is sent again after the restart. If it was decrypted, its text is in whatsmeow's event buffer, and storing it twice changes nothing. A `Disconnected` event that the shutdown itself causes is ignored. A connect that ends after `Stop` looked for clients closes its own.
 
 ### 12.17 Tests
 
@@ -2043,7 +2053,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
 | archive | 400 when missing; `engine.Archive`, whose error is returned and leaves the row unarchived; it writes `enabled=false, archived=true` before the runtime goes; publish; `{status:"success", message:"Session archived: <id>"}` |
 | un-archive | `archived=false` only (stays disabled); publish; `{status:"success", message:"Session un-archived: <id>"}` |
-| remove | 400 when missing; `engine.Unload(Delete)`; `enabled=false, status='close'`; `DeleteSessionData`; publish with `Deleted: true`; log info `Session removed: <id>`; `{status:"success", message:"Session removed: <id>"}` |
+| remove | 400 when missing; `enabled=false, status='close'`, even when the request has ended, so that no connect can start (TS did this after the unload); `engine.Unload(Delete)`; `DeleteSessionData`; `engine.Unload(Delete)` again, for an enable that came in between; after a failure of the first unload or of the data deletion the session stays disabled and the call can be repeated; publish with `Deleted: true`; log info `Session removed: <id>`; `{status:"success", message:"Session removed: <id>"}` |
 
 **`cleanupSessionData(sessionID, deleteSession bool)`** (TS `session-deletion.ts`), used by `DeleteSessionData` (true) and `ClearSessionMessages` (false, on logout):
 
@@ -2808,10 +2818,12 @@ func New(opts Options) *Client // Options{AllowPrivate bool /* tests only */, Li
 func (c *Client) Do(ctx context.Context, req *http.Request, maxBody int64) (*Response, error) // Response{Status int, Header http.Header, Body []byte, Truncated bool}
 func (c *Client) Stream(ctx context.Context, req *http.Request, maxBody int64, w io.Writer) (*Response, error) // media downloads to temp files
 func MediaHTTPClient() *http.Client // for whatsmeow, §16.5
+func WhatsAppSocketHTTPClient(timeout time.Duration) *http.Client // for whatsmeow's websockets, §12.5
 ```
 
 - Transport: `Proxy: nil` (TS `proxy: false`); `DialContext` = the safe dialer; `ForceAttemptHTTP2: true`; `TLSHandshakeTimeout` 10 s; `ResponseHeaderTimeout` 15 s; `MaxIdleConnsPerHost` 4; `IdleConnTimeout` 90 s.
 - `CheckRedirect` returns `http.ErrUseLastResponse`: redirects are **never followed** (TS `maxRedirects: 0`). The 3xx response is returned to the caller, who treats it as a failure. Exception: `MediaHTTPClient` follows up to 3 redirects, each re-checked by the dialer.
+- `WhatsAppSocketHTTPClient` follows none of these rules, because whatsmeow's address is fixed. It is what whatsmeow uses by default, a clone of `http.DefaultTransport` with the proxy from the environment, plus a `Timeout`. `coder/websocket` applies that only until the socket is open.
 - Per request (TS request interceptor):
   1. `ValidateURL(req.URL)`.
   2. Reject the headers `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Proxy-Authorization` and `Upgrade` when the caller set them, with error `Outbound transport headers cannot be overridden`. Webhook header validation (§17.2) already prevents this; this is the second line.
@@ -3282,7 +3294,7 @@ Media **files** of pruned messages are not deleted here: their rows are gone, so
 
 ### 22.3 Start order
 
-In `internal/app`, after migrations and before the HTTP server starts listening: start `conversation-media-cleanup` (TS ran it before `loadStoredSessions`); then `engine.Start`; then the HTTP server; then the hourly jobs (TS logged `🔄 Running scheduled tasks` right after `serve`; Go logs `Running scheduled tasks` at the same point). Stop order is the reverse (§8.12).
+In `internal/app`, after migrations and before the HTTP server starts listening: start `conversation-media-cleanup` (TS ran it before `loadStoredSessions`); then `engine.Start`, which loads the sessions and leaves them connecting in the background (§12.16); then the HTTP server, which does not wait for WhatsApp; then the hourly jobs (TS logged `🔄 Running scheduled tasks` right after `serve`; Go logs `Running scheduled tasks` at the same point). Stop order is the reverse (§8.12).
 
 ### 22.4 Tests
 
@@ -4107,6 +4119,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 65 | Session list: ordered by name only, so with repeated names a session could be on two pages and another on none. The web app read only the first 100 sessions | ordered by name, then `id`; the web app reads every page ([#52](https://github.com/benalexb/zappaz-go/issues/52)) | Fix | §14.10, §19.2 |
 | 66 | Media library and PDF viewer: Chrome can report in one call that an element was hidden and is now visible. The interface read only the first report, so scrolling to the end of the library sometimes loaded nothing, and a PDF page could stay blank | the interface reads the last report, which is the current state | Fix | §24 |
 | 67 | Every authorization check of an open WebSocket counted as a request of its API key: each refresh, once more per subscribed session, and each event. The count never reset while the socket was open, so the server closed the socket or revoked subscriptions, and HTTP calls with the key got 429 | only the handshake counts. Later checks read the current key and owner without counting, and being over the limit does not affect an open socket ([#59](https://github.com/benalexb/zappaz-go/issues/59)) | Fix | §9.3, §11.4 |
+| 68 | The server listened after it had started every stored session, all at once | it listens after it has loaded them. They connect in the background, four at a time, and are `connecting` until their turn; a connect does not wait for the turn. A connection has 20 s to open. Deleting a session disables it first, so that no connect can start meanwhile. A client that is logged out, deleted or stopped while its first attempt fails does not reconnect ([#60](https://github.com/benalexb/zappaz-go/issues/60)) | Perf | §12.5, §12.16, §14.10, §22.3 |
 | 69 | MCP argument errors: the library checked the arguments before the tool ran, with rules and sentences that the advertised schema does not have. It listed unknown keys and webhook headers in the order they were sent. `arguments` that is not an object was a JSON-RPC error (`-32602`) with the zod issues as JSON | the same text and paths ([#61](https://github.com/benalexb/zappaz-go/issues/61)), except: the session's access and connection are checked first, and so is the answer when both are wrong; the rules missing from the schema are checked after it, so their problems come once the others are fixed, and some sentences are the generic ones of the schema; the text has limits (20 problems, 20 unknown keys in one, 100 characters of a name), and TS lists everything; `1e400` for an argument that is not a number is `received number`, not `received Infinity`; an array sent for a string has only the type problem, and TS adds one about its length, such as `Too small: expected array to have >=1 items` for `[]`; a header value with a line break is `invalid webhook header value`, not `Invalid input`; unknown keys and headers are sorted by name; a non-object is an error result like any other argument problem. With protocol version `2026-07-28`, the Go SDK refuses a number such as `1e400` with HTTP 400 before the tool | Platform | §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.

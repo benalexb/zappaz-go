@@ -660,6 +660,7 @@ func (s *memStore) DeviceJIDs(context.Context) (map[string]struct{}, error) {
 	return map[string]struct{}{}, nil
 }
 func (s *memStore) Active(context.Context) ([]Row, error) { return nil, nil }
+func (s *memStore) MarkConnecting(context.Context) error  { return nil }
 func (s *memStore) Get(_ context.Context, id string) (Row, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

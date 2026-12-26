@@ -67,7 +67,7 @@ func (rt *Runtime) syncSnapshot() (string, json.RawMessage) {
 func (h *historySync) loop() {
 	for {
 		select {
-		case <-h.rt.bg.Done():
+		case <-h.rt.background().Done():
 			return
 		case job := <-h.queue:
 			h.finish(job.complete, h.work(job))
@@ -82,7 +82,7 @@ func (h *historySync) work(job historyJob) (err error) {
 			err = errHistoryPanic
 		}
 	}()
-	return job.work(h.rt.bg)
+	return job.work(h.rt.background())
 }
 
 func (h *historySync) enqueue(ctx context.Context, work func(context.Context) error, complete bool) {
@@ -233,7 +233,7 @@ func (h *historySync) onComplete() {
 	if sink == nil {
 		return
 	}
-	err := sink.EnrichContactPhones(h.rt.bg, h.rt.id, h.rt.pnForLID, nil)
+	err := sink.EnrichContactPhones(h.rt.background(), h.rt.id, h.rt.pnForLID, nil)
 	if err != nil {
 		slog.Error("Post-sync contact enrichment failed", "sessionId", h.rt.id, "err", err)
 	}

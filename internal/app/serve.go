@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -52,7 +53,10 @@ func Run() error {
 
 // Serve migrates, bootstraps the administrator and serves until ctx ends, then shuts down
 // in the §8.12 order: HTTP, realtime sockets (1001), jobs, the webhook drain, WhatsApp.
-func Serve(ctx context.Context, cfg *config.Config) error {
+func Serve(ctx context.Context, cfg *config.Config) error { return serve(ctx, cfg, wa.Open) }
+
+// serve takes the engine's constructor, so that tests can replace the WhatsApp client.
+func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store, wa.MessageSink) *wa.Engine) error {
 	openCtx, openCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	pool, sqlDB, err := db.Open(openCtx, cfg.DatabaseURL)
 	openCancel()
@@ -77,7 +81,8 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 
 	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
 	store := chat.New(pool)
-	engine := wa.Open(sqlDB, wa.NewStore(pool), engineSink{chat: store, clear: clean})
+	engine := open(sqlDB, wa.NewStore(pool), engineSink{chat: store, clear: clean})
+	defer stopEngine(engine)
 	disp := newWebhookDispatcher(pool, engine, cfg.MediaRequestBodyBytes)
 	defer stopWebhooks(disp)
 	engine.SetForwarder(disp)
@@ -109,7 +114,8 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 	minute.Add(jobs.ConversationMediaCleanup(pool, cfg.MediaStorage))
 	minute.Start(context.Background())
 	defer stopScheduler(minute)
-	err = engine.Start(startCtx)
+	// The sessions connect in the background, so that WhatsApp cannot delay the listener.
+	err = engine.Start(startCtx, ctx)
 	startCancel()
 	if err != nil {
 		return fmt.Errorf("start whatsapp: %w", err)
@@ -195,9 +201,7 @@ func Serve(ctx context.Context, cfg *config.Config) error {
 	slog.Info("Scheduled tasks stopped")
 	stopWebhooks(disp)
 	slog.Info("Webhook deliveries drained")
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer stopCancel()
-	engine.Stop(stopCtx)
+	stopEngine(engine)
 	slog.Info("WhatsApp sessions disconnected")
 	return nil
 }
@@ -206,6 +210,12 @@ func stopScheduler(s *jobs.Scheduler) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	s.Stop(ctx)
+}
+
+func stopEngine(e *wa.Engine) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	e.Stop(ctx)
 }
 
 // runtimeAdapter maps the WhatsApp engine onto the socket hub.

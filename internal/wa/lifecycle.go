@@ -141,6 +141,7 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 		rt.jidAlt = lid
 	}
 	rt.changedLocked()
+	bg := rt.bg
 	rt.mu.Unlock()
 	rt.persist(ctx)
 	rt.forwardConnection("open", nil, false, nil)
@@ -152,7 +153,6 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 		slog.Debug("send presence", "sessionId", rt.id, "err", err)
 	}
 	// Best-effort, after presence. A failure must not drop the socket. pending ends in Engine.Stop.
-	bg := rt.bg
 	rt.pending.Add(1)
 	go func() {
 		defer rt.pending.Done()
@@ -163,6 +163,9 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 }
 
 func (rt *Runtime) onDisconnected(ctx context.Context, gen uint64) {
+	if !rt.allowReconnect(gen) {
+		return // Stop closed the connection
+	}
 	now := clock.Now()
 	if !rt.setClosed(gen, now, false) {
 		return

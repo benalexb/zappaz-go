@@ -292,9 +292,9 @@ The session setting `syncFullHistory` defaults to `false` and can be changed in 
 
 `DELETE /api/v1/session/:sessionId/remove` ends and deletes the session with its related data, whatsmeow credentials, logs and media. The owner can call it, whether `USER` or `ADMIN`, and **Delete session** in the app uses it. `DELETE /admin/session/:sessionId/remove` does the same for administrators.
 
-Deletion removes the session's whole media folder or prefix, an empty local root, orphans and media from conversations deleted earlier, even with media persistence turned off. A storage failure returns `STORAGE_UNAVAILABLE` (503) and keeps the session disabled, with its metadata, so that you can repeat the call; files already removed are not restored. Success also removes the cleanup records. It does not delete conversations in WhatsApp.
+Deletion removes the session's whole media folder or prefix, an empty local root, orphans and media from conversations deleted earlier, even with media persistence turned off. The session is disabled first. A storage failure returns `STORAGE_UNAVAILABLE` (503) and keeps the session disabled, with its metadata, so that you can repeat the call; files already removed are not restored. The same applies when the request ends before the deletion does. Success also removes the cleanup records. It does not delete conversations in WhatsApp.
 
-`PUT /api/v1/session/:sessionId/logout` unlinks WhatsApp and clears credentials, messages, thumbnails and the media folder or prefix, and keeps the session record and the local contacts. It accepts a disconnected session, so that you can repeat it after a failure. These also log out and do the same cleanup:
+`PUT /api/v1/session/:sessionId/logout` unlinks WhatsApp and clears credentials, messages, thumbnails and the media folder or prefix, and keeps the session record and the local contacts. It accepts a disconnected session, so that you can repeat it after a failure. Without a connection, which includes a session that is still waiting to connect after a restart, it clears the credentials but cannot unlink the device: remove it on the phone under **Linked devices**. These also log out and do the same cleanup:
 
 - a `loggedOut` reported by WhatsApp;
 - disabling the session (`enabled: false`);
