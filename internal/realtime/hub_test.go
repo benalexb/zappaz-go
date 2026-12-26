@@ -628,7 +628,14 @@ func readUntil(t *testing.T, client *wsClient, deadline time.Time) ([]byte, bool
 	case frame := <-client.frames:
 		return frame, true
 	case err := <-client.errs:
-		t.Fatalf("socket closed: %v", err)
+		// With both there, select takes either one. The frames came before the close.
+		select {
+		case frame := <-client.frames:
+			client.errs <- err
+			return frame, true
+		default:
+			t.Fatalf("socket closed: %v", err)
+		}
 	case <-timer.C:
 	}
 	return nil, false
