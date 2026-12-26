@@ -360,6 +360,9 @@ func (rt *Runtime) runLogout(ctx context.Context, remote bool) error {
 	// When ctx ends first, still clean up locally: completeLogout does not need the request context.
 	waitErr := rt.waitDial(ctx)
 	res := rt.completeLogout(ctx, remote)
+	if res.unlink != nil && !errors.Is(res.unlink, whatsmeow.ErrNotLoggedIn) {
+		slog.Warn("Remote logout failed; the device stays listed on the phone", "sessionId", rt.id, "err", res.unlink)
+	}
 	if res.login != nil {
 		// The startup removes a device that no session row names.
 		slog.Error("delete whatsapp login", "sessionId", rt.id, "err", res.login)

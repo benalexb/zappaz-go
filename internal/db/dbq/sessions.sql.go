@@ -757,6 +757,19 @@ func (q *Queries) ListUserWASessionIDs(ctx context.Context, userID *string) ([]s
 	return items, nil
 }
 
+const lockWASessionShared = `-- name: LockWASessionShared :exec
+SELECT id
+FROM wa_sessions
+WHERE id = $1
+FOR SHARE
+`
+
+// Waits for a transaction that is changing the row. A read in the same statement would still see the old config.
+func (q *Queries) LockWASessionShared(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockWASessionShared, id)
+	return err
+}
+
 const markSessionsConnecting = `-- name: MarkSessionsConnecting :exec
 UPDATE wa_sessions SET
   status = 'connecting',

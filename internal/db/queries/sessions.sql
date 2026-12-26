@@ -158,6 +158,13 @@ FROM wa_sessions s
 LEFT JOIN wa_configs c ON c.session_id = s.id
 WHERE s.id = sqlc.arg(id);
 
+-- name: LockWASessionShared :exec
+-- Waits for a transaction that is changing the row. A read in the same statement would still see the old config.
+SELECT id
+FROM wa_sessions
+WHERE id = sqlc.arg(id)
+FOR SHARE;
+
 -- name: ListUnarchivedSessions :many
 SELECT
   s.id, s.user_id, s.enabled, s.display_name, s.jid, s.device_jid, s.status,

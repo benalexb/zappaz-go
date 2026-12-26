@@ -115,6 +115,35 @@ func TestArchiveUnknownSession(t *testing.T) {
 	}
 }
 
+// An enable starts the session after the archive has read the disabled row. The archive must not make that runtime count
+// as disabled: a failed archive would drop it, and a disable would not find it.
+func TestArchiveKeepsRuntimeOfEnable(t *testing.T) {
+	t.Parallel()
+	a := newArchive(t)
+	if err := a.mark(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a.store.onGet = func() {
+		a.store.onGet = nil
+		a.store.mu.Lock()
+		row := a.store.rows["s"]
+		row.Enabled, row.DisplayName = true, "Vendas"
+		a.store.rows["s"] = row
+		a.store.mu.Unlock()
+		if err := a.eng.Load(t.Context(), row); err != nil {
+			t.Error(err)
+		}
+	}
+	down := errors.New("storage down")
+	a.sink.clear = func() error { return down }
+	if err := a.archive(t.Context()); !errors.Is(err, down) {
+		t.Fatalf("archive %v", err)
+	}
+	if !a.eng.Enabled("s") || a.eng.runtime("s").displayName != "Vendas" {
+		t.Fatalf("loaded %v, runs as enabled %v", a.eng.Loaded("s"), a.eng.Enabled("s"))
+	}
+}
+
 // Connect during the cleanup must not bring back a session that is about to be archived.
 func TestConnectDuringArchiveDoesNotDial(t *testing.T) {
 	t.Parallel()
