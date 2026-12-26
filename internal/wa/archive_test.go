@@ -544,6 +544,7 @@ func (s *rowStore) Persist(_ context.Context, id string, state Persisted) error 
 	row := s.rows[id]
 	row.Status, row.JID, row.DeviceJID = deref(state.Status), deref(state.JID), deref(state.DeviceJID)
 	s.rows[id] = row
+	s.keepHistory(id, row.DeviceJID)
 	return nil
 }
 

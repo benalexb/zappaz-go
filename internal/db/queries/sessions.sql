@@ -65,6 +65,12 @@ UPDATE wa_configs SET
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: PersistWASession :exec
+-- The history batches of a login go with its device_jid.
+WITH ended AS (
+  DELETE FROM wa_history_batches b
+  WHERE b.session_id = sqlc.arg(id)
+    AND b.device_jid IS DISTINCT FROM sqlc.narg(device_jid)
+)
 UPDATE wa_sessions SET
   status = sqlc.narg(status),
   jid = sqlc.narg(jid),
@@ -73,7 +79,7 @@ UPDATE wa_sessions SET
   connected_at = sqlc.narg(connected_at),
   disconnected_at = sqlc.narg(disconnected_at),
   updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id);
+WHERE wa_sessions.id = sqlc.arg(id);
 
 -- name: MarkSessionsConnecting :exec
 UPDATE wa_sessions SET

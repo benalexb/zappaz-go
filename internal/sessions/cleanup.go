@@ -90,6 +90,10 @@ func (c *Cleaner) cleanup(ctx context.Context, sessionID string, deleteSession b
 		if err := q.DeleteMessagesBySession(ctx, sessionID); err != nil {
 			return err
 		}
+		// A handler of the ended login can have stored one after the engine cleared the device.
+		if err := q.DeleteHistoryBatches(ctx, sessionID); err != nil {
+			return err
+		}
 		if err := q.ResetConversations(ctx, dbq.ResetConversationsParams{Now: clock.Now(), SessionID: sessionID}); err != nil {
 			return err
 		}

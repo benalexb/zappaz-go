@@ -1,18 +1,26 @@
 package wa
 
 import (
+	"compress/flate"
+	"compress/zlib"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
+	"time"
 
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/google/uuid"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
 )
 
 // historyProgress matches ChatHistorySync. phase is saving, waiting, complete or error.
@@ -24,30 +32,69 @@ type historyProgress struct {
 	ErrorID       string `json:"errorId,omitempty"`
 }
 
-type historyJob struct {
-	work     func(context.Context) error
-	complete bool
+const (
+	// historyAttempts limits how often one batch is tried. A start that the server did not survive counts too, or a
+	// batch that crashes the process would do it again after every restart.
+	historyAttempts = 8
+	// historyDelay is the wait after the first failed attempt. It doubles each time, up to historyMaxDelay, so the
+	// attempts cover about ten minutes. A failure of the database waits for historyDelay and is not limited.
+	historyDelay    = 5 * time.Second
+	historyMaxDelay = 5 * time.Minute
+	// historyDownloadTimeout ends a download that hangs. The HTTP client for media has no limit of its own.
+	historyDownloadTimeout = 10 * time.Minute
+	historyDeleteTimeout   = 30 * time.Second
+	// historyAddTimeout limits the attempts to store a notification. It is shorter than the wait of Engine.Stop.
+	historyAddTimeout = 5 * time.Second
+	historyAddDelay   = 500 * time.Millisecond
+)
+
+// historyDownloader fetches the batch that a history notification names, and deletes it from WhatsApp's media server.
+type historyDownloader interface {
+	DownloadHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, error)
+	DeleteHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) error
 }
 
-// historySync is the history queue of one login. ctx ends with the login, not with the connection: whatsmeow delivers a
-// batch only once, so a reconnect must not drop one that has arrived. The mutex covers the counters.
+// historySync imports the history batches of one login, one after another. The batches wait in the store, because
+// WhatsApp does not send one again once it is acknowledged. ctx ends with the login, not with the connection, so a
+// reconnect does not interrupt anything. The mutex covers the fields below it.
 // Publish runs only after the mutex is released.
 type historySync struct {
-	rt       *Runtime
-	ctx      context.Context
-	cancel   context.CancelFunc
-	queue    chan historyJob
-	mu       sync.Mutex
-	pending  int
-	failed   bool
-	complete bool
-	notified bool
-	progress *historyProgress
+	rt        *Runtime
+	device    string // the login: the device that the batches are stored for
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wake      chan struct{} // holds one value after a batch was stored or the configuration changed
+	announced string        // the batch whose webhook event was sent. Only the worker uses it
+	mu        sync.Mutex
+	busy      bool // a batch is waiting or being imported
+	failed    bool
+	complete  bool
+	notified  bool
+	progress  *historyProgress
 }
 
-var errHistoryPanic = errors.New("history batch panicked")
+var (
+	errHistoryPanic    = errors.New("history batch panicked")
+	errHistoryAttempts = errors.New("history batch did not finish in any attempt")
+	errHistoryPath     = errors.New("history notification has no valid download path")
+)
 
-// ensureHistory returns the queue for an event of the client gen, or nil when the login of that client has ended.
+// passingError is a failure that another attempt can fix.
+type passingError struct{ error }
+
+func (e passingError) Unwrap() error { return e.error }
+
+// historyNotification returns the history notification in an event, or nil. As in whatsmeow, only our own account can
+// send one.
+func historyNotification(evt any) *waE2E.HistorySyncNotification {
+	msg, ok := evt.(*events.Message)
+	if !ok || msg == nil || !msg.Info.IsFromMe {
+		return nil
+	}
+	return msg.Message.GetProtocolMessage().GetHistorySyncNotification()
+}
+
+// ensureHistory returns the import for an event of the client gen, or nil when the login of that client has ended.
 // The caller is an event handler, which counts in pending.
 func (rt *Runtime) ensureHistory(gen uint64) *historySync {
 	rt.mu.Lock()
@@ -55,9 +102,15 @@ func (rt *Runtime) ensureHistory(gen uint64) *historySync {
 	if gen < rt.loginGen {
 		return nil
 	}
+	return rt.historyLocked()
+}
+
+// historyLocked starts the import of the current login unless it runs. The caller makes sure that nobody waits for
+// pending yet.
+func (rt *Runtime) historyLocked() *historySync {
 	if rt.history == nil {
 		ctx, cancel := context.WithCancel(rt.parent)
-		h := &historySync{rt: rt, ctx: ctx, cancel: cancel, queue: make(chan historyJob, 4)}
+		h := &historySync{rt: rt, device: rt.deviceJID, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
 		rt.history = h
 		// A logout waits for the batch that is being stored before it clears the data.
 		rt.pending.Go(h.loop)
@@ -65,23 +118,15 @@ func (rt *Runtime) ensureHistory(gen uint64) *historySync {
 	return rt.history
 }
 
-// endLoginLocked drops the waiting history batches and the progress. The next login gets a new queue. Call it where
-// the stored device is given up, after gen has moved past the clients that used it.
+// endLoginLocked ends the import and drops the progress. The next login gets a new one. Call it where the stored
+// device is given up, after gen has moved past the clients that used it. The write that clears the device in the row
+// deletes the stored batches.
 func (rt *Runtime) endLoginLocked() {
 	rt.loginGen = rt.gen
 	if rt.history != nil {
 		rt.history.cancel()
 		rt.history = nil
 	}
-}
-
-// historyGenLocked is the generation that evt counts as. A history batch from an earlier client of the same login is
-// as good as one from the current client.
-func (rt *Runtime) historyGenLocked(gen uint64, evt any) uint64 {
-	if _, ok := evt.(*events.HistorySync); ok && gen >= rt.loginGen {
-		return rt.gen
-	}
-	return gen
 }
 
 func (rt *Runtime) syncSnapshot() (string, json.RawMessage) {
@@ -94,75 +139,281 @@ func (rt *Runtime) syncSnapshot() (string, json.RawMessage) {
 	return h.snapshot()
 }
 
-func (h *historySync) loop() {
+// onHistoryNotification stores the notification. False means that WhatsApp has to send it again, which is not certain:
+// see add.
+func (rt *Runtime) onHistoryNotification(gen uint64, messageID string, notif *waE2E.HistorySyncNotification) bool {
+	h := rt.ensureHistory(gen)
+	if h == nil {
+		return true
+	}
+	raw, err := proto.Marshal(notif)
+	if err == nil {
+		err = h.add(messageID, raw)
+	}
+	if err != nil {
+		slog.Error("store history notification", "sessionId", rt.id, "err", err)
+		return false
+	}
+	h.added()
+	return true
+}
+
+// add stores a notification. whatsmeow has already sent a receipt for the message, so WhatsApp may not send it again:
+// neither a new client nor a stop cuts the write off, and a database that is away for a moment gets a few more tries.
+func (h *historySync) add(messageID string, raw []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), historyAddTimeout)
+	defer cancel()
 	for {
-		select {
-		case <-h.ctx.Done():
-			return
-		case job := <-h.queue:
-			h.finish(job.complete, h.work(job))
+		err := h.rt.engine.store.AddHistoryBatch(ctx, h.rt.id, h.device, messageID, raw)
+		if err == nil || !transient(err) || ctx.Err() != nil || h.ctx.Err() != nil {
+			return err
 		}
+		h.pause(historyAddDelay)
 	}
 }
 
-func (h *historySync) work(job historyJob) (err error) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			slog.Error("WhatsApp event processing failed", "sessionId", h.rt.id, "type", "*events.HistorySync", "err", rec)
-			err = errHistoryPanic
-		}
-	}()
-	return job.work(h.ctx)
+func (h *historySync) added() {
+	full := h.rt.config().SyncFullHistory
+	h.mu.Lock()
+	if full {
+		h.savingLocked()
+	}
+	h.check()
+	h.mu.Unlock()
+	if full {
+		h.rt.publishState()
+	}
 }
 
-// enqueue waits while the queue is full, until the login ends.
-func (h *historySync) enqueue(work func(context.Context) error, complete bool) {
-	h.mu.Lock()
+// check makes the worker look at the queue and update the progress.
+func (h *historySync) check() {
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (h *historySync) savingLocked() {
+	h.busy = true
 	if h.progress == nil {
-		h.progress = &historyProgress{Phase: "saving"}
+		h.progress = &historyProgress{}
 	}
 	h.progress.Phase = "saving"
-	h.pending++
-	h.mu.Unlock()
-	h.rt.publishState()
+}
+
+func (h *historySync) loop() {
+	for h.ctx.Err() == nil {
+		batch, err := h.rt.engine.store.NextHistoryBatch(h.ctx, h.rt.id, h.device)
+		switch {
+		case err != nil:
+			h.storeFailed(err)
+		case batch != nil:
+			h.process(batch)
+		default:
+			h.settle()
+			select {
+			case <-h.ctx.Done():
+			case <-h.wake:
+			}
+		}
+	}
+}
+
+// storeFailed waits before the worker goes on. The batch is still stored, so it is not lost.
+func (h *historySync) storeFailed(err error) {
+	if h.ctx.Err() != nil {
+		return
+	}
+	slog.Error("history sync queue failed", "sessionId", h.rt.id, "err", err)
+	h.pause(historyDelay)
+}
+
+func (h *historySync) pause(d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
 	select {
 	case <-h.ctx.Done():
-		h.abandon()
-	case h.queue <- historyJob{work: work, complete: complete}:
+	case <-timer.C:
 	}
 }
 
-func (h *historySync) abandon() {
+// settle shows that no batch is waiting, unless one was stored since the worker looked.
+func (h *historySync) settle() {
+	full := h.rt.config().SyncFullHistory
 	h.mu.Lock()
-	if h.pending > 0 {
-		h.pending--
+	if len(h.wake) > 0 {
+		h.mu.Unlock()
+		return
+	}
+	h.busy = false
+	shown := h.progress != nil
+	if !full && !h.failed {
+		h.progress = nil // full sync was turned off, so there is no import to wait for
 	}
 	h.retargetLocked()
-	h.mu.Unlock()
-	h.rt.publishState()
-}
-
-func (h *historySync) finish(complete bool, err error) {
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("history sync batch failed", "sessionId", h.rt.id, "err", err)
-		h.markFailed()
-	}
-	h.mu.Lock()
-	if err == nil {
-		h.complete = h.complete || complete
-	}
-	if h.pending > 0 {
-		h.pending--
-	}
-	h.retargetLocked()
-	run := h.pending == 0 && h.complete && !h.failed && !h.notified
+	run := h.complete && !h.failed && !h.notified
 	if run {
 		h.notified = true
 	}
 	h.mu.Unlock()
-	h.rt.publishState()
+	if shown {
+		h.rt.publishState()
+	}
 	if run {
 		h.onComplete()
+	}
+}
+
+// process makes one attempt at a batch. A batch that is not finished comes back from the store. That is harmless after
+// it was imported: the chat store ignores a message that it has.
+func (h *historySync) process(batch *HistoryBatch) {
+	// The query for the media servers needs an open connection.
+	cli, err := h.rt.awaitOpen(h.ctx)
+	if err != nil {
+		return
+	}
+	attempts, err := h.rt.engine.store.StartHistoryBatch(h.ctx, batch.ID)
+	if err != nil {
+		h.storeFailed(err)
+		return
+	}
+	full := h.rt.config().SyncFullHistory
+	if full {
+		h.mu.Lock()
+		h.savingLocked()
+		h.mu.Unlock()
+		h.rt.publishState()
+	}
+	complete, clean := false, func() error { return nil }
+	err = errHistoryAttempts
+	if attempts <= historyAttempts {
+		err = h.guard(func() (err error) {
+			complete, clean, err = h.run(cli, batch)
+			return err
+		})
+	}
+	if h.ctx.Err() != nil {
+		return // the server stops, and the batch stays for the next start; or the login ended, and it goes
+	}
+	if passing := (passingError{}); errors.As(err, &passing) && attempts < historyAttempts {
+		slog.Warn("history sync batch failed; trying again", "sessionId", h.rt.id, "attempt", attempts, "err", err)
+		h.pause(min(historyDelay<<(attempts-1), historyMaxDelay))
+		return
+	}
+	if err := h.rt.engine.store.FinishHistoryBatch(h.ctx, batch.ID); err != nil {
+		h.storeFailed(err)
+		return
+	}
+	if err != nil {
+		slog.Error("history sync batch failed", "sessionId", h.rt.id, "err", err)
+		if full {
+			h.markFailed()
+		}
+		return
+	}
+	h.mu.Lock()
+	h.complete = h.complete || complete
+	h.mu.Unlock()
+	h.rt.publishState()
+	if err := h.guard(clean); err != nil && h.ctx.Err() == nil {
+		slog.Warn("delete history batch from the media server", "sessionId", h.rt.id, "err", err)
+	}
+}
+
+// guard keeps a panic in one batch away from the other sessions.
+func (h *historySync) guard(work func() error) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("history sync batch panicked", "sessionId", h.rt.id, "err", rec)
+			err = errHistoryPanic
+		}
+	}()
+	return work()
+}
+
+// run downloads and imports one batch. complete is true for the last one of a full history. clean deletes the batch from
+// the media server.
+func (h *historySync) run(cli Client, batch *HistoryBatch) (complete bool, clean func() error, err error) {
+	down, ok := cli.(historyDownloader)
+	if !ok {
+		return false, nil, errors.New("client cannot download history")
+	}
+	notif := &waE2E.HistorySyncNotification{}
+	if err := proto.Unmarshal(batch.Notification, notif); err != nil {
+		return false, nil, fmt.Errorf("decode history notification: %w", err)
+	}
+	if notif.InitialHistBootstrapInlinePayload == nil && !validDirectPath(notif.GetDirectPath()) {
+		return false, nil, errHistoryPath
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, historyDownloadTimeout)
+	data, err := down.DownloadHistorySync(ctx, notif)
+	cancel()
+	if err != nil {
+		err = fmt.Errorf("download history batch: %w", err)
+		if !finalDownload(err) {
+			err = passingError{err}
+		}
+		return false, nil, err
+	}
+	clean = func() error {
+		ctx, cancel := context.WithTimeout(h.ctx, historyDeleteTimeout)
+		defer cancel()
+		return down.DeleteHistorySync(ctx, notif)
+	}
+	if !h.rt.config().SyncFullHistory {
+		return false, clean, nil // whatsmeow has stored what it needs from the batch
+	}
+	if h.announced != batch.ID {
+		h.announced = batch.ID
+		h.rt.forward("messaging-history.set", historyForward(data))
+	}
+	if err := h.rt.importHistory(h.ctx, h, data); err != nil {
+		if transient(err) {
+			err = passingError{err}
+		}
+		return false, nil, err
+	}
+	return data.GetSyncType() == waHistorySync.HistorySync_FULL && data.GetProgress() == 100, clean, nil
+}
+
+// finalDownload reports that another attempt cannot download the batch: it is gone or damaged. Everything else counts as
+// passing, because a batch that is given up is lost, and the number of attempts is limited.
+func finalDownload(err error) bool {
+	var status whatsmeow.DownloadHTTPError
+	if errors.As(err, &status) {
+		return status.StatusCode >= 400 && status.StatusCode < 500 &&
+			status.StatusCode != http.StatusRequestTimeout && status.StatusCode != http.StatusTooManyRequests
+	}
+	var corrupt flate.CorruptInputError
+	if errors.As(err, &corrupt) {
+		return true
+	}
+	for _, final := range []error{
+		whatsmeow.ErrInvalidMediaHMAC, whatsmeow.ErrInvalidMediaEncSHA256, whatsmeow.ErrInvalidMediaSHA256,
+		whatsmeow.ErrInvalidUnencryptedMediaSHA256, whatsmeow.ErrTooShortFile,
+		zlib.ErrHeader, zlib.ErrDictionary, zlib.ErrChecksum, proto.Error,
+	} {
+		if errors.Is(err, final) {
+			return true
+		}
+	}
+	return false
+}
+
+// awaitOpen waits until the session is connected and returns the client, which can be a newer one than before.
+func (rt *Runtime) awaitOpen(ctx context.Context) (Client, error) {
+	for {
+		rt.mu.Lock()
+		cli, open, changed := rt.client, rt.status == "open", rt.notify
+		rt.mu.Unlock()
+		if open && cli != nil {
+			return cli, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
 	}
 }
 
@@ -171,7 +422,7 @@ func (h *historySync) retargetLocked() {
 		return
 	}
 	switch {
-	case h.pending > 0:
+	case h.busy:
 		h.progress.Phase = "saving"
 	case h.failed:
 		h.progress.Phase = "error"
@@ -207,7 +458,7 @@ func (h *historySync) acknowledge(errorID string) {
 	}
 	h.failed = false
 	h.progress.ErrorID = ""
-	if h.pending > 0 {
+	if h.busy {
 		h.progress.Phase = "saving"
 	} else {
 		h.progress = nil
@@ -268,23 +519,6 @@ func (h *historySync) onComplete() {
 	if err != nil {
 		slog.Error("Post-sync contact enrichment failed", "sessionId", h.rt.id, "err", err)
 	}
-}
-
-func (rt *Runtime) onHistory(gen uint64, evt *events.HistorySync) bool {
-	if evt == nil || evt.Data == nil || !rt.config().SyncFullHistory {
-		return true
-	}
-	rt.forward("messaging-history.set", historyForward(evt.Data))
-	h := rt.ensureHistory(gen)
-	if h == nil {
-		return true
-	}
-	data := evt.Data
-	complete := data.SyncType != nil && *data.SyncType == waHistorySync.HistorySync_FULL && data.Progress != nil && *data.Progress == 100
-	h.enqueue(func(ctx context.Context) error {
-		return rt.importHistory(ctx, h, data)
-	}, complete)
-	return true
 }
 
 func historyForward(data *waHistorySync.HistorySync) historySet {

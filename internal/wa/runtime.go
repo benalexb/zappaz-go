@@ -263,13 +263,19 @@ func (rt *Runtime) handle(gen uint64, evt any) (ok bool) {
 	// A logout, a delete and Stop change what is checked here before they wait for pending, so with both under the
 	// lock no Add runs at the same time as Wait.
 	rt.mu.Lock()
-	if rt.staleLocked(rt.historyGenLocked(gen, evt)) {
+	// A history notification from an earlier client of the same login is as good as one from the current client.
+	history := gen >= rt.loginGen && historyNotification(evt) != nil
+	current := gen
+	if history {
+		current = rt.gen
+	}
+	if rt.staleLocked(current) {
 		rt.mu.Unlock()
-		return true
+		return !history // the login can survive an archive that is running, and then WhatsApp has to send it again
 	}
 	if rt.drained {
 		rt.mu.Unlock()
-		return false // not processed: WhatsApp sends it again after the restart, except a history batch (§12.10)
+		return false // not processed: WhatsApp sends it again after the restart
 	}
 	rt.pending.Add(1)
 	bg := rt.bg

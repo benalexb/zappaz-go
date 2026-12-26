@@ -49,6 +49,10 @@ func TestClearSessionMessagesResetsConversations(t *testing.T) {
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
 	conv := fixtures.Conversation(t, pool, session.ID)
 	fixtures.Message(t, pool, session.ID, conv.ID)
+	store := wa.NewStore(pool)
+	if err := store.AddHistoryBatch(context.Background(), session.ID, "device", "late", []byte("batch")); err != nil {
+		t.Fatal(err)
+	}
 	clean := NewCleaner(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()})
 	if err := clean.ClearSessionMessages(context.Background(), session.ID); err != nil {
 		t.Fatal(err)
@@ -62,6 +66,9 @@ func TestClearSessionMessagesResetsConversations(t *testing.T) {
 	}
 	if messages != 0 || unread != 0 {
 		t.Fatalf("messages %d unread %d", messages, unread)
+	}
+	if batch, err := store.NextHistoryBatch(context.Background(), session.ID, "device"); err != nil || batch != nil {
+		t.Fatalf("history batch %+v, %v", batch, err)
 	}
 }
 

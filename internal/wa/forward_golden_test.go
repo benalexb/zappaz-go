@@ -150,10 +150,11 @@ func TestForwardGoldens(t *testing.T) {
 			name: "messaging-history.set", event: "messaging-history.set", file: "messaging-history.set.json",
 			catalog: "messaging-history.set.json",
 			emit: func(t *testing.T, cli *fakeClient) {
-				evt := historyEvent(false, 50)
-				evt.Data.ChunkOrder = proto.Uint32(1)
-				evt.Data.Pushnames = []*waHistorySync.Pushname{{ID: proto.String(phone.String()), Pushname: proto.String("Ada")}}
-				mustEmit(t, cli, evt)
+				data := historyBatch(false, 50)
+				data.ChunkOrder = proto.Uint32(1)
+				data.Pushnames = []*waHistorySync.Pushname{{ID: proto.String(phone.String()), Pushname: proto.String("Ada")}}
+				mustEmit(t, cli, &events.Connected{}) // the download needs a connection
+				mustEmit(t, cli, historyEvent("h", data))
 			},
 		},
 		{

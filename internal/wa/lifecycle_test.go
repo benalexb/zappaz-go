@@ -474,6 +474,7 @@ func waitQR(t *testing.T, eng *Engine) {
 }
 
 type fakeClient struct {
+	fakeHistory
 	mu      sync.Mutex
 	handler func(any) bool
 	paired  bool
@@ -648,6 +649,7 @@ func (o *fakeOpener) count() int {
 }
 
 type memStore struct {
+	memHistory
 	mu   sync.Mutex
 	rows map[string]Row
 }

@@ -784,6 +784,11 @@ func (q *Queries) MarkSessionsConnecting(ctx context.Context, now time.Time) err
 }
 
 const persistWASession = `-- name: PersistWASession :exec
+WITH ended AS (
+  DELETE FROM wa_history_batches b
+  WHERE b.session_id = $8
+    AND b.device_jid IS DISTINCT FROM $3
+)
 UPDATE wa_sessions SET
   status = $1,
   jid = $2,
@@ -792,7 +797,7 @@ UPDATE wa_sessions SET
   connected_at = $5,
   disconnected_at = $6,
   updated_at = $7
-WHERE id = $8
+WHERE wa_sessions.id = $8
 `
 
 type PersistWASessionParams struct {
@@ -806,6 +811,7 @@ type PersistWASessionParams struct {
 	ID                string
 }
 
+// The history batches of a login go with its device_jid.
 func (q *Queries) PersistWASession(ctx context.Context, arg PersistWASessionParams) error {
 	_, err := q.db.Exec(ctx, persistWASession,
 		arg.Status,

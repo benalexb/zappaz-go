@@ -12,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWa6"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -75,6 +76,8 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 	cli.EnableDecryptedEventBuffer = true
 	cli.UseRetryMessageStore = true
 	cli.AutomaticMessageRerequestFromPhone = true
+	// whatsmeow keeps the batches that it has to download in memory and drops them when this client is replaced.
+	cli.ManualHistorySyncDownload = true
 	cli.AutoReconnectHook = func(err error) bool {
 		if cli.AutoReconnectErrors > 30 {
 			cli.AutoReconnectErrors = 30
@@ -119,6 +122,7 @@ var (
 	_ pnToLID              = (*meowClient)(nil)
 	_ MediaUploader        = (*meowClient)(nil)
 	_ mediaDownloader      = (*meowClient)(nil)
+	_ historyDownloader    = (*meowClient)(nil)
 	_ sessionActions       = (*meowClient)(nil)
 	_ groupAPI             = (*meowClient)(nil)
 	_ profilePictureLookup = (*meowClient)(nil)
@@ -254,6 +258,16 @@ func (m *meowClient) Upload(ctx context.Context, plaintext []byte, appInfo whats
 
 func (m *meowClient) DownloadToFile(ctx context.Context, msg whatsmeow.DownloadableMessage, file whatsmeow.File) error {
 	return m.cli.DownloadToFile(ctx, msg, file)
+}
+
+// DownloadHistorySync also makes whatsmeow store what it needs from the batch, such as LID mappings and message secrets.
+// That is done when it returns. In the background, it could store after a logout deleted the device.
+func (m *meowClient) DownloadHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, error) {
+	return m.cli.DownloadHistorySync(ctx, notif, true)
+}
+
+func (m *meowClient) DeleteHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) error {
+	return m.cli.DeleteMedia(ctx, whatsmeow.MediaHistory, notif.GetDirectPath(), notif.GetFileEncSHA256(), notif.GetEncHandle())
 }
 
 func (m *meowClient) SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error {

@@ -286,7 +286,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 
 ## History sync
 
-The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under **Session settings** (**Sync history**). Explicit values are respected; a change affects the next connection and does not guarantee that WhatsApp sends the history again. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync).
+The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under **Session settings** (**Sync history**). Explicit values are respected; a change applies at once and does not make WhatsApp send the history again. Batches that are still waiting when you turn it off are not imported, and turning it on again does not bring them back. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync).
 
 ## Permanent session deletion
 

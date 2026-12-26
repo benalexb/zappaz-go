@@ -134,6 +134,17 @@ type WaConversationLabelLink struct {
 	LabelID        string
 }
 
+type WaHistoryBatch struct {
+	ID           string
+	SessionID    string
+	DeviceJid    string
+	MessageID    string
+	Notification []byte
+	Attempts     int32
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type WaMessage struct {
 	ID              string
 	SessionID       string
