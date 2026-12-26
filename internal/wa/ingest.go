@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	appev "github.com/benalexb/zappaz-go/internal/events"
@@ -110,6 +111,7 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	if sink == nil {
 		return true
 	}
+	env.ByGroupAdmin = rt.deletedByAdmin(ctx, evt, env)
 	own := rt.ownJID()
 	ref, err := sink.StoreMessage(ctx, rt.id, env, appev.SourceLive, own, "")
 	if err != nil {
@@ -131,6 +133,40 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	rt.forward(name, map[string]any{"message": body})
 	rt.forwardDerived(env, own)
 	return true
+}
+
+// deletedByAdmin asks WhatsApp whether the person who deletes a group message of someone else is an admin. The phone
+// app checks it too, so without an answer the message stays.
+func (rt *Runtime) deletedByAdmin(ctx context.Context, evt *events.Message, env *normalize.Envelope) bool {
+	protocol := normalize.InteractiveContent(env.Info.GetMessage()).GetProtocolMessage()
+	if !evt.Info.IsGroup || evt.Info.IsFromMe || protocol.GetKey().GetID() == "" || protocol.GetKey().GetFromMe() ||
+		protocol.Type == nil || protocol.GetType() != waE2E.ProtocolMessage_REVOKE {
+		return false
+	}
+	rt.mu.Lock()
+	api, ok := rt.client.(groupAPI)
+	rt.mu.Unlock()
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	info, err := api.GetGroupInfo(ctx, evt.Info.Chat.ToNonAD())
+	if err != nil || info == nil {
+		slog.Warn("Dropped a group deletion, because the group's admins could not be read", "sessionId", rt.id, "err", err)
+		return false
+	}
+	for _, member := range info.Participants {
+		if !member.IsAdmin && !member.IsSuperAdmin {
+			continue
+		}
+		for _, sender := range []types.JID{evt.Info.Sender.ToNonAD(), evt.Info.SenderAlt.ToNonAD()} {
+			if !sender.IsEmpty() && (sender == member.JID.ToNonAD() || sender == member.LID.ToNonAD() || sender == member.PhoneNumber.ToNonAD()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (rt *Runtime) applyPollVote(ctx context.Context, evt *events.Message, env *normalize.Envelope) (bool, bool) {

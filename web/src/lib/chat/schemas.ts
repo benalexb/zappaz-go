@@ -273,6 +273,7 @@ export const libraryEntrySchema = z.object({
     sessionId: id,
     displayName: z.string(),
     avatarUrl: z.string().nullable(),
+    isGroup: z.boolean(),
   }),
 })
 export const libraryPageSchema = pageSchema(libraryEntrySchema).extend({

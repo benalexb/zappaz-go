@@ -164,6 +164,7 @@ type LibraryConversationDTO struct {
 	SessionID   string  `json:"sessionId"`
 	DisplayName string  `json:"displayName"`
 	AvatarURL   *string `json:"avatarUrl"`
+	IsGroup     bool    `json:"isGroup"`
 }
 
 // LibraryEntryDTO pairs a message with that header.

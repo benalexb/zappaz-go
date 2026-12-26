@@ -146,7 +146,15 @@ export function useMentionMenu({
       const next = group ? mentionQuery(field.value, field.selectionStart) : null
       setHighlighted('')
       setCaret(next && field.selectionStart)
-      if (dismissed !== null && field.value[dismissed] !== '@') setDismissed(null)
+      // Another `@` can come to stand where the closed one was: after sending, in the caption of the
+      // next file, or when the name is deleted back to it.
+      if (
+        dismissed !== null &&
+        (text[dismissed] !== '@' ||
+          field.value[dismissed] !== '@' ||
+          field.selectionStart === dismissed + 1)
+      )
+        setDismissed(null)
       if (next && !active && Date.now() - members.dataUpdatedAt > maxAge && !members.isFetching)
         void members.refetch()
     },

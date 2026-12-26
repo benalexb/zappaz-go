@@ -74,7 +74,7 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	remote := jidutil.NormalizedUser(key.RemoteJID)
 	content := normalize.InteractiveContent(env.Info.Message)
 	if content.GetProtocolMessage() != nil {
-		return nil, s.applyProtocol(ctx, sessionID, key, content.GetProtocolMessage(), ownJID)
+		return nil, s.applyProtocol(ctx, sessionID, env, content.GetProtocolMessage(), source, ownJID)
 	}
 	normalized, err := normalizeStored(sessionID, env, ownJID)
 	if err != nil {
@@ -202,24 +202,27 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	return ref, nil
 }
 
-func (s *Store) applyProtocol(ctx context.Context, sessionID string, envelope normalize.Key, protocol *waE2E.ProtocolMessage, ownJID string) error {
+// applyProtocol applies an edit or a deletion that WhatsApp sent. Its sender writes the key in it, so the chat is the
+// one it arrived in, and UpdateMessage checks who may change the message. Only the phone writes the history.
+func (s *Store) applyProtocol(ctx context.Context, sessionID string, env *normalize.Envelope, protocol *waE2E.ProtocolMessage, source events.Source, ownJID string) error {
 	if protocol.GetKey().GetID() == "" {
 		return nil
 	}
 	target := normalize.Key{
-		RemoteJID:   protocol.GetKey().GetRemoteJID(),
+		RemoteJID:   env.Key().RemoteJID,
 		ID:          protocol.GetKey().GetID(),
 		FromMe:      protocol.GetKey().GetFromMe(),
 		Participant: protocol.GetKey().GetParticipant(),
 	}
-	if target.RemoteJID == "" {
-		target.RemoteJID = envelope.RemoteJID
+	var by *normalize.Envelope
+	if source == events.SourceLive && !env.Key().FromMe {
+		by = env
 	}
 	if protocol.Type != nil && *protocol.Type == waE2E.ProtocolMessage_REVOKE {
-		return s.UpdateMessage(ctx, sessionID, target, MessageUpdate{Deleted: true}, ownJID)
+		return s.UpdateMessage(ctx, sessionID, target, MessageUpdate{Deleted: true, By: by}, ownJID)
 	}
 	if protocol.Type != nil && *protocol.Type == waE2E.ProtocolMessage_MESSAGE_EDIT && protocol.EditedMessage != nil {
-		return s.UpdateMessage(ctx, sessionID, target, MessageUpdate{Message: protocol.EditedMessage}, ownJID)
+		return s.UpdateMessage(ctx, sessionID, target, MessageUpdate{Message: protocol.EditedMessage, By: by}, ownJID)
 	}
 	return nil
 }

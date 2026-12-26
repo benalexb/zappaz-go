@@ -327,4 +327,7 @@ A mention needs a group, and the web app showed none ([#85](https://github.com/b
 - **The text of the draft has the name, and the chosen members are kept next to it.** A text field cannot show a name and hold a number. Matching every `@name` with the list of members instead would mention people that nobody chose.
 - **`mentions` is a list of JIDs, as in the integration API.** The server does not look for `@number` in the text, which could be something else.
 - **The mentions of a quote are not known.** WhatsApp sends them only with the quoted message. There a number becomes a name only when it belongs to a person of the open group.
+- **An edit or a deletion from WhatsApp must come from the author, or from a group admin for a deletion.** WhatsApp passes on what a changed client sends, and in a group that client can belong to anyone. Only a deletion that names somebody else's message costs a query for the admins. Without an answer the message stays: a message that should be gone is better than one that a stranger removed.
+- **A group message shows at most "sent".** The stored status is that of the first member. "Read" by all would need the receipts of each member, which are not stored.
+- **The migration marks the existing groups as read.** Nobody could read them in the web app, and the first cleanup of old messages would count the rest as unread.
 - **Left out: administration of groups, their pictures, and mentioning everyone.** They are not needed to mention someone.

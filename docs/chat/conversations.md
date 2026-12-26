@@ -22,7 +22,9 @@ A group has `isGroup: true`, no contact and no picture. `displayName` is the nam
 
 `jid` is what a [mention](messages.md#mentions) of the member uses. `name` comes from the session's contacts, and is `null` without one; `phoneNumber` and `lid` are `null` when nobody told them to the session. The answer is 400 for a private conversation, 404 when the session is not in the group, and 409 when it is not connected.
 
-The interface asks for the members when you open a group, and again when you type `@` and the list is older than a minute. It shows how many there are below the name. Above the first of the messages that a member sends in a row it shows who sent them, and in the conversation list it shows who sent the last message. The name is the one in the contacts, else the one the member uses in WhatsApp, else the phone number, else the number of the LID.
+The interface asks for the members when you open a group, and again when you type `@` and the list is older than a minute. It shows how many there are below the name. Above the first of the messages that a member sends in a row it shows who sent them, and in the conversation list it shows who sent the last message. In the open group the name is the one in the contacts, else the one the member uses in WhatsApp, else the phone number, else the number of the LID. The conversation list and the library of all conversations use only the name in WhatsApp.
+
+The ticks of a group message never show more than **sent**, because WhatsApp reports the delivery and the reading of each member and the server keeps only the furthest one. Imported notices of the group, such as a member who joined, are not stored.
 
 Creating a group, its settings, its members and its picture are only in the [integration API](../api.md). There is no typing indicator and no **mention everyone**.
 

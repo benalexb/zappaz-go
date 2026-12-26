@@ -1499,11 +1499,11 @@ func (e *Envelope) Key() Key
 
 | Source | Mapping |
 |---|---|
-| live `*events.Message` | `Key{RemoteJID: Info.Chat.String(), FromMe: Info.IsFromMe, ID: Info.ID, Participant: Info.Sender.String() only when Info.IsGroup}`; DMs: `RemoteJIDAlt = Info.SenderAlt` when inbound, `Info.RecipientAlt` when `IsFromMe`; groups: `ParticipantAlt = Info.SenderAlt`; `AddressingMode = string(Info.AddressingMode)`; `Message = evt.RawMessage` with **only** `DeviceSentMessage` unwrapped (`if dsm := raw.GetDeviceSentMessage().GetMessage(); dsm != nil { msg = dsm }`), because Baileys unwrapped only that at decrypt time and the normalizer unwraps the rest (§13.3); `MessageTimestamp = uint64(Info.Timestamp.Unix())`; `PushName = Info.PushName` when non-empty. Use `evt.SourceWebMsg` when it is non-nil (messages re-delivered from history) instead of building one. |
+| live `*events.Message` | `Key{RemoteJID: Info.Chat.String(), FromMe: Info.IsFromMe, ID: Info.ID, Participant: Info.Sender.ToNonAD().String() only when Info.IsGroup}`; DMs: `RemoteJIDAlt = Info.SenderAlt` when inbound, `Info.RecipientAlt` when `IsFromMe`; groups: `ParticipantAlt = Info.SenderAlt`; `AddressingMode = string(Info.AddressingMode)`; `Message = evt.RawMessage` with **only** `DeviceSentMessage` unwrapped (`if dsm := raw.GetDeviceSentMessage().GetMessage(); dsm != nil { msg = dsm }`), because Baileys unwrapped only that at decrypt time and the normalizer unwraps the rest (§13.3); `MessageTimestamp = uint64(Info.Timestamp.Unix())`; `PushName = Info.PushName` when non-empty. Use `evt.SourceWebMsg` when it is non-nil (messages re-delivered from history) instead of building one. |
 | history (`HistorySyncMsg.GetMessage()`) | use the `*waWeb.WebMessageInfo` as is; `RemoteJIDAlt` = the conversation's `GetPnJID()` when the chat id is a LID, or `GetLidJID()` when it is a phone JID. |
 | our own sends (§15) | `Key{RemoteJID: to.String(), FromMe: true, ID: resp.ID}`, `Message` = what we sent, `MessageTimestamp = resp.Timestamp.Unix()`, `Status = WebMessageInfo_PENDING` (1). TS stored and returned Baileys' send result in this exact shape. |
 
-JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), except `Participant`, which keeps whatever WhatsApp sent for parity with Baileys (normalization happens later through `jidutil.NormalizedUser`).
+JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), and `Participant` too, as Baileys' `cleanMessage` does: one person can write from several devices. A history message of a group has its author in `WebMessageInfo.participant`, so `Envelope.Key()` uses that when the key has none.
 
 **`raw_content` JSON** (one format, versioned):
 
@@ -1834,7 +1834,7 @@ Port `normalizeWhatsappMessage` in this order:
 
 `NormalizeWithThumbnails(…)` (TS `normalizeWhatsappMessageWithThumbnails`, used **only for webhook payloads**) additionally sets, when the thumbnail validates (§13.10): `media.thumbnail` from `InteractiveContent(content)`, `replyTo.media.thumbnail` from the quoted message, and `groupInvite.thumbnail` from the invite's `JPEGThumbnail`.
 
-`IsIgnoredChatMessage(info)`: stub types `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED`, `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE`. `RevokedMessageKey(info)`: stub `REVOKE` → the key with `id = params[0]` when non-empty.
+`IsIgnoredChatMessage(info)`: stub types `E2E_ENCRYPTED`, `E2E_ENCRYPTED_NOW`, `BIZ_PRIVACY_MODE_INIT_FB`, `BIZ_COEX_PRIVACY_INIT`, `CHAT_PSA`, `BIZ_COEX_PRIVACY_TRANSITION`, `BIZ_PRIVACY_MODE_TO_FB`, `BIZ_BOT_1P_MESSAGING_ENABLED`, `BIZ_CUSTOMER_3PD_DATA_SHARING_OPT_OUT_MESSAGE`, and every group or community notice without content. `RevokedMessageKey(info)`: stub `REVOKE` → the key with `id = params[0]` when non-empty.
 
 ### 13.5 Content fields (`ContentFields(sessionID, messageID, m)`)
 
@@ -1875,7 +1875,7 @@ Port `normalizeInteractiveMessage` exactly. Inputs: hydrated template, interacti
 ### 13.8 Polls
 
 - `NormalizePoll(m)`: first present of `PollCreationMessage`, `V2`, `V3` → `{name ?? "", selectableOptionsCount ?? 0, options:[{name: OptionName ?? "", hash: base64std(sha256(OptionName)), votes:0}], votes:[]}`.
-- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null. A voter ID that PostgreSQL cannot store counts as missing (§14.2).
+- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant without its device ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null. A voter ID that PostgreSQL cannot store counts as missing (§14.2).
 - `ApplyPollVotes(poll, votes)`: one current vote per voter, **keeping first-seen order** (JS `Map` semantics: an update keeps the voter's position, a new voter is appended); skip an update when the previous vote has a timestamp and the new one has none or is older (compare ISO strings); empty selections are kept (they mean "vote removed"); recompute each option's `votes` as the number of current votes whose `selectedOptions` contain the option `hash`.
 - Live votes come from `cli.DecryptPollVote` (§12.9) and are wrapped as `waWeb.PollUpdate{PollUpdateMessageKey: <vote message key>, Vote: <decrypted>, SenderTimestampMS: <pollUpdateMessage.SenderTimestampMS>}` so the same functions apply.
 
@@ -1962,7 +1962,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 1. Skip (nil) without a key id or remote JID, for ignored stubs (§13.4), for status broadcasts.
 2. A `REVOKE` stub → `UpdateMessage(revoked key, deleted)`; return nil.
-3. `content = InteractiveContent(message)`. A `protocolMessage` with a key id: type 0 (`REVOKE`) → `UpdateMessage(key with remoteJid defaulted to the envelope's, deleted)`; type 14 (`MESSAGE_EDIT`) with `editedMessage` → `UpdateMessage(key, {message: editedMessage})`; return nil in every protocol case.
+3. `content = InteractiveContent(message)`. A `protocolMessage` with a key id: type 0 (`REVOKE`) → `UpdateMessage(key with the envelope's remoteJid, deleted)`; type 14 (`MESSAGE_EDIT`) with `editedMessage` → `UpdateMessage(key, {message: editedMessage})`; return nil in every protocol case. A live one from another person changes only that person's own message; a group admin (`Envelope.ByGroupAdmin`, asked with `GetGroupInfo`) can also delete the messages of others (§29.7, entry 81).
 4. Normalize; before the transaction compute the invite thumbnail, link preview, location thumbnail, media thumbnail and reply thumbnail (§13.10), and `replyFromMe` (§13.12).
 5. A reaction (`reactionMessage` with a key id) → `StoreReaction(target = {reaction key, remoteJid = envelope remoteJid}, {senderJid: sender.id or jid, fromMe, emoji, timestamp})`; return nil.
 6. Transaction:
@@ -4179,7 +4179,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
 | 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
 | 79 | An edit dropped the mentions of the message, and the edit call had no field for them | an edit keeps the mentions that are still in the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)) | Fix | §15.6, §20.3 |
-| 81 | The web app and its routes left out groups, and the chat routes had no `mentions` | groups are listed while `ignoreGroups` is off, with name, history, live messages, unread count, sends and deletion. `GET …/conversations/{conversationId}/members` lists the members, and the chat text and media routes accept `mentions` ([#85](https://github.com/benalexb/zappaz-go/issues/85)) | Fix | §14.2, §14.7, §15.8, §16.5 |
+| 81 | The web app and its routes left out groups, and the chat routes had no `mentions` | groups are listed while `ignoreGroups` is off, with name, history, live messages, unread count, sends and deletion. `GET …/conversations/{conversationId}/members` lists the members, and the chat text and media routes accept `mentions`. An edit or a deletion from WhatsApp is applied only for the author of the message or, for a deletion, a group admin; before, any member could change any message ([#85](https://github.com/benalexb/zappaz-go/issues/85)) | Fix | §14.2, §14.7, §15.8, §16.5 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

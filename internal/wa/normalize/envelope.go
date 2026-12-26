@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -21,10 +22,13 @@ type Envelope struct {
 	RemoteJIDAlt   string
 	ParticipantAlt string
 	AddressingMode string
+	// ByGroupAdmin is set on a live message whose sender is an admin of the group. It is not stored.
+	ByGroupAdmin bool
 }
 
 // Key returns the Baileys key. Proto fields come from Info.Key; alt fields
-// come from the envelope.
+// come from the envelope. History names the author of a group message only
+// beside the key.
 func (e *Envelope) Key() Key {
 	if e == nil {
 		return Key{}
@@ -42,6 +46,9 @@ func (e *Envelope) Key() Key {
 	out.ID = deref(k.ID)
 	out.Participant = deref(k.Participant)
 	out.FromMe = k.GetFromMe()
+	if out.Participant == "" && !out.FromMe && jidutil.IsGroup(out.RemoteJID) {
+		out.Participant = jidutil.NormalizedUser(e.Info.GetParticipant())
+	}
 	return out
 }
 
@@ -75,7 +82,8 @@ func FromLive(evt *events.Message) *Envelope {
 		info.MessageTimestamp = &ts
 	}
 	if evt.Info.IsGroup && !evt.Info.Sender.IsEmpty() {
-		info.Key.Participant = proto.String(evt.Info.Sender.String())
+		// Without the device: one person can write from several.
+		info.Key.Participant = proto.String(evt.Info.Sender.ToNonAD().String())
 	}
 	if evt.Info.PushName != "" {
 		info.PushName = proto.String(evt.Info.PushName)

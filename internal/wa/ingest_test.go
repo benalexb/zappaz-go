@@ -749,3 +749,46 @@ func TestTransient(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupDeletionByAdmin(t *testing.T) {
+	group := types.NewJID("120363", types.GroupServer)
+	ana, bia := types.NewJID("1001", types.HiddenUserServer), types.NewJID("1002", types.HiddenUserServer)
+	biaPhone := types.NewJID("5511888000002", types.DefaultUserServer)
+	members := &types.GroupInfo{JID: group, Participants: []types.GroupParticipant{
+		{JID: ana, LID: ana}, {JID: bia, LID: bia, PhoneNumber: biaPhone, IsAdmin: true},
+	}}
+	for name, test := range map[string]struct {
+		sender types.JID
+		own    bool
+		info   *types.GroupInfo
+		err    error
+		admin  bool
+		asked  bool
+	}{
+		"admin":                    {sender: bia, info: members, admin: true, asked: true},
+		"admin's other device":     {sender: types.JID{User: "1002", Server: types.HiddenUserServer, Device: 4}, info: members, admin: true, asked: true},
+		"admin's phone number":     {sender: biaPhone, info: members, admin: true, asked: true},
+		"other member":             {sender: ana, info: members, asked: true},
+		"the member's own":         {sender: bia, own: true, info: members},
+		"WhatsApp does not answer": {sender: bia, err: errors.New("iq"), asked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := &groupCmdClient{info: test.info, infoErr: test.err}
+			sink := &memSink{}
+			eng := groupEngine(t, "open", cli, true)
+			eng.sink = sink
+			evt := &events.Message{
+				Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: group, Sender: test.sender, IsGroup: true}, ID: "revoke", Timestamp: time.Unix(1_700_000_000, 0)},
+				RawMessage: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+					Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: proto.String("m1"), FromMe: proto.Bool(test.own)},
+				}},
+			}
+			if !eng.runtime("s").onMessage(t.Context(), evt) || len(sink.envelopes) != 1 {
+				t.Fatal("the deletion did not reach the store")
+			}
+			if got := sink.envelopes[0].ByGroupAdmin; got != test.admin || (len(cli.calls) == 1) != test.asked {
+				t.Fatalf("admin %v, calls %v", got, cli.calls)
+			}
+		})
+	}
+}

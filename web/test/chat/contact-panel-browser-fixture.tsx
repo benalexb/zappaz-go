@@ -110,6 +110,7 @@ api.defaults.adapter = ((config) => {
                   sessionId: message.sessionId,
                   displayName: first.displayName,
                   avatarUrl: null,
+                  isGroup: false,
                 },
               })),
             }),

@@ -16,6 +16,16 @@ export type Participants = ReadonlyMap<string, { name: string | null; isMe: bool
 export function jidUser(jid: string): string {
   return jid.split('@')[0].split(':')[0]
 }
+/** The number in the JID that a send makes of a number: some of Brazil, Mexico and Argentina lose a digit. */
+function sentUser(number: string): string {
+  const digits = number.replace(/^(52|54)\d(\d{10})$/, '$1$2')
+  const [, area, local] = /^55(\d{2})\d([7-9]\d{7})$/.exec(digits) ?? []
+  return area && Number(area) >= 31 ? `55${area}${local}` : digits
+}
+/** The mention that an `@number` of a text stands for. */
+const mentionOf = (number: string, jids: readonly string[]) =>
+  jids.find((jid) => jidUser(jid) === number) ??
+  jids.find((jid) => jidUser(jid) === sentUser(number))
 /** What to show for a person without a name. Only a phone number starts with +. */
 export function jidLabel(jid: string): string {
   return jid.endsWith('@s.whatsapp.net') ? `+${jidUser(jid)}` : jidUser(jid)
@@ -112,13 +122,22 @@ export function decodeMentions(
 ) {
   const chosen: Mention[] = []
   const decoded = text.replace(/@(\d+)/g, (match, user: string) => {
-    const jid = jids.find((item) => jidUser(item) === user)
-    const label = jid && labelOf(user)
+    const jid = mentionOf(user, jids)
+    const label = jid && labelOf(jidUser(jid))
     if (!label) return match
     chosen.push({ jid, label })
     return `@${label}`
   })
   return { text: decoded, mentions: chosen }
+}
+
+/** The mentions that an edit leaves: all but those whose `@number` it takes out of the text. */
+export function keptMentions(jids: readonly string[], before: string, after: string): string[] {
+  const shownIn = (text: string) =>
+    new Set(Array.from(text.matchAll(/@(\d+)/g), (match) => mentionOf(match[1], jids)))
+  const shown = shownIn(before)
+  const left = shownIn(after)
+  return jids.filter((jid) => !shown.has(jid) || left.has(jid))
 }
 
 export type MentionPart = { offset: number; text: string; mention: boolean }
@@ -132,13 +151,13 @@ export function mentionParts(
   jids: readonly string[] | null,
   nameOf: (user: string) => string | undefined,
 ): MentionPart[] {
-  const users = jids && new Set(jids.map(jidUser))
   const parts: MentionPart[] = []
   let cursor = 0
   for (const match of text.matchAll(/@(\d+)/g)) {
     const user = match[1]
-    const name = nameOf(user)
-    if (users ? !users.has(user) : name === undefined) continue
+    const jid = jids && mentionOf(user, jids)
+    const name = nameOf(jid ? jidUser(jid) : user)
+    if (jids ? !jid : name === undefined) continue
     if (match.index > cursor)
       parts.push({ offset: cursor, text: text.slice(cursor, match.index), mention: false })
     parts.push({ offset: match.index, text: `@${name ?? user}`, mention: true })

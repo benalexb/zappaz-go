@@ -14,6 +14,7 @@ export default function MessageReply({
 }: {
   reply: ReplyDTO | null
   quotedMessage?: ChatMessage
+  /** The author of the quoted message, unless it is the user. */
   contactName?: string
   onNavigate?: (reply: ReplyDTO) => void
 }) {
@@ -27,13 +28,10 @@ export default function MessageReply({
   const thumbnail = deleted ? null : (quotedMessage?.media?.thumbnail ?? reply.media?.thumbnail)
   const thumbnailUrl =
     visual && thumbnail ? `data:${thumbnail.mimeType};base64,${thumbnail.base64}` : null
-  const fromMe = quotedMessage?.fromMe ?? reply.fromMe
   const author =
-    fromMe === true
+    (quotedMessage?.fromMe ?? reply.fromMe)
       ? t('you')
-      : (quotedMessage?.sender.name ??
-        (fromMe === false ? contactName : null) ??
-        t('quote.fallback'))
+      : (contactName ?? quotedMessage?.sender.name ?? t('quote.fallback'))
   const Icon = type === 'video' ? Video : Camera
   const contacts = quotedMessage?.contacts ?? reply.contacts
   const contactNames =

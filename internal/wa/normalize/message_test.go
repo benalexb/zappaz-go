@@ -300,6 +300,14 @@ func TestNormalizeIdentityAndRevoke(t *testing.T) {
 	if !IsIgnoredChatMessage(&waWeb.WebMessageInfo{MessageStubType: stubPtr(waWeb.WebMessageInfo_CHAT_PSA)}) {
 		t.Fatal("psa")
 	}
+	for stub, ignored := range map[waWeb.WebMessageInfo_StubType]bool{
+		waWeb.WebMessageInfo_GROUP_CREATE: true, waWeb.WebMessageInfo_COMMUNITY_CREATE: true, waWeb.WebMessageInfo_SUGGESTED_SUBGROUP_ANNOUNCE: true,
+		waWeb.WebMessageInfo_CALL_MISSED_GROUP_VOICE: false, waWeb.WebMessageInfo_DISAPPEARING_MODE: false,
+	} {
+		if IsIgnoredChatMessage(&waWeb.WebMessageInfo{MessageStubType: &stub}) != ignored {
+			t.Fatalf("%s ignored: %v", stub, !ignored)
+		}
+	}
 	if IsIgnoredChatMessage(revoked.Info) {
 		t.Fatal("revoke is stored by the chat store")
 	}
@@ -388,4 +396,16 @@ func statusPtr(status waWeb.WebMessageInfo_Status) *waWeb.WebMessageInfo_Status 
 
 func stubPtr(stub waWeb.WebMessageInfo_StubType) *waWeb.WebMessageInfo_StubType {
 	return &stub
+}
+
+// A person who writes from the phone and from WhatsApp Web is one sender, one reaction and one vote.
+func TestDevicesOfOnePerson(t *testing.T) {
+	key := &waCommon.MessageKey{RemoteJID: proto.String("120363@g.us"), Participant: proto.String("1001:7@lid")}
+	env := groupEnv(&waE2E.Message{PollCreationMessageV3: &waE2E.PollCreationMessage{Name: proto.String("Pergunta")}}, nil)
+	env.Info.Reactions = []*waWeb.Reaction{{Key: key, Text: proto.String("👍")}}
+	env.Info.PollUpdates = []*waWeb.PollUpdate{{PollUpdateMessageKey: key, Vote: &waE2E.PollVoteMessage{}}}
+	got, err := Normalize("s", env, "")
+	if err != nil || got.Reactions[0].SenderJID != "1001@lid" || got.Poll.Votes[0].VoterID != "1001@lid" {
+		t.Fatalf("%+v %v", got, err)
+	}
 }

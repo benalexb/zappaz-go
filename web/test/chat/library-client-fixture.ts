@@ -54,7 +54,7 @@ const message = {
 }
 const entry = {
   message,
-  conversation: { id: conversation, sessionId: session, displayName: 'Contato', avatarUrl: null },
+  conversation: { id: conversation, sessionId: session, displayName: 'Contato', avatarUrl: null, isGroup: false },
 }
 const page = {
   status: 'success',

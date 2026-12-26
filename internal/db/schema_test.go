@@ -299,6 +299,46 @@ func TestGooseDownThenUp(t *testing.T) {
 	}
 }
 
+// The groups of an existing database count as read, so that the cleanup of old messages does not count the others.
+func TestGroupsGetReadMarker(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.DownTo(ctx, sqlDB, 4); err != nil {
+		t.Fatal(err)
+	}
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{}).ID
+	for _, chat := range []struct {
+		id    string
+		group bool
+	}{{"group", true}, {"private", false}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO wa_conversations (id, session_id, jid, is_group) VALUES ($1, $2, $1, $3)`, chat.id, session, chat.group); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO wa_messages (id, session_id, conversation_id, message_id, raw_content) VALUES ($1 || '-last', $2, $1, 'm', '{}')`, chat.id, session); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE wa_conversations SET last_message_id = $1 || '-last' WHERE id = $1`, chat.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Up(ctx, sqlDB); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"group": "group-last", "private": ""} {
+		var marker string
+		var dated bool
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(last_read_message_id, ''), last_read_order_at IS NOT NULL FROM wa_conversations WHERE id = $1`, id).Scan(&marker, &dated); err != nil {
+			t.Fatal(err)
+		}
+		if marker != want || dated != (want != "") {
+			t.Errorf("%s has the marker %q", id, marker)
+		}
+	}
+}
+
 func userParams(email, role string, banned bool, now time.Time) dbq.InsertUserParams {
 	return dbq.InsertUserParams{
 		ID: email, Email: email, FirstName: "Ada", LastName: "Lovelace",

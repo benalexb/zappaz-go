@@ -33,6 +33,7 @@ function Sender({ entry, allChats }: { entry: LibraryEntry; allChats: boolean })
         <ContactAvatar
           initials={contactInitials(entry.conversation.displayName)}
           avatarUrl={entry.conversation.avatarUrl}
+          group={entry.conversation.isGroup}
           className="size-8 shrink-0 text-xs"
         />
       )}

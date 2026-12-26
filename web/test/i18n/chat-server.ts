@@ -38,8 +38,8 @@ export function serveChat(output: string) {
     if (section === 'contacts') return list(chats.flatMap((chat) => chat.contact ?? []))
     if (section === 'library') {
       const entries = params.get('kind') === 'media' || params.get('kind') === 'all' ? media : media.filter((item) => item.kind === params.get('kind'))
-      const { id: chatId, sessionId, displayName, avatarUrl } = chats[0]
-      return { ...list(entries.map(({ message }) => ({ message, conversation: { id: chatId, sessionId, displayName, avatarUrl } }))), count: entries.length }
+      const { id: chatId, sessionId, displayName, avatarUrl, isGroup } = chats[0]
+      return { ...list(entries.map(({ message }) => ({ message, conversation: { id: chatId, sessionId, displayName, avatarUrl, isGroup } }))), count: entries.length }
     }
     if (section !== 'conversations') return undefined
     if (!id) return list(chats.map(({ messages: _, ...chat }) => chat))

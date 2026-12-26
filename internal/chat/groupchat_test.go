@@ -10,6 +10,9 @@ import (
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -66,7 +69,7 @@ func TestGroupChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	links, err := store.ListLibrary(t.Context(), sessionID, secret, LibraryQuery{Limit: 10, Kind: "link"})
-	if err != nil || links.Count != 1 || links.Data[0].Conversation.DisplayName != teamJID {
+	if err != nil || links.Count != 1 || links.Data[0].Conversation.DisplayName != teamJID || !links.Data[0].Conversation.IsGroup {
 		t.Fatalf("library %+v %v", links, err)
 	}
 
@@ -238,5 +241,96 @@ func TestSendToGroupWithMentions(t *testing.T) {
 	}
 	if _, err := ParseSendMedia(map[string]string{"kind": "image", "clientRequestId": sendClientID}, []string{strings.Repeat("1", 129)}, "a.png", []byte{1}, true); err == nil {
 		t.Fatal("accepted a long mention")
+	}
+}
+
+// Any member can send an edit or a deletion that names somebody else's message, and the key in it is theirs to choose.
+func TestOnlyAuthorsAndAdminsChangeGroupMessages(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	const anaPhone = "5511888000009@s.whatsapp.net"
+	save := func(env *normalize.Envelope, source events.Source) {
+		t.Helper()
+		if _, err := store.StoreMessage(t.Context(), sessionID, env, source, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change := func(chat, sender, id string, kind waE2E.ProtocolMessage_Type) *normalize.Envelope {
+		env := groupEnv(chat, "change", "", sender, "", 1700000010)
+		env.Info.Message = &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+			Key:  &waCommon.MessageKey{RemoteJID: proto.String(teamJID), ID: proto.String(id), FromMe: proto.Bool(true), Participant: proto.String("1001@lid")},
+			Type: &kind, EditedMessage: &waE2E.Message{Conversation: proto.String("forged")},
+		}}
+		return env
+	}
+	text := func(id string) string {
+		t.Helper()
+		var text *string
+		if err := pool.QueryRow(t.Context(), `SELECT text FROM wa_messages WHERE message_id = $1`, id).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		return deref(text)
+	}
+	const edit, revoke = waE2E.ProtocolMessage_MESSAGE_EDIT, waE2E.ProtocolMessage_REVOKE
+	save(textEnv(teamJID, "own", "mine", true, 1700000000, ""), events.SourceLive)
+	save(groupEnv(teamJID, "ana", "hers", "1001@lid", "Ana", 1700000001), events.SourceLive)
+
+	for _, kind := range []waE2E.ProtocolMessage_Type{edit, revoke} {
+		save(change(teamJID, "1002@lid", "own", kind), events.SourceLive)
+		save(change(teamJID, "1002@lid", "ana", kind), events.SourceLive)
+		// The author too, but from another chat.
+		save(change("120363000000000002@g.us", "1001@lid", "ana", kind), events.SourceLive)
+	}
+	private := change(phoneJID, "", "own", revoke)
+	private.Info.Key.Participant = nil
+	save(private, events.SourceLive)
+	if text("own") != "mine" || text("ana") != "hers" {
+		t.Fatalf("changed by another member: %q %q", text("own"), text("ana"))
+	}
+
+	// An admin deletes the messages of others, but does not edit them.
+	byAdmin := change(teamJID, "1002@lid", "own", edit)
+	byAdmin.ByGroupAdmin = true
+	save(byAdmin, events.SourceLive)
+	if text("own") != "mine" {
+		t.Fatal("edited by an admin")
+	}
+	byAdmin = change(teamJID, "1002@lid", "own", revoke)
+	byAdmin.ByGroupAdmin = true
+	save(byAdmin, events.SourceLive)
+	if text("own") != "" {
+		t.Fatal("not deleted by an admin")
+	}
+
+	// The author can use the phone number after the LID.
+	byPhone := change(teamJID, anaPhone, "ana", edit)
+	byPhone.ParticipantAlt = "1001@lid"
+	save(byPhone, events.SourceLive)
+	if text("ana") != "forged" {
+		t.Fatal("not edited by the author")
+	}
+	save(change(teamJID, "1001@lid", "ana", revoke), events.SourceLive)
+	if text("ana") != "" {
+		t.Fatal("not deleted by the author")
+	}
+}
+
+// The phone writes the author of a group message beside its key.
+func TestGroupHistoryAuthor(t *testing.T) {
+	store, _, sessionID := testStore(t)
+	env := textEnv(teamJID, "h1", "oi", false, 1700000000, "")
+	env.Info.Participant = proto.String("1001@lid")
+	ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceHistory, "", "")
+	if err != nil || ref == nil {
+		t.Fatal(err, ref)
+	}
+	saved, err := store.GetMessage(t.Context(), sessionID, ref.ConversationID, ref.ID)
+	if err != nil || deref(saved.Sender.JID) != "1001@lid" {
+		t.Fatalf("sender %+v %v", saved.Sender, err)
+	}
+	notice := textEnv(teamJID, "h2", "", false, 1700000001, "")
+	notice.Info.Message = nil
+	notice.Info.MessageStubType = waWeb.WebMessageInfo_GROUP_PARTICIPANT_LEAVE.Enum()
+	if ref, err := store.StoreMessage(t.Context(), sessionID, notice, events.SourceHistory, "", ""); err != nil || ref != nil {
+		t.Fatalf("stored the notice %+v %v", ref, err)
 	}
 }

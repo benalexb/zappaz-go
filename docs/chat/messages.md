@@ -86,7 +86,9 @@ The field shows `@Maria`. The send has `@` and the user part of the member's JID
 
 Only chosen members are mentioned: `@Maria` typed by hand is text. The chosen members are kept with the draft in `sessionStorage`. The limit of 4096 characters applies to the text that is sent.
 
-`mentions` accepts up to 100 JIDs or phone numbers of up to 128 characters. The server does not compare it with the text. The [media route](media.md) and the edit accept it too. An edit from the interface sends the members that are still in the text.
+`mentions` accepts up to 100 JIDs or phone numbers of up to 128 characters. The server does not compare it with the text. The [media route](media.md) and the edit accept it too. An edit from the interface sends the members that are still in the text, and those that never had a number in it.
+
+An edit that arrives from WhatsApp is applied only when it comes from the author of the message, and a deletion only from the author or an admin of the group. To know whether someone else is an admin the server asks WhatsApp, and without an answer the message stays.
 
 In a message, a caption, a quote, a link of the library and a copied text, the interface replaces the number of each JID in `mentions` with the name of the member. A number without a known name stays. The conversation list and the library of all conversations show the numbers, because the members of those groups are not loaded.
 

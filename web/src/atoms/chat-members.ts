@@ -24,7 +24,7 @@ export const chatMembersAtom = atomWithQuery((get) => {
   const conversationId = get(selectedChatIdAtom) ?? ''
   return {
     queryKey: chatKeys.members(sessionId, conversationId),
-    enabled: get(chatReadsEnabledAtom) && get(connectedAtom) && get(selectedChatIsGroupAtom),
+    enabled: get(chatReadsEnabledAtom) && get(connectedAtom) && !!get(selectedChatIsGroupAtom),
     // Each request asks WhatsApp, and each send invalidates the session. The mention menu
     // refreshes an old list.
     staleTime: 'static' as const,

@@ -17,7 +17,7 @@ import { useChatMedia } from '@/hooks/use-chat-media'
 import { useErrorText } from '@/hooks/use-error-text'
 import { useFormat } from '@/hooks/use-format'
 import { type ChatMediaMessage, getChatMediaMessages, isPdfMedia } from '@/lib/chat/media-library'
-import { jidUser } from '@/lib/chat/mentions'
+import { mentionText } from '@/lib/chat/mentions'
 import { mergeMessages } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
 import { contactInitials } from '@/lib/chat/types'
@@ -26,7 +26,7 @@ import MediaGalleryCarousel from './media-gallery-carousel'
 import MediaGalleryPreview from './media-gallery-preview'
 import MediaGalleryThumbnails from './media-gallery-thumbnails'
 import PdfViewer from './pdf-viewer'
-import { useParticipantName } from './use-participant-name'
+import { useParticipantName, useSenderName } from './use-participant-name'
 
 interface MediaGalleryProps {
   messages: ChatMessage[]
@@ -120,9 +120,7 @@ function SelectedGalleryContent({
     message.id === initialMessageId ? initialBlob : null,
     'immediate',
   )
-  const sender = message.fromMe
-    ? t('you')
-    : (message.sender.name ?? participantName(jidUser(message.sender.jid ?? '')) ?? displayName)
+  const sender = useSenderName()(message, displayName)
   const date = format.dateTime(message.sentAt ?? message.orderAt, {
     dateStyle: 'short',
     timeStyle: 'short',
@@ -224,7 +222,9 @@ function SelectedGalleryContent({
           </MediaGalleryCarousel>
           <div className="flex h-12 shrink-0 items-center justify-center px-4">
             <p className="max-h-full overflow-y-auto text-center text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {message.text ?? message.media.fileName}
+              {message.text === null
+                ? message.media.fileName
+                : mentionText(message.text, message.mentions, participantName)}
             </p>
           </div>
           {loadError && (

@@ -120,7 +120,7 @@ export const chatPresenceEffectAtom = atomEffect((get) => {
     status !== 'open' ||
     !connected ||
     // WhatsApp reports typing of one contact, not of a group.
-    get(selectedChatIsGroupAtom)
+    get(selectedChatIsGroupAtom) !== false
   )
     return
   let disposed = false
@@ -399,10 +399,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
           )
             continue
           if (!(query.state.error instanceof ApiError) || query.state.error.status !== 404) continue
-          set(chatDeletedConversationIdsAtom, (ids) => ({
-            ...ids,
-            [sessionId]: [...new Set([...(ids[sessionId] ?? []), conversationId])],
-          }))
+          // Deleted, or a group that the session ignores now and that can come back.
           set(chatLiveCacheAtom, (cache) => ({
             ...cache,
             conversations: cache.conversations.filter((item) => item.id !== conversationId),

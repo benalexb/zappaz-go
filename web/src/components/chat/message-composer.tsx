@@ -32,7 +32,7 @@ import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
 import { useMentionMenu } from './use-mention-menu'
-import { useParticipantName } from './use-participant-name'
+import { useParticipantName, useSenderName } from './use-participant-name'
 import VoiceRecorder from './voice-recorder'
 
 interface MessageComposerProps {
@@ -92,6 +92,8 @@ export default function MessageComposer({
   const search = quickMessageSearch(draft)
   const suggestions = filterQuickMessages(quickMessages.data ?? [], search ?? '')
   const participantName = useParticipantName()
+  const senderName = useSenderName()
+  const replyName = reply && senderName(reply, '')
   const mention = useMentionMenu({
     input: textInput,
     text: draft,
@@ -197,8 +199,8 @@ export default function MessageComposer({
                 <p className="text-xs font-semibold text-primary">
                   {reply.fromMe
                     ? t('composer.replyingToYou')
-                    : reply.sender.name
-                      ? t('composer.replyingTo', { name: reply.sender.name })
+                    : replyName
+                      ? t('composer.replyingTo', { name: replyName })
                       : t('composer.replyingToContact')}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">

@@ -5,6 +5,7 @@ import {
   encodeMentions,
   filterMentions,
   jidLabel,
+  keptMentions,
   mentionCandidates,
   mentionParts,
   mentionQuery,
@@ -85,6 +86,24 @@ describe('sent text', () => {
     const decoded = decodeMentions(text, ['1@lid', '2@lid', '3@lid'], (user) => labels.get(user))
     expect(decoded).toEqual({ text: 'oi @Ana e @Ana Paula, @3 e @4', mentions: [ana, anaPaula] })
     expect(encodeMentions(decoded.text, decoded.mentions).text).toBe(text)
+  })
+})
+
+describe('a number that WhatsApp has with a digit less', () => {
+  const jids = ['553188887777@s.whatsapp.net', '5215511112222@s.whatsapp.net']
+  const nameOf = (user: string) => ({ '553188887777': 'Ana', '541155556666': 'Bia' })[user]
+  test('is the mention of its JID', () => {
+    expect(mentionText('oi @5531988887777', jids, nameOf)).toBe('oi @Ana')
+    expect(mentionText('oi @5491155556666', ['541155556666@s.whatsapp.net'], nameOf)).toBe('oi @Bia')
+    // Only area codes from 31 lose the digit.
+    expect(mentionText('oi @5511988887777', ['551188887777@s.whatsapp.net'], nameOf)).toBe('oi @5511988887777')
+    expect(decodeMentions('oi @5531988887777', jids, nameOf)).toEqual({ text: 'oi @Ana', mentions: [{ jid: jids[0], label: 'Ana' }] })
+  })
+  test('stays mentioned after an edit of another word', () => {
+    expect(keptMentions(jids, 'oi @5531988887777', 'olá @5531988887777')).toEqual(jids)
+    expect(keptMentions(jids, 'oi @5531988887777', 'olá @553188887777')).toEqual(jids)
+    // The second one has no number in the text, so the edit cannot take it out.
+    expect(keptMentions(jids, 'oi @5531988887777', 'olá')).toEqual([jids[1]])
   })
 })
 

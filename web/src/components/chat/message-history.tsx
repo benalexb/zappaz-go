@@ -5,14 +5,13 @@ import { Button } from '@/components/ui/button'
 import { useFormat } from '@/hooks/use-format'
 import { t as translate } from '@/i18n'
 import { groupChatMessages } from '@/lib/chat/group-messages'
-import { jidLabel, jidUser } from '@/lib/chat/mentions'
 import type { ReplyDTO } from '@/lib/chat/schemas'
 import { type ChatMessage, messageDay } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 import MediaGallery from './media-gallery'
 import MessageBubble from './message-bubble'
 import TypingBubble from './typing-bubble'
-import { useParticipantName } from './use-participant-name'
+import { usePersonName } from './use-participant-name'
 
 interface MessageHistoryProps {
   conversationId: string
@@ -44,9 +43,7 @@ export default function MessageHistory({
 }: MessageHistoryProps) {
   const { t } = useTranslation('chat')
   const format = useFormat()
-  const participantName = useParticipantName()
-  const personName = (jid: string | null, name: string | null = null) =>
-    jid ? (participantName(jidUser(jid)) ?? name ?? jidLabel(jid)) : name
+  const personName = usePersonName()
   const senderName = ({ fromMe, sender }: ChatMessage) =>
     isGroup && !fromMe ? personName(sender.jid, sender.name) : null
   const historyRef = useRef<HTMLDivElement>(null)
@@ -265,21 +262,28 @@ export default function MessageHistory({
                 messageDay(previous) !== messageDay(message)
               const renderMessage = (item: ChatMessage, grouped = false) => {
                 const name = senderName(item)
+                const quoted = item.replyTo
+                  ? messagesByWaId.get(
+                      `${item.sessionId}/${item.conversationId}/${item.replyTo.messageId}`,
+                    )
+                  : undefined
+                // In a private chat, the server says when it does not know who wrote the quoted message.
+                const quotedContact =
+                  (quoted ?? item.replyTo)?.fromMe === false
+                    ? (quoted?.sender.name ?? displayName)
+                    : undefined
                 return (
                   <MessageBubble
                     key={item.id}
                     message={item}
-                    quotedMessage={
-                      item.replyTo
-                        ? messagesByWaId.get(
-                            `${item.sessionId}/${item.conversationId}/${item.replyTo.messageId}`,
-                          )
-                        : undefined
-                    }
+                    quotedMessage={quoted}
                     contactName={
                       isGroup
-                        ? (personName(item.replyTo?.senderJid ?? null) ?? undefined)
-                        : displayName
+                        ? (personName(
+                            quoted?.sender.jid ?? item.replyTo?.senderJid ?? null,
+                            quoted?.sender.name,
+                          ) ?? undefined)
+                        : quotedContact
                     }
                     sender={name ? { name, visible: showSender && !grouped } : undefined}
                     grouped={grouped}

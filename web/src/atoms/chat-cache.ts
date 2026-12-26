@@ -280,7 +280,8 @@ export const selectedChatAtom = atom((get) => {
   const selectedId = get(selectedChatIdAtom)
   return get(apiChatConversationsAtom).find((conversation) => conversation.id === selectedId)
 })
-export const selectedChatIsGroupAtom = atom((get) => get(selectedChatAtom)?.isGroup === true)
+/** `undefined` until the selected conversation is loaded. */
+export const selectedChatIsGroupAtom = atom((get) => get(selectedChatAtom)?.isGroup)
 
 export const chatAccessEffectAtom = atomEffect((get, set) => {
   const errors = [

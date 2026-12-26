@@ -19,7 +19,13 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useServerIssues } from '@/hooks/use-server-issues'
-import { decodeMentions, encodeMentions, jidUser, mentionCandidates } from '@/lib/chat/mentions'
+import {
+  decodeMentions,
+  encodeMentions,
+  jidUser,
+  keptMentions,
+  mentionCandidates,
+} from '@/lib/chat/mentions'
 import type { ChatConversation, ChatMessage } from '@/lib/chat/types'
 import { editChatMessageSchema } from '@/services/chat'
 import { useMentionMenu } from '../use-mention-menu'
@@ -99,9 +105,8 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
   async function save(body: z.infer<typeof editChatMessageSchema>) {
     if (submitting || unavailable || body.text === initial.text) return
     const edited = encodeMentions(body.text, chosen)
-    // A member who left the group has no name in the field, only the number.
-    const numbers = new Set(Array.from(edited.text.matchAll(/@(\d+)/g), (match) => match[1]))
-    const kept = original.mentions.filter((jid) => numbers.has(jidUser(jid)))
+    // The field has no name for a member who left the group, or for a mention without a number.
+    const kept = keptMentions(original.mentions, original.text ?? '', edited.text)
     try {
       const updated = await mutation.mutateAsync({
         ...original,

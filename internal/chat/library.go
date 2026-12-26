@@ -12,6 +12,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -308,7 +309,7 @@ func libraryContacts(ctx context.Context, tx pgx.Tx, sessionID string, ids []str
 }
 
 func libraryEntry(sessionID string, row libraryRow, contact *dbq.WaContact, media *dbq.WaMessageMedium) LibraryEntryDTO {
-	header := LibraryConversationDTO{ID: row.message.ConversationID, SessionID: sessionID, DisplayName: row.jid}
+	header := LibraryConversationDTO{ID: row.message.ConversationID, SessionID: sessionID, DisplayName: row.jid, IsGroup: jidutil.IsGroup(row.jid)}
 	if row.groupName != nil {
 		header.DisplayName = *row.groupName
 	}
