@@ -789,6 +789,25 @@ func TestGroupDeletionByAdmin(t *testing.T) {
 			if got := sink.envelopes[0].ByGroupAdmin; got != test.admin || (len(cli.calls) == 1) != test.asked {
 				t.Fatalf("admin %v, calls %v", got, cli.calls)
 			}
+			// The next deletion uses the same list. After a failure it asks again.
+			asked := len(cli.calls)
+			if test.err != nil {
+				asked++
+			}
+			if !eng.runtime("s").onMessage(t.Context(), evt) || sink.envelopes[1].ByGroupAdmin != test.admin || len(cli.calls) != asked {
+				t.Fatalf("second deletion: admin %v, calls %v", sink.envelopes[1].ByGroupAdmin, cli.calls)
+			}
+			if !test.asked || test.err != nil {
+				return
+			}
+			// The group makes the sender an admin, or takes it away.
+			changed := &events.GroupInfo{JID: group, Promote: []types.JID{test.sender}}
+			info := *test.info
+			info.Participants = []types.GroupParticipant{{JID: test.sender.ToNonAD(), IsAdmin: !test.admin}}
+			cli.info = &info
+			if !eng.runtime("s").onGroupInfo(t.Context(), changed) || !eng.runtime("s").onMessage(t.Context(), evt) || sink.envelopes[2].ByGroupAdmin == test.admin {
+				t.Fatalf("the old admins were used after a change: %v", cli.calls)
+			}
 		})
 	}
 }

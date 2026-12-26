@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -63,15 +64,15 @@ func (row editableMessage) mayChange(update MessageUpdate) bool {
 	if row.FromMe {
 		return false
 	}
-	if !row.IsGroup {
-		return true
+	sender := update.By.Key()
+	if !jidutil.IsGroup(sender.RemoteJID) && !strings.HasSuffix(sender.RemoteJID, "@broadcast") {
+		return true // the chat has one other person, or a bot
 	}
 	// A group can change between phone numbers and LIDs, so either one names the person.
 	authors := []string{jidutil.NormalizedUser(deref(row.SenderJID))}
 	if raw, err := normalize.DecodeRaw(row.Raw); err == nil {
 		authors = append(authors, jidutil.NormalizedUser(raw.Key().Participant), jidutil.NormalizedUser(raw.ParticipantAlt))
 	}
-	sender := update.By.Key()
 	for _, jid := range []string{jidutil.NormalizedUser(sender.Participant), jidutil.NormalizedUser(sender.ParticipantAlt)} {
 		if jid != "" && slices.Contains(authors, jid) {
 			return true

@@ -287,6 +287,16 @@ func TestOnlyAuthorsAndAdminsChangeGroupMessages(t *testing.T) {
 		t.Fatalf("changed by another member: %q %q", text("own"), text("ana"))
 	}
 
+	// A chat with a bot is no private chat for the store, but only the bot writes in it.
+	const bot = "867051314767696@bot"
+	save(textEnv(bot, "answer", "Hel", false, 1700000002, ""), events.SourceLive)
+	answer := change(bot, "", "answer", edit)
+	answer.Info.Key.Participant = nil
+	save(answer, events.SourceLive)
+	if text("answer") != "forged" {
+		t.Fatal("not edited by the bot")
+	}
+
 	// An admin deletes the messages of others, but does not edit them.
 	byAdmin := change(teamJID, "1002@lid", "own", edit)
 	byAdmin.ByGroupAdmin = true

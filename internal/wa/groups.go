@@ -74,6 +74,11 @@ func (rt *Runtime) onGroupInfo(ctx context.Context, evt *events.GroupInfo) bool 
 	if evt.Name != nil && !rt.storeGroupName(ctx, evt.JID, evt.Name.Name) {
 		return false
 	}
+	if len(evt.Promote)+len(evt.Demote) > 0 {
+		rt.mu.Lock()
+		delete(rt.admins, evt.JID.ToNonAD())
+		rt.mu.Unlock()
+	}
 	rt.forward("groups.update", []map[string]any{groupUpdate(evt)})
 	for _, item := range []struct {
 		action string

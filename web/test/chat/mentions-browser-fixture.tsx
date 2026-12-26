@@ -247,6 +247,13 @@ await check('the edit field shows names and saves numbers', async () => {
   equal(requests.find(({ method }) => method === 'patch')?.data, { text: 'Combinado @1002, @1009 e @1001 ', mentions: ['1002@lid', '1001@lid', '1009@lid'] }, 'saved edit')
   assert(!document.querySelector('[role="dialog"]'), 'dialog stayed open')
 })
+await check('messages without a known author keep their own names', async () => {
+  const unknown = (id: number, name: string | null) => mockMessage(id, groupId, { ...person(group.jid, name), text: `Mensagem ${id}` })
+  const imported = [unknown(911, 'Ana'), unknown(912, 'Beto'), unknown(913, 'Beto'), unknown(914, null)]
+  await act(async () => store.set(applyChatMessagesAtom, imported))
+  await settle()
+  equal(imported.map(({ id }) => document.querySelector(`[data-message-id="${id}"] p[aria-hidden="true"]`)?.textContent ?? null), ['Ana', 'Beto', null, 'Contato'], 'names')
+})
 await check('the gallery names the member and the people in the caption', async () => {
   const image = mockConversations.flatMap(({ messages }) => messages).find(({ type }) => type === 'image')
   assert(image, 'missing image in the mock data')

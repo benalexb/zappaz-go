@@ -30,6 +30,8 @@ const mentionOf = (number: string, jids: readonly string[]) =>
 export function jidLabel(jid: string): string {
   return jid.endsWith('@s.whatsapp.net') ? `+${jidUser(jid)}` : jidUser(jid)
 }
+/** Without its author, a group message has the group itself as the sender. */
+export const isPerson = (jid: string | null): jid is string => !!jid && !jid.endsWith('@g.us')
 const memberUsers = (member: MemberDTO) =>
   [jidUser(member.jid), member.lid && jidUser(member.lid), member.phoneNumber].filter(
     (user) => !!user,
@@ -41,7 +43,7 @@ export function chatParticipants(
 ): Participants {
   const people = new Map<string, { name: string | null; isMe: boolean }>()
   for (const { fromMe, sender } of messages)
-    if (!fromMe && sender.jid && sender.name)
+    if (!fromMe && isPerson(sender.jid) && sender.name)
       people.set(jidUser(sender.jid), { name: sender.name, isMe: false })
   for (const member of members) {
     const users = memberUsers(member)

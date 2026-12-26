@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/clock"
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -135,38 +137,67 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	return true
 }
 
-// deletedByAdmin asks WhatsApp whether the person who deletes a group message of someone else is an admin. The phone
-// app checks it too, so without an answer the message stays.
+// adminsAge is how long one list of admins is used, unless the group changes them. An admin can delete many messages in
+// a row, and WhatsApp limits how often a client may ask.
+const adminsAge = time.Minute
+
+// groupAdmins are the admins of a group, by each JID they have, as WhatsApp listed them at one moment.
+type groupAdmins struct {
+	at   time.Time
+	jids map[types.JID]bool
+}
+
+// deletedByAdmin reports whether evt deletes the group message of someone else and its sender is an admin. The sender
+// writes whose message it is, so only WhatsApp can tell. Without its answer the message stays.
 func (rt *Runtime) deletedByAdmin(ctx context.Context, evt *events.Message, env *normalize.Envelope) bool {
 	protocol := normalize.InteractiveContent(env.Info.GetMessage()).GetProtocolMessage()
-	if !evt.Info.IsGroup || evt.Info.IsFromMe || protocol.GetKey().GetID() == "" || protocol.GetKey().GetFromMe() ||
+	if evt.Info.Chat.Server != types.GroupServer || evt.Info.IsFromMe || protocol.GetKey().GetID() == "" || protocol.GetKey().GetFromMe() ||
 		protocol.Type == nil || protocol.GetType() != waE2E.ProtocolMessage_REVOKE {
 		return false
 	}
+	admins, err := rt.adminsOf(ctx, evt.Info.Chat.ToNonAD())
+	if err != nil {
+		slog.Warn("Could not check whether an admin deleted a group message", "sessionId", rt.id, "err", err)
+		return false
+	}
+	return admins[evt.Info.Sender.ToNonAD()] || admins[evt.Info.SenderAlt.ToNonAD()]
+}
+
+func (rt *Runtime) adminsOf(ctx context.Context, group types.JID) (map[types.JID]bool, error) {
 	rt.mu.Lock()
 	api, ok := rt.client.(groupAPI)
+	known := rt.admins[group]
 	rt.mu.Unlock()
+	if clock.Now().Sub(known.at) < adminsAge {
+		return known.jids, nil
+	}
 	if !ok {
-		return false
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	info, err := api.GetGroupInfo(ctx, evt.Info.Chat.ToNonAD())
-	if err != nil || info == nil {
-		slog.Warn("Dropped a group deletion, because the group's admins could not be read", "sessionId", rt.id, "err", err)
-		return false
+	info, err := api.GetGroupInfo(ctx, group)
+	if err != nil {
+		return nil, fmt.Errorf("get group info: %w", err)
 	}
+	admins := map[types.JID]bool{}
 	for _, member := range info.Participants {
 		if !member.IsAdmin && !member.IsSuperAdmin {
 			continue
 		}
-		for _, sender := range []types.JID{evt.Info.Sender.ToNonAD(), evt.Info.SenderAlt.ToNonAD()} {
-			if !sender.IsEmpty() && (sender == member.JID.ToNonAD() || sender == member.LID.ToNonAD() || sender == member.PhoneNumber.ToNonAD()) {
-				return true
+		for _, jid := range []types.JID{member.JID, member.LID, member.PhoneNumber} {
+			if !jid.IsEmpty() {
+				admins[jid.ToNonAD()] = true
 			}
 		}
 	}
-	return false
+	rt.mu.Lock()
+	if rt.admins == nil {
+		rt.admins = map[types.JID]groupAdmins{}
+	}
+	rt.admins[group] = groupAdmins{at: clock.Now(), jids: admins}
+	rt.mu.Unlock()
+	return admins, nil
 }
 
 func (rt *Runtime) applyPollVote(ctx context.Context, evt *events.Message, env *normalize.Envelope) (bool, bool) {

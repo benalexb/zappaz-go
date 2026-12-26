@@ -45,7 +45,7 @@ export default function MessageHistory({
   const format = useFormat()
   const personName = usePersonName()
   const senderName = ({ fromMe, sender }: ChatMessage) =>
-    isGroup && !fromMe ? personName(sender.jid, sender.name) : null
+    isGroup && !fromMe ? (personName(sender.jid, sender.name) ?? t('contactFallback')) : null
   const historyRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ height: number; top: number } | null>(null)
@@ -259,6 +259,7 @@ export default function MessageHistory({
               const showSender =
                 previous?.sender.jid !== message.sender.jid ||
                 previous.fromMe !== message.fromMe ||
+                senderName(previous) !== senderName(message) ||
                 messageDay(previous) !== messageDay(message)
               const renderMessage = (item: ChatMessage, grouped = false) => {
                 const name = senderName(item)

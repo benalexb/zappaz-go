@@ -37,6 +37,8 @@ describe('people of a group', () => {
     expect(people.get('1004')).toEqual({ name: null, isMe: false })
     expect(people.get('1005')?.isMe).toBe(true)
     expect(people.get('1009')?.name).toBe('Saiu do grupo')
+    // The author of these messages is not known, so their names say nothing about who has that JID.
+    expect(chatParticipants([], [sent('120363000000000001@g.us', 'Ana'), sent('120363000000000001@g.us', 'Beto')]).size).toBe(0)
     expect(jidLabel('5511900000001@s.whatsapp.net')).toBe('+5511900000001')
     expect(jidLabel('1004:2@lid')).toBe('1004')
   })
