@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -253,14 +254,11 @@ func (e *Engine) IsOnWhatsApp(ctx context.Context, sessionID, identifier string)
 	if jid.Server != types.DefaultUserServer || jid.User == "" {
 		return OnWhatsAppResult{}, apperr.BadRequest(msgInvalidJID)
 	}
-	rows, err := cli.IsOnWhatsApp(ctx, []string{"+" + jid.User})
+	rows, err := cli.IsOnWhatsApp(ctx, lookupForms(jid.User))
 	if err != nil {
 		return OnWhatsAppResult{}, err
 	}
-	on := false
-	if len(rows) > 0 {
-		on = rows[0].IsIn
-	}
+	on := slices.ContainsFunc(rows, func(row types.IsOnWhatsAppResponse) bool { return row.IsIn })
 	return OnWhatsAppResult{IsOnWhatsApp: on}, nil
 }
 
@@ -304,7 +302,13 @@ func (e *Engine) setBlocked(ctx context.Context, sessionID, identifier string, a
 	if err != nil {
 		return StatusMessage{}, err
 	}
-	if _, err := cli.UpdateBlocklist(ctx, jid, action, ""); err != nil {
+	_, err = cli.UpdateBlocklist(ctx, jid, action, "")
+	if errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
+		if jid, err = knownNumber(ctx, cli, jid, err); err == nil {
+			_, err = cli.UpdateBlocklist(ctx, jid, action, "")
+		}
+	}
+	if err != nil {
 		if missing := notOnWhatsApp(err); missing != nil {
 			return StatusMessage{}, missing
 		}

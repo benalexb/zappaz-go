@@ -129,6 +129,31 @@ func CreateJID(number string) string {
 	return digits + "@s.whatsapp.net"
 }
 
+// OtherForm returns the other way to write a phone number: the long form of a number that CreateJID shortens, or the
+// short one. Both belong to the same subscriber, and WhatsApp can know the account by either. It is empty for a number
+// with one form.
+func OtherForm(digits string) string {
+	for _, country := range []struct{ code, extra string }{{"52", "1"}, {"54", "9"}} {
+		if long := country.code + country.extra; len(digits) == 13 && strings.HasPrefix(digits, long) {
+			return country.code + digits[3:]
+		}
+		if len(digits) == 12 && strings.HasPrefix(digits, country.code) {
+			return country.code + country.extra + digits[2:]
+		}
+	}
+	if len(digits) == 13 && strings.HasPrefix(digits, "55") && digits[4] == '9' {
+		if short := formatBR(digits); short != digits {
+			return short
+		}
+	}
+	if len(digits) == 12 && strings.HasPrefix(digits, "55") {
+		if long := digits[:4] + "9" + digits[4:]; formatBR(long) == digits {
+			return long
+		}
+	}
+	return ""
+}
+
 func isJID(number string) bool {
 	return strings.Contains(number, "@g.us") ||
 		strings.Contains(number, "@s.whatsapp.net") ||

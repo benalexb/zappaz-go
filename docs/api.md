@@ -213,7 +213,7 @@ A binary upload tied to a conversation has its [own chat media contract](chat/me
 
 A send to a phone number for which WhatsApp returns no account gets 400 `RECIPIENT_NOT_ON_WHATSAPP`. Nothing was sent or stored, so do not repeat the request automatically. To check a number without sending, use `GET /api/v1/session/:sessionId/is-on-whatsapp/:jid`.
 
-The server drops a digit from some Brazilian, Mexican and Argentine numbers, and WhatsApp may know the account only by the full number. If the check finds an account but the send gets this error, send to `NUMBER@s.whatsapp.net`, which stays as it is.
+Some Brazilian, Mexican and Argentine mobile numbers have two forms, with and without an extra digit, and WhatsApp may know the account by only one of them. When the one of the request has no account, the server asks for both and sends to the one that WhatsApp knows. The answer, the webhook and the stored message then have that number, so `remoteJid` can differ from the `number` you sent. If each form has an account of its own, the server does not choose, and the answer is this error.
 
 WhatsApp is asked only about a number that the server does not know yet; all sessions share what it learned. A number that it knows and that left WhatsApp later does not return this error.
 

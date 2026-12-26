@@ -146,6 +146,18 @@ describe('media sending', () => {
     expect(store.get(chatOptimisticMessagesAtom)[0].localStatus).toBe('uncertain')
   })
 
+  test('a message stored in the chat of the other number does not stay as sending', async () => {
+    const store = readyStore()
+    const other = mockConversations[1].id
+    api.defaults.adapter = async config => {
+      const message = mockMessage(514, other, { clientRequestId: JSON.parse(config.data).clientRequestId, fromMe: true, text: 'oi' })
+      return { data: { status: 'success', data: message }, status: 200, statusText: 'OK', headers: {}, config }
+    }
+    expect(await store.set(sendApiChatTextAtom, { conversationId, text: 'oi' })).toBe(true)
+    expect(store.get(chatOptimisticMessagesAtom)).toEqual([])
+    expect(store.get(chatLiveCacheAtom).messages.map(message => message.conversationId)).toEqual([other])
+  })
+
   test('a request that the server refuses is marked as not sent and gives the caller the reason', async () => {
     const store = readyStore()
     const body = { ok: false, error: { code: 'RECIPIENT_NOT_ON_WHATSAPP', message: 'The recipient is not on WhatsApp' } }

@@ -188,6 +188,10 @@ export const sendApiChatTextAtom = atom(
       if (!payload.replyTo && get(chatRepliesAtom)[replyKey]?.id === reply?.id)
         set(chatRepliesAtom, (previous) => ({ ...previous, [replyKey]: undefined }))
       if (get(chatSessionIdAtom) === sessionId) set(applyChatMessagesAtom, [message])
+      // The message can be in another chat, when the same person has one for each form of the number.
+      set(chatOptimisticMessagesAtom, (items) =>
+        items.filter((item) => item.clientRequestId !== clientRequestId),
+      )
       void get(queryClientAtom).invalidateQueries({ queryKey: sessionKeys.history(sessionId) })
       void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
       return true
@@ -196,9 +200,7 @@ export const sendApiChatTextAtom = atom(
       if (
         get(chatLiveCacheAtom).messages.some(
           (message) =>
-            message.sessionId === sessionId &&
-            message.conversationId === payload.conversationId &&
-            message.clientRequestId === clientRequestId,
+            message.sessionId === sessionId && message.clientRequestId === clientRequestId,
         )
       )
         return true

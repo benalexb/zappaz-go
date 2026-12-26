@@ -24,6 +24,9 @@ type Envelope struct {
 	AddressingMode string
 	// ByGroupAdmin is set on a live message whose sender is an admin of the group. It is not stored.
 	ByGroupAdmin bool
+	// OldNumber is set on a sent message when WhatsApp knows the recipient by another form of the number that the
+	// caller gave. It is the JID with the number of the caller, whose chat then takes the new one. It is not stored.
+	OldNumber string
 }
 
 // Key returns the Baileys key. Proto fields come from Info.Key; alt fields

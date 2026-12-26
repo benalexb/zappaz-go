@@ -122,6 +122,25 @@ func TestCreateJID(t *testing.T) {
 	}
 }
 
+func TestOtherForm(t *testing.T) {
+	t.Parallel()
+	for short, long := range map[string]string{
+		"525512345678": "5215512345678",
+		"541112345678": "5491112345678",
+		"553187654321": "5531987654321",
+	} {
+		if OtherForm(short) != long || OtherForm(long) != short || CreateJID(long) != short+"@s.whatsapp.net" {
+			t.Fatal(short, OtherForm(short), OtherForm(long), CreateJID(long))
+		}
+	}
+	// Other countries, a landline, area codes that keep the digit, and a digit that is not the one of mobile numbers.
+	for _, number := range []string{"", "14155552671", "553133334444", "5531933334444", "551187654321", "5511987654321", "5527912345678", "5531587654321", "5495512345678901"} {
+		if got := OtherForm(number); got != "" {
+			t.Fatal(number, got)
+		}
+	}
+}
+
 func TestJIDKinds(t *testing.T) {
 	t.Parallel()
 	if !IsStatusBroadcast("status@broadcast") || IsStatusBroadcast("other@broadcast") {

@@ -383,3 +383,14 @@ A send to such a number answered 500 "Internal server error" ([#94](https://gith
 - **Edits and deletions keep their answers.** That is a 502, or `"deleted": null` in the integration API. They change a message that was sent before, so the number had an account.
 - **The web chat shows the reason for every request that the server refuses, not only for this one.** Until now it said that the sending was not confirmed, also when nothing could have been sent.
 - **A message that may have left is a 500, also when its session ends at that moment.** It was a 409 "Session is disconnected". The web chat lets a person repeat a request that got a 4xx, and the contact could have received the message twice.
+
+## 2026-12-26 — Numbers with two forms (§12.14, §14.1, §15.1, §29.7)
+
+Some Brazilian, Mexican and Argentine mobile numbers are written with and without an extra digit. `CreateJID` always drops it, and WhatsApp may know the account only by the other form ([#96](https://github.com/benalexb/zappaz-go/issues/96)).
+
+- **`CreateJID` stays as it is.** Most accounts are found with its result, and stored chats use it. Only a number without an account is asked for again.
+- **WhatsApp decides, not a new rule.** Which form an account has depends on when it was made, so the server asks for both.
+- **Two accounts are an error.** The server must not choose who gets a message.
+- **The chat takes the number that WhatsApp knows.** Answers arrive under it. With the old number they would open a second chat.
+- **Two chats are not merged,** as everywhere else (§14.1). The message goes to the chat that gets the answers.
+- **The result is not remembered for the next API send.** It costs two more questions, but only for these numbers, and a remembered number could be wrong after its account changes.

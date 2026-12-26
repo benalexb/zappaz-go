@@ -110,15 +110,29 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	resp, err := slot.sender.SendMessage(ctx, req.To, msg)
+	to := req.To
+	resp, err := slot.sender.SendMessage(ctx, to, msg)
+	if errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
+		if to, err = knownNumber(ctx, slot.sender, req.To, err); err != nil {
+			return nil, e.sendFailure(slot, sessionID, req, err, false)
+		}
+		// The chat, and so the quoted message, can be stored under the other number.
+		if msg, err = e.attachQuote(ctx, sessionID, msg, req.QuotedID, to.String(), own); err != nil {
+			return nil, err
+		}
+		resp, err = slot.sender.SendMessage(ctx, to, msg)
+	}
 	if err != nil {
 		return nil, e.sendFailure(slot, sessionID, req, err, mayHaveArrived(resp, err))
 	}
-	env := sentEnvelope(req.To.String(), msg, resp.ID, resp.Timestamp, true, sendParticipant(req.To, own))
+	env := sentEnvelope(to.String(), msg, resp.ID, resp.Timestamp, true, sendParticipant(to, own))
+	if to != req.To {
+		env.OldNumber = req.To.String()
+	}
 	slot.rt.fillSendAlt(ctx, env)
 	ref := e.storeSent(ctx, sessionID, env, own, req.ClientRequestID)
 	e.forwardSend(sessionID, env, ref, own)
-	e.recordSend(ctx, sessionID, slot.userID, req.To.String(), string(req.Type))
+	e.recordSend(ctx, sessionID, slot.userID, to.String(), string(req.Type))
 	return &SendResult{Env: env, Ref: ref}, nil
 }
 
