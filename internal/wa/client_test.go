@@ -16,7 +16,6 @@ import (
 	"github.com/coder/websocket"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/socket"
-	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
@@ -32,7 +31,7 @@ func TestConnectToSilentServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = ln.Close() }()
-			opener := &meowOpener{container: sqlstore.NewWithDB(nil, "postgres", waLog.Noop), socketTimeout: 100 * time.Millisecond}
+			opener := &meowOpener{container: newDeviceContainer(nil), socketTimeout: 100 * time.Millisecond}
 			opened, _, err := opener.Open(t.Context(), "s", "", nil, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -147,7 +146,7 @@ type unreliableOpener struct {
 }
 
 func (o *unreliableOpener) Open(ctx context.Context, id, device string, payload func() (string, bool), reconnect func(error) bool) (Client, string, error) {
-	inner := &meowOpener{container: sqlstore.NewWithDB(nil, "postgres", waLog.Noop), socketTimeout: 5 * time.Second}
+	inner := &meowOpener{container: newDeviceContainer(nil), socketTimeout: 5 * time.Second}
 	opened, _, err := inner.Open(ctx, id, "", payload, reconnect)
 	if err != nil {
 		return nil, "", fmt.Errorf("open: %w", err)

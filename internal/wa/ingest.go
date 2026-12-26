@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"io"
 	"log/slog"
@@ -528,9 +529,9 @@ func identityConflict(err error) bool {
 
 // transient reports that the same work can succeed later: it was interrupted, or the database was away. pgx reports a
 // connection that was cut as io.ErrUnexpectedEOF, without a PostgreSQL error, and every later command on it as
-// ErrConnClosed.
+// ErrConnClosed. database/sql, which whatsmeow uses, makes ErrBadConn of that.
 func transient(err error) bool {
-	for _, passing := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, pgconn.ErrConnClosed} {
+	for _, passing := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, pgconn.ErrConnClosed, driver.ErrBadConn} {
 		if errors.Is(err, passing) {
 			return true
 		}

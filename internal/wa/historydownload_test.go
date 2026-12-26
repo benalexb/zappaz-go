@@ -28,7 +28,6 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/store"
-	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"go.mau.fi/whatsmeow/util/cbcutil"
@@ -295,6 +294,30 @@ func TestHistoryDownloadAttemptsAreLimited(t *testing.T) {
 		h.emit(h.cli, "a5", false)
 		if log := h.sink.events(); !slices.Equal(log, []string{"store a2", "store a3", "store a5"}) || tries["a4"] != 0 {
 			t.Errorf("stored %v, attempts %v", log, tries)
+		}
+	})
+}
+
+// When whatsmeow can never store its part of a batch, the batch still gets into the chats.
+func TestHistoryImportWithoutWhatsmeowsPart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHistory(t)
+		t.Cleanup(func() { h.eng.Stop(context.Background()) })
+		h.connect(t, h.cli)
+		tries := 0
+		h.cli.onDownload(func(context.Context, string) error { tries++; return errLostPart })
+		h.emit(h.cli, "a1", true)
+		if log := h.sink.events(); len(log) != 0 {
+			t.Errorf("stored before the last attempt: %v", log)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if log, got := h.sink.events(), h.progress(t); tries != historyAttempts || !slices.Equal(log, []string{"store a1"}) || got.Phase != "complete" {
+			t.Errorf("stored %v after %d attempts, progress %+v", log, tries, got)
+		}
+		if left, gone := h.store.waiting(), h.cli.deletions(); len(left) != 0 || !slices.Equal(gone, []string{"a1"}) {
+			t.Errorf("left %v, deleted %v", left, gone)
 		}
 	})
 }
@@ -773,23 +796,29 @@ func newMeowHistory(t *testing.T) *meowHistory {
 
 // Open goes through the production opener, so the client has the production settings.
 func (m *meowHistory) Open(ctx context.Context, id, device string, payload func() (string, bool), reconnect func(error) bool) (Client, string, error) {
-	opened, _, err := (&meowOpener{container: newDeviceContainer(), socketTimeout: time.Second}).Open(ctx, id, "", payload, reconnect)
+	opened, _, err := (&meowOpener{container: newDeviceContainer(nil), socketTimeout: time.Second}).Open(ctx, id, "", payload, reconnect)
 	if err != nil {
 		return nil, "", err
 	}
-	cli := opened.(*meowClient).cli
-	cli.Log = waLog.Noop
-	cli.Store.ID = &types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}
+	stored := opened.(*meowClient).cli.Store
+	stored.ID = &types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}
 	quiet := &store.NoopStore{}
-	cli.Store.SetAllStores(quiet)
-	cli.Store.LIDs, cli.Store.Container = quiet, quiet
-	cli.SetMediaHTTPClient(&http.Client{Transport: m.media})
-	setMediaConn(cli, &whatsmeow.MediaConn{TTL: 1 << 30, FetchedAt: time.Now(), Hosts: []whatsmeow.MediaConnHost{{Hostname: "media.test"}}})
-	m.next = cli
+	stored.SetAllStores(quiet)
+	stored.LIDs, stored.Container = quiet, quiet
 	if m.missing {
 		device = ""
 	}
-	return offlineClient{opened.(*meowClient)}, device, nil
+	return m.offline(opened.(*meowClient)), device, nil
+}
+
+// offline makes a client the next one, without a socket and with the fake media server.
+func (m *meowHistory) offline(opened *meowClient) Client {
+	cli := opened.cli
+	cli.Log = waLog.Noop
+	cli.SetMediaHTTPClient(&http.Client{Transport: m.media})
+	setMediaConn(cli, &whatsmeow.MediaConn{TTL: 1 << 30, FetchedAt: time.Now(), Hosts: []whatsmeow.MediaConnHost{{Hostname: "media.test"}}})
+	m.next = cli
+	return offlineClient{opened}
 }
 
 func (m *meowHistory) connect(t *testing.T) *whatsmeow.Client {
@@ -971,5 +1000,3 @@ func (s *mediaServer) requests() []string {
 	defer s.mu.Unlock()
 	return slices.Clone(s.log)
 }
-
-func newDeviceContainer() *sqlstore.Container { return sqlstore.NewWithDB(nil, "postgres", waLog.Noop) }

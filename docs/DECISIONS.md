@@ -293,3 +293,14 @@ One NUL character in a message or a name lost a live message or the rest of a hi
 - **A message ID, chat or sender with such a character is refused.** WhatsApp gives out none, so only a modified client can send a message with such an ID. It loses its own message.
 - **A batch with refused items counts as imported.** It is not tried again and its file is deleted from the media server, as after an identity conflict, because another attempt would end the same way.
 - **One log line for each batch.** The same reason can refuse thousands of items.
+
+## 2026-12-26 — Text that PostgreSQL refuses in whatsmeow's tables (§12.4, §12.10)
+
+One bad message ID in a history batch lost the secrets of all its messages, and with them later poll votes and edits ([#80](https://github.com/benalexb/zappaz-go/issues/80)).
+
+- **The stores are wrapped, not the SQL connection.** Only there is it known what is a name and what is an identifier. A wrapper around the driver would have to clean both or none.
+- **The wrappers embed whatsmeow's own types, not its interfaces.** A method that an update adds is then still found. The LID mappings are the exception, and there the build fails when the interface grows.
+- **A call for a single bad identifier is passed on and fails.** It loses only itself, and whatsmeow logs it. An answer such as "not found" would hide it.
+- **A failed write of LID mappings drops the cache of all of them.** whatsmeow has no way to take one out. A new cache costs one short query for each contact that is looked up again, and one short write for each mapping that arrives again.
+- **A write that fails for a passing reason makes the import try the batch again.** The secrets are only in that batch, and WhatsApp does not send it twice. The price is another download of the batch. If it never works, the last attempt imports the batch all the same: its messages are worth more than the secrets.
+- **A companion nonce with such a character is dropped.** It is an identifier, and PostgreSQL would refuse every later change of the device row. Without it, whatsmeow deletes an imported batch without the header that carries it.

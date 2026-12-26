@@ -3,6 +3,7 @@ package wa
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -734,6 +735,7 @@ func TestTransient(t *testing.T) {
 		"read-only for now":      {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "25006"}), true},
 		"connection cut":         {fmt.Errorf("insert message: %w", io.ErrUnexpectedEOF), true},
 		"command after the cut":  {fmt.Errorf("commit: %w", pgconn.ErrConnClosed), true},
+		"same in database/sql":   {fmt.Errorf("insert secret: %w", driver.ErrBadConn), true},
 		"connection refused":     {fmt.Errorf("begin transaction: %w", &net.OpError{Op: "dial", Err: errors.New("refused")}), true},
 		"text that is not UTF-8": {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "22021"}), false},
 		"any other error":        {errors.New("unexpected EOF"), false},
