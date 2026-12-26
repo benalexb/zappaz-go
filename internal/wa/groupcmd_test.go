@@ -347,6 +347,11 @@ func groupEngine(t *testing.T, status string, cli Client, enabled bool) *Engine 
 type groupCmdClient struct {
 	sendClient
 	joined     []*types.GroupInfo
+	info       *types.GroupInfo
+	infoErr    error
+	infoJID    types.JID
+	device     string
+	lid        string
 	listErr    error
 	created    *types.GroupInfo
 	createdReq whatsmeow.ReqCreateGroup
@@ -374,9 +379,18 @@ type groupCmdClient struct {
 
 var _ groupAPI = (*groupCmdClient)(nil)
 
+func (c *groupCmdClient) DeviceJID() string { return c.device }
+func (c *groupCmdClient) LID() string       { return c.lid }
+
 func (c *groupCmdClient) GetJoinedGroups(context.Context) ([]*types.GroupInfo, error) {
 	c.calls = append(c.calls, "list")
 	return c.joined, c.listErr
+}
+
+func (c *groupCmdClient) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+	c.calls = append(c.calls, "info")
+	c.infoJID = jid
+	return c.info, c.infoErr
 }
 
 func (c *groupCmdClient) CreateGroup(_ context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {

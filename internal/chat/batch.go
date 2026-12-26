@@ -105,6 +105,7 @@ func (s *Store) bumpSavedConversations(ctx context.Context, sessionID, contactID
 }
 
 // StoreChatSummaries ensures a private chat exists unless a deletion receipt blocks a new row.
+// A group gets only its name, and its first stored message creates the conversation.
 func (s *Store) StoreChatSummaries(ctx context.Context, sessionID string, chats []ChatSummary) (BatchResult, error) {
 	var result BatchResult
 	for _, summary := range chats {
@@ -112,6 +113,12 @@ func (s *Store) StoreChatSummaries(ctx context.Context, sessionID string, chats 
 			continue
 		}
 		jid := jidutil.NormalizedUser(summary.ID)
+		if jidutil.IsGroup(jid) {
+			if err := s.saveGroupNames(ctx, sessionID, []GroupName{{JID: jid, Name: summary.Name}}, false); err != nil {
+				return result, err
+			}
+			continue
+		}
 		if !jidutil.IsPrivate(jid) {
 			continue
 		}

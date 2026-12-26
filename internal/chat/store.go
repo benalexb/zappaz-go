@@ -110,7 +110,6 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	}
 	cols, hasMedia := mediaOf(content, normalized)
 	var ref *Ref
-	var group bool
 	var changed, contactChanged bool
 	err = s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		var contact *contactRow
@@ -155,7 +154,6 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 		if err != nil {
 			return err
 		}
-		group = conversation.IsGroup
 		existing, err := findMessageByWAID(ctx, tx, sessionID, conversation.ID, key.ID)
 		if err != nil {
 			return err
@@ -193,7 +191,7 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	if ref == nil {
 		return nil, nil
 	}
-	if changed && !group {
+	if changed && listedJID(remote) {
 		events.PublishChat(events.ChatChange{
 			SessionID: sessionID, ConversationID: ref.ConversationID, ContactID: ref.ContactID,
 			MessageID: ref.ID, Source: source,
@@ -277,7 +275,6 @@ type conversationRow struct {
 	ID            string
 	JID           string
 	ContactID     *string
-	IsGroup       bool
 	LastMessageID *string
 	LastActivity  *time.Time
 	Unread        int32
@@ -312,9 +309,9 @@ func upsertConversation(ctx context.Context, tx pgx.Tx, sessionID, jid string, g
 func findConversation(ctx context.Context, tx pgx.Tx, sessionID, jid string) (conversationRow, error) {
 	var row conversationRow
 	err := tx.QueryRow(ctx, `
-		SELECT id, jid, contact_id, is_group, last_message_id, last_activity_at, unread_count
+		SELECT id, jid, contact_id, last_message_id, last_activity_at, unread_count
 		FROM wa_conversations WHERE session_id = $1 AND jid = $2`, sessionID, jid).Scan(
-		&row.ID, &row.JID, &row.ContactID, &row.IsGroup, &row.LastMessageID, &row.LastActivity, &row.Unread)
+		&row.ID, &row.JID, &row.ContactID, &row.LastMessageID, &row.LastActivity, &row.Unread)
 	if err != nil {
 		return conversationRow{}, err
 	}
@@ -332,7 +329,7 @@ func insertConversation(ctx context.Context, tx pgx.Tx, sessionID, jid string, g
 	if err != nil {
 		return conversationRow{}, fmt.Errorf("insert conversation: %w", err)
 	}
-	return conversationRow{ID: id, JID: jid, ContactID: contactID, IsGroup: group}, nil
+	return conversationRow{ID: id, JID: jid, ContactID: contactID}, nil
 }
 
 type storedMessage struct {
@@ -460,11 +457,15 @@ func advanceConversation(ctx context.Context, tx pgx.Tx, conversation conversati
 }
 
 func inboundUnread(source events.Source, conversation conversationRow, saved storedMessage) int {
-	if source != events.SourceLive || conversation.IsGroup || saved.FromMe {
+	if source != events.SourceLive || !listedJID(conversation.JID) || saved.FromMe {
 		return 0
 	}
 	return 1
 }
+
+// listedJID reports a chat that the web app shows. A broadcast list and a channel are stored, and
+// nothing about them is counted or published. db.ListedChat is the same rule for a query.
+func listedJID(jid string) bool { return jidutil.IsPrivate(jid) || jidutil.IsGroup(jid) }
 
 func deref(value *string) string {
 	if value == nil {

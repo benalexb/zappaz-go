@@ -116,7 +116,7 @@ func ParseSendMedia(fields map[string]string, fileName string, data []byte, hasF
 	}, nil
 }
 
-// SendChatText signs the text and sends it to a private chat.
+// SendChatText signs the text and sends it to a listed chat.
 func (s *Store) SendChatText(ctx context.Context, sessionID, conversationID string, in SendTextInput, composer Composer) (MessageDTO, error) {
 	jid, quoted, err := s.sendContext(ctx, sessionID, conversationID, in.ReplyID, composer)
 	if err != nil {
@@ -210,7 +210,7 @@ func (s *Store) sendContext(ctx context.Context, sessionID, conversationID, repl
 	if !zodUUID.MatchString(conversationID) {
 		return "", "", invalidID("conversationId")
 	}
-	jid, err := s.privateJID(ctx, sessionID, conversationID)
+	jid, err := s.listedChatJID(ctx, sessionID, conversationID)
 	if err != nil {
 		return "", "", err
 	}

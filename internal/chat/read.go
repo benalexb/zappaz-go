@@ -10,6 +10,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5"
@@ -181,8 +182,8 @@ func loadReadMarker(ctx context.Context, tx pgx.Tx, sessionID, conversationID st
 	var id *string
 	err := tx.QueryRow(ctx, `
 		SELECT last_read_message_id, last_read_order_at
-		FROM wa_conversations
-		WHERE session_id = $1 AND id = $2 AND is_group = false`, sessionID, conversationID).Scan(&id, &marker.orderAt)
+		FROM wa_conversations c
+		WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat, sessionID, conversationID).Scan(&id, &marker.orderAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

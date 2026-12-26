@@ -16,7 +16,7 @@ func TestGetConversationAndMessage(t *testing.T) {
 	messageID := "01900000-0000-7000-8000-000000000032"
 	labelID := "01900000-0000-7000-8000-000000000033"
 	emptyID := "01900000-0000-7000-8000-000000000034"
-	groupID := "01900000-0000-7000-8000-000000000035"
+	listID := "01900000-0000-7000-8000-000000000035"
 	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_contacts (id, session_id, jid, local_name, avatar_url)
@@ -51,12 +51,12 @@ func TestGetConversationAndMessage(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_conversations (id, session_id, jid, is_group, created_at, updated_at)
 		VALUES ($1, $2, '551100000034@s.whatsapp.net', false, now(), now()),
-		       ($3, $2, '120363000000035@g.us', true, now(), now())`, emptyID, sessionID, groupID); err != nil {
+		       ($3, $2, '1700000035@broadcast', true, now(), now())`, emptyID, sessionID, listID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO wa_messages (id, session_id, conversation_id, message_id, text, order_at, raw_content)
-		VALUES ($1, $2, $3, 'wa-group', 'grupo', now(), '{}'::jsonb)`, "01900000-0000-7000-8000-000000000037", sessionID, groupID); err != nil {
+		VALUES ($1, $2, $3, 'wa-list', 'lista', now(), '{}'::jsonb)`, "01900000-0000-7000-8000-000000000037", sessionID, listID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,7 +74,7 @@ func TestGetConversationAndMessage(t *testing.T) {
 	if err != nil || empty.DisplayName != "551100000034@s.whatsapp.net" || empty.LastMessage != nil || len(empty.LabelIDs) != 0 {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
-	if _, err := store.GetConversation(t.Context(), sessionID, groupID); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
+	if _, err := store.GetConversation(t.Context(), sessionID, listID); !isNotFound(err, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.GetConversation(t.Context(), sessionID, "nope"); !isInvalidID(err) {
@@ -96,7 +96,7 @@ func TestGetConversationAndMessage(t *testing.T) {
 	if err != nil || deleted.Text != nil || deleted.DeletedAt == nil || deleted.Media != nil {
 		t.Fatalf("deleted %+v %v", deleted, err)
 	}
-	if _, err := store.GetMessage(t.Context(), sessionID, groupID, "01900000-0000-7000-8000-000000000037"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
+	if _, err := store.GetMessage(t.Context(), sessionID, listID, "01900000-0000-7000-8000-000000000037"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {
 		t.Fatal(err)
 	}
 	if _, err := store.GetMessage(t.Context(), sessionID, conversationID, "01900000-0000-7000-8000-000000000099"); !isNotFound(err, apperr.CodeMessageNotFound, "Message not found") {

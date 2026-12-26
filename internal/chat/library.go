@@ -84,7 +84,7 @@ func ParseLibraryQuery(values url.Values) (LibraryQuery, error) {
 	return query, nil
 }
 
-// ListLibrary returns one newest-first page. A conversation id must be a private chat.
+// ListLibrary returns one newest-first page. A conversation id must be a listed chat.
 func (s *Store) ListLibrary(ctx context.Context, sessionID, secret string, query LibraryQuery) (LibraryList, error) {
 	if query.Kind == "" {
 		query.Kind = "media"
@@ -111,7 +111,8 @@ func (s *Store) ListLibrary(ctx context.Context, sessionID, secret string, query
 		}
 		where, args = libraryWhere(sessionID, query.ConversationID, query.Kind, cursorID, cursorAt)
 		limit := args.add(query.Limit + 1)
-		rows, err := tx.Query(ctx, `SELECT `+prefixed("m", messageColumns)+`, c.jid, c.contact_id`+libraryFrom+where+
+		rows, err := tx.Query(ctx, `SELECT `+prefixed("m", messageColumns)+`, c.jid, c.contact_id,
+			(SELECT g.name FROM wa_groups g WHERE g.session_id = c.session_id AND g.jid = c.jid)`+libraryFrom+where+
 			` ORDER BY m.order_at DESC, m.id DESC LIMIT `+limit, args.values...)
 		if err != nil {
 			return fmt.Errorf("list library: %w", err)
@@ -194,7 +195,7 @@ func libraryWhere(sessionID, conversationID, kind, cursorID string, cursorAt *ti
 	args := &sqlArgs{}
 	where := []string{
 		"m.session_id = " + args.add(sessionID),
-		"c.is_group = false",
+		db.ListedChat,
 		"m.deleted_at IS NULL",
 	}
 	if conversationID != "" {
@@ -232,6 +233,7 @@ type libraryRow struct {
 	message   dbq.WaMessage
 	jid       string
 	contactID *string
+	groupName *string
 }
 
 func scanLibraryRow(row pgx.CollectableRow) (libraryRow, error) {
@@ -242,7 +244,7 @@ func scanLibraryRow(row pgx.CollectableRow) (libraryRow, error) {
 		&item.message.SentAt, &item.message.OrderAt, &item.message.Revision, &item.message.EditedAt, &item.message.DeletedAt,
 		&item.message.ClientRequestID, &item.message.Status, &item.message.Content, &item.message.RawContent,
 		&item.message.CreatedAt, &item.message.UpdatedAt,
-		&item.jid, &item.contactID,
+		&item.jid, &item.contactID, &item.groupName,
 	)
 	return item, err
 }
@@ -307,6 +309,9 @@ func libraryContacts(ctx context.Context, tx pgx.Tx, sessionID string, ids []str
 
 func libraryEntry(sessionID string, row libraryRow, contact *dbq.WaContact, media *dbq.WaMessageMedium) LibraryEntryDTO {
 	header := LibraryConversationDTO{ID: row.message.ConversationID, SessionID: sessionID, DisplayName: row.jid}
+	if row.groupName != nil {
+		header.DisplayName = *row.groupName
+	}
 	if contact != nil {
 		mapped := ContactDTOOf(*contact)
 		header.DisplayName = mapped.DisplayName

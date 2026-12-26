@@ -51,6 +51,7 @@ type Runtime struct {
 	jid          string
 	jidAlt       string
 	picture      string
+	groupsLogin  string // the device whose group names were loaded
 	deviceJID    string
 	undeleted    string // a stored device that no row names, because deleting it failed
 	connected    *time.Time

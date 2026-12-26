@@ -507,6 +507,8 @@ func (s *memSink) StoreChatSummaries(context.Context, string, []ChatSummary) (Ba
 	return BatchCounts{}, nil
 }
 
+func (s *memSink) StoreGroupNames(context.Context, string, []GroupName) error { return nil }
+
 func (s *memSink) EnrichContactPhones(context.Context, string, func(context.Context, string) (string, error), []string) error {
 	return nil
 }

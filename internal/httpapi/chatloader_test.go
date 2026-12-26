@@ -72,8 +72,8 @@ func TestStoredChangesReachTheSocket(t *testing.T) {
 	}
 	socket.next(t, "chat.conversation.upserted")
 
-	// A group message sends nothing: the next event belongs to the message after it.
-	group := liveEnvelope("120363000000000001@g.us", "g1", &waE2E.Message{Conversation: proto.String("group")})
+	// A message of a broadcast list sends nothing: the next event belongs to the message after it.
+	group := liveEnvelope("1700000000@broadcast", "g1", &waE2E.Message{Conversation: proto.String("group")})
 	if _, err := store.StoreMessage(t.Context(), session.ID, group, events.SourceLive, "", ""); err != nil {
 		t.Fatal(err)
 	}

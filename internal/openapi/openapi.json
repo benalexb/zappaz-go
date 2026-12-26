@@ -10386,6 +10386,86 @@
         }
       }
     },
+    "/api/v1/session/{sessionId}/conversations/{conversationId}/members": {
+      "get": {
+        "operationId": "getApiV1SessionBySessionIdConversationsByConversationIdMembers",
+        "summary": "List the members of a group conversation",
+        "tags": [
+          "Conversations"
+        ],
+        "description": "Lists the current members of a group conversation, as WhatsApp gives them now.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nRequires an enabled, connected session that is in the group. Response: {\"status\":\"success\",\"data\":[{\"jid\":\"123456789012345@lid\",\"phoneNumber\":\"5511999999999\",\"lid\":\"123456789012345@lid\",\"name\":\"Maria\",\"isAdmin\":false,\"isMe\":false}]}. Mention a member with the jid in mentions and the part of the jid before the @ in the text. phoneNumber and lid are null when WhatsApp does not tell them, and name is null when the session's contacts have no name for the member. 400: not a group; 404: conversation not found, or the session is not in the group; 409: session disabled or disconnected.\n\n### Pagination\nThis operation is not paginated.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "description": "WhatsApp session identifier.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "description": "Internal UUID of the conversation, which belongs to the session.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "security": [
+          {
+            "userApiKey": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation completed successfully."
+          },
+          "default": {
+            "description": "API error. The possible codes depend on the operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/{sessionId}/conversations/{conversationId}/messages/text": {
       "post": {
         "operationId": "postApiV1SessionBySessionIdConversationsByConversationIdMessagesText",

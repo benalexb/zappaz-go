@@ -90,7 +90,7 @@ func TestListLibrary(t *testing.T) {
 	}
 	insertLibraryChat(t, pool, sessionID, convA, anaJID, &contactA, false)
 	insertLibraryChat(t, pool, sessionID, convB, bobChatJID, &contactB, false)
-	insertLibraryChat(t, pool, sessionID, convG, "1203630000000028@g.us", nil, true)
+	insertLibraryChat(t, pool, sessionID, convG, "1700000028@broadcast", nil, true)
 	insertLibraryChat(t, pool, sessionID, convE, "551100000104@s.whatsapp.net", nil, false)
 
 	t5 := time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)

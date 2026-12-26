@@ -63,17 +63,17 @@ func TestLoadChange(t *testing.T) {
 		t.Fatalf("empty %+v %v", got.Conversation, err)
 	}
 
-	// Rows of another session, missing rows and groups are absent, not errors.
+	// Rows of another session, missing rows and broadcast lists are absent, not errors.
 	other := fixtures.Session(t, pool, fixtures.SessionOpts{})
 	foreign := full
 	foreign.SessionID = other.ID
 	missing := events.ChatChange{SessionID: sessionID, ConversationID: uuid.NewString(), ContactID: uuid.NewString(), MessageID: uuid.NewString()}
-	groupRef, err := store.StoreMessage(t.Context(), sessionID, textEnv("120363000000000001@g.us", "g1", "hi", false, 1700000001, ""), events.SourceLive, "", "")
-	if err != nil || groupRef == nil {
-		t.Fatal(err, groupRef)
+	listRef, err := store.StoreMessage(t.Context(), sessionID, textEnv("1700000000@broadcast", "g1", "hi", false, 1700000001, ""), events.SourceLive, "", "")
+	if err != nil || listRef == nil {
+		t.Fatal(err, listRef)
 	}
-	group := events.ChatChange{SessionID: sessionID, ConversationID: groupRef.ConversationID, MessageID: groupRef.ID}
-	for name, change := range map[string]events.ChatChange{"foreign": foreign, "missing": missing, "group": group} {
+	list := events.ChatChange{SessionID: sessionID, ConversationID: listRef.ConversationID, MessageID: listRef.ID}
+	for name, change := range map[string]events.ChatChange{"foreign": foreign, "missing": missing, "list": list} {
 		if got, err := store.LoadChange(t.Context(), change); err != nil || !reflect.DeepEqual(got, ChangeSnapshot{}) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}

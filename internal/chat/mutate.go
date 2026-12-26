@@ -241,7 +241,7 @@ func (s *Store) StoreReaction(ctx context.Context, sessionID string, key normali
 	return nil
 }
 
-// DeleteChatMessages tombstones one chat. Group chats are stored and not published.
+// DeleteChatMessages tombstones one chat. It publishes the change when the web app shows the chat.
 func (s *Store) DeleteChatMessages(ctx context.Context, sessionID, jid string) error {
 	var changes []events.ChatChange
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
@@ -282,7 +282,7 @@ func (s *Store) DeleteChatMessages(ctx context.Context, sessionID, jid string) e
 			conversation.ID, now); err != nil {
 			return fmt.Errorf("reset unread: %w", err)
 		}
-		if conversation.IsGroup {
+		if !listedJID(conversation.JID) {
 			return nil
 		}
 		for _, id := range ids {
@@ -339,7 +339,7 @@ func findConversationByIdentity(ctx context.Context, tx pgx.Tx, sessionID, remot
 		return nil, err
 	}
 	query := `
-		SELECT c.id, c.jid, c.contact_id, c.is_group, c.last_message_id, c.last_activity_at, c.unread_count
+		SELECT c.id, c.jid, c.contact_id, c.last_message_id, c.last_activity_at, c.unread_count
 		FROM wa_conversations c
 		LEFT JOIN wa_contacts ct ON ct.session_id = c.session_id AND ct.id = c.contact_id
 		WHERE c.session_id = ` + session + ` AND ` + clause + `
@@ -347,7 +347,7 @@ func findConversationByIdentity(ctx context.Context, tx pgx.Tx, sessionID, remot
 		LIMIT 1`
 	var row conversationRow
 	err = tx.QueryRow(ctx, query, a.values...).Scan(
-		&row.ID, &row.JID, &row.ContactID, &row.IsGroup, &row.LastMessageID, &row.LastActivity, &row.Unread)
+		&row.ID, &row.JID, &row.ContactID, &row.LastMessageID, &row.LastActivity, &row.Unread)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -447,7 +447,7 @@ func TestDeleteChatMessages(t *testing.T) {
 	}
 }
 
-func TestStoreMessageSkipsIgnoredStatusAndGroupUnread(t *testing.T) {
+func TestStoreMessageSkipsIgnoredStatusAndListUnread(t *testing.T) {
 	store, pool, sessionID := testStore(t)
 	ignored := textEnv(phoneJID, "psa", "", false, 1700000000, "")
 	stub := waWeb.WebMessageInfo_CHAT_PSA
@@ -459,7 +459,7 @@ func TestStoreMessageSkipsIgnoredStatusAndGroupUnread(t *testing.T) {
 	if ref, err := store.StoreMessage(t.Context(), sessionID, textEnv("status@broadcast", "st", "x", false, 1700000000, ""), events.SourceLive, "", ""); err != nil || ref != nil {
 		t.Fatal(err, ref)
 	}
-	group, err := store.StoreMessage(t.Context(), sessionID, textEnv("group@g.us", "g1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", "")
+	group, err := store.StoreMessage(t.Context(), sessionID, textEnv("1700000000@broadcast", "g1", "oi", false, 1700000000, "Ada"), events.SourceLive, "", "")
 	if err != nil || group == nil {
 		t.Fatal(err, group)
 	}

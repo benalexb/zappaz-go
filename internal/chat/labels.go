@@ -10,6 +10,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/validate"
@@ -200,11 +201,11 @@ func (s *Store) DeleteLabel(ctx context.Context, sessionID, labelID string) erro
 	return nil
 }
 
-// SetConversationLabels replaces the labels on one private chat and returns the chat.
+// SetConversationLabels replaces the labels on one listed chat and returns the chat.
 func (s *Store) SetConversationLabels(ctx context.Context, sessionID, conversationID string, labelIDs []string) (ConversationDTO, error) {
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wa_conversations WHERE session_id = $1 AND id = $2 AND is_group = false)`, sessionID, conversationID).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wa_conversations c WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat+`)`, sessionID, conversationID).Scan(&exists); err != nil {
 			return fmt.Errorf("set labels: %w", err)
 		}
 		if !exists {

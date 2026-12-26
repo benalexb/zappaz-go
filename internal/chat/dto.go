@@ -138,7 +138,7 @@ type MessageDTO struct {
 	Reactions       []normalize.Reaction      `json:"reactions"`
 }
 
-// ConversationDTO is a private chat. isGroup is always false.
+// ConversationDTO is a private chat or a group. contact and avatarUrl are null for a group.
 type ConversationDTO struct {
 	LabelIDs                []string    `json:"labelIds"`
 	ID                      string      `json:"id"`
@@ -277,14 +277,18 @@ func MessageDTOOf(row dbq.WaMessage, media *dbq.WaMessageMedium) MessageDTO {
 	return out
 }
 
-// ConversationDTOOf maps a private chat. last is nil when the caller does not want the preview.
-func ConversationDTOOf(row dbq.WaConversation, contact *dbq.WaContact, labelIDs []string, last *MessageDTO) ConversationDTO {
+// ConversationDTOOf maps a private chat or a group. groupName is empty for a private chat and for a group
+// WhatsApp has not named yet. last is nil when the caller does not want the preview.
+func ConversationDTOOf(row dbq.WaConversation, contact *dbq.WaContact, groupName string, labelIDs []string, last *MessageDTO) ConversationDTO {
 	out := ConversationDTO{
 		LabelIDs: orStrings(labelIDs), ID: row.ID, SessionID: row.SessionID,
 		CreatedAt: isoTime(row.CreatedAt), UpdatedAt: isoTime(row.UpdatedAt), Revision: row.Revision,
-		JID: row.Jid, ContactID: row.ContactID, DisplayName: row.Jid, LastMessage: last,
+		JID: row.Jid, IsGroup: row.IsGroup, ContactID: row.ContactID, DisplayName: row.Jid, LastMessage: last,
 		LastActivityAt: isoTimePtr(row.LastActivityAt), UnreadCount: row.UnreadCount,
 		LastReadMessageRecordID: row.LastReadMessageID,
+	}
+	if groupName != "" {
+		out.DisplayName = groupName
 	}
 	if contact == nil {
 		return out
