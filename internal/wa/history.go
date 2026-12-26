@@ -84,6 +84,31 @@ type passingError struct{ error }
 
 func (e passingError) Unwrap() error { return e.error }
 
+// lostItems says that a batch was imported except for n contacts, chats or messages. Each of them failed for a reason
+// that another attempt cannot fix.
+type lostItems struct {
+	n     int
+	first error
+}
+
+func (e *lostItems) Error() string {
+	return fmt.Sprintf("%d items were not stored, the first one: %v", e.n, e.first)
+}
+
+func (e *lostItems) Unwrap() error { return e.first }
+
+// skip counts an item that failed for good. It returns the error that the batch has to stop for.
+func (e *lostItems) skip(err error) error {
+	if err == nil || transient(err) {
+		return err
+	}
+	if e.n == 0 {
+		e.first = err
+	}
+	e.n++
+	return nil
+}
+
 // historyNotification returns the history notification in an event, or nil. As in whatsmeow, only our own account can
 // send one.
 func historyNotification(evt any) *waE2E.HistorySyncNotification {
@@ -309,7 +334,9 @@ func (h *historySync) process(batch *HistoryBatch) {
 		if full {
 			h.markFailed()
 		}
-		return
+		if lost := (*lostItems)(nil); !errors.As(err, &lost) {
+			return
+		}
 	}
 	h.mu.Lock()
 	h.complete = h.complete || complete
@@ -332,7 +359,7 @@ func (h *historySync) guard(work func() error) (err error) {
 }
 
 // run downloads and imports one batch. complete is true for the last one of a full history. clean deletes the batch from
-// the media server.
+// the media server. With a lostItems error the batch is imported, and complete and clean are set.
 func (h *historySync) run(cli Client, batch *HistoryBatch) (complete bool, clean func() error, err error) {
 	down, ok := cli.(historyDownloader)
 	if !ok {
@@ -367,13 +394,11 @@ func (h *historySync) run(cli Client, batch *HistoryBatch) (complete bool, clean
 		h.announced = batch.ID
 		h.rt.forward("messaging-history.set", historyForward(data))
 	}
-	if err := h.rt.importHistory(h.ctx, h, data); err != nil {
-		if transient(err) {
-			err = passingError{err}
-		}
-		return false, nil, err
+	err = h.rt.importHistory(h.ctx, h, data)
+	if transient(err) {
+		return false, nil, passingError{err}
 	}
-	return data.GetSyncType() == waHistorySync.HistorySync_FULL && data.GetProgress() == 100, clean, nil
+	return data.GetSyncType() == waHistorySync.HistorySync_FULL && data.GetProgress() == 100, clean, err
 }
 
 // finalDownload reports that another attempt cannot download the batch: it is gone or damaged. Everything else counts as
@@ -547,6 +572,7 @@ func syncTypeName(data *waHistorySync.HistorySync) string {
 	return name
 }
 
+// importHistory stores a batch. Its error is a transient one, which stops the import, or lostItems.
 func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHistorySync.HistorySync) error {
 	sink := rt.sink()
 	if sink == nil || data == nil {
@@ -580,17 +606,26 @@ func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHi
 		}
 		contacts[i].Phone = pn
 	}
-	saved, err := sink.StoreContacts(ctx, rt.id, contacts)
-	if err != nil {
-		return err
+	lost := &lostItems{}
+	// One contact or chat at a time, because the sink leaves the rest of a list out when one fails.
+	var saved, chats BatchCounts
+	for _, contact := range contacts {
+		counts, err := sink.StoreContacts(ctx, rt.id, []ContactChange{contact})
+		if err := lost.skip(err); err != nil {
+			return err
+		}
+		saved.add(counts)
 	}
 	h.advance("contacts", saved.Processed)
 	if saved.Conflicts > 0 {
 		h.failIdentity()
 	}
-	chats, err := sink.StoreChatSummaries(ctx, rt.id, historySummaries(data))
-	if err != nil {
-		return err
+	for _, summary := range historySummaries(data) {
+		counts, err := sink.StoreChatSummaries(ctx, rt.id, []ChatSummary{summary})
+		if err := lost.skip(err); err != nil {
+			return err
+		}
+		chats.add(counts)
 	}
 	h.advance("conversations", chats.Processed)
 	if chats.Conflicts > 0 {
@@ -607,19 +642,27 @@ func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHi
 				continue
 			}
 			if err != nil {
-				return err
+				if err := lost.skip(err); err != nil {
+					return err
+				}
+				continue
 			}
 			h.advance("messages", 1)
 		}
 	}
-	if len(pairs) == 0 {
-		return nil
+	if len(pairs) > 0 {
+		lids := make([]string, 0, len(pairs))
+		for lid := range pairs {
+			lids = append(lids, lid)
+		}
+		if err := lost.skip(sink.EnrichContactPhones(ctx, rt.id, lookup, lids)); err != nil {
+			return err
+		}
 	}
-	lids := make([]string, 0, len(pairs))
-	for lid := range pairs {
-		lids = append(lids, lid)
+	if lost.n > 0 {
+		return lost
 	}
-	return sink.EnrichContactPhones(ctx, rt.id, lookup, lids)
+	return nil
 }
 
 func historyContacts(data *waHistorySync.HistorySync) []ContactChange {

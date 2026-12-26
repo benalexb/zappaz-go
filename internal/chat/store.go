@@ -54,6 +54,7 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	if env == nil || env.Info == nil || env.Info.Key == nil {
 		return nil, nil
 	}
+	env = storableHints(env)
 	key := env.Key()
 	if key.ID == "" || key.RemoteJID == "" {
 		return nil, nil
@@ -75,7 +76,7 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 	if content.GetProtocolMessage() != nil {
 		return nil, s.applyProtocol(ctx, sessionID, key, content.GetProtocolMessage(), ownJID)
 	}
-	normalized, err := normalize.Normalize(sessionID, env, ownJID)
+	normalized, err := normalizeStored(sessionID, env, ownJID)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +91,9 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 			Emoji:     reaction.GetText(),
 			Timestamp: normalized.Timestamp,
 		})
+	}
+	if !storableKey(key) {
+		return nil, errUnstorableID
 	}
 	fromMe, err := replyFromMe(normalized, env, ownJID)
 	if err != nil {

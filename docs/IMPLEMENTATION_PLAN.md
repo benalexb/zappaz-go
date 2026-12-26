@@ -204,6 +204,7 @@ zappaz-go/
 │   ├── apperr/                    # AppError, codes, constructors (Appendix B)
 │   ├── validate/                  # tiny validation helpers producing zod-like issues (§8.4)
 │   ├── jsutil/                    # JS-compatible string helpers: UTF-16 length/truncate, trim, \s class, encodeURIComponent (§13.1)
+│   ├── pgtext/                    # replaces what PostgreSQL refuses in text from WhatsApp: NUL and invalid UTF-8 (§14.2)
 │   ├── buildinfo/                 # Version and Commit, set with -ldflags -X (§25.2)
 │   ├── clock/                     # Now(): UTC, truncated to the millisecond; tests swap it with clock.Set(t, fn) (§7.1, §26.1)
 │   ├── db/                        # pgx pool, Tx helper, advisory locks, pg error mapping
@@ -1506,7 +1507,7 @@ JID strings use whatsmeow's `JID.String()` on **non-AD** JIDs (`ToNonAD()`), exc
 ```
 
 - Omit empty strings inside `key`. `proto` is omitted for tombstones: a deleted message stores `{"v":1,"key":{…}}` (TS stored `{key}`); a cleared chat stores `{}` (TS did the same).
-- Binary protobuf, not protojson: stable across proto field renames, smaller, and exact for bytes fields (media keys, thumbnails).
+- Binary protobuf, not protojson: stable across proto field renames, smaller, and exact for bytes fields (media keys, thumbnails). It also keeps text that PostgreSQL refuses (§14.2), because base64 can hold every byte.
 - `normalize.EncodeRaw(env) (json.RawMessage, error)` and `normalize.DecodeRaw(raw json.RawMessage) (*Envelope, error)`; a missing `proto` decodes to an envelope with `Info.Message == nil`.
 - On edit (§14.2), replace `Info.Message` with the edited content and keep the rest of the stored `WebMessageInfo`.
 
@@ -1552,7 +1553,7 @@ Webhook event names and payload shapes are defined in §17.6. "Forward" means `f
 1. Skip (return `true`, nothing forwarded): newsletter chats (`Info.Chat.Server == types.NewsletterServer`); group chats when `cfg.IgnoreGroups` (TS `shouldIgnoreJid`); peer messages from our own devices (`Info.Category == "peer"`: app-state keys and history-sync notifications, internal sync traffic; §29).
 2. Build the envelope (§12.8). If our own JID's LID mapping is needed, `cli.Store.LIDs.GetPNForLID` resolves `RemoteJIDAlt` for LID chats that came without an alt (TS `resolveMessagePhone`). Lookup errors are logged and ignored.
 3. **Poll votes** (`pollUpdateMessage`): `vote, err := cli.DecryptPollVote(ctx, evt)`. On success: `UpdateMessage(target key = pollUpdateMessage.pollCreationMessageKey, {pollUpdates: [PollUpdate{key: this message's key, vote, senderTimestampMs}]})` and forward `messages.update` with `pollVotes`. **No row is stored for the vote envelope** (TS stored an `unknown` row; Baileys rc14 had live vote decryption disabled; §29). On decrypt failure: log debug and continue as a normal message. A client without `DecryptPollVote` is logged once per runtime at error, then the vote continues as a normal message.
-4. `ref, err := sink.StoreMessage(ctx, id, env, live, ownJID, "")`. Identity conflicts (`CONTACT_IDENTITY_CONFLICT`, raised by the normalizer or the store) are logged as `WhatsApp batch processed with identity conflicts` (warn) and the message is **not forwarded** (TS `continue`); they are not handler failures. Transient errors return `false`.
+4. `ref, err := sink.StoreMessage(ctx, id, env, live, ownJID, "")`. Identity conflicts (`CONTACT_IDENTITY_CONFLICT`, raised by the normalizer or the store) are logged as `WhatsApp batch processed with identity conflicts` (warn) and the message is **not forwarded** (TS `continue`); they are not handler failures. Transient errors return `false`. Any other error is logged, and the message is acknowledged but neither stored nor forwarded. Characters that PostgreSQL refuses are no reason for that, except in an identifier (§14.2).
 5. Forward exactly one `inbound-message.upsert` (`!FromMe`) or `outbound-message.upsert` (`FromMe`) with `{message: webhookMessage(normalizeWithThumbnails(env), ref)}` (§13.12). This includes status broadcasts and protocol envelopes, which store nothing (`ref == nil` → `id`/`conversationId` null), exactly like TS.
 6. Derived events, after the upsert:
    - reaction (`reactionMessage` with a key id): the store already applied it in step 4; forward `messages.reaction` `{reactions:[…]}` (§13.11).
@@ -1584,7 +1585,8 @@ Reference: TS `onMessagingHistorySet`, `ChatHistorySync`, `enrichContactPhones`.
   - A batch is `complete` when `syncType == FULL && progress == 100`.
 - **Failures:** a batch gets 8 attempts, with 5 s after the first one, then twice as long each time, up to 5 minutes: about 10 minutes of waiting in all. The batches behind it wait, so the order stays. An attempt is counted in the row before it starts, so a batch that crashes the process does not do it for ever. A download has 10 minutes, so a media server that hangs can hold the batches up for about 90 minutes.
   - Tried again: every failed download that is not in the next line, and an import that failed for a transient reason (`transient`, §12.9). An import that starts over is harmless, because the chat store ignores a history message that it has. Only the progress counts the messages again.
-  - Final at once: HTTP 4xx except 408 and 429, a wrong hash or key, content that is not zlib or not a `HistorySync`, a path that `validDirectPath` refuses (§16.5), a panic, and every other import error.
+  - Final at once: HTTP 4xx except 408 and 429, a wrong hash or key, content that is not zlib or not a `HistorySync`, a path that `validDirectPath` refuses (§16.5), and a panic.
+  - A contact, chat or message that is refused for good, or a final error of the phone lookup, costs only that item: the rest of the batch is imported. The batch is then over like any other (marked as done, `complete`, deleted from the media server), but it is logged once with the number of such items and the first error, and it sets `markFailed`. When a transient failure follows, the whole batch is tried again and reports its refused items at the end.
   - A batch that failed for good is logged as `history sync batch failed`, sets `markFailed` and is marked as done. The next one goes on.
   - The worker waits while the session is not `open`, without using up an attempt, and then takes the current client. It never connects one. An error of the queue's own queries waits 5 s and has no limit.
 - **Lifetime of the queue:** the queue belongs to the login (`device_jid`), not to the connection. Its context comes from the engine.
@@ -1595,8 +1597,8 @@ Reference: TS `onMessagingHistorySet`, `ChatHistorySync`, `enrichContactPhones`.
   - `Engine.Stop` cancels it too and waits only until it has ended. The batch that was cut off and the ones behind it stay in the table for the next start.
 - **Batch processing order** (copy TS):
   1. Collect explicit LID↔PN pairs: `GetPhoneNumberToLidMappings()` (`GetPnJID`, `GetLidJID`), each conversation's `GetPnJID()`/`GetLidJID()` with its id, and every message key's `[remoteJid, alt]`. A pair that contradicts an earlier pair in the same batch is logged as `Invalid history identity mapping` and skipped.
-  2. `StoreContacts`: for every conversation with a private JID, `{id, name: displayName or name or username, lid, phoneNumber}`; for every pushname `{id, notify}`; plus `{id: lid, phoneNumber: pn}` for every pair. The phone lookup tries the batch pairs first, then `cli.Store.LIDs.GetPNForLID`. Advance `contacts` by `processed`; conflicts mark the sync failed.
-  3. `StoreChatSummaries([{id, name}])` for every conversation. Advance `conversations`.
+  2. `StoreContacts`, one contact per call: for every conversation with a private JID, `{id, name: displayName or name or username, lid, phoneNumber}`; for every pushname `{id, notify}`; plus `{id: lid, phoneNumber: pn}` for every pair. The phone lookup tries the batch pairs first, then `cli.Store.LIDs.GetPNForLID`. Advance `contacts` by `processed`; conflicts mark the sync failed.
+  3. `StoreChatSummaries([{id, name}])` for every conversation, one per call. Advance `conversations`.
   4. Messages: for each conversation, each `HistorySyncMsg.GetMessage()` → envelope → `StoreMessage(source "history")`. Advance `messages` by 1 per message; an identity conflict marks the sync failed and continues.
   5. If pairs were collected: `EnrichContactPhones(lookup, lids)`.
 - **Progress state** (port `ChatHistorySync` exactly, with a mutex): `progress = {phase: saving|waiting|complete|error, messages, contacts, conversations, errorId?}`, `status = error` when failed, `syncing` when progress exists and phase ≠ complete, else `idle`. Publish `ChatChange{State}` when a notification is stored, before and after each batch, on failure and on acknowledgement; for message advances only every 50 messages. `markFailed` sets a fresh `errorId` (UUID v4). `AcknowledgeHistorySyncError(errorID)` clears the failure when the id matches.
@@ -1817,7 +1819,7 @@ Port `normalizeWhatsappMessage` in this order:
 8. No `Message`, no stub type (0 counts as none) and no `FinalLiveLocation` → `type "unavailable"`, `unavailable {reason:"missing_content"}`, text `Message content unavailable`.
 9. `FinalLiveLocation` present → `type "location"`, no text, location with only the present coordinates plus `ended: true`.
 10. Stubs: `DISAPPEARING_MODE` → `type "system"`, `system {kind:"disappearing_mode", duration: <param[0] as a non-negative integer, else null>, blocked:null}`, text `Disappearing messages turned off` when the duration is 0, else `Disappearing messages setting changed`. `BLOCK_CONTACT` → `system {kind:"block_contact", duration:null, blocked: param[0]=="true" → true, "false" → false, else null}`, text `Contact blocked` / `Contact unblocked` / `Block setting changed`. The placeholder texts are in English and the UI does not show them (§29.7 entry 57).
-11. `Reactions` (history) → `reactions` via §13.11, dropping entries without a sender id.
+11. `Reactions` (history) → `reactions` via §13.11, dropping entries without a sender id, or with one that PostgreSQL cannot store (§14.2).
 12. `UserReceipt` (history) → `receipts` via §13.11.
 13. Reply: `ctx := MessageContext(content)`; when `ctx.StanzaID` is non-empty: `replyTo = {id: StanzaID, senderId: Participant (omitted when empty), …ContentFields(NormalizeContent(QuotedMessage), messageID = "")}` (no `downloadPath` for quotes).
 14. `mentions` = `ctx.MentionedJID` when non-empty.
@@ -1840,7 +1842,7 @@ Port `normalizeMessageContentFields`. First, interactive: if `NormalizeInteracti
 | 6 | `TemplateButtonReplyMessage` | `type "text"`, `text = SelectedDisplayText ?? ""`, `templateReply {selectedId: SelectedID ?? null, selectedIndex: SelectedIndex when present, else null}` |
 | 7 | `Conversation` present (even `""`) or `ExtendedTextMessage` present | `type "text"`, `text = Conversation ?? ExtendedTextMessage.Text ?? ""` |
 | 8 | image, video, audio, document or sticker (first present, in that order) | `type` = that kind; `media {mimeType (when non-empty), size = FileLength (when present), fileName (documents only), duration = Seconds (video/audio only, when present), voice = PTT ?? false (audio only), downloadPath (when messageID != "")}`; `text = Caption` when present (image, video, document) |
-| 9 | `LocationMessage` or `LiveLocationMessage` | `type "location"`, `location {latitude, longitude (each only when present), name, address, url (location only, each only when non-empty)}` |
+| 9 | `LocationMessage` or `LiveLocationMessage` | `type "location"`, `location {latitude, longitude (each only when present and finite, because JSON has no NaN), name, address, url (location only, each only when non-empty)}` |
 | 10 | `ContactMessage` or `ContactsArrayMessage` | `type "contact"`, `contacts = [NormalizeVcardContact(c)…]` (§13.9) |
 | 11 | `ReactionMessage` | `type "reaction"`, `reaction {messageId: Key.ID ?? null, emoji: Text ?? ""}` |
 
@@ -1865,7 +1867,7 @@ Port `normalizeInteractiveMessage` exactly. Inputs: hydrated template, interacti
 ### 13.8 Polls
 
 - `NormalizePoll(m)`: first present of `PollCreationMessage`, `V2`, `V3` → `{name ?? "", selectableOptionsCount ?? 0, options:[{name: OptionName ?? "", hash: base64std(sha256(OptionName)), votes:0}], votes:[]}`.
-- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null.
+- `NormalizePollVotes(updates, ownJID)`: for each update, `voterId = key.fromMe ? ownJID : (key.participant ?? key.remoteJid)`; skip when the voter or the vote is missing; `selectedOptions` = base64std of each selected option hash; `timestamp` = ISO of `SenderTimestampMS` when finite and > 0, else null. A voter ID that PostgreSQL cannot store counts as missing (§14.2).
 - `ApplyPollVotes(poll, votes)`: one current vote per voter, **keeping first-seen order** (JS `Map` semantics: an update keeps the voter's position, a new voter is appended); skip an update when the previous vote has a timestamp and the new one has none or is older (compare ISO strings); empty selections are kept (they mean "vote removed"); recompute each option's `votes` as the number of current votes whose `selectedOptions` contain the option `hash`.
 - Live votes come from `cli.DecryptPollVote` (§12.9) and are wrapped as `waWeb.PollUpdate{PollUpdateMessageKey: <vote message key>, Vote: <decrypted>, SenderTimestampMS: <pollUpdateMessage.SenderTimestampMS>}` so the same functions apply.
 
@@ -1940,6 +1942,11 @@ A private contact can be known by a phone JID (`…@s.whatsapp.net`), a LID (`�
 ### 14.2 Chat-store writes (`chat/store.go`)
 
 Every function below runs in **one transaction holding the session lock** (`db.LockXact(ctx, tx, sessionID)`, §7.4), publishes `ChatChange`s **after** commit, and never does network or storage I/O inside the transaction (thumbnail validation happens before the transaction starts). Port each from `lib/chat-store.ts`:
+
+**Text that PostgreSQL refuses.** `text` and `jsonb` take neither a NUL (`\u0000`) nor bytes that are not UTF-8, and one of them would refuse the whole row. Any contact can send both. `internal/pgtext` handles them:
+
+- **Text** is stored with U+FFFD for each NUL and each such byte: the text columns of a message and its media (`normalizeStored`), every string in `content` (`marshalContent`), and the names of a contact (`ensureContact`). The cleaning works on the result of the normalizer, so the caller's protobuf stays as it is, `raw_content` has the original, and the hash of a poll option still matches its votes. The JSON is cleaned by escape sequence: a text with the six characters `\u0000` does not change.
+- **Identifiers** that name a message, a chat, a contact or a sender are never cleaned, because two of them could become equal and a later receipt would not find the message. A message with such an ID, chat or sender is refused with a final error, and so is such a contact. An update or a reaction for such a message ID is a no-op, because no message is stored under it. The other JID of a chat or a sender (`RemoteJIDAlt`, `ParticipantAlt`) and the addressing mode only help to find the contact, so a bad one is left out and the message is stored. Inside a message, a quote loses such an ID and keeps its content, and a reaction or vote of such a sender is left out. IDs that are only shown, such as mentions, are cleaned with the rest of `content`.
 
 **`StoreMessage(ctx, sessionID, env, source, ownJID, clientRequestID)`** (TS `storeChatMessage`), returns the stored row reference or nil:
 
@@ -2703,7 +2710,7 @@ func (d *Dispatcher) Shutdown(ctx context.Context) // drain with a deadline, §3
 3. Otherwise write a `webhook_logs` row for every attempt: success, HTTP error, timeout or network error.
    - `id` = UUID v7; `event`; `url` = the URL used; `parent_log_id` = the retried log's id or NULL; `session_id`; `webhook_id`; `webhook_display_name`.
    - `response` = `{"status": <int or null>, "data": null, "headers": <object or null>}`. `headers` holds the response headers with lower-case names: one value as a string, several values as an array of strings for `set-cookie` and as a `", "`-joined string otherwise. `null` when there was no response.
-   - `payload` = the raw body (JSON `null` when the payload was null). `message_id` = `payload.message.messageId`, else `payload.data.key.id` (string values only), else NULL.
+   - `payload` = the raw body (JSON `null` when the payload was null), with U+FFFD for each NUL, which `jsonb` refuses (§14.2). The delivery itself has the NUL. `message_id` = `payload.message.messageId`, else `payload.data.key.id` (string values only), else NULL.
 4. Then publish `WebhookLogCreated{Log}` (realtime `logs.entry`, §11) and `AppInvalidation{Resource: logs, SessionID, WebhookID, OwnerID, Origin: nil}`. A failure to write the row → warn `Error logging webhook event: <event>, webhook: <id>`.
 5. Logging: 2xx → info `Forwarded event: <event>, webhook: <id>`. Any other status or error → warn `Error forwarding event: <event>, webhook: <id>` with `url`, `sessionId` and `error`.
 6. Delivery never retries automatically (TS parity). Users retry from the logs.
@@ -4157,6 +4164,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 75 | Each open tab took one of the user's four work slots for every chat change. With three or more tabs, a few messages at once lost events, and the resync that followed could be refused too | chat changes wait in one queue per session and take no slot ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.6, §11.8 |
 | 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
+| 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

@@ -282,3 +282,14 @@ whatsmeow confirms a history batch before it downloads it and keeps the ones it 
 - **An unavailable database is a reason to try again, not a failed import.** Before, a short restart of PostgreSQL lost the batch.
 - **whatsmeow stores its part of a batch before the import goes on, not in the background.** A logout can then wait for it. In the background it could store data of a login that was just deleted. The import starts a little later.
 - **With full sync turned off the batches are still downloaded.** whatsmeow did that before too, and it needs the LID mappings and push names in them.
+
+## 2026-12-26 — Text that PostgreSQL refuses (§12.9, §12.10, §14.2, §29.7)
+
+One NUL character in a message or a name lost a live message or the rest of a history batch ([#78](https://github.com/benalexb/zappaz-go/issues/78)).
+
+- **U+FFFD replaces the character; it is not removed.** The JSON encoder already does this with bytes that are not UTF-8, and so do the route parameters. Removing a character could also join two harmless parts into a link.
+- **The result of the normalizer is cleaned, not the protobuf and not the SQL arguments.** The protobuf is shared with the webhooks and holds the original for downloads and quotes, and a cleaned poll option would no longer match its votes. Cleaning every SQL argument would also change identifiers without a sign.
+- **Webhooks still get the text as WhatsApp sent it.** Only their log is cleaned. It had to be, because a delivery without a log cannot be sent again.
+- **A message ID, chat or sender with such a character is refused.** WhatsApp gives out none, so only a modified client can send a message with such an ID. It loses its own message.
+- **A batch with refused items counts as imported.** It is not tried again and its file is deleted from the media server, as after an identity conflict, because another attempt would end the same way.
+- **One log line for each batch.** The same reason can refuse thousands of items.

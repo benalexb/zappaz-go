@@ -289,7 +289,7 @@ When a session is open but its JID is not known yet, a global webhook waits up t
 
 ## Logs and retries
 
-Session logs store the content that was sent. A retry sends it again as stored, without normalizing it again or downloading media, to the URL recorded in the log. The `session` object reflects the current state at the time of the retry.
+Session logs store the content that was sent, except that a NUL character (`\u0000`) in a text is stored as `\ufffd`. A retry sends it again as stored, without normalizing it again or downloading media, to the URL recorded in the log. The `session` object reflects the current state at the time of the retry.
 
 `remoteJid` and `lid` do not depend on the addressing mode. In LID mode, for example: `chatId="123456789012345@lid"`, `remoteJid="5511999999999@s.whatsapp.net"`, `lid="123456789012345@lid"`. In PN mode, the last two fields hold exactly the same values.
 

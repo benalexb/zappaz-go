@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -103,6 +104,13 @@ func TestNormalizeMediaLocationAndContact(t *testing.T) {
 	}}, statusPtr(waWeb.WebMessageInfo_PENDING)), "")
 	if err != nil || place.Type != "location" || place.Status != "pending" || place.Location.Latitude != nil || deref(place.Location.URL) != "www.google.com" {
 		t.Fatalf("%+v", place.Location)
+	}
+	// JSON has no such numbers, so the message could not be stored with them.
+	odd, err := Normalize("s", groupEnv(&waE2E.Message{LocationMessage: &waE2E.LocationMessage{
+		DegreesLatitude: proto.Float64(math.NaN()), DegreesLongitude: proto.Float64(math.Inf(-1)), Name: proto.String("Google"),
+	}}, nil), "")
+	if err != nil || odd.Location == nil || odd.Location.Latitude != nil || odd.Location.Longitude != nil || deref(odd.Location.Name) != "Google" {
+		t.Fatalf("%+v, %v", odd, err)
 	}
 	live, err := Normalize("s", groupEnv(&waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{DegreesLatitude: proto.Float64(0)}}, nil), "")
 	if err != nil || live.Location.Latitude == nil || *live.Location.Latitude != 0 || live.Location.Name != nil || live.Location.Ended {

@@ -61,11 +61,14 @@ export default function MessageHistory({
   const firstId = messages[0]?.id
   const lastId = messages.at(-1)?.id
   const groups = groupChatMessages(messages.filter((message) => message.type !== 'album'))
+  // A message that is being sent has the ID '', and so has a quote whose ID the server could not store.
   const messagesByWaId = new Map(
-    messages.map((message) => [
-      `${message.sessionId}/${message.conversationId}/${message.messageId}`,
-      message,
-    ]),
+    messages
+      .filter((message) => message.messageId)
+      .map((message) => [
+        `${message.sessionId}/${message.conversationId}/${message.messageId}`,
+        message,
+      ]),
   )
   const scrollToBottom = useCallback(() => {
     const history = historyRef.current
@@ -84,6 +87,10 @@ export default function MessageHistory({
 
   const navigateToReply = useCallback(
     async (reply: ReplyDTO) => {
+      if (!reply.messageRecordId && !reply.messageId) {
+        toast.info(translate('chat:quote.unavailable'))
+        return
+      }
       const request = ++navigation.current
       const active = () => navigation.current === request
       const findMessage = () =>

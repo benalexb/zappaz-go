@@ -9,6 +9,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -50,13 +51,16 @@ type editableMessage struct {
 // UpdateMessage applies a receipt, edit, revoke, poll vote or final location.
 // A missing row is a no-op.
 func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normalize.Key, update MessageUpdate, ownJID string) error {
-	if key.ID == "" || key.RemoteJID == "" {
+	if !namesMessage(key) {
 		return nil
+	}
+	if !pgtext.Valid(key.Participant) {
+		key.Participant = "" // the sender of an edit or a revoke chooses it, and it does not help to find the message
 	}
 	var edited *normalize.NormalizedMessage
 	if update.Message != nil {
 		var err error
-		edited, err = normalize.Normalize(sessionID, envelopeFor(key, update.Message), "")
+		edited, err = normalizeStored(sessionID, envelopeFor(key, update.Message), "")
 		if err != nil {
 			return err
 		}
@@ -66,7 +70,7 @@ func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normali
 	if update.FinalLiveLocation != nil {
 		env := envelopeFor(key, nil)
 		env.Info.FinalLiveLocation = update.FinalLiveLocation
-		normalized, err := normalize.Normalize(sessionID, env, "")
+		normalized, err := normalizeStored(sessionID, env, "")
 		if err != nil {
 			return err
 		}
@@ -188,8 +192,11 @@ func (s *Store) UpdateMessage(ctx context.Context, sessionID string, key normali
 // StoreReaction records one emoji on the target message. A missing or deleted
 // message is a no-op, as is a timestamp that is not newer than the stored one.
 func (s *Store) StoreReaction(ctx context.Context, sessionID string, key normalize.Key, reaction Reaction) error {
-	if key.ID == "" || key.RemoteJID == "" {
+	if !namesMessage(key) {
 		return nil
+	}
+	if !pgtext.Valid(reaction.SenderJID) {
+		return errUnstorableID
 	}
 	var change *events.ChatChange
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {

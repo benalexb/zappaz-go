@@ -1,6 +1,7 @@
 package normalize
 
 import (
+	"math"
 	"regexp"
 
 	"github.com/benalexb/zappaz-go/internal/jsutil"
@@ -166,7 +167,7 @@ func locationOf(m *waE2E.Message) *Location {
 }
 
 func pinLocation(latitude, longitude *float64, name, address, rawURL *string) *Location {
-	out := &Location{Latitude: latitude, Longitude: longitude}
+	out := &Location{Latitude: finite(latitude), Longitude: finite(longitude)}
 	if name != nil && *name != "" {
 		out.Name = name
 	}
@@ -177,6 +178,14 @@ func pinLocation(latitude, longitude *float64, name, address, rawURL *string) *L
 		out.URL = rawURL
 	}
 	return out
+}
+
+// finite leaves out a number that JSON does not have. One of them would refuse the whole message.
+func finite(value *float64) *float64 {
+	if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) {
+		return nil
+	}
+	return value
 }
 
 func contactsOf(m *waE2E.Message) []SharedContact {

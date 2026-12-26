@@ -8,6 +8,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/jackc/pgx/v5"
 )
@@ -43,8 +44,11 @@ type conversationRef struct {
 
 // ensureContact inserts or merges one private contact. The caller holds the session lock.
 // Redundant rows are deleted before the survivor is updated so a shared phone or LID
-// is free of the unique constraint.
+// is free of the unique constraint. The fields come from WhatsApp and are cleaned here. PostgreSQL refuses a jid that
+// it cannot store, and an alias like that is ignored.
 func ensureContact(ctx context.Context, tx pgx.Tx, sessionID, jid string, fields contactFields, aliases []string) (contactRow, bool, error) {
+	fields.name = pgtext.CleanPtr(fields.name)
+	fields.pushName = pgtext.CleanPtr(fields.pushName)
 	phone, lid, err := jidutil.ContactIdentifiers(append([]string{jid}, aliases...)...)
 	if err != nil {
 		return contactRow{}, false, err

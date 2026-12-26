@@ -2,9 +2,11 @@ package chat
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/benalexb/zappaz-go/internal/events"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -14,6 +16,49 @@ import (
 )
 
 const maxSafeInteger = 9007199254740991
+
+var errUnstorableID = errors.New("a WhatsApp identifier has characters that PostgreSQL cannot store")
+
+// storableKey reports whether PostgreSQL can store the message, the chat and the sender that key names.
+func storableKey(key normalize.Key) bool {
+	return pgtext.Valid(key.ID) && pgtext.Valid(key.RemoteJID) && pgtext.Valid(key.Participant)
+}
+
+// storableHints returns env without the hints that PostgreSQL refuses: the other JID of the chat or the sender, and the
+// addressing mode. A history batch has one other JID for all messages of a chat, and they are complete without it.
+func storableHints(env *normalize.Envelope) *normalize.Envelope {
+	out := *env
+	for _, hint := range []*string{&out.RemoteJIDAlt, &out.ParticipantAlt, &out.AddressingMode} {
+		if !pgtext.Valid(*hint) {
+			*hint = ""
+		}
+	}
+	return &out
+}
+
+// namesMessage reports whether key can name a stored message. No message is stored under an ID that PostgreSQL refuses.
+func namesMessage(key normalize.Key) bool {
+	return key.ID != "" && key.RemoteJID != "" && pgtext.Valid(key.ID) && pgtext.Valid(key.RemoteJID)
+}
+
+// normalizeStored is Normalize with the text columns cleaned. marshalContent cleans the document. Neither changes the
+// protobuf, which raw_content keeps as WhatsApp sent it: base64 can hold every byte.
+func normalizeStored(sessionID string, env *normalize.Envelope, ownJID string) (*normalize.NormalizedMessage, error) {
+	out, err := normalize.Normalize(sessionID, env, ownJID)
+	if err != nil {
+		return nil, err
+	}
+	out.Text = pgtext.CleanPtr(out.Text)
+	out.Sender.Name = pgtext.CleanPtr(out.Sender.Name)
+	if out.Media != nil {
+		out.Media.MimeType = pgtext.CleanPtr(out.Media.MimeType)
+		out.Media.FileName = pgtext.CleanPtr(out.Media.FileName)
+	}
+	if out.ReplyTo != nil && !pgtext.Valid(out.ReplyTo.ID) {
+		out.ReplyTo.ID = "" // it names no stored message, and cleaned it could name another one
+	}
+	return out, nil
+}
 
 // storedContent is Normalize plus the §13.12 columns. Webhook thumbnails stay off this copy.
 func storedContent(message *normalize.NormalizedMessage, protoMsg *waE2E.Message, preview *normalize.LinkPreview, fromMe *bool, live bool) (json.RawMessage, error) {
@@ -144,7 +189,7 @@ func marshalContent(doc map[string]any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode stored content: %w", err)
 	}
-	return out, nil
+	return pgtext.CleanJSON(out), nil
 }
 
 func editedContent(message *normalize.NormalizedMessage, protoMsg *waE2E.Message, preview *normalize.LinkPreview, previous map[string]any) (json.RawMessage, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/buildinfo"
 	"github.com/benalexb/zappaz-go/internal/clock"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -236,6 +237,7 @@ func (d *Dispatcher) insertLog(ctx context.Context, cfg *hookConfig, item delive
 	if len(payload) == 0 {
 		payload = json.RawMessage("null")
 	}
+	payload = pgtext.CleanJSON(payload)
 	dto, err := scanLog(d.pool.QueryRow(ctx, `
 		INSERT INTO webhook_logs (
 			id, webhook_id, parent_log_id, session_id, event, url,
