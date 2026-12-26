@@ -81,7 +81,7 @@ func (o *meowOpener) Open(ctx context.Context, sessionID, deviceJID string, payl
 	cli.ManualHistorySyncDownload = true
 	cli.AddEventHandler(func(evt any) {
 		if change, ok := evt.(*events.IdentityChange); ok {
-			dropOldSessions(ctx, device, change)
+			dropOldSessions(ctx, sessionID, device, change)
 		}
 	})
 	cli.AutoReconnectHook = func(err error) bool {
