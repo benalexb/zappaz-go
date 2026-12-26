@@ -256,6 +256,7 @@ Rules:
 |---|---|---|---|
 | Language | Go | `go 1.26.0` in go.mod, `toolchain go1.27.5` | Matches whatsmeow's requirement |
 | WhatsApp | `go.mau.fi/whatsmeow` | `v0.0.0-20261130232652-189ca997a8a8` | The point of the rewrite |
+| WhatsApp, storage | `go.mau.fi/util/dbutil`, `go.mau.fi/libsignal` | those of whatsmeow (`v0.11.1`, `v0.2.3`) | One transaction with whatsmeow's own queries, and its session records (§12.4) |
 | Postgres driver | `github.com/jackc/pgx/v5` (+ `pgxpool`, `stdlib`) | `v5.13.0` | Fast, native; `stdlib.OpenDBFromPool` gives whatsmeow a `*sql.DB` on the **same pool** |
 | SQL codegen | `sqlc` (dev tool, `pgx/v5` driver) | `v1.31.1` | Type-safe queries, no ORM |
 | Migrations | `github.com/pressly/goose/v3` (Provider API, embedded FS) | `v3.30.2` | Small; SQL files; programmatic `Up` at startup |
@@ -1239,6 +1240,7 @@ internal/wa/
 ├── client.go        # whatsmeow client construction and settings (§12.5)
 ├── device.go        # device store mapping and orphan cleanup (§12.4)
 ├── devicestore.go   # whatsmeow's stores, adapted to what PostgreSQL refuses (§12.4)
+├── sessionmove.go   # the move of a contact's encryption sessions from the phone number to the LID (§12.4)
 ├── pairing.go       # QR channel loop and PNG rendering (§12.6)
 ├── lifecycle.go     # connection events → status, persistence, webhooks (§12.7)
 ├── dispatch.go      # the single event handler and its routing table (§12.9)
@@ -1348,6 +1350,13 @@ Rules:
   - A call for a single identifier (a session, an identity, a sender key, a chat setting, one message secret, a lookup) is passed on. It fails and loses nothing else. Bytes are never touched.
 - `PutPrivacyTokens` gets one token for each contact, the newest. A history batch has two when the contact has a phone number chat and a LID chat, and PostgreSQL refuses an `INSERT … ON CONFLICT` that has the same row twice.
 - whatsmeow adds a LID mapping to its cache before the transaction commits, and does not write a mapping that is in the cache. After any failed write, `lidMap` therefore goes on with an empty cache, which fills itself from the table. All devices share it.
+- **The move from the phone number to the LID** ([#82](https://github.com/benalexb/zappaz-go/issues/82)). whatsmeow moves the sessions, identity keys and sender keys of a contact to the LID when a message first needs them (`MigratePNToLID`), and goes on with the LID also when that failed. Its own method counts the contact as moved before the transaction commits, and replaces what is under the LID. `deviceStore.MigratePNToLID` calls it with these differences:
+  - A move that fails for a passing reason is repeated once at once, so that a connection that was cut does not cost the message. If that fails too, or the caller has gone, the next message that needs the contact tries again. After a success, or an error that will not pass, the contact is skipped until the next connect. The same goes for a contact with nothing to move, which takes one query.
+  - Two callers for the same contact wait for each other. Other contacts do not wait.
+  - When the same device of the contact has a session or a sender key under both addresses, both are kept in one record, up to the limits of libsignal (a session has 40 previous states, a sender key has 5). The one of the LID stays the one in use. Of the same sender key under both addresses, the earlier state stays, because it can read what the later one can and what is still on its way. Of a key of our own the later one stays, so that no message key is used twice.
+  - A message changes only the state in use of a stored session (`deviceStore.PutSession`). libsignal's Go version also changes the states that it tried before the one that fits, and with two sessions in one record that happens each time the contact changes from one to the other. Neither side could then read the other until WhatsApp's retry made a new session.
+  - When the device has different identity keys under the two addresses, the one of the LID stays, and the session and the identity key of the phone number are deleted.
+  - Joining the records and whatsmeow's move are one transaction, and the rows under both addresses are locked in it.
 
 ### 12.5 Client construction
 

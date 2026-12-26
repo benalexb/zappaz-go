@@ -3,6 +3,7 @@ package wa
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -27,11 +28,12 @@ import (
 )
 
 var (
-	ownDevice = types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}
-	ada       = types.NewJID("5511888000001", types.DefaultUserServer)
-	bob       = types.NewJID("5511888000002", types.DefaultUserServer)
-	adaLID    = types.NewJID("1001", types.HiddenUserServer)
-	bobLID    = types.NewJID("1002", types.HiddenUserServer)
+	ownDevice    = types.JID{User: "1555", Device: 1, Server: types.DefaultUserServer}
+	ownDeviceLID = types.JID{User: "999", Device: 1, Server: types.HiddenUserServer}
+	ada          = types.NewJID("5511888000001", types.DefaultUserServer)
+	bob          = types.NewJID("5511888000002", types.DefaultUserServer)
+	adaLID       = types.NewJID("1001", types.HiddenUserServer)
+	bobLID       = types.NewJID("1002", types.HiddenUserServer)
 
 	// The characters that PostgreSQL refuses.
 	unstorable = map[string]string{"NUL": "a\x00b", "not UTF-8": "a\xffb"}
@@ -66,8 +68,13 @@ func (d *deviceDB) open(t *testing.T, deviceJID string) *meowClient {
 // pair saves the device as whatsmeow does at the end of a pairing.
 func pair(t *testing.T, cli *meowClient) {
 	t.Helper()
+	pairAs(t, cli, ownDevice, ownDeviceLID)
+}
+
+func pairAs(t *testing.T, cli *meowClient, id, lid types.JID) {
+	t.Helper()
 	device := cli.cli.Store
-	device.ID, device.LID = &ownDevice, types.JID{User: "999", Device: 1, Server: types.HiddenUserServer}
+	device.ID, device.LID = &id, lid
 	device.Account = &waAdv.ADVSignedDeviceIdentity{
 		Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64),
 	}
@@ -296,15 +303,42 @@ func TestDeviceWithUnstorableNames(t *testing.T) {
 // cutOnce makes PostgreSQL close the connection of the first transaction that stores this row, at its end.
 func (d *deviceDB) cutOnce(t *testing.T, table, when string) {
 	t.Helper()
+	d.cut(t, 1, "INSERT ON "+table, when)
+}
+
+// cut does it to the first transactions with this event.
+func (d *deviceDB) cut(t *testing.T, times int, event, when string) {
+	t.Helper()
 	if _, err := d.pool.Exec(t.Context(), fmt.Sprintf(`
 		CREATE SEQUENCE cut;
 		CREATE FUNCTION cut() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-			IF nextval('cut') = 1 THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF;
+			IF nextval('cut') <= %d THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF;
 			RETURN NULL;
 		END $$;
-		CREATE CONSTRAINT TRIGGER cut AFTER INSERT ON %s DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (%s) EXECUTE FUNCTION cut()`, table, when)); err != nil {
+		CREATE CONSTRAINT TRIGGER cut AFTER %s DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (%s) EXECUTE FUNCTION cut()`, times, event, when)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The cache that replaces the first one after a failed write is still part of the transactions of whatsmeow's stores.
+func TestReplacedLIDCacheInTransaction(t *testing.T) {
+	d := newDeviceDB(t)
+	device := d.paired(t).cli.Store
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := device.LIDs.PutLIDMapping(gone, bobLID, bob); err == nil {
+		t.Fatal("written without a context")
+	}
+	undone := errors.New("undone")
+	if err := device.EventBuffer.DoDecryptionTxn(t.Context(), func(ctx context.Context) error {
+		if err := device.LIDs.PutLIDMapping(ctx, adaLID, ada); err != nil {
+			t.Error(err)
+		}
+		return undone
+	}); !errors.Is(err, undone) {
+		t.Error(err)
+	}
+	d.want(t, `SELECT lid FROM whatsmeow_lid_map`)
 }
 
 // whatsmeow remembers the mappings of a transaction before it commits, and skips the ones that it remembers.
