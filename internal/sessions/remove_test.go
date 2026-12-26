@@ -167,6 +167,32 @@ func TestRemoveCleanupFailure(t *testing.T) {
 	a.wantRemoved(t)
 }
 
+// Two deletes at once both end. The second one can find that the row is already gone.
+func TestConcurrentRemoves(t *testing.T) {
+	a := newArchiveFixture(t)
+	a.loadClosed(t)
+	removed := make(chan error, 2)
+	for range 2 {
+		go func() { removed <- a.svc.Remove(context.Background(), a.id) }()
+	}
+	succeeded := 0
+	for range 2 {
+		err := <-removed
+		var app *apperr.Error
+		if err == nil {
+			succeeded++
+		} else if !errors.As(err, &app) || app.Code != apperr.CodeSessionNotFound {
+			t.Errorf("remove %v", err)
+		}
+	}
+	if succeeded == 0 || a.engine.Loaded(a.id) || a.count(t, "wa_messages") != 0 {
+		t.Fatalf("%d deletes succeeded, loaded %v", succeeded, a.engine.Loaded(a.id))
+	}
+	if _, found, err := a.svc.Owner(t.Context(), a.id); err != nil || found {
+		t.Fatalf("row left %v, %v", found, err)
+	}
+}
+
 // The process ended after the row was disabled. The session has no runtime after the restart, and its login is still
 // stored.
 func TestRemoveAfterRestart(t *testing.T) {

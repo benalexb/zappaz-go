@@ -263,50 +263,15 @@ func (e *Engine) Logout(ctx context.Context, id string) error {
 
 // Unload applies Disable or Delete. Archive has its own method.
 func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
-	rt := e.runtime(id)
 	switch mode {
 	case UnloadDisable:
+		rt := e.runtime(id)
 		if rt == nil {
 			return nil
 		}
 		return e.disable(ctx, rt)
 	case UnloadDelete:
-		if rt == nil {
-			return e.deleteStoredLogin(ctx, id)
-		}
-		rt.mu.Lock()
-		rt.marked = true
-		rt.mu.Unlock()
-		if err := rt.waitDial(ctx); err != nil {
-			slog.Warn("delete session while connecting", "sessionId", id, "err", err)
-		}
-		rt.mu.Lock()
-		cli := rt.client
-		status := rt.status
-		device := rt.deviceJID
-		rt.mu.Unlock()
-		if cli != nil && status != "close" {
-			if err := cli.Logout(ctx); err != nil {
-				slog.Warn("Remote logout failed during session deletion", "sessionId", id, "err", err)
-			}
-		}
-		if cli != nil && status == "close" && device != "" {
-			warnNotUnlinked(id)
-		}
-		rt.forget(cli)
-		rt.pending.Wait()
-		if err := rt.deleteLogin(ctx, cli, device); err != nil {
-			slog.Warn("delete whatsapp login", "sessionId", id, "err", err)
-			rt.mu.Lock()
-			rt.deviceJID = device // the row keeps naming it, for another delete
-			rt.mu.Unlock()
-		}
-		// When the data cannot be deleted, the row stays. A dial can have stored connecting in it meanwhile.
-		if err := rt.save(ctx, true); err != nil {
-			slog.Error("persist session", "sessionId", id, "err", err)
-		}
-		e.remove(rt)
-		return nil
+		return e.delete(ctx, id)
 	default:
 		return nil
 	}
@@ -315,20 +280,73 @@ func (e *Engine) Unload(ctx context.Context, id string, mode UnloadMode) error {
 // disable logs out and drops the runtime. It holds the logout until the runtime is gone, so that a connect that
 // already holds this runtime cannot dial it in between or later. Nothing would close that client.
 func (e *Engine) disable(ctx context.Context, rt *Runtime) (err error) {
-	op, mine := rt.claimLogout()
-	for !mine {
-		// Wait even when the request ends. The row is disabled, and a runtime left behind would still count as enabled.
-		<-op.done
-		op, mine = rt.claimLogout()
-	}
+	op := rt.awaitLogout()
 	err = errUnfinished
 	defer func() { rt.finishLogout(op, err) }()
-	if e.runtime(rt.id) != rt { // another disable or an archive removed it first
+	if e.runtime(rt.id) != rt { // another disable, a delete or an archive removed it first
 		return nil
 	}
 	err = rt.runLogout(ctx, false)
 	e.drop(rt)
 	return err
+}
+
+// delete unlinks the device, deletes the login and drops the runtime. sessions deletes the data.
+func (e *Engine) delete(ctx context.Context, id string) error {
+	for {
+		rt := e.runtime(id)
+		if rt == nil {
+			return e.deleteStoredLogin(ctx, id)
+		}
+		if e.deleteRuntime(ctx, rt) {
+			return nil
+		}
+	}
+}
+
+// deleteRuntime does the work of delete for one runtime. Like disable, it holds the logout until the runtime is gone.
+// It returns false when another operation removed the runtime first.
+func (e *Engine) deleteRuntime(ctx context.Context, rt *Runtime) (dropped bool) {
+	op := rt.awaitLogout()
+	err := errUnfinished
+	defer func() { rt.finishLogout(op, err) }()
+	if e.runtime(rt.id) != rt {
+		// After a disable, only this runtime still knows a login that could not be deleted.
+		if err := rt.deleteLogin(ctx, nil, ""); err != nil {
+			slog.Warn("delete whatsapp login", "sessionId", rt.id, "err", err)
+		}
+		err = nil
+		return false
+	}
+	if err := rt.waitDial(ctx); err != nil {
+		slog.Warn("delete session while connecting", "sessionId", rt.id, "err", err)
+	}
+	rt.mu.Lock()
+	cli := rt.client
+	status := rt.status
+	device := rt.deviceJID
+	rt.mu.Unlock()
+	if cli != nil && status != "close" {
+		if err := cli.Logout(ctx); err != nil {
+			slog.Warn("Remote logout failed during session deletion", "sessionId", rt.id, "err", err)
+		}
+	}
+	if cli != nil && status == "close" && device != "" {
+		warnNotUnlinked(rt.id)
+	}
+	rt.forget(cli)
+	rt.pending.Wait()
+	if err := rt.deleteLogin(ctx, cli, device); err != nil {
+		slog.Warn("delete whatsapp login", "sessionId", rt.id, "err", err)
+		rt.mu.Lock()
+		rt.deviceJID = rt.undeleted // the row names it, for another delete
+		rt.mu.Unlock()
+	}
+	// When the data cannot be deleted, the row stays. A dial can have stored connecting in it meanwhile.
+	rt.persist(ctx)
+	e.drop(rt)
+	err = nil
+	return true
 }
 
 // drop takes a runtime out of the map for good. The caller holds its logout.

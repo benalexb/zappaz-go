@@ -224,18 +224,17 @@ func (rt *Runtime) persistedLocked() Persisted {
 }
 
 func (rt *Runtime) persist(ctx context.Context) {
-	if err := rt.save(ctx, false); err != nil {
+	if err := rt.save(ctx); err != nil {
 		slog.Error("persist session", "sessionId", rt.id, "err", err)
 	}
 }
 
-// save stores the current state. A runtime that left the engine no longer owns the row, so only its last save, with
-// final set, goes through.
-func (rt *Runtime) save(ctx context.Context, final bool) error {
+// save stores the current state. A runtime that left the engine no longer owns the row, so it stores nothing.
+func (rt *Runtime) save(ctx context.Context) error {
 	// Without this lock, a slow write of an older state could land after a newer one.
 	rt.saveMu.Lock()
 	rt.mu.Lock()
-	if rt.marked && !final {
+	if rt.marked {
 		rt.mu.Unlock()
 		rt.saveMu.Unlock()
 		return nil
@@ -319,7 +318,20 @@ func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 	return rt.logout, true
 }
 
-// finishLogout clears rt.logout before it wakes the waiters, so that a waiting archive can claim it.
+// awaitLogout starts a logout after the running ones. It waits even when the request ends: the row is disabled by then,
+// and a runtime left behind would still count as enabled. The logouts end by themselves, unless the database hangs:
+// each of their network calls has a time limit.
+func (rt *Runtime) awaitLogout() *logoutOp {
+	for {
+		op, mine := rt.claimLogout()
+		if mine {
+			return op
+		}
+		<-op.done
+	}
+}
+
+// finishLogout clears rt.logout before it wakes the waiters, so that a waiting operation can claim it.
 func (rt *Runtime) finishLogout(op *logoutOp, err error) {
 	op.err = err
 	rt.mu.Lock()
@@ -382,7 +394,7 @@ func (rt *Runtime) archive(ctx context.Context) error {
 	return errors.Join(res.login, res.data)
 }
 
-// waitDial returns once no beginConnect is running. Call it after setting logout or marked, which stop new dials.
+// waitDial returns once no beginConnect is running. Call it after claiming the logout, which stops new dials.
 func (rt *Runtime) waitDial(ctx context.Context) error {
 	rt.mu.Lock()
 	done := rt.dialDone
@@ -408,7 +420,7 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 		res.unlink = cli.Logout(ctx)
 	}
 	rt.forget(cli)
-	saveErr := rt.save(ctx, false)
+	saveErr := rt.save(ctx)
 	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
 		rel()
 	}
