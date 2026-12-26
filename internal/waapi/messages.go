@@ -10,6 +10,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/wa"
+	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -55,7 +56,7 @@ func SendText(ctx context.Context, sessionID string, body map[string]any, sender
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +68,10 @@ func SendText(ctx context.Context, sessionID string, body map[string]any, sender
 	if err != nil {
 		return nil, err
 	}
-	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(signed)}}
-	if len(mentions) > 0 {
-		content.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentions}
-	}
+	content := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text:        proto.String(signed),
+		ContextInfo: wa.MentionContext(mentions),
+	}}
 	return deliver(ctx, sessionID, sender, to, content, "text", in.Quoted, in.Delay, types.ChatPresenceMediaText, in.LinkPreview)
 }
 
@@ -118,11 +119,12 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := chat.ResolveMentions(in.Mentions); err != nil {
+	mentions, err := chat.ResolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	vcard, display, err := wa.BuildVCard(wa.VCardContact{
@@ -140,6 +142,7 @@ func SendContact(ctx context.Context, sessionID string, body map[string]any, sen
 	content := &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
 		DisplayName: proto.String(display),
 		Vcard:       proto.String(vcard),
+		ContextInfo: wa.MentionContext(mentions),
 	}}
 	return deliver(ctx, sessionID, sender, to, content, "contact", "", in.Delay, types.ChatPresenceMediaText, false)
 }
@@ -152,11 +155,12 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 	if err != nil {
 		return nil, err
 	}
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := chat.ResolveMentions(in.Mentions); err != nil {
+	mentions, err := chat.ResolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	lat, lon := in.Latitude, in.Longitude
@@ -178,7 +182,9 @@ func SendLocation(ctx context.Context, sessionID string, body map[string]any, se
 			lon = &gotLon
 		}
 	}
-	content := &waE2E.Message{LocationMessage: locationMessage(lat, lon, in)}
+	pin := locationMessage(lat, lon, in)
+	pin.ContextInfo = wa.MentionContext(mentions)
+	content := &waE2E.Message{LocationMessage: pin}
 	return deliver(ctx, sessionID, sender, to, content, "location", "", in.Delay, types.ChatPresenceMediaText, false)
 }
 
@@ -219,11 +225,12 @@ func DeleteMessage(ctx context.Context, sessionID, messageID string, sender Send
 }
 
 func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInput, kind string, decode DecodeFunc, up wa.MediaUploader) (*wa.SendResult, error) {
-	to, err := chat.ResolveJID(in.Number)
+	to, err := resolveJID(in.Number)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := chat.ResolveMentions(in.Mentions); err != nil {
+	mentions, err := chat.ResolveMentions(in.Mentions)
+	if err != nil {
 		return nil, err
 	}
 	if decode == nil {
@@ -236,7 +243,7 @@ func sendMedia(ctx context.Context, sessionID string, sender Sender, in mediaInp
 	if err != nil {
 		return nil, asRequestError(err)
 	}
-	media := wa.MediaInput{Kind: kind, Data: data, Mimetype: mimeType, Caption: in.Caption, GifPlayback: in.GIF, PTT: in.Voice}
+	media := wa.MediaInput{Kind: kind, Data: data, Mimetype: mimeType, Caption: in.Caption, Mentions: mentions, GifPlayback: in.GIF, PTT: in.Voice}
 	if kind == "document" {
 		media.FileName = wa.FileName(in.FileName, mimeType)
 	}
@@ -298,6 +305,14 @@ func coordsReal(lat, lon *float64) bool {
 		return true
 	}
 	return lon != nil && *lon != 0
+}
+
+func resolveJID(number string) (types.JID, error) {
+	parsed, err := types.ParseJID(jidutil.CreateJID(number))
+	if err != nil {
+		return types.JID{}, apperr.BadRequest("Invalid JID")
+	}
+	return parsed, nil
 }
 
 func asEditor(sender Sender) (chat.MessageEditor, error) {

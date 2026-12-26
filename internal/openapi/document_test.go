@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/testutil/capture"
+	"github.com/google/go-cmp/cmp"
 )
 
 const (
@@ -167,6 +168,40 @@ func TestDocumentMatchesCapture(t *testing.T) {
 			if !used[key] {
 				t.Errorf("%q is listed but the document does not use its new value", key)
 			}
+		}
+	}
+}
+
+// The comparison with the capture does not look into the members that it lists as added.
+func TestEditTakesTheMentionsOfASend(t *testing.T) {
+	t.Parallel()
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema struct {
+						Properties map[string]map[string]any `json:"properties"`
+					} `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	mentions := func(path, method string) map[string]any {
+		field := doc.Paths[path][method].RequestBody.Content["application/json"].Schema.Properties["mentions"]
+		if field["description"] == nil {
+			t.Fatalf("%s %s: mentions %v", method, path, field)
+		}
+		delete(field, "description")
+		return field
+	}
+	const session = "/api/v1/session/{sessionId}"
+	want := mentions(session+"/message/text", "post")
+	for _, path := range []string{"/message/{messageId}", "/conversations/{conversationId}/messages/{messageRecordId}"} {
+		if diff := cmp.Diff(want, mentions(session+path, "patch")); diff != "" {
+			t.Errorf("%s: %s", path, diff)
 		}
 	}
 }

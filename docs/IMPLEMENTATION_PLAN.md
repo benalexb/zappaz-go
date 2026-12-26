@@ -256,6 +256,7 @@ Rules:
 |---|---|---|---|
 | Language | Go | `go 1.26.0` in go.mod, `toolchain go1.27.5` | Matches whatsmeow's requirement |
 | WhatsApp | `go.mau.fi/whatsmeow` | `v0.0.0-20261130232652-189ca997a8a8` | The point of the rewrite |
+| WhatsApp, storage | `go.mau.fi/util/dbutil`, `go.mau.fi/libsignal` | those of whatsmeow (`v0.11.1`, `v0.2.3`) | One transaction with whatsmeow's own queries, and its session records (§12.4) |
 | Postgres driver | `github.com/jackc/pgx/v5` (+ `pgxpool`, `stdlib`) | `v5.13.0` | Fast, native; `stdlib.OpenDBFromPool` gives whatsmeow a `*sql.DB` on the **same pool** |
 | SQL codegen | `sqlc` (dev tool, `pgx/v5` driver) | `v1.31.1` | Type-safe queries, no ORM |
 | Migrations | `github.com/pressly/goose/v3` (Provider API, embedded FS) | `v3.30.2` | Small; SQL files; programmatic `Up` at startup |
@@ -1239,6 +1240,7 @@ internal/wa/
 ├── client.go        # whatsmeow client construction and settings (§12.5)
 ├── device.go        # device store mapping and orphan cleanup (§12.4)
 ├── devicestore.go   # whatsmeow's stores, adapted to what PostgreSQL refuses (§12.4)
+├── sessionmove.go   # the move of a contact's encryption sessions from the phone number to the LID (§12.4)
 ├── pairing.go       # QR channel loop and PNG rendering (§12.6)
 ├── lifecycle.go     # connection events → status, persistence, webhooks (§12.7)
 ├── dispatch.go      # the single event handler and its routing table (§12.9)
@@ -1348,6 +1350,13 @@ Rules:
   - A call for a single identifier (a session, an identity, a sender key, a chat setting, one message secret, a lookup) is passed on. It fails and loses nothing else. Bytes are never touched.
 - `PutPrivacyTokens` gets one token for each contact, the newest. A history batch has two when the contact has a phone number chat and a LID chat, and PostgreSQL refuses an `INSERT … ON CONFLICT` that has the same row twice.
 - whatsmeow adds a LID mapping to its cache before the transaction commits, and does not write a mapping that is in the cache. After any failed write, `lidMap` therefore goes on with an empty cache, which fills itself from the table. All devices share it.
+- **The move from the phone number to the LID** ([#82](https://github.com/benalexb/zappaz-go/issues/82)). whatsmeow moves the sessions, identity keys and sender keys of a contact to the LID when a message first needs them (`MigratePNToLID`), and goes on with the LID also when that failed. Its own method counts the contact as moved before the transaction commits, and replaces what is under the LID. `deviceStore.MigratePNToLID` calls it with these differences:
+  - A move that fails for a passing reason is repeated once at once, so that a connection that was cut does not cost the message. If that fails too, or the caller has gone, the next message that needs the contact tries again. After a success, or an error that will not pass, the contact is skipped until the next connect. The same goes for a contact with nothing to move, which takes one query.
+  - Two callers for the same contact wait for each other. Other contacts do not wait.
+  - When the same device of the contact has a session or a sender key under both addresses, both are kept in one record, up to the limits of libsignal (a session has 40 previous states, a sender key has 5). The one of the LID stays the one in use. Of the same sender key under both addresses, the earlier state stays, because it can read what the later one can and what is still on its way. Of a key of our own the later one stays, so that no message key is used twice.
+  - A message changes only the state in use of a stored session (`deviceStore.PutSession`). libsignal's Go version also changes the states that it tried before the one that fits, and with two sessions in one record that happens each time the contact changes from one to the other. Neither side could then read the other until WhatsApp's retry made a new session.
+  - When the device has different identity keys under the two addresses, the one of the LID stays, and the session and the identity key of the phone number are deleted.
+  - Joining the records and whatsmeow's move are one transaction, and the rows under both addresses are locked in it.
 
 ### 12.5 Client construction
 
@@ -1662,7 +1671,7 @@ Pure functions with table tests, no whatsmeow client:
 - `ContactIdentifiers(jids ...string) (phone, lid string, err error)`: port `contactIdentifiers`, including the `CONTACT_IDENTITY_CONFLICT` error (409, "Conflicting WhatsApp contact identifiers; existing history was preserved") when two different phones or two different LIDs appear.
 - `MessageContactIdentifiers(key normalize.Key) ([]string, error)`: primary = `PrivateIdentifier(RemoteJID)`; none → empty; if `AddressingMode` is set and disagrees with the primary's kind (`lid` vs `pn`) → conflict; returns `[primary, PrivateIdentifier(RemoteJIDAlt)]`.
 - `IsStatusBroadcast(jid)` (`status@broadcast`), `IsGroup` (`@g.us`), `IsNewsletter` (`@newsletter`), `IsPrivate` (`@s.whatsapp.net` or `@lid`, TS `privateJid`).
-- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
+- **`CreateJID(input string) string`**: port TS `JidCreator.createJid` exactly (summary of its rules: a value already containing `@` is returned as is; otherwise remove spaces, `+`, `(` and `)`, cut at `:`; a value containing `-` with length ≥ 24, or only digits with length ≥ 18, becomes `<value>@g.us`; Mexican (`52`) and Argentinian (`54`) numbers drop the third digit when TS does; Brazilian (`55`) numbers drop the 9th digit when the joker digit is ≥ 7 and the DDD is ≥ 31; the result is `<digits>@s.whatsapp.net`). Unlike TS, an identifier with `@bot` is returned as is (§29.7, entry 79). Copy every case from `test/**/jid-creator*.test.ts` into a Go table test.
 
 ### 12.15 WhatsApp actions
 
@@ -2174,7 +2183,7 @@ All API send routes are `POST /api/v1/session/{sessionId}/message/{text|image|vi
 | Contact | Base + `contact{firstName, lastName, phoneNumber, displayName?, organization?, url?, email?}` (all strings) |
 | Location | Base + `location{degreesLatitude?, degreesLongitude?, name?, address?, url?, comment?}` (numbers / strings) |
 
-These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through the same two steps.
+These schemas are **not strict** (unknown keys are ignored), unlike the chat schemas. Recipient resolution: `jid := jidutil.CreateJID(number)`, then `types.ParseJID(jid)`; a parse failure → 400 `BAD_REQUEST` "Invalid JID". Mentions go through `chat.ResolveMentions`: `jidutil.CreateJID`, and then `jidutil.PrivateIdentifier` unless it is the JID of a bot (`<digits>@bot`). Only a person or a bot can be mentioned: anything else, such as a group or `abc`, gives the same 400. Every route sends them (§15.3), and so does an edit (§15.6).
 
 **Error mapping** (TS `executeWhatsappMessage`): session missing from the engine → 404 `SESSION_NOT_FOUND` "Session not found"; invalid media, JID, location, session or access-denied errors → 400 `BAD_REQUEST` with the original message; everything else propagates. Captions equal to `null`, `"null"` or `"undefined"` become `""` (TS `normalizeCaption`); an empty caption is not set on the proto.
 
@@ -2200,6 +2209,8 @@ if len(mentionJIDs) > 0 {
     msg.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: mentionJIDs} // []string of JID strings
 }
 ```
+
+**Mentions.** The other kinds carry them in the `ContextInfo` of their own content message, built by the same `wa.MentionContext(jids)`: `MediaInput.Mentions` for media (§15.7), and `ContactMessage` and `LocationMessage` directly. Without mentions the field stays unset. The server does not write or check the `@number` in the text or caption; WhatsApp highlights a mention only where the text has it. TS checked the mentions of these kinds and then dropped them (§29.4).
 
 API text: `AutoLinkPreview = linkPreview` (TS passed `linkPreview: undefined` when true, so `sendMessage` computed the safe preview, and `null` when false). Chat text: always `AutoLinkPreview = true` (TS `linkPreview: undefined`). `messageOnCall`: `true` (it goes through the same `sendMessage`).
 
@@ -2241,13 +2252,13 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 
 ### 15.6 Editing and deleting
 
-**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, turned into JIDs as in a send (§15.2, §29). Route body limit: 512 KiB.
+**Edit, shared rules** (`chat.EditMessage(ctx, sessionID, conversationID, recordID, edit)`, TS `edit-service.ts#editTextMessage`). The body schema is `EditMessageSchema` (strict object): `text` string, min 1 (`Enter the message text`), max 65536 (`Use at most 65,536 characters`), and not blank after trim (`Enter the message text`); `mentions?` array ≤ 100 of strings ≤ 128, checked and turned into JIDs as in a send (§15.2; §29.7, entry 79). Route body limit: 512 KiB.
 
 1. Load the message with its conversation and media by `(session_id, conversation_id, id)`; missing → 404 `MESSAGE_NOT_FOUND` "Message not found".
 2. `!from_me` → 403 `FORBIDDEN` "Only your own messages can be edited".
 3. `dto := MessageDTO(row)`; `type != "text"`, `deleted_at != NULL` or `dto.Interactive != nil` → 409 `MESSAGE_NOT_EDITABLE` "Only existing text messages and text replies can be edited".
 4. Session not enabled → 409 `SESSION_NOT_ENABLED` "Session is disabled"; not connected → 409 `SESSION_NOT_CONNECTED` "Session is disconnected".
-5. `mentions` sent → they replace the stored ones, and an empty list removes all. Not sent → the stored ones (`dto.Mentions`) stay, except those whose `@number` is in `row.text` and not in the new text; the number can be the one of the JID or the one that `CreateJID` turns into it. `row.text == text` and the same mentions → return `dto` unchanged (no WhatsApp call).
+5. `mentions` sent → they replace the stored ones, and an empty list removes all. Not sent → the stored ones (`dto.Mentions`) stay, except those whose `@number` is in `row.text` and not in the new text; the number can be the one of the JID or the one that `CreateJID` turns into it. `row.text == text` and the same mentions, in any order → return `dto` unchanged (no WhatsApp call).
 6. `key := {ID: row.message_id, RemoteJID: conversation.jid, FromMe: true}`.
 7. `newContent, err := conn.EditText(ctx, key, text, mentions)`:
    - `FindRawMessage(sessionID, key.ID, key.RemoteJID)`; not found → error.
@@ -2256,6 +2267,8 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
    - Any error (including not found) → 502 `MESSAGE_EDIT_FAILED` "WhatsApp edit could not be confirmed; do not retry automatically" (cause logged).
 8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
 9. Reload the row; missing → 404 "Message not found"; return its DTO.
+
+From step 7 on, the edit goes on when the request ends, as in TS. Otherwise WhatsApp could show an edit that the stored message does not have. A logout or a stop of the engine still cancels the send.
 
 Routes:
 - Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
@@ -2299,6 +2312,7 @@ type MediaInput struct {
     Data        []byte
     Mimetype    string
     Caption     string // set only when non-empty; ignored for audio
+    Mentions    []string // JIDs, for ContextInfo; unset when there are none
     FileName    string // document only
     GifPlayback bool   // video only
     PTT         bool   // audio only
@@ -2318,7 +2332,7 @@ type MediaInput struct {
    - `AudioMessage{…common, PTT: proto.Bool(in.PTT), Seconds?}`
    - `DocumentMessage{…common, Caption?, FileName}`
 
-API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted` and no mentions (TS dropped them for media); `delay` is honoured; `Presence` = recording for audio, composing otherwise; `Type` = the route kind.
+API routes (TS `send{Image,Video,Audio,Document}Message`): no `quoted`; `mentions` are sent (TS dropped them for media, §29.4); `delay` is honoured; `Presence` = recording for audio, composing otherwise; `Type` = the route kind.
 - Image: `{Kind: image, Caption}`.
 - Video: `{Kind: video, Caption, GifPlayback}`.
 - Audio: `{Kind: audio, PTT: asVoiceNote}`. The bytes are sent as given, with no transcoding (TS parity; WhatsApp only renders voice notes for `audio/ogg; codecs=opus`, which is documented in the OpenAPI description, §21).
@@ -2433,6 +2447,7 @@ Other shapes:
 - Auto link preview: `httptest` server pages with `og:title`, `<title>` only, `name="og:title"`, description order, `image/png` (no preview), `application/json` (no preview), missing content type (parsed), 1 MiB + 1 body (no preview), redirect (no preview), UTF-16 truncation at 512 / 2048 with an emoji at the boundary. (The SSRF client needs a test hook that allows loopback, §18.6.)
 - Quote builder: quoted from me vs. from others (participant precedence), group (`remoteJid` set only when different), ephemeral/view-once-wrapped quoted content, `contextInfo` stripped from the quoted copy, mentions preserved, missing content field.
 - `BuildMedia` with a fake uploader interface (`Upload(ctx, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)`), so tests do not need a live client: image thumbnail is 32 px wide JPEG with original dimensions; video thumbnail via ffmpeg (skipped when ffmpeg is absent, `t.Skip`); audio seconds via ffprobe; caption omitted when empty; `GifPlayback` and `PTT` set.
+- Mentions: for all seven kinds, over REST and MCP, in the content that is sent, the answer, the webhook and the stored message; no `ContextInfo` without them; an invalid one stops the send before the media is loaded.
 - `DecodeMediaSource`: data-URL prefix, invalid base64, oversize base64 (413), URL 404, URL oversize (413), header with parameters, octet-stream fallback to sniffing then extension, no MIME → 400.
 - `getFileName` table: `file`/`image/jpeg` → `file.jpg`, `a.b.pdf`, `.env`, unknown type → `.bin`.
 - vCard builder: escaping of each special character, optional lines, the exact output for the TS test fixtures (copy `test/**/vcard*.test.ts` cases).
@@ -4123,6 +4138,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 36 | URL media over the size limit answered a generic 400 | `413 PAYLOAD_TOO_LARGE` "File exceeds N MiB" | Fix | §15.7 |
 | 37 | Base64 media with an unknown type | `400` "Could not determine mimetype from the provided source" when sniffing and the file name both fail | Fix | §15.7 |
 | 38 | Single contact sent without `displayName` | `ContactMessage.DisplayName` set | Fix | §15.9 |
+| 80 | `mentions` of media, contacts and locations checked, then dropped without an error. In text, any JID went out, also `abc` as `@s.whatsapp.net` | sent, as with text; one that is not the JID of a person (phone or LID) or of a bot is a 400 in every kind | Fix | §15.3, §15.7, §15.9 |
 
 ### 29.5 Media
 
@@ -4178,7 +4194,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 76 | On a resync the web app dropped the live messages before it had the new pages, and did not get them back when the request failed. It also refetched the media library for every event, and added every imported message to the open conversation | live messages stay until the pages have loaded, and what is on the screen and failed for the moment is asked for again. The library refreshes at most once per second, and an import refetches the loaded pages ([#69](https://github.com/benalexb/zappaz-go/issues/69)) | Fix | §11.7 |
 | 77 | A history batch that could not be downloaded, or that was waiting when the server stopped, was lost without a message, and the import could stay on "waiting". One that could not be stored because the database was away for a moment was lost with an error | the notification is stored as soon as it arrives. A failure that can pass is tried again for about 10 minutes, a final one is shown as a failed import, and a restart goes on with the batches that are left ([#76](https://github.com/benalexb/zappaz-go/issues/76)) | Fix | §12.10 |
 | 78 | A NUL character in a message or a name, which any contact can send, made PostgreSQL refuse it. A live message was lost, and so was the rest of a history batch, after any error that was not an identity conflict | the text is stored with U+FFFD in place of the NUL; only an identifier with one is refused. An item of a history batch that is refused for good costs only that item, and the import still shows as failed ([#78](https://github.com/benalexb/zappaz-go/issues/78)) | Fix | §12.9, §12.10, §14.2 |
-| 79 | An edit dropped the mentions of the message, and the edit call had no field for them | an edit keeps the mentions that are still in the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)) | Fix | §15.6, §20.3 |
+| 79 | An edit dropped the mentions of the message, and the edit call had no field for them. An identifier that ends in `@bot`, such as the one of Meta AI, became a phone number, so a list read from a message could not be sent back | an edit keeps the mentions, except the ones whose `@number` it removes from the text. The optional `mentions` replaces them, in REST, in the chat route and in the MCP tool `edit_message` ([#84](https://github.com/benalexb/zappaz-go/issues/84)). A `@bot` identifier stays as it is, also as a recipient | Fix | §12.14, §15.6, §20.3 |
 | 81 | The web app and its routes left out groups, and the chat routes had no `mentions` | groups are listed while `ignoreGroups` is off, with name, history, live messages, unread count, sends and deletion. `GET …/conversations/{conversationId}/members` lists the members, and the chat text and media routes accept `mentions`. An edit or a deletion from WhatsApp is applied only for the author of the message or, for a deletion, a group admin; before, any member could change any message ([#85](https://github.com/benalexb/zappaz-go/issues/85)) | Fix | §14.2, §14.7, §15.8, §16.5 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.

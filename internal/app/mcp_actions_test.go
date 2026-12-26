@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
 	"github.com/google/go-cmp/cmp"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -199,6 +202,32 @@ func TestMCPActionSendMedia(t *testing.T) {
 
 	_, err = b.SendMessage(context.Background(), "sess", "image", map[string]any{"number": "5511999999999"})
 	requireMCP(t, err, 400, apperr.CodeValidationError, "Invalid request data")
+}
+
+func TestMCPActionSendMentions(t *testing.T) {
+	// The media decoder reads its size limit from the configuration, which does not load without these.
+	t.Setenv("DATABASE_URL", "postgres://unused")
+	t.Setenv("CLIENT_SECRET", strings.Repeat("s", 32))
+	sender := &mcpSender{result: &wa.SendResult{Env: mcpSendEnv("3EB0AT")}}
+	b := mcpSendBackend(sender)
+	b.messages.PrepareUpload = func(string) wa.MediaUploader { return mcpUpload{} }
+	media := map[string]any{"source": "JVBERi0xLjQK"} // "%PDF-1.4", a type that is recognized
+	for kind, body := range map[string]map[string]any{
+		"text": {"message": "oi @551188887777"}, "image": media, "video": media, "audio": media, "document": media,
+		"contact":  {"contact": map[string]any{"firstName": "Ana", "lastName": "Souza", "phoneNumber": "5511999999999"}},
+		"location": {"location": map[string]any{"degreesLatitude": json.Number("-23.5"), "degreesLongitude": json.Number("-46.6")}},
+	} {
+		data := maps.Clone(body)
+		data["number"] = "120363000000000000@g.us"
+		data["mentions"] = []any{"5511977776666@s.whatsapp.net", "123456789@lid"}
+		if _, err := b.SendMessage(t.Context(), "sess", kind, data); err != nil {
+			t.Fatal(kind, err)
+		}
+		got := normalize.MessageContext(sender.req.Content).GetMentionedJID()
+		if string(sender.req.Type) != kind || !slices.Equal(got, []string{"5511977776666@s.whatsapp.net", "123456789@lid"}) {
+			t.Errorf("%s: sent %s with %v", kind, sender.req.Type, got)
+		}
+	}
 }
 
 func TestMCPActionDeleteMessage(t *testing.T) {
@@ -708,6 +737,12 @@ func (s *mcpSender) Send(_ context.Context, sessionID string, req wa.SendRequest
 }
 
 func (s *mcpSender) Connected(string) bool { return true }
+
+type mcpUpload struct{}
+
+func (mcpUpload) Upload(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	return whatsmeow.UploadResponse{}, nil
+}
 
 func (s *mcpSender) EditText(context.Context, string, normalize.Key, string, []string) (*waE2E.Message, error) {
 	return &waE2E.Message{}, nil

@@ -38,6 +38,7 @@ const info = {
   sessionId: mockSessionId,
   displayName: conversation.displayName,
   avatarUrl: null,
+  isGroup: false,
 }
 function message(type: string) {
   const found = conversation.messages.find((item) => item.type === type)
@@ -117,6 +118,7 @@ const otherInfo = {
   sessionId: mockSessionId,
   displayName: otherConversation.displayName,
   avatarUrl: null,
+  isGroup: false,
 }
 const extraMessages = Array.from({ length: 18 }, (_, index) => {
   const id = `00000000-0000-4000-8000-${String(1000 + index).padStart(12, '0')}`

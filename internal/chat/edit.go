@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db"
@@ -23,6 +23,8 @@ const (
 	editTextRequired = "Enter the message text"
 	editTextLimit    = 65536
 	editTextTooLong  = "Use at most 65,536 characters"
+	// editStoreTimeout is for the row of an edit that WhatsApp already has.
+	editStoreTimeout = 30 * time.Second
 )
 
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
@@ -130,7 +132,7 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 	if mentions == nil {
 		mentions = keptMentions(loaded.dto.Mentions, before, edit.Text)
 	}
-	if before == edit.Text && slices.Equal(mentions, loaded.dto.Mentions) {
+	if before == edit.Text && sameMentions(mentions, loaded.dto.Mentions) {
 		return loaded.dto, nil
 	}
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: true}
@@ -141,6 +143,10 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 		failed.Cause = err
 		return MessageDTO{}, failed
 	}
+	// The request can end meanwhile. The stored message still has to follow WhatsApp, also because the next edit starts
+	// from its mentions.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editStoreTimeout)
+	defer cancel()
 	// A confirmed edit may omit the proto. Store the same content the editor was given.
 	if content == nil {
 		content = wa.BuildEditContent(edit.Text, mentions)

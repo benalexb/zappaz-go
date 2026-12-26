@@ -16,7 +16,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. Also write @ and the part of the JID before its @ in the message: WhatsApp highlights the mention there. Prefer JIDs, because the server drops a digit from some phone numbers.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -92,7 +92,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. Also write @ and the part of the JID before its @ in the caption: WhatsApp highlights the mention there. Prefer JIDs, because the server drops a digit from some phone numbers.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -162,7 +162,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. Also write @ and the part of the JID before its @ in the caption: WhatsApp highlights the mention there. Prefer JIDs, because the server drops a digit from some phone numbers.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -237,7 +237,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. This kind of message has no caption where WhatsApp highlights them.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -307,7 +307,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. Also write @ and the part of the JID before its @ in the caption: WhatsApp highlights the mention there. Prefer JIDs, because the server drops a digit from some phone numbers.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -377,7 +377,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. This kind of message has no caption where WhatsApp highlights them.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -462,7 +462,7 @@
               "description": "Recipient's WhatsApp number or identifier."
             },
             "mentions": {
-              "description": "Identifiers mentioned in the message.",
+              "description": "JIDs or phone numbers to mention. This kind of message has no caption where WhatsApp highlights them.",
               "maxItems": 100,
               "type": "array",
               "items": {
@@ -548,7 +548,7 @@
   },
   {
     "name": "edit_message",
-    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote and the mentions that are still in the text. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
+    "description": "Edits your own text message or text reply by its original WhatsApp ID, keeping the quote and the mentions, except the ones whose @number the edit removes from the text. Does not edit media, captions, interactive templates or removed messages. Requires an enabled, connected session and follows WhatsApp's restrictions. Do not retry automatically on failure.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -568,7 +568,7 @@
               "description": "Complete new message text, keeping spaces and line breaks."
             },
             "mentions": {
-              "description": "Identifiers that the edited message mentions, replacing the current ones; an empty list removes all of them. If omitted, the message keeps its mentions, except the ones whose @number the new text no longer has.",
+              "description": "JIDs or phone numbers to mention, in place of the current ones; an empty list removes all of them. Also write @ and the part of the JID before its @ in the text: WhatsApp highlights the mention there. If omitted, the message keeps its mentions, except the ones whose @number the edit removes from the text.",
               "maxItems": 100,
               "type": "array",
               "items": {

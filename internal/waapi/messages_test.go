@@ -102,7 +102,7 @@ func TestSendImageCaptionNullOmitted(t *testing.T) {
 	for _, caption := range []any{"null", "undefined", ""} {
 		sender := &captureSender{}
 		_, err := SendImage(context.Background(), "sess", map[string]any{
-			"number": "5511999999999", "source": "YQ==", "caption": caption, "quoted": "NO", "mentions": []any{"551188887777"},
+			"number": "5511999999999", "source": "YQ==", "caption": caption, "quoted": "NO",
 		}, sender, chat.SignatureConfig{}, testLimits, stubDecode("image/png"), memUpload{})
 		if err != nil {
 			t.Fatal(caption, err)
@@ -127,7 +127,7 @@ func TestSendAudioVoiceNoteIgnoresCaption(t *testing.T) {
 	sender := &captureSender{}
 	_, err := SendAudio(context.Background(), "sess", map[string]any{
 		"number": "5511999999999", "source": "YQ==", "caption": "hello", "asVoiceNote": true,
-		"delay": json.Number("10"), "quoted": "NO", "mentions": []any{"551188887777"},
+		"delay": json.Number("10"), "quoted": "NO",
 	}, sender, chat.SignatureConfig{}, testLimits, stubDecode("audio/ogg"), memUpload{})
 	if err != nil {
 		t.Fatal(err)

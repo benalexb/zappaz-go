@@ -452,18 +452,18 @@ func (f *ArrayField) Max(n int) *ArrayField {
 }
 
 // Strings reads an optional array of strings. Nil means that the key is missing or a check failed.
-// The items are reported before the length, as zod does.
+// The items of a list that is too long are not checked, as in zod: each one could add an issue to the answer.
 func (v *V) Strings(key string, maxLength, maxItems int) []string {
 	raw, exists := v.data[key]
 	if !exists {
 		return nil
 	}
-	items, isArray := raw.([]any)
-	if !isArray {
-		v.Array(key).Required()
+	before := len(v.issues)
+	v.Array(key).Required().Max(maxItems)
+	if len(v.issues) > before {
 		return nil
 	}
-	before := len(v.issues)
+	items, _ := raw.([]any)
 	out := make([]string, 0, len(items))
 	for i, item := range items {
 		one := New(map[string]any{"item": item})
@@ -473,7 +473,6 @@ func (v *V) Strings(key string, maxLength, maxItems int) []string {
 		}
 		out = append(out, value)
 	}
-	v.Array(key).Max(maxItems)
 	if len(v.issues) > before {
 		return nil
 	}
