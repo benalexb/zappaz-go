@@ -39,6 +39,21 @@ func TestSessionRoutes(t *testing.T) {
 	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"data":[]`) || !strings.Contains(listed.Body.String(), `"page":"1"`) {
 		t.Fatalf("list %d %s", listed.Code, listed.Body)
 	}
+	const pageRule, sizeRule = `Invalid string: must match pattern /^[1-9]\d{0,4}$/`, `Invalid string: must match pattern /^[1-9]\d{0,2}$/`
+	for _, tc := range []struct {
+		query  string
+		issues []apperr.Issue
+	}{ // zappaz-lite answers the same issues
+		{"page=0&pageSize=", []apperr.Issue{{Path: "page", Code: "invalid_format", Message: pageRule}, {Path: "pageSize", Code: "invalid_format", Message: sizeRule}}},
+		{"page=10001&pageSize=101", []apperr.Issue{{Path: "page", Code: "custom", Message: "Invalid input"}, {Path: "pageSize", Code: "custom", Message: "Invalid input"}}},
+		{"page=abc", []apperr.Issue{{Path: "page", Code: "invalid_format", Message: pageRule}, {Path: "page", Code: "custom", Message: "Invalid input"}}},
+		{"pageSize=1000&archived=x", []apperr.Issue{
+			{Path: "archived", Code: "invalid_value", Message: `Invalid option: expected one of "true"|"false"`},
+			{Path: "pageSize", Code: "invalid_format", Message: sizeRule}, {Path: "pageSize", Code: "custom", Message: "Invalid input"},
+		}},
+	} {
+		sameActionIssues(t, sessionCall(t, srv, http.MethodGet, "/api/v1/session?"+tc.query, "", user, "").Body.String(), tc.issues)
+	}
 	disabled := sessionCall(t, srv, http.MethodPost, "/api/v1/session", `{"enabled":false,"config":{}}`, user, "")
 	if disabled.Code != http.StatusForbidden || !strings.Contains(disabled.Body.String(), "Only administrators can disable sessions") {
 		t.Fatalf("disable %d %s", disabled.Code, disabled.Body)

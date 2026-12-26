@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -299,6 +300,7 @@ func TestMCPWebhookPages(t *testing.T) {
 		{"first page", map[string]any{"pageSize": 2}, "1", "2", urls[:2]},
 		{"middle page", map[string]any{"page": 2, "pageSize": 2}, "2", "2", urls[2:4]},
 		{"short last page", map[string]any{"page": 3, "pageSize": 2}, "3", "2", urls[4:]},
+		{"whole number with a fraction part", map[string]any{"page": json.RawMessage("2.0"), "pageSize": json.RawMessage("2e0")}, "2", "2", urls[2:4]},
 		{"past the end", map[string]any{"page": 2}, "2", "100", []string{}},
 		{"largest page in the schema", map[string]any{"page": 9007199254740991}, "9007199254740991", "100", []string{}},
 	}
@@ -398,6 +400,9 @@ func TestMCPGroupMessages(t *testing.T) {
 	if !slices.Equal(ids, want[1:]) || !latest.Page.HasMore || latest.Page.NextCursor == nil {
 		t.Fatalf("latest %v %+v", ids, latest.Page)
 	}
+	if _, ids = page(map[string]any{"groupId": group, "limit": json.RawMessage("0.2e1")}); !slices.Equal(ids, want[1:]) {
+		t.Fatalf("limit 0.2e1: %v", ids)
+	}
 	older, ids := page(map[string]any{"groupId": group, "before": *latest.Page.NextCursor})
 	if !slices.Equal(ids, want[:1]) || older.Page.HasMore || older.Boundaries.Last == nil {
 		t.Fatalf("older %v %+v", ids, older.Page)
@@ -440,6 +445,90 @@ func TestMCPGroupMessages(t *testing.T) {
 		return res.Content[0].(*mcp.TextContent).Text, res.IsError
 	}(); !isErr || text != "Session not enabled" {
 		t.Errorf("list_groups: %q %v", text, isErr)
+	}
+}
+
+// connectedBackend reports every session as connected, so that the send tools run without an engine.
+type connectedBackend struct{ mcpserver.Backend }
+
+func (connectedBackend) Gate(context.Context, string) (bool, bool, error) { return true, true, nil }
+
+// The tool schema does not hold every rule. The ones that the REST validators check have to reach the client with a path too.
+func TestMCPArgumentErrors(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	sender := &mcpSender{result: &wa.SendResult{Env: mcpSendEnv("3EB0TEXT")}}
+	messages := waapi.Handler{
+		Sender: sender, Limits: mcpMediaLimits(),
+		Signatures: func(context.Context, string) (chat.SignatureConfig, error) { return chat.SignatureConfig{}, nil },
+	}
+	backend := connectedBackend{NewMCPBackend(sessionsService(t, pool), &webhooks.Service{Pool: pool}, nil, nil, nil, messages, nil, "")}
+	gate := mcpGate{user: auth.User{ID: user.ID, Role: "USER"}, session: auth.WASession{ID: session.ID, Enabled: true}}
+	userClient := mcpClient(t, backend, gate, map[string]string{"X-Zappaz-Preset": "user"})
+	sessionClient := mcpClient(t, backend, gate, map[string]string{
+		"X-Zappaz-Preset": "session", "X-Zappaz-Session-Id": session.ID, "X-Api-Key": "key",
+	})
+	call := func(t *testing.T, client *mcp.ClientSession, tool, args string) (string, bool) {
+		t.Helper()
+		if client == userClient && tool != "list_sessions" {
+			args = strings.TrimSuffix(args, "}") + `,"sessionId":"` + session.ID + `"}`
+		}
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(args)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, ok := res.Content[0].(*mcp.TextContent)
+		if !ok {
+			t.Fatalf("content %#v", res.Content[0])
+		}
+		return text.Text, res.IsError
+	}
+
+	var manyHeaders strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&manyHeaders, `,"X-%d":"\n"`, i+1)
+	}
+	const headerLimit = "data.headers: At most 20 headers; transport and webhook secret headers cannot be overridden"
+	cases := []struct{ name, tool, args, want string }{
+		{"private address and secret", "create_webhook", `{"data":{"url":"http://10.0.0.1/s3cr3t","events":{},"secret":"s3cr3t s3cr3t"}}`, "data.url: Outbound destination is not permitted, data.secret: Use visible ASCII characters, without spaces"},
+		{"header values", "create_webhook", `{"data":{"url":"https://example.com","events":{},"headers":{"X-B":"s3cr3t\n","X-A":"\rs3cr3t","X-C":"ok"}}}`, "data.headers.X-A: invalid webhook header value, data.headers.X-B: invalid webhook header value"},
+		{"reserved header", "update_webhook", `{"webhookId":"w","data":{"headers":{"Host":"s3cr3t"}}}`, headerLimit},
+		{"too many headers", "create_webhook", `{"data":{"url":"https://example.com","events":{},"headers":{"X-0":"\n"` + manyHeaders.String() + `}}}`, headerLimit},
+		{"picture", "update_display_picture", `{"data":{"identifier":"me","source":"http://10.0.0.1/s3cr3t"}}`, "data.source: Expected base64 media or a permitted HTTP/HTTPS URL"},
+		{"media", "send_image_message", `{"data":{"number":"5511999999999","source":"http://10.0.0.1/s3cr3t"}}`, "data.source: Expected base64 media or a permitted HTTP/HTTPS URL"},
+		{"signature", "send_text_message", `{"data":{"number":"5511999999999","message":"s3cr3t","signatureName":" "}}`, "data.signatureName: Too small: expected string to have >=1 characters"},
+		{"edit", "edit_message", `{"messageId":"m","data":{"text":" "}}`, "data.text: Enter the message text"},
+	}
+	for preset, client := range map[string]*mcp.ClientSession{"user": userClient, "session": sessionClient} {
+		for _, tc := range cases {
+			t.Run(preset+"/"+tc.name, func(t *testing.T) {
+				text, isErr := call(t, client, tc.tool, tc.args)
+				if want := "Input validation error: Invalid arguments for tool " + tc.tool + ": " + tc.want; !isErr || text != want {
+					t.Fatalf("isError %v\n got %s\nwant %s", isErr, text, want)
+				}
+				if sender.called {
+					t.Fatal("sent")
+				}
+			})
+		}
+	}
+	for preset, client := range map[string]*mcp.ClientSession{"user": userClient, "session": sessionClient} {
+		t.Run(preset+"/delay", func(t *testing.T) {
+			sender.called = false
+			text, isErr := call(t, client, "send_location_message", `{"data":{"number":"5511999999999","delay":5e1,"location":{"degreesLatitude":-1e1,"degreesLongitude":2.50}}}`)
+			if isErr || !sender.called || sender.req.DelayMS != 50 {
+				t.Fatalf("%s: sent %v delay %d", text, sender.called, sender.req.DelayMS)
+			}
+			location := sender.req.Content.GetLocationMessage()
+			if location.GetDegreesLatitude() != -10 || location.GetDegreesLongitude() != 2.5 {
+				t.Fatalf("location %v", location)
+			}
+		})
+	}
+	text, isErr := call(t, userClient, "list_sessions", `{"page":"10001","pageSize":"101"}`)
+	if want := "Input validation error: Invalid arguments for tool list_sessions: page: Invalid input, pageSize: Invalid input"; !isErr || text != want {
+		t.Fatalf("%v %s", isErr, text)
 	}
 }
 

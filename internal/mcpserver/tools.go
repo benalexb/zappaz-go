@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -240,10 +239,18 @@ func callTool(ctx context.Context, backend Backend, preset, name string, schema 
 	if err != nil {
 		return toolFailure(name, err)
 	}
+	compiled, err := schemaFor(preset, name, schema)
+	if err != nil {
+		return toolFailure(name, err)
+	}
 	kind := classify(name)
 	sessionID, err := resolveSession(ctx, preset, kind, args)
 	if err != nil {
 		return toolFailure(name, err)
+	}
+	if kind.scoped && sessionID == "" {
+		// No access to check, so the bad sessionId is reported together with the other problems.
+		return toolFailure(name, applyToolSchema(compiled, args))
 	}
 	if err = checkAccess(ctx, backend, preset, sessionID, kind); err != nil {
 		return toolFailure(name, err)
@@ -251,19 +258,16 @@ func callTool(ctx context.Context, backend Backend, preset, name string, schema 
 	if err = checkGate(ctx, backend, sessionID, kind); err != nil {
 		return toolFailure(name, err)
 	}
-	compiled, err := schemaFor(preset, name, schema)
-	if err != nil {
+	if err = applyToolSchema(compiled, args); err != nil {
 		return toolFailure(name, err)
 	}
-	if err = applyToolSchema(withoutSessionID(compiled), args); err != nil {
-		return toolFailure(name, err)
-	}
+	delete(args, "sessionId")
 	if handler == nil {
 		return toolError("Unable to complete operation")
 	}
 	result, err := handler(ctx, backend, sessionID, args)
 	if err != nil {
-		return toolFailure(name, err)
+		return toolFailure(name, nestIssues(args, err))
 	}
 	ok, err := toolSuccess(result)
 	if err != nil {
@@ -286,22 +290,51 @@ func decodeArgs(raw json.RawMessage) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var value any
-	if err := dec.Decode(&value); err != nil {
-		return nil, apperr.Validation("Invalid input: expected object, received undefined")
+	if err := dec.Decode(&value); err != nil || dec.More() {
+		return nil, invalidArguments([]apperr.Issue{typeIssue("", "object", "undefined")})
 	}
-	if dec.More() {
-		return nil, apperr.Validation("Invalid input: expected object, received undefined")
-	}
-	if value == nil {
-		return nil, apperr.Validation("Invalid input: expected object, received null")
-	}
-	args, ok := value.(map[string]any)
+	args, ok := normalizeNumbers(value).(map[string]any)
 	if !ok {
-		return nil, apperr.Validation("Invalid input: expected object, received " + jsonKind(value))
+		return nil, invalidArguments([]apperr.Issue{typeIssue("", "object", jsonKind(value))})
+	}
+	// The schema cannot say that this one is trimmed before its length is checked.
+	if text, ok := args["sessionId"].(string); ok {
+		args["sessionId"] = jsutil.Trim(text)
 	}
 	return args, nil
 }
 
+// maxSafeInteger is Number.MAX_SAFE_INTEGER, the limit of zod's int().
+const maxSafeInteger = 1<<53 - 1
+
+// normalizeNumbers rewrites whole numbers as plain digits. JSON has one number type, so 50, 50.0
+// and 5e1 are the same argument, and the code that reads it later parses or forwards the text.
+func normalizeNumbers(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		for key, item := range val {
+			val[key] = normalizeNumbers(item)
+		}
+	case []any:
+		for i, item := range val {
+			val[i] = normalizeNumbers(item)
+		}
+	case json.Number:
+		if f := numberValue(val); f == math.Trunc(f) && math.Abs(f) <= maxSafeInteger {
+			return json.Number(strconv.FormatInt(int64(f), 10))
+		}
+	}
+	return v
+}
+
+// numberValue reads a number as JavaScript does. The decoder has checked the syntax, so the only
+// possible error is a number out of range, which ParseFloat returns as infinity.
+func numberValue(n json.Number) float64 {
+	f, _ := strconv.ParseFloat(n.String(), 64)
+	return f
+}
+
+// resolveSession returns the session of the call. It is "" when the caller sent no usable sessionId.
 func resolveSession(ctx context.Context, preset string, kind toolKind, args map[string]any) (string, error) {
 	if !kind.scoped {
 		return "", nil
@@ -313,27 +346,8 @@ func resolveSession(ctx context.Context, preset string, kind toolKind, args map[
 		}
 		return state.session.ID, nil
 	}
-	return takeSessionID(args)
-}
-
-func takeSessionID(args map[string]any) (string, error) {
-	raw, ok := args["sessionId"]
-	if !ok {
-		return "", apperr.Validation("Invalid input: expected string, received undefined")
-	}
-	if raw == nil {
-		return "", apperr.Validation("Invalid input: expected string, received null")
-	}
-	text, ok := raw.(string)
-	if !ok {
-		return "", apperr.Validation("Invalid input: expected string, received " + jsonKind(raw))
-	}
-	text = jsutil.Trim(text)
-	if jsutil.LenUTF16(text) < 1 {
-		return "", apperr.Validation("Too small: expected string to have >=1 characters")
-	}
-	delete(args, "sessionId")
-	return text, nil
+	sessionID, _ := args["sessionId"].(string)
+	return sessionID, nil
 }
 
 func checkAccess(ctx context.Context, backend Backend, preset, sessionID string, kind toolKind) error {
@@ -401,6 +415,9 @@ func toolFailure(name string, err error) *mcp.CallToolResult {
 	}
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) {
+		if len(appErr.Issues) > 0 {
+			return toolError(argumentText(name, appErr.Issues))
+		}
 		if appErr.Message == "" {
 			return toolError("Unable to complete operation")
 		}
@@ -411,6 +428,72 @@ func toolFailure(name string, err error) *mcp.CallToolResult {
 	}
 	slog.Error("MCP tool failed", "tool", name)
 	return toolError("Unable to complete operation")
+}
+
+// The text goes to a language model, and a body of a few megabytes can hold millions of problems.
+const (
+	maxProblems   = 20  // problems in one text
+	maxNames      = 20  // unknown keys in one problem
+	maxNameLength = 100 // UTF-16 units of a name that the caller chose
+)
+
+// problems holds one problem more than the text lists, which shows that there are others.
+type problems []apperr.Issue
+
+func (p *problems) add(issues ...apperr.Issue) {
+	*p = append(*p, issues[:min(len(issues), maxProblems+1-len(*p))]...)
+}
+
+// full tells a validator to stop: more problems would not change the answer.
+func (p *problems) full() bool { return len(*p) > maxProblems }
+
+func invalidArguments(issues []apperr.Issue) error {
+	err := apperr.Validation("")
+	err.Issues = issues
+	return err
+}
+
+// argumentText is what the MCP library of zappaz-lite answers: the problems, each after the path of its argument.
+// zappaz-lite lists all of them.
+func argumentText(tool string, issues []apperr.Issue) string {
+	var text strings.Builder
+	text.WriteString("Input validation error: Invalid arguments for tool " + tool + ": ")
+	for i, issue := range issues {
+		if i == maxProblems {
+			text.WriteString(", and more")
+			break
+		}
+		if i > 0 {
+			text.WriteString(", ")
+		}
+		if issue.Path != "" {
+			text.WriteString(issue.Path + ": ")
+		}
+		text.WriteString(issue.Message)
+	}
+	return text.String()
+}
+
+// nestIssues completes the paths of the problems that a backend validator found.
+// The backend receives the data argument alone, so its paths start inside it.
+func nestIssues(args map[string]any, err error) error {
+	var appErr *apperr.Error
+	if _, nested := args["data"].(map[string]any); !nested || !errors.As(err, &appErr) || len(appErr.Issues) == 0 {
+		return err
+	}
+	var issues problems
+	for _, issue := range appErr.Issues {
+		if issues.full() {
+			break
+		}
+		if issue.Path == "" {
+			issue.Path = "data"
+		} else {
+			issue.Path = joinPath("data", issue.Path)
+		}
+		issues.add(issue)
+	}
+	return invalidArguments(issues)
 }
 
 func isNil(v any) bool {
@@ -486,11 +569,7 @@ type jsonSchema struct {
 }
 
 func compileSchema(raw json.RawMessage) (*jsonSchema, error) {
-	value, err := decodeJSON(raw)
-	if err != nil {
-		return nil, err
-	}
-	s, err := parseSchema(value)
+	s, err := parseSchema(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -510,53 +589,59 @@ func decodeJSON(raw []byte) (any, error) {
 	return value, nil
 }
 
-func parseSchema(v any) (*jsonSchema, error) {
+func parseSchema(raw json.RawMessage) (*jsonSchema, error) {
+	v, err := decodeJSON(raw)
+	if err != nil {
+		return nil, err
+	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("schema is %T", v)
+	}
+	// The nested schemas stay raw: a decoded map loses the order of the properties.
+	var nested struct {
+		Properties, AdditionalProperties, Items, PropertyNames json.RawMessage
+		AnyOf                                                  []json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &nested); err != nil {
+		return nil, err
 	}
 	s := &jsonSchema{}
 	if raw, ok := m["type"].(string); ok {
 		s.typ = raw
 	}
-	if err := parseProps(s, m["properties"]); err != nil {
+	if err := parseProps(s, nested.Properties); err != nil {
 		return nil, err
 	}
 	if err := parseRequired(s, m["required"]); err != nil {
 		return nil, err
 	}
-	if err := parseAdditional(s, m); err != nil {
+	if err := parseAdditional(s, m["additionalProperties"], nested.AdditionalProperties); err != nil {
 		return nil, err
 	}
 	if raw, ok := m["items"]; ok {
 		if _, isArray := raw.([]any); isArray {
 			return nil, errors.New("tuple items are not supported")
 		}
-		child, err := parseSchema(raw)
+		child, err := parseSchema(nested.Items)
 		if err != nil {
 			return nil, fmt.Errorf("items: %w", err)
 		}
 		s.items = child
 	}
-	if raw, ok := m["propertyNames"]; ok {
-		child, err := parseSchema(raw)
+	if nested.PropertyNames != nil {
+		child, err := parseSchema(nested.PropertyNames)
 		if err != nil {
 			return nil, fmt.Errorf("propertyNames: %w", err)
 		}
 		s.propertyNames = child
 	}
-	if raw, ok := m["anyOf"]; ok {
-		list, ok := raw.([]any)
-		if !ok {
-			return nil, fmt.Errorf("anyOf is %T", raw)
+	for i, item := range nested.AnyOf {
+		child, err := parseSchema(item)
+		if err != nil {
+			return nil, fmt.Errorf("anyOf %d: %w", i, err)
 		}
-		for i, item := range list {
-			child, err := parseSchema(item)
-			if err != nil {
-				return nil, fmt.Errorf("anyOf %d: %w", i, err)
-			}
-			s.anyOf = append(s.anyOf, child)
-		}
+		s.anyOf = append(s.anyOf, child)
 	}
 	if raw, ok := m["enum"]; ok {
 		list, ok := raw.([]any)
@@ -570,7 +655,6 @@ func parseSchema(v any) (*jsonSchema, error) {
 		s.hasDefault = true
 		s.def = raw
 	}
-	var err error
 	if s.minLength, err = optionalInt(m, "minLength"); err != nil {
 		return nil, err
 	}
@@ -608,16 +692,28 @@ func parseSchema(v any) (*jsonSchema, error) {
 	return s, nil
 }
 
-func parseProps(s *jsonSchema, raw any) error {
+// parseProps keeps the order of the schema, which is the order in which problems are reported.
+func parseProps(s *jsonSchema, raw json.RawMessage) error {
 	if raw == nil {
 		return nil
 	}
-	props, ok := raw.(map[string]any)
-	if !ok {
-		return fmt.Errorf("properties is %T", raw)
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return errors.New("properties is not an object")
 	}
-	s.props = make([]schemaProp, 0, len(props))
-	for name, item := range props {
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("properties: %w", err)
+		}
+		name, ok := token.(string)
+		if !ok {
+			return fmt.Errorf("property name is %T", token)
+		}
+		var item json.RawMessage
+		if err := dec.Decode(&item); err != nil {
+			return fmt.Errorf("property %s: %w", name, err)
+		}
 		child, err := parseSchema(item)
 		if err != nil {
 			return fmt.Errorf("property %s: %w", name, err)
@@ -650,12 +746,10 @@ func parseRequired(s *jsonSchema, raw any) error {
 	return nil
 }
 
-func parseAdditional(s *jsonSchema, m map[string]any) error {
-	raw, ok := m["additionalProperties"]
-	if !ok {
+func parseAdditional(s *jsonSchema, value any, raw json.RawMessage) error {
+	switch ap := value.(type) {
+	case nil:
 		return nil
-	}
-	switch ap := raw.(type) {
 	case bool:
 		if ap {
 			s.additional = additionalAllow
@@ -664,7 +758,7 @@ func parseAdditional(s *jsonSchema, m map[string]any) error {
 		s.additional = additionalReject
 		return nil
 	case map[string]any:
-		child, err := parseSchema(ap)
+		child, err := parseSchema(raw)
 		if err != nil {
 			return fmt.Errorf("additionalProperties: %w", err)
 		}
@@ -672,7 +766,7 @@ func parseAdditional(s *jsonSchema, m map[string]any) error {
 		s.additionalSchema = child
 		return nil
 	default:
-		return fmt.Errorf("additionalProperties is %T", raw)
+		return fmt.Errorf("additionalProperties is %T", value)
 	}
 }
 
@@ -682,8 +776,8 @@ func optionalInt(m map[string]any, key string) (*int, error) {
 		return nil, nil
 	}
 	n, ok := raw.(json.Number)
-	if !ok || !numberIsInt(n) {
-		return nil, fmt.Errorf("%s is not an integer", key)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a number", key)
 	}
 	parsed, err := strconv.Atoi(n.String())
 	if err != nil {
@@ -720,64 +814,14 @@ func asFloat(v any) (float64, bool) {
 	return f, true
 }
 
-func numberIsInt(n json.Number) bool {
-	s := n.String()
-	if s == "" {
-		return false
-	}
-	i := 0
-	if s[0] == '-' {
-		if len(s) == 1 {
-			return false
-		}
-		i = 1
-	}
-	for ; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func withoutSessionID(s *jsonSchema) *jsonSchema {
-	if s == nil || s.propIndex["sessionId"] == nil {
-		return s
-	}
-	next := *s
-	next.props = make([]schemaProp, 0, len(s.props))
-	for _, prop := range s.props {
-		if prop.name == "sessionId" {
-			continue
-		}
-		next.props = append(next.props, prop)
-	}
-	next.propIndex = make(map[string]*schemaProp, len(next.props))
-	for i := range next.props {
-		next.propIndex[next.props[i].name] = &next.props[i]
-	}
-	if s.required != nil {
-		next.required = maps.Clone(s.required)
-		delete(next.required, "sessionId")
-	}
-	return &next
-}
-
 func applyToolSchema(s *jsonSchema, args map[string]any) error {
-	issues := validateValue(s, args, "")
+	var issues problems
+	validateValue(&issues, s, args, "")
 	if len(issues) == 0 {
 		stringifyPagination(args)
 		return nil
 	}
-	sort.Slice(issues, func(i, j int) bool {
-		if issues[i].Path != issues[j].Path {
-			return issues[i].Path < issues[j].Path
-		}
-		return issues[i].Message < issues[j].Message
-	})
-	err := apperr.Validation(issues[0].Message)
-	err.Issues = issues
-	return err
+	return invalidArguments(issues)
 }
 
 func stringifyPagination(args map[string]any) {
@@ -790,57 +834,54 @@ func stringifyPagination(args map[string]any) {
 	}
 }
 
-func validateValue(s *jsonSchema, v any, path string) []apperr.Issue {
+func validateValue(out *problems, s *jsonSchema, v any, path string) {
 	if s == nil {
-		return nil
+		return
 	}
 	if len(s.anyOf) > 0 && s.typ == "" {
-		return validateAnyOf(s, v, path)
+		validateAnyOf(out, s, v, path)
+		return
+	}
+	if s.hasEnum {
+		out.add(checkEnum(s, v, path)...)
+		return
 	}
 	if s.typ != "" {
 		if issues := checkType(s, v, path); len(issues) > 0 {
-			return issues
+			out.add(issues...)
+			return
 		}
 	}
-	var issues []apperr.Issue
 	switch s.typ {
 	case "object":
-		issues = validateObject(s, v.(map[string]any), path)
+		validateObject(out, s, v.(map[string]any), path)
 	case "array":
-		issues = validateArray(s, v.([]any), path)
+		validateArray(out, s, v.([]any), path)
 	case "string":
-		issues = validateString(s, v.(string), path)
+		out.add(validateString(s, v.(string), path)...)
 	case "integer", "number":
-		issues = validateNumber(s, v.(json.Number), path)
+		out.add(validateNumber(s, v.(json.Number), path)...)
 	}
-	if s.hasEnum {
-		issues = append(issues, checkEnum(s, v, path)...)
-	}
-	return issues
 }
 
-func validateAnyOf(s *jsonSchema, v any, path string) []apperr.Issue {
-	var first []apperr.Issue
+// validateAnyOf reports the problems of the first alternative when none fits.
+// Each one gets a list of its own: in a list that is already full, a wrong alternative would add nothing and look right.
+func validateAnyOf(out *problems, s *jsonSchema, v any, path string) {
+	var first problems
 	for i, sub := range s.anyOf {
-		issues := validateValue(sub, cloneJSON(v), path)
+		var issues problems
+		validateValue(&issues, sub, cloneJSON(v), path)
 		if len(issues) == 0 {
-			return nil
+			return
 		}
 		if i == 0 {
 			first = issues
 		}
 	}
-	if first == nil {
-		return []apperr.Issue{{Path: path, Code: "invalid_union", Message: "Invalid input"}}
-	}
-	return first
+	out.add(first...)
 }
 
-func validateObject(s *jsonSchema, args map[string]any, path string) []apperr.Issue {
-	if args == nil {
-		args = map[string]any{}
-	}
-	var issues []apperr.Issue
+func validateObject(out *problems, s *jsonSchema, args map[string]any, path string) {
 	var unknown []string
 	for key := range args {
 		if s.propIndex[key] == nil {
@@ -848,31 +889,15 @@ func validateObject(s *jsonSchema, args map[string]any, path string) []apperr.Is
 		}
 	}
 	sort.Strings(unknown)
-	switch s.additional {
-	case additionalReject:
-		if len(unknown) > 0 {
-			issues = append(issues, apperr.Issue{Path: path, Code: "unrecognized_keys", Message: unrecognized(unknown)})
-		}
-	case additionalSchemaMode:
-		for _, key := range unknown {
-			issues = append(issues, validateValue(s.additionalSchema, args[key], joinPath(path, key))...)
-		}
-	case additionalStrip:
-		for _, key := range unknown {
-			delete(args, key)
-		}
-	}
-	if s.propertyNames != nil {
-		for key := range args {
-			issues = append(issues, validateValue(s.propertyNames, key, joinPath(path, key))...)
-		}
-	}
 	for _, prop := range s.props {
+		if out.full() {
+			return
+		}
 		val, ok := args[prop.name]
 		child := joinPath(path, prop.name)
 		if !ok && !prop.schema.hasDefault {
 			if _, req := s.required[prop.name]; req {
-				issues = append(issues, missingIssue(child, prop.schema))
+				out.add(missingIssue(child, prop.schema))
 			}
 			continue
 		}
@@ -880,37 +905,66 @@ func validateObject(s *jsonSchema, args map[string]any, path string) []apperr.Is
 			val = cloneJSON(prop.schema.def)
 			args[prop.name] = val
 		}
-		issues = append(issues, validateValue(prop.schema, val, child)...)
+		validateValue(out, prop.schema, val, child)
 	}
-	return issues
+	switch s.additional {
+	case additionalReject:
+		if len(unknown) > 0 {
+			out.add(apperr.Issue{Path: path, Code: "unrecognized_keys", Message: unrecognized(unknown)})
+		}
+	case additionalSchemaMode:
+		for _, key := range unknown {
+			if out.full() {
+				return
+			}
+			child := joinPath(path, shortName(key))
+			var badKey problems
+			validateValue(&badKey, s.propertyNames, key, child)
+			if len(badKey) > 0 {
+				out.add(apperr.Issue{Path: child, Code: "invalid_key", Message: "Invalid key in record"})
+				continue
+			}
+			validateValue(out, s.additionalSchema, args[key], child)
+		}
+	case additionalStrip:
+		for _, key := range unknown {
+			delete(args, key)
+		}
+	}
 }
 
-func validateArray(s *jsonSchema, arr []any, path string) []apperr.Issue {
-	var issues []apperr.Issue
+func validateArray(out *problems, s *jsonSchema, arr []any, path string) {
+	if s.maxItems != nil && len(arr) > *s.maxItems {
+		// Like zod, an oversized array is refused without checking its items.
+		out.add(apperr.Issue{
+			Path: path, Code: "too_big",
+			Message: fmt.Sprintf("Too big: expected array to have <=%d items", *s.maxItems),
+		})
+		return
+	}
 	if s.minItems != nil && len(arr) < *s.minItems {
-		issues = append(issues, apperr.Issue{
+		out.add(apperr.Issue{
 			Path: path, Code: "too_small",
 			Message: fmt.Sprintf("Too small: expected array to have >=%d items", *s.minItems),
 		})
 	}
-	if s.maxItems != nil && len(arr) > *s.maxItems {
-		issues = append(issues, apperr.Issue{
-			Path: path, Code: "too_big",
-			Message: fmt.Sprintf("Too big: expected array to have <=%d items", *s.maxItems),
-		})
-	}
 	if s.items == nil {
-		return issues
+		return
 	}
 	for i, item := range arr {
-		issues = append(issues, validateValue(s.items, item, indexPath(path, i))...)
+		if out.full() {
+			return
+		}
+		validateValue(out, s.items, item, indexPath(path, i))
 	}
-	return issues
 }
 
 func validateString(s *jsonSchema, val, path string) []apperr.Issue {
 	n := jsutil.LenUTF16(val)
 	var issues []apperr.Issue
+	if s.format == "uri" && !absoluteURI(val) {
+		issues = append(issues, apperr.Issue{Path: path, Code: "invalid_format", Message: "Invalid URL"})
+	}
 	if s.minLength != nil && n < *s.minLength {
 		issues = append(issues, apperr.Issue{
 			Path: path, Code: "too_small",
@@ -929,41 +983,42 @@ func validateString(s *jsonSchema, val, path string) []apperr.Issue {
 			Message: "Invalid string: must match pattern /" + s.pattern.String() + "/",
 		})
 	}
-	if s.format == "uri" && !absoluteURI(val) {
-		issues = append(issues, apperr.Issue{Path: path, Code: "invalid_format", Message: "Invalid URL"})
-	}
 	return issues
 }
 
 func validateNumber(s *jsonSchema, n json.Number, path string) []apperr.Issue {
-	f, ok := asFloat(n)
-	if !ok {
-		return []apperr.Issue{typeIssue(path, "number", n.String())}
-	}
+	f := numberValue(n)
 	var issues []apperr.Issue
+	if s.typ == "integer" && f < -maxSafeInteger {
+		issues = append(issues, numberBound(path, "too_small", "int", ">=", -maxSafeInteger))
+	}
+	if s.typ == "integer" && f > maxSafeInteger {
+		issues = append(issues, numberBound(path, "too_big", "int", "<=", maxSafeInteger))
+	}
 	if s.minimum != nil && f < *s.minimum {
-		issues = append(issues, numberBound(path, "too_small", ">=", *s.minimum))
+		issues = append(issues, numberBound(path, "too_small", "number", ">=", *s.minimum))
 	}
 	if s.exclusiveMin != nil && f <= *s.exclusiveMin {
-		issues = append(issues, numberBound(path, "too_small", ">", *s.exclusiveMin))
+		issues = append(issues, numberBound(path, "too_small", "number", ">", *s.exclusiveMin))
 	}
-	if s.maximum != nil && f > *s.maximum {
-		issues = append(issues, numberBound(path, "too_big", "<=", *s.maximum))
+	// An integer without a maximum of its own has the limit above in the schema.
+	if s.maximum != nil && *s.maximum != maxSafeInteger && f > *s.maximum {
+		issues = append(issues, numberBound(path, "too_big", "number", "<=", *s.maximum))
 	}
 	if s.exclusiveMax != nil && f >= *s.exclusiveMax {
-		issues = append(issues, numberBound(path, "too_big", "<", *s.exclusiveMax))
+		issues = append(issues, numberBound(path, "too_big", "number", "<", *s.exclusiveMax))
 	}
 	return issues
 }
 
-func numberBound(path, code, op string, limit float64) apperr.Issue {
+func numberBound(path, code, kind, op string, limit float64) apperr.Issue {
 	word := "small"
 	if code == "too_big" {
 		word = "big"
 	}
 	return apperr.Issue{
 		Path: path, Code: code,
-		Message: fmt.Sprintf("Too %s: expected number to be %s%s", word, op, strconv.FormatFloat(limit, 'f', -1, 64)),
+		Message: fmt.Sprintf("Too %s: expected %s to be %s%s", word, kind, op, strconv.FormatFloat(limit, 'f', -1, 64)),
 	}
 }
 
@@ -983,7 +1038,11 @@ func checkType(s *jsonSchema, v any, path string) []apperr.Issue {
 		if _, ok := v.(map[string]any); ok {
 			return nil
 		}
-		return []apperr.Issue{typeIssue(path, "object", jsonKind(v))}
+		expect := "object"
+		if s.propertyNames != nil {
+			expect = "record"
+		}
+		return []apperr.Issue{typeIssue(path, expect, jsonKind(v))}
 	case "array":
 		if _, ok := v.([]any); ok {
 			return nil
@@ -994,20 +1053,21 @@ func checkType(s *jsonSchema, v any, path string) []apperr.Issue {
 			return nil
 		}
 		return []apperr.Issue{typeIssue(path, "null", jsonKind(v))}
-	case "integer":
+	case "integer", "number":
 		n, ok := v.(json.Number)
-		if ok && numberIsInt(n) {
-			return nil
+		if !ok {
+			return []apperr.Issue{typeIssue(path, "number", jsonKind(v))}
 		}
-		if ok {
+		f := numberValue(n)
+		switch {
+		case math.IsInf(f, 1):
+			return []apperr.Issue{typeIssue(path, "number", "Infinity")}
+		case math.IsInf(f, -1):
+			return []apperr.Issue{typeIssue(path, "number", "-Infinity")}
+		case s.typ == "integer" && f != math.Trunc(f):
 			return []apperr.Issue{typeIssue(path, "int", "number")}
 		}
-		return []apperr.Issue{typeIssue(path, "number", jsonKind(v))}
-	case "number":
-		if _, ok := v.(json.Number); ok {
-			return nil
-		}
-		return []apperr.Issue{typeIssue(path, "number", jsonKind(v))}
+		return nil
 	default:
 		return nil
 	}
@@ -1067,14 +1127,27 @@ func missingIssue(path string, s *jsonSchema) apperr.Issue {
 }
 
 func unrecognized(keys []string) string {
-	quoted := make([]string, len(keys))
-	for i, key := range keys {
-		quoted[i] = strconv.Quote(key)
+	listed := keys[:min(len(keys), maxNames)]
+	quoted := make([]string, len(listed))
+	for i, key := range listed {
+		quoted[i] = `"` + shortName(key) + `"`
 	}
-	if len(quoted) == 1 {
+	if len(keys) == 1 {
 		return "Unrecognized key: " + quoted[0]
 	}
-	return "Unrecognized keys: " + strings.Join(quoted, ", ")
+	text := "Unrecognized keys: " + strings.Join(quoted, ", ")
+	if more := len(keys) - len(listed); more > 0 {
+		text += " and " + strconv.Itoa(more) + " more"
+	}
+	return text
+}
+
+// shortName cuts a name that the caller chose, such as an unknown key or a header.
+func shortName(name string) string {
+	if cut := jsutil.TruncateUTF16(name, maxNameLength); cut != name {
+		return cut + "…"
+	}
+	return name
 }
 
 func joinPath(parent, key string) string {

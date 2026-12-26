@@ -164,8 +164,20 @@ func (b *mcpBackend) SendGroupInvite(ctx context.Context, sessionID, groupID str
 	return mcpObject(raw), nil
 }
 
+// UpdateGroupPicture does not check the source like UpdateDisplayPicture. zappaz-lite only refuses an empty one here.
 func (b *mcpBackend) UpdateGroupPicture(ctx context.Context, sessionID string, data map[string]any) (any, error) {
-	return b.mcpUpdatePicture(ctx, sessionID, data)
+	identifier, err := mcpString(data, "identifier")
+	if err != nil {
+		return nil, err
+	}
+	source, err := mcpString(data, "source")
+	if err != nil {
+		return nil, err
+	}
+	if err := b.actions.UpdateDisplayPicture(ctx, sessionID, identifier, source); err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (b *mcpBackend) GetDisplayPicture(ctx context.Context, sessionID, identifier string) (any, error) {
@@ -177,7 +189,14 @@ func (b *mcpBackend) GetDisplayPicture(ctx context.Context, sessionID, identifie
 }
 
 func (b *mcpBackend) UpdateDisplayPicture(ctx context.Context, sessionID string, data map[string]any) (any, error) {
-	return b.mcpUpdatePicture(ctx, sessionID, data)
+	identifier, source, err := httpapi.ParseDisplayPicture(data, b.messages.Limits.MaxBase64Chars, b.messages.Limits.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.actions.UpdateDisplayPicture(ctx, sessionID, identifier, source); err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (b *mcpBackend) UpdateProfileStatus(ctx context.Context, sessionID, status string) (any, error) {
@@ -267,21 +286,6 @@ func (b *mcpBackend) mcpSignature(ctx context.Context, sessionID string) (chat.S
 		return chat.SignatureConfig{}, err
 	}
 	return chat.SignatureConfig{}, mcpInternal(err)
-}
-
-func (b *mcpBackend) mcpUpdatePicture(ctx context.Context, sessionID string, data map[string]any) (any, error) {
-	identifier, err := mcpString(data, "identifier")
-	if err != nil {
-		return nil, err
-	}
-	source, err := mcpString(data, "source")
-	if err != nil {
-		return nil, err
-	}
-	if err := b.actions.UpdateDisplayPicture(ctx, sessionID, identifier, source); err != nil {
-		return nil, err
-	}
-	return nil, nil
 }
 
 func mcpSendKind(kind string) bool {

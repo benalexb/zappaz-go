@@ -47,6 +47,11 @@ func (v *V) add(path, code, message string) {
 	v.issues = append(v.issues, apperr.Issue{Path: path, Code: code, Message: message})
 }
 
+// Custom records a failed rule that has no helper here, which zod calls a refine.
+func (v *V) Custom(path, message string) {
+	v.add(path, "custom", message)
+}
+
 // Strict rejects keys that are not listed. Unknown keys are sorted so the message is stable.
 func (v *V) Strict(allowed ...string) {
 	ok := make(map[string]struct{}, len(allowed))
