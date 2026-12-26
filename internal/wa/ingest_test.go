@@ -6,7 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +18,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -86,7 +90,7 @@ func TestIngest(t *testing.T) {
 		sink := &memSink{}
 		fwd := &nameForward{}
 		eng, cli := testIngest(t, Config{}, sink, fwd)
-		if !cli.emit(historyEvent(true, 100)) {
+		if !cli.emit(historyEvent("h", historyBatch(true, 100))) {
 			t.Fatal("history must ack")
 		}
 		if len(sink.sources()) != 0 || fwd.has("messaging-history.set") {
@@ -100,7 +104,8 @@ func TestIngest(t *testing.T) {
 	t.Run("history imports and completes", func(t *testing.T) {
 		sink := &memSink{}
 		eng, cli := testIngest(t, Config{SyncFullHistory: true}, sink, nil)
-		if !cli.emit(historyEvent(true, 100)) {
+		cli.emit(&events.Connected{})
+		if !cli.emit(historyEvent("h", historyBatch(true, 100))) {
 			t.Fatal("history must ack")
 		}
 		state := waitPhase(t, eng, "complete")
@@ -117,9 +122,10 @@ func TestIngest(t *testing.T) {
 	})
 
 	t.Run("history failure can be acknowledged", func(t *testing.T) {
-		sink := &memSink{storeErr: context.DeadlineExceeded}
+		sink := &memSink{storeErr: errStore}
 		eng, cli := testIngest(t, Config{SyncFullHistory: true}, sink, nil)
-		if !cli.emit(historyEvent(true, 100)) {
+		cli.emit(&events.Connected{})
+		if !cli.emit(historyEvent("h", historyBatch(true, 100))) {
 			t.Fatal("history must ack")
 		}
 		state := waitPhase(t, eng, "error")
@@ -372,14 +378,34 @@ func textEvent(jid types.JID, id, text string, fromMe bool) *events.Message {
 	}
 }
 
-func historyEvent(full bool, progress uint32) *events.HistorySync {
+// historyEvent is the notification of a history batch as whatsmeow delivers it. The fake client reads the batch from it.
+func historyEvent(id string, data *waHistorySync.HistorySync) *events.Message {
+	raw, err := proto.Marshal(data)
+	if err != nil {
+		panic(err)
+	}
+	own := types.NewJID("5511888000001", types.DefaultUserServer)
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: own, Sender: own, IsFromMe: true}, ID: "N-" + id, Category: "peer",
+		},
+		Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+			Type: waE2E.ProtocolMessage_HISTORY_SYNC_NOTIFICATION.Enum(),
+			HistorySyncNotification: &waE2E.HistorySyncNotification{
+				DirectPath: proto.String("/" + id), InitialHistBootstrapInlinePayload: raw,
+			},
+		}},
+	}
+}
+
+func historyBatch(full bool, progress uint32) *waHistorySync.HistorySync {
 	kind := waHistorySync.HistorySync_RECENT
 	if full {
 		kind = waHistorySync.HistorySync_FULL
 	}
 	ts := uint64(1_700_000_000)
 	phone := "5511888000001@s.whatsapp.net"
-	return &events.HistorySync{Data: &waHistorySync.HistorySync{
+	return &waHistorySync.HistorySync{
 		SyncType: &kind,
 		Progress: &progress,
 		Conversations: []*waHistorySync.Conversation{{
@@ -393,7 +419,7 @@ func historyEvent(full bool, progress uint32) *events.HistorySync {
 				},
 			}},
 		}},
-	}}
+	}
 }
 
 func waitPhase(t *testing.T, eng *Engine, phase string) SyncState {
@@ -693,4 +719,28 @@ func captureLogAt(t *testing.T, level slog.Level) *bytes.Buffer {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: level})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return &buf
+}
+
+// A message is acknowledged after an error that is not transient, and a history batch is given up. So each way in which
+// pgx reports a database that is away has to count.
+func TestTransient(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"none":                   {nil, false},
+		"interrupted":            {fmt.Errorf("begin transaction: %w", context.Canceled), true},
+		"server shuts down":      {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "57P01"}), true},
+		"connection cut":         {fmt.Errorf("insert message: %w", io.ErrUnexpectedEOF), true},
+		"command after the cut":  {fmt.Errorf("commit: %w", pgconn.ErrConnClosed), true},
+		"connection refused":     {fmt.Errorf("begin transaction: %w", &net.OpError{Op: "dial", Err: errors.New("refused")}), true},
+		"text that is not UTF-8": {fmt.Errorf("insert message: %w", &pgconn.PgError{Code: "22021"}), false},
+		"any other error":        {errors.New("unexpected EOF"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := transient(tt.err); got != tt.want {
+				t.Errorf("transient(%v) = %v", tt.err, got)
+			}
+		})
+	}
 }

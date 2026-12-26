@@ -109,9 +109,14 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	}
 	rt.mu.Lock()
 	abandoned := rt.abandonedLocked(gen)
-	if !abandoned && err == nil {
-		rt.pending.Add(1) // under the lock, as in handle
+	// Both add to pending under the lock, as in handle.
+	switch {
+	case abandoned:
+	case err == nil:
+		rt.pending.Add(1)
 		go rt.consumeQR(rt.bg, gen, cli, qrCh)
+	default:
+		rt.historyLocked() // for the batches that a server stop left
 	}
 	rt.mu.Unlock()
 	if abandoned {

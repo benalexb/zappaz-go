@@ -163,3 +163,12 @@ func (s *loadMemStore) Get(_ context.Context, id string) (Row, error) {
 	}
 	return row, nil
 }
+
+func (s *loadMemStore) AddHistoryBatch(context.Context, string, string, string, []byte) error {
+	return nil
+}
+func (s *loadMemStore) NextHistoryBatch(context.Context, string, string) (*HistoryBatch, error) {
+	return nil, nil
+}
+func (s *loadMemStore) StartHistoryBatch(context.Context, string) (int, error) { return 0, nil }
+func (s *loadMemStore) FinishHistoryBatch(context.Context, string) error       { return nil }

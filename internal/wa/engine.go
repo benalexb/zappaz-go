@@ -442,7 +442,11 @@ func (e *Engine) Reconfigure(id string, cfg Config, displayName string) {
 	if displayName != "" {
 		rt.displayName = displayName
 	}
+	h := rt.history
 	rt.mu.Unlock()
+	if h != nil {
+		h.check() // full sync can be off now
+	}
 }
 
 // Info returns the runtime snapshot. ok is false when the session is not loaded.

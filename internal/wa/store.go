@@ -124,6 +124,47 @@ func (s *dbStore) PrivateConversation(ctx context.Context, sessionID, jid string
 	return id, true, nil
 }
 
+func (s *dbStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return fmt.Errorf("create history batch id: %w", err)
+	}
+	err = s.q().InsertHistoryBatch(ctx, dbq.InsertHistoryBatchParams{
+		ID: id.String(), SessionID: sessionID, DeviceJid: deviceJID, MessageID: messageID,
+		Notification: notification, Now: clock.Now(),
+	})
+	if err != nil {
+		return fmt.Errorf("insert history batch: %w", err)
+	}
+	return nil
+}
+
+func (s *dbStore) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error) {
+	row, err := s.q().NextHistoryBatch(ctx, dbq.NextHistoryBatchParams{SessionID: sessionID, DeviceJid: deviceJID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load history batch: %w", err)
+	}
+	return &HistoryBatch{ID: row.ID, Notification: row.Notification}, nil
+}
+
+func (s *dbStore) StartHistoryBatch(ctx context.Context, id string) (int, error) {
+	attempts, err := s.q().StartHistoryBatch(ctx, dbq.StartHistoryBatchParams{Now: clock.Now(), ID: id})
+	if err != nil {
+		return 0, fmt.Errorf("start history batch: %w", err)
+	}
+	return int(attempts), nil
+}
+
+func (s *dbStore) FinishHistoryBatch(ctx context.Context, id string) error {
+	if err := s.q().FinishHistoryBatch(ctx, dbq.FinishHistoryBatchParams{Now: clock.Now(), ID: id}); err != nil {
+		return fmt.Errorf("finish history batch: %w", err)
+	}
+	return nil
+}
+
 func runtimeRow(id string, userID *string, enabled bool, display, jid, device, status *string, sync, online, ignore bool, name *string, reject bool, onCall *string, sign bool, signName string) Row {
 	cfg := Config{
 		SyncFullHistory: sync, MarkOnlineOnConnect: online, IgnoreGroups: ignore,

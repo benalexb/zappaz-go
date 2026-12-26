@@ -3,6 +3,7 @@ package wa
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 
@@ -525,12 +526,14 @@ func identityConflict(err error) bool {
 	return errors.As(err, &appErr) && appErr.Code == apperr.CodeContactIdentityConflict
 }
 
+// transient reports that the same work can succeed later: it was interrupted, or the database was away. pgx reports a
+// connection that was cut as io.ErrUnexpectedEOF, without a PostgreSQL error, and every later command on it as
+// ErrConnClosed.
 func transient(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return true
+	for _, passing := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, pgconn.ErrConnClosed} {
+		if errors.Is(err, passing) {
+			return true
+		}
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && len(pgErr.Code) >= 2 {

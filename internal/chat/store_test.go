@@ -194,6 +194,43 @@ func TestHistoryDoesNotMarkUnreadAndRespectsDeletion(t *testing.T) {
 	}
 }
 
+// A history batch that an error or a restart interrupted is imported from its beginning again.
+func TestHistoryStoredTwice(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	state := func() string {
+		t.Helper()
+		var out string
+		if err := pool.QueryRow(t.Context(), `
+			SELECT concat_ws(' ',
+				(SELECT string_agg(m.id || '/' || m.revision || '/' || coalesce(m.status::text, ''), ',' ORDER BY m.id) FROM wa_messages m WHERE m.session_id = $1),
+				(SELECT string_agg(c.id || '/' || c.unread_count || '/' || coalesce(c.last_message_id, ''), ',' ORDER BY c.id) FROM wa_conversations c WHERE c.session_id = $1),
+				(SELECT count(*) FROM wa_contacts WHERE session_id = $1))`, sessionID).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var first string
+	for range 2 {
+		if _, err := store.StoreChatSummaries(t.Context(), sessionID, []ChatSummary{{ID: phoneJID, Name: "Ada"}}); err != nil {
+			t.Fatal(err)
+		}
+		for i, id := range []string{"h2", "h1"} {
+			if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, id, "oi", false, 1700000000-uint64(i), "Ada"), events.SourceHistory, "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if first == "" {
+			first = state()
+			if n := count(t, pool, `SELECT count(*) FROM wa_messages WHERE session_id = $1`, sessionID); n != 2 {
+				t.Fatalf("%d messages", n)
+			}
+		}
+	}
+	if again := state(); again != first {
+		t.Fatalf("the second import changed\n%s\nto\n%s", first, again)
+	}
+}
+
 func TestUpdateEditRevokeReceiptPollAndLiveLocation(t *testing.T) {
 	store, pool, sessionID := testStore(t)
 	if _, err := store.StoreMessage(t.Context(), sessionID, textEnv(phoneJID, "m1", "Hello", false, 1700000000, "Ada"), events.SourceLive, "", ""); err != nil {

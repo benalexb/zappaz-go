@@ -12,6 +12,8 @@ import (
 
 	appev "github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
@@ -71,15 +73,11 @@ func TestHistoryAfterNewLogin(t *testing.T) {
 					t.Errorf("after the new login: %s %s", state.Status, state.Progress)
 				}
 
-				// More than the queue holds, so without a worker a handler would block.
 				want := []string{}
 				for i := range 7 {
 					id := fmt.Sprintf("b%d", i)
 					h.emit(second, id, i == 6)
 					want = append(want, "store "+id)
-				}
-				if n := h.blocked(); n != 0 {
-					t.Errorf("%d handlers are blocked", n)
 				}
 				log := h.sink.events()
 				if got := log[len(log)-min(len(log), 7):]; !slices.Equal(got, want) {
@@ -93,8 +91,8 @@ func TestHistoryAfterNewLogin(t *testing.T) {
 	}
 }
 
-// A batch that is being stored is over before the data is cleared, and the waiting ones are dropped. The engine is not
-// stopped, so a worker or a handler that is left fails the test: synctest reports it.
+// A batch that is being stored is over before the data is cleared, and the waiting ones are dropped, except by a stop:
+// the next start imports them. The engine is not stopped, so a worker that is left fails the test: synctest reports it.
 func TestHistoryEndsWithLogin(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -123,9 +121,6 @@ func TestHistoryEndsWithLogin(t *testing.T) {
 				done := make(chan error, 1)
 				go func() { done <- end.run(t.Context(), h) }()
 				synctest.Wait()
-				if n := h.blocked(); n != 0 {
-					t.Errorf("%d handlers are still blocked", n)
-				}
 				if log := h.sink.events(); len(done) != 0 || len(log) != 0 {
 					t.Errorf("did not wait for the batch: ended %v, log %v", len(done) != 0, log)
 				}
@@ -141,37 +136,39 @@ func TestHistoryEndsWithLogin(t *testing.T) {
 				if log := h.sink.events(); !slices.Equal(log, want) {
 					t.Errorf("log %v, want %v", log, want)
 				}
+				left := h.store.waiting()
+				if name == "stop" && len(left) != 6 || name != "stop" && len(left) != 0 {
+					t.Errorf("batches left: %v", left)
+				}
 			})
 		})
 	}
 }
 
-// A handler that passed the check in handle before a logout must not give the ended login a new worker. The logout
-// would wait for it for good.
+// A handler that passed the check in handle before a logout must not give the ended login a new worker, for which the
+// logout would wait for good, and must not store anything.
 func TestHistoryEventDuringLogout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHistory(t)
 		h.connect(t, h.cli)
-		gate := make(chan struct{})
-		h.eng.SetForwarder(gateForward{event: "messaging-history.set", gate: gate})
-		h.emit(h.cli, "a1", true)
-		done := make(chan error, 1)
-		go func() { done <- h.eng.Logout(t.Context(), "s") }()
-		synctest.Wait()
-		close(gate)
-		if err := <-done; err != nil {
+		rt := h.eng.runtime("s")
+		gen := rt.gen
+		if err := h.eng.Logout(t.Context(), "s"); err != nil {
 			t.Fatal(err)
 		}
-		synctest.Wait()
-		if log := h.sink.events(); !slices.Equal(log, []string{"clear"}) || h.blocked() != 0 {
-			t.Fatalf("log %v, blocked %d", log, h.blocked())
+		if !rt.dispatch(t.Context(), gen, batch("a1", true)) {
+			t.Error("WhatsApp would send it to the ended login again")
+		}
+		synctest.Wait() // synctest reports a worker that is left
+		if log, left := h.sink.events(), h.store.waiting(); !slices.Equal(log, []string{"clear"}) || len(left) != 0 || rt.history != nil {
+			t.Fatalf("log %v, stored %v", log, left)
 		}
 	})
 }
 
-// A reconnect of the same login loses no batch that whatsmeow has delivered: neither the one being stored, nor a waiting one, nor one that the old
-// client delivers late. whatsmeow would not deliver any of them again.
+// A reconnect of the same login loses no batch: neither the one being stored, nor a waiting one, nor one that the old
+// client delivers late. WhatsApp would not send any of them again.
 func TestHistorySurvivesReconnect(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(t *testing.T, h *historyCase) *fakeClient{
@@ -220,8 +217,8 @@ func TestHistorySurvivesReconnect(t *testing.T) {
 				if log := h.sink.events(); !slices.Equal(log, want) {
 					t.Fatalf("log %v", log)
 				}
-				if got := h.progress(t); got.Phase != "complete" || got.Messages != 9 || h.blocked() != 0 || h.sink.enriched() != 1 {
-					t.Fatalf("progress %+v, blocked %d, enriched %d", got, h.blocked(), h.sink.enriched())
+				if got := h.progress(t); got.Phase != "complete" || got.Messages != 9 || h.sink.enriched() != 1 {
+					t.Fatalf("progress %+v, enriched %d", got, h.sink.enriched())
 				}
 			})
 		})
@@ -265,23 +262,30 @@ type historyCase struct {
 	cli    *fakeClient
 	opener *historyOpener
 	sink   *historySink
+	store  *rowStore
 
 	emitting sync.WaitGroup
-	mu       sync.Mutex
-	inside   int
 }
 
 func newHistory(t *testing.T) *historyCase {
 	t.Helper()
 	h := &historyCase{cli: newFake(true), sink: &historySink{}}
 	h.opener = &historyOpener{fakeOpener: &fakeOpener{}}
-	h.eng = NewWith(Deps{
-		Store: &rowStore{memStore: memStore{rows: map[string]Row{
-			"s": {ID: "s", UserID: "u", Enabled: true, Status: "close", DeviceJID: "device", Config: Config{SyncFullHistory: true}},
-		}}},
-		Devices: &recDevices{}, Opener: h.opener, Sink: h.sink, Forward: &recForward{},
-	})
+	h.store = &rowStore{memStore: memStore{rows: map[string]Row{
+		"s": {ID: "s", UserID: "u", Enabled: true, Status: "close", DeviceJID: "device", Config: Config{SyncFullHistory: true}},
+	}}}
+	h.start()
 	return h
+}
+
+// start makes a new engine on the stored data, as a restart does.
+func (h *historyCase) start() {
+	h.store.mu.Lock()
+	row := h.store.rows["s"]
+	row.Status = "close" // Engine.Start does not keep an open status from before a restart either
+	h.store.rows["s"] = row
+	h.store.mu.Unlock()
+	h.eng = NewWith(Deps{Store: h.store, Devices: &recDevices{}, Opener: h.opener, Sink: h.sink, Forward: &recForward{}})
 }
 
 func (h *historyCase) connect(t *testing.T, cli *fakeClient) {
@@ -300,37 +304,21 @@ func (h *historyCase) archive(ctx context.Context) error {
 	return h.eng.Archive(ctx, "s", func(context.Context) error { return nil })
 }
 
-// emit delivers a batch as whatsmeow does and waits until its handler returned or blocks.
+// emit delivers a batch and waits until the import has done what it can.
 func (h *historyCase) emit(cli *fakeClient, id string, complete bool) {
-	h.count(1)
-	go func() {
-		defer h.count(-1)
-		cli.emit(batch(id, complete))
-	}()
+	cli.emit(batch(id, complete))
 	synctest.Wait()
 }
 
-// fill emits one batch that the held sink is storing, the four that the queue holds, and one whose handler waits.
+// fill emits one batch that the held sink is storing and five that wait.
 func (h *historyCase) fill(t *testing.T) {
 	t.Helper()
 	for i := range 6 {
-		h.emit(h.cli, fmt.Sprintf("a%d", i), false)
+		if !h.cli.emit(batch(fmt.Sprintf("a%d", i), false)) {
+			t.Fatal("a batch was not accepted")
+		}
 	}
-	if n := h.blocked(); n != 1 {
-		t.Fatalf("%d handlers are blocked", n)
-	}
-}
-
-func (h *historyCase) count(n int) {
-	h.mu.Lock()
-	h.inside += n
-	h.mu.Unlock()
-}
-
-func (h *historyCase) blocked() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.inside
+	synctest.Wait()
 }
 
 func (h *historyCase) progress(t *testing.T) historyProgress {
@@ -343,10 +331,166 @@ func (h *historyCase) progress(t *testing.T) historyProgress {
 	return out
 }
 
-func batch(id string, complete bool) *events.HistorySync {
-	evt := historyEvent(complete, 100)
-	evt.Data.Conversations[0].Messages[0].Message.Key.ID = proto.String(id)
-	return evt
+func batch(id string, complete bool) *events.Message {
+	return historyEvent(id, historyData(id, complete))
+}
+
+// historyData is a batch with one message, id.
+func historyData(id string, complete bool) *waHistorySync.HistorySync {
+	data := historyBatch(complete, 100)
+	data.Conversations[0].Messages[0].Message.Key.ID = proto.String(id)
+	return data
+}
+
+// fakeHistory is the media server of a fake client.
+type fakeHistory struct {
+	historyMu sync.Mutex
+	// download runs before the batch id is returned. An error replaces the batch.
+	download func(ctx context.Context, id string) error
+	deleted  []string
+}
+
+func (f *fakeHistory) onDownload(fn func(ctx context.Context, id string) error) {
+	f.historyMu.Lock()
+	f.download = fn
+	f.historyMu.Unlock()
+}
+
+func (f *fakeHistory) DownloadHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, error) {
+	f.historyMu.Lock()
+	download := f.download
+	f.historyMu.Unlock()
+	if download != nil {
+		if err := download(ctx, notif.GetDirectPath()[1:]); err != nil {
+			return nil, err
+		}
+	}
+	data := &waHistorySync.HistorySync{}
+	return data, proto.Unmarshal(notif.GetInitialHistBootstrapInlinePayload(), data)
+}
+
+func (f *fakeHistory) DeleteHistorySync(_ context.Context, notif *waE2E.HistorySyncNotification) error {
+	f.historyMu.Lock()
+	defer f.historyMu.Unlock()
+	f.deleted = append(f.deleted, notif.GetDirectPath()[1:])
+	return nil
+}
+
+func (f *fakeHistory) deletions() []string {
+	f.historyMu.Lock()
+	defer f.historyMu.Unlock()
+	return slices.Clone(f.deleted)
+}
+
+// memHistory is the table of history batches.
+type memHistory struct {
+	historyMu sync.Mutex
+	batches   []*memBatch
+	addErr    error
+}
+
+type memBatch struct {
+	HistoryBatch
+	session, device, message string
+	attempts                 int
+}
+
+func (s *memHistory) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	if err := errors.Join(ctx.Err(), s.addErr); err != nil {
+		return err
+	}
+	for _, b := range s.batches {
+		if b.session == sessionID && b.device == deviceJID && b.message == messageID {
+			return nil
+		}
+	}
+	s.batches = append(s.batches, &memBatch{
+		HistoryBatch: HistoryBatch{ID: sessionID + " " + deviceJID + " " + messageID, Notification: notification},
+		session:      sessionID, device: deviceJID, message: messageID,
+	})
+	return nil
+}
+
+func (s *memHistory) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error) {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	for _, b := range s.batches {
+		if b.session == sessionID && b.device == deviceJID && b.Notification != nil {
+			next := b.HistoryBatch
+			return &next, ctx.Err()
+		}
+	}
+	return nil, ctx.Err()
+}
+
+func (s *memHistory) find(id string) *memBatch {
+	for _, b := range s.batches {
+		if b.ID == id {
+			return b
+		}
+	}
+	return nil
+}
+
+func (s *memHistory) StartHistoryBatch(ctx context.Context, id string) (int, error) {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	b := s.find(id)
+	if b == nil || ctx.Err() != nil {
+		return 0, errors.Join(errStore, ctx.Err())
+	}
+	b.attempts++
+	return b.attempts, nil
+}
+
+func (s *memHistory) FinishHistoryBatch(ctx context.Context, id string) error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if b := s.find(id); b != nil {
+		b.Notification = nil
+	}
+	return nil
+}
+
+// keepHistory is the part of Persist that deletes the batches of the other logins.
+func (s *memHistory) keepHistory(sessionID, deviceJID string) {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	s.batches = slices.DeleteFunc(s.batches, func(b *memBatch) bool { return b.session == sessionID && b.device != deviceJID })
+}
+
+// waiting returns the messages whose batch is not finished.
+func (s *memHistory) waiting() []string {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	ids := []string{}
+	for _, b := range s.batches {
+		if b.Notification != nil {
+			ids = append(ids, b.message)
+		}
+	}
+	return ids
+}
+
+// raw is the stored form of a notification.
+func (s *memHistory) raw(t *testing.T, evt *events.Message) []byte {
+	t.Helper()
+	raw, err := proto.Marshal(historyNotification(evt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func (s *memHistory) failAdd(err error) {
+	s.historyMu.Lock()
+	s.addErr = err
+	s.historyMu.Unlock()
 }
 
 // historyOpener finds the stored device, as the production opener does, unless missing is set.
@@ -367,6 +511,7 @@ func (o *historyOpener) Open(ctx context.Context, id, device string, payload fun
 type historySink struct {
 	memSink
 	failOn string
+	down   error // the result of every StoreMessage
 
 	logMu    sync.Mutex
 	log      []string
@@ -385,6 +530,19 @@ func (s *historySink) hold(commits bool) (release func()) {
 	return func() { close(gate) }
 }
 
+// open ends a hold for the messages that come after it.
+func (s *historySink) open() {
+	s.logMu.Lock()
+	s.gate = nil
+	s.logMu.Unlock()
+}
+
+func (s *historySink) failWith(err error) {
+	s.logMu.Lock()
+	s.down = err
+	s.logMu.Unlock()
+}
+
 func (s *historySink) setClearErr(err error) {
 	s.logMu.Lock()
 	s.clearErr = err
@@ -393,9 +551,9 @@ func (s *historySink) setClearErr(err error) {
 
 func (s *historySink) StoreMessage(ctx context.Context, _ string, env *normalize.Envelope, _ appev.Source, _, _ string) (*StoredRef, error) {
 	s.logMu.Lock()
-	gate, commits := s.gate, s.commits
+	gate, commits, down := s.gate, s.commits, s.down
 	s.logMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := errors.Join(ctx.Err(), down); err != nil {
 		return nil, err
 	}
 	if gate != nil {
@@ -440,19 +598,8 @@ func (s *historySink) enriched() int {
 	return s.enriches
 }
 
-type gateForward struct {
-	event string
-	gate  <-chan struct{}
-}
-
-func (f gateForward) Forward(_, event string, _ any) {
-	if event == f.event {
-		<-f.gate
-	}
-}
-
 // These logins end without a logout and the messages stay, so nothing waits for the
-// batch that is being stored. The waiting batches and a late one are dropped, and no worker or handler is left.
+// batch that is being stored. The waiting batches and a late one are dropped, and no worker is left.
 func TestHistoryEndsWithoutLogout(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(h *historyCase){
@@ -477,9 +624,6 @@ func TestHistoryEndsWithoutLogout(t *testing.T) {
 				second := newFake(true)
 				h.connect(t, second)
 				synctest.Wait()
-				if n := h.blocked(); n != 0 {
-					t.Errorf("%d handlers are still blocked", n)
-				}
 				h.emit(h.cli, "late", false)
 				release()
 				synctest.Wait()

@@ -96,6 +96,20 @@ type Store interface {
 	Get(ctx context.Context, id string) (Row, error)
 	Conversation(ctx context.Context, sessionID, conversationID string) (jid string, group bool, ok bool, err error)
 	PrivateConversation(ctx context.Context, sessionID, jid string) (conversationID string, ok bool, err error)
+	// AddHistoryBatch stores the notification of the message messageID for the login deviceJID. A message that is
+	// already there changes nothing, even when its batch is finished. Persist with another device deletes the batches.
+	AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error
+	// NextHistoryBatch returns the oldest batch of that login that is not finished, or nil.
+	NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error)
+	// StartHistoryBatch counts an attempt and returns how many there are now.
+	StartHistoryBatch(ctx context.Context, id string) (attempts int, err error)
+	FinishHistoryBatch(ctx context.Context, id string) error
+}
+
+// HistoryBatch is one stored HistorySyncNotification, as protobuf.
+type HistoryBatch struct {
+	ID           string
+	Notification []byte
 }
 
 // Devices is the whatsmeow device table.

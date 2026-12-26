@@ -50,11 +50,12 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 	case *events.Presence:
 		rt.onPresence(evt)
 	case *events.Message:
+		if notif := historyNotification(evt); notif != nil && !rt.onHistoryNotification(gen, evt.Info.ID, notif) {
+			return false
+		}
 		return rt.onMessage(ctx, evt)
 	case *events.Receipt:
 		return rt.onReceipt(ctx, evt)
-	case *events.HistorySync:
-		return rt.onHistory(gen, evt)
 	case *events.Contact:
 		return rt.onContact(ctx, evt)
 	case *events.PushName:

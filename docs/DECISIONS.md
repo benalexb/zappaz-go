@@ -270,3 +270,15 @@ The hub never got its `ChatLoader`, so an open chat showed no new message, tick,
 - **The web app keeps live messages until a resync has loaded the pages.** They are its only copy until then. After a temporary failure it asks again every 10 seconds, but only for what is on the screen and did not load. A reload that another request cuts off runs again.
 - **Imported messages refetch the pages of the open conversation.** Adding thousands of them one by one froze the tab.
 - **The last message is the one in the database, also after the retention job.** The plan described zappaz-lite as leaving it out whenever messages were pruned, which hides a conversation that still has messages. An empty conversation is sent only after messages were removed, as `docs/chat/conversations.md` says.
+
+## 2026-12-26 — The server downloads the history batches itself (§12.10, §29.7)
+
+whatsmeow confirms a history batch before it downloads it and keeps the ones it still has to download in memory, for one client. A connect that opened a new client lost them ([#76](https://github.com/benalexb/zappaz-go/issues/76)).
+
+- **The notification goes to PostgreSQL as soon as it arrives.** whatsmeow has already sent a receipt for it then, so WhatsApp may not send it again. That is why neither a stop nor a short outage of the database cuts the write off. A queue in memory that belongs to the login would survive a new client, but not a restart, and WhatsApp does not send a confirmed batch again. It is one small table, and the import could be repeated already.
+- **A finished batch keeps its row, without the notification.** WhatsApp repeats a message whose acknowledgement got lost, and the file is already deleted from its server by then. Without the row, a complete import would end as failed. There are few rows, and they go with the login.
+- **The batches wait for one that is tried again.** The order and "complete" stay simple. The price is a delay of up to about 10 minutes.
+- **Attempts are counted in the row before they start.** A batch that makes the process run out of memory would otherwise do it after every restart. A few restarts during one large batch use up attempts too, but 8 is far from that in practice. Waiting for a connection does not count.
+- **An unavailable database is a reason to try again, not a failed import.** Before, a short restart of PostgreSQL lost the batch.
+- **whatsmeow stores its part of a batch before the import goes on, not in the background.** A logout can then wait for it. In the background it could store data of a login that was just deleted. The import starts a little later.
+- **With full sync turned off the batches are still downloaded.** whatsmeow did that before too, and it needs the LID mappings and push names in them.

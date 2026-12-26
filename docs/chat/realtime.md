@@ -26,13 +26,13 @@ Typing in Zappaz's composer sends no presence. There is no indicator in the head
 
 ## History sync
 
-`syncFullHistory` is `false` by default. You turn it on with **Sync history** in the session's settings for the next connection; this does not make WhatsApp send the history again. The connection keeps the Chrome profile even with full history, because the macOS Desktop profile failed to generate the QR code and entered a reconnection loop in real use. There is no button to force a full resync.
+`syncFullHistory` is `false` by default. You turn it on with **Sync history** in the session's settings, best before you pair the device: a change applies at once, but does not make WhatsApp send the history again. Batches that are still waiting when you turn it off are not imported, and turning it on again does not bring them back. The connection keeps the Chrome profile even with full history, because the macOS Desktop profile failed to generate the QR code and entered a reconnection loop in real use. There is no button to force a full resync.
 
-The server processes a queue per session, whatever page is open. A persistent toast follows the import: saving, waiting for more data, done or failed, with the number of messages processed, reprocessed ones included. `chat.session.state` delivers the progress. Reopening restores the current state without announcing an old completion.
+The server downloads and imports the batches of a session one after another, whatever page is open. A persistent toast follows the import: saving, waiting for more data, done or failed, with the number of messages processed, reprocessed ones included. `chat.session.state` delivers the progress. Reopening restores the current state without announcing an old completion.
 
 Imported messages (`source: "history"`) are not added to an open conversation one by one: the interface refetches the loaded pages, at most once per second. A message older than those pages appears when you scroll up to it.
 
-Progress lives in the process: a restart does not restore counters or pending batches. Stored messages stay. Failures keep the data and appear in the chat. Synced contacts do not join the address book automatically, and conversations without messages do not enter the list, as described in [visibility](conversations.md#model-and-visibility).
+Pending batches are stored. A new connection does not interrupt the import, and after a restart it goes on where it stopped as soon as the session is connected. The counters live in the process and start from zero then. The end of the login, such as a logout, deletes the pending batches. Stored messages stay. Failures keep the data and appear in the chat. Synced contacts do not join the address book automatically, and conversations without messages do not enter the list, as described in [visibility](conversations.md#model-and-visibility).
 
 ## Diagnosing sync failures
 
@@ -40,7 +40,7 @@ Progress lives in the process: a restart does not restore counters or pending ba
 
 A batch with rejections logs the warning `WhatsApp batch processed with identity conflicts`, with the `sessionId`. Progress counts items processed without a conflict, which are not necessarily new records: duplicates and ignored items can count too.
 
-A sync with rejections continues with the other items and batches, stays in `saving` while it works, and ends in `error` to show a partial result. Other errors, such as an unavailable database, stop the batch and log `history sync batch failed`.
+A sync with rejections continues with the other items and batches, stays in `saving` while it works, and ends in `error` to show a partial result. A download that fails, or a database that is unavailable for a moment, is tried again for about 10 minutes, with the warning `history sync batch failed; trying again`. The import stays in `saving` meanwhile, and the batches behind it wait. When that does not help, or the file is gone or damaged, the batch is given up with the error `history sync batch failed`. The others go on, and the sync ends in `error`.
 
 A failed media download logs one `debug` line with the session and message. `MEDIA_UNAVAILABLE` means the download returned no bytes here; it does not prove that the file expired in WhatsApp.
 
