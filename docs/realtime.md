@@ -1,6 +1,6 @@
 # Realtime for the authenticated interface
 
-Each tab keeps a single WebSocket at `/api/ws`, created by `realtimeAppEffectAtom` in the authenticated layout and closed when you leave it. Navigating, closing modals or leaving the chat ends neither the global connection nor the WhatsApp session. The interface uses the session cookie. Integrations send the `X-Api-Key` header. Credentials in the query string are refused with HTTP 403, and JWTs are not accepted. Never send credentials in the URL. Each authorization recheck counts against the key's rate limit; revocation or expiry blocks new deliveries and subscriptions.
+Each tab keeps a single WebSocket at `/api/ws`, created by `realtimeAppEffectAtom` in the authenticated layout and closed when you leave it. Navigating, closing modals or leaving the chat ends neither the global connection nor the WhatsApp session. The interface uses the session cookie. Integrations send the `X-Api-Key` header. Credentials in the query string are refused with HTTP 403, and JWTs are not accepted. Never send credentials in the URL. The handshake counts as one request against the key's rate limit. The checks that the server repeats while the socket is open do not count, and a key that goes over its limit through HTTP calls keeps its open sockets. Revocation or expiry blocks new deliveries and subscriptions.
 
 ## Input limits
 
@@ -80,4 +80,4 @@ The connection modal uses an initial query and global invalidations, with no pol
 
 Authorization checks the key, its scope and permissions, and whether the owner is banned. Revocation, expiry and a password change or reset close the connection at the next recheck (within 15 seconds). HTTP and MCP reject the next request.
 
-Regression test with real authentication and PostgreSQL: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. The test creates a disposable PostgreSQL, opens the WebSocket on loopback, deletes the login session and waits for the socket to close. It does not wait the 15 seconds of production, and does not replace checking your proxy.
+Regression test with real authentication and PostgreSQL: `go test -count=1 ./internal/realtime/ -run TestRealtimeRevokedCredentials`. The test creates a disposable PostgreSQL, opens the WebSocket on loopback, deletes the login session and waits for the socket to close. It does not wait the 15 seconds of production, and does not replace checking your proxy. `TestRealtimeAPIKeyRevocation` does the same with an API key that is disabled, deleted or expired, or whose owner is blocked or removed.

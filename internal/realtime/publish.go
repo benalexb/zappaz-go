@@ -32,13 +32,13 @@ func (h *Hub) onChat(change events.ChatChange) {
 			defer release()
 			defer item.recoverLog("Chat notification failed")
 			if change.Typing != nil {
-				if item.allow(change.SessionID, false) {
+				if item.allow(change.SessionID) {
 					item.chatEvent("chat.typing", change.SessionID, map[string]string{"conversationId": change.Typing.ConversationID})
 				}
 				return
 			}
 			if change.DeletedConversation != nil {
-				if item.allow(change.SessionID, false) {
+				if item.allow(change.SessionID) {
 					item.chatEvent("chat.conversation.deleted", change.SessionID, map[string]string{
 						"conversationId": change.DeletedConversation.ConversationID,
 						"deletedAt":      change.DeletedConversation.DeletedAt,
@@ -58,7 +58,7 @@ func (h *Hub) onChat(change events.ChatChange) {
 				}
 				return
 			}
-			if !item.allow(change.SessionID, false) {
+			if !item.allow(change.SessionID) {
 				return
 			}
 			if change.State != nil {
@@ -111,7 +111,7 @@ func (h *Hub) onApp(change events.AppInvalidation) {
 			defer h.wg.Done()
 			defer release()
 			defer item.recoverLog("App notification failed")
-			principal, err := item.principal(false)
+			principal, _, err := item.principal(false)
 			if err != nil {
 				if item.ctx.Err() == nil && !authFailure(err) {
 					slog.Error("App notification failed", "err", err)

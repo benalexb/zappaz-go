@@ -230,9 +230,21 @@ func contains(list []string, want string) bool {
 
 // RequestUser resolves an API key or a cookie session.
 // A missing or banned cookie user is (nil, nil). API key failures are errors.
+// An API key is charged one request against its rate limit.
 func (a *Auth) RequestUser(r *http.Request) (*Principal, error) {
+	return a.resolveUser(r, true)
+}
+
+// RecheckUser is RequestUser without the rate limit: it neither counts a request nor refuses a
+// key that is over its limit. It is for checks that the server repeats on a caller RequestUser
+// already admitted, such as an open socket.
+func (a *Auth) RecheckUser(r *http.Request) (*Principal, error) {
+	return a.resolveUser(r, false)
+}
+
+func (a *Auth) resolveUser(r *http.Request, charge bool) (*Principal, error) {
 	if hasHeader(r, "X-Api-Key") {
-		return a.userFromAPIKey(r)
+		return a.userFromAPIKey(r, charge)
 	}
 	row, ok, err := a.cookieUser(r)
 	if err != nil || !ok || row.Banned {
@@ -268,7 +280,7 @@ func (a *Auth) cookieUser(r *http.Request) (dbq.User, bool, error) {
 	return user, true, nil
 }
 
-func (a *Auth) userFromAPIKey(r *http.Request) (*Principal, error) {
+func (a *Auth) userFromAPIKey(r *http.Request, charge bool) (*Principal, error) {
 	raw := r.Header.Get("X-Api-Key")
 	if raw == "" || len(raw) > 1024 {
 		return nil, apperr.Unauthorized("Invalid API key")
@@ -288,13 +300,15 @@ func (a *Auth) userFromAPIKey(r *http.Request) (*Principal, error) {
 	if !ok {
 		return nil, apperr.Unauthorized("Invalid API key scope")
 	}
-	now := clock.Now()
-	_, err = a.q().TouchAPIKey(r.Context(), dbq.TouchAPIKeyParams{Now: &now, ID: key.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperr.RateLimited("API key rate limit exceeded")
-	}
-	if err != nil {
-		return nil, err
+	if charge {
+		now := clock.Now()
+		_, err = a.q().TouchAPIKey(r.Context(), dbq.TouchAPIKeyParams{Now: &now, ID: key.ID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperr.RateLimited("API key rate limit exceeded")
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	user, err := a.q().GetUserByID(r.Context(), key.UserID)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Banned) {

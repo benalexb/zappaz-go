@@ -336,6 +336,11 @@ func dial(t *testing.T, srv *httptest.Server, cookie string, pong bool) *wsClien
 	if cookie != "" {
 		header.Set("Cookie", cookie)
 	}
+	return dialHeader(t, srv, header, pong)
+}
+
+func dialHeader(t *testing.T, srv *httptest.Server, header http.Header, pong bool) *wsClient {
+	t.Helper()
 	// On success Dial sets Body to nil and keeps the hijacked body as the socket.
 	conn, resp, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/ws", &websocket.DialOptions{HTTPHeader: header})
 	if resp != nil && resp.Body != nil {
