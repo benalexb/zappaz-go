@@ -8,7 +8,7 @@ The address book is local and belongs to the session, separate from [conversatio
 
 `ContactDTO` includes `isSaved: boolean`, `localName: string | null`, `email: string | null`, `annotations: string | null` and `lid: string | null`, separate from `phoneNumber`. `displayName` uses `localName` first, then the WhatsApp name or push name, the phone number and the JID. Sync does not change the local fields.
 
-A phone number (PN) and a LID that the payload links explicitly resolve to the same contact and conversation in the session, and known UUIDs and identifiers are kept when a partial event leaves them out. A phone number is never inferred from a LID, and nothing is matched by name. Contradictory links, or separate histories, produce `CONTACT_IDENTITY_CONFLICT`; see [sync diagnostics](realtime.md#diagnosing-sync-failures).
+A phone number (PN) and a LID that the payload links explicitly resolve to the same contact and conversation in the session, and known UUIDs and identifiers are kept when a partial event leaves them out. A phone number is never inferred from a LID, and nothing is matched by name. When a send finds that WhatsApp knows a contact by [another form of its number](../api.md#recipients-without-whatsapp), the contact takes that number, also a saved one. Contradictory links, or separate histories, produce `CONTACT_IDENTITY_CONFLICT`; see [sync diagnostics](realtime.md#diagnosing-sync-failures).
 
 ## Profile pictures
 

@@ -383,3 +383,15 @@ A send to such a number answered 500 "Internal server error" ([#94](https://gith
 - **Edits and deletions keep their answers.** That is a 502, or `"deleted": null` in the integration API. They change a message that was sent before, so the number had an account.
 - **The web chat shows the reason for every request that the server refuses, not only for this one.** Until now it said that the sending was not confirmed, also when nothing could have been sent.
 - **A message that may have left is a 500, also when its session ends at that moment.** It was a 409 "Session is disconnected". The web chat lets a person repeat a request that got a 4xx, and the contact could have received the message twice.
+
+## 2026-12-26 — Numbers with two forms (§12.14, §14.1, §15.1, §29.7)
+
+Some Brazilian, Mexican and Argentine mobile numbers are written with and without an extra digit. `CreateJID` always drops it, and WhatsApp may know the account only by the other form ([#96](https://github.com/benalexb/zappaz-go/issues/96)).
+
+- **`CreateJID` stays as it is.** Most accounts are found with its result, and stored chats use it. Only a number without an account is asked for again.
+- **A wrong digit is not noticed.** `CreateJID` drops the digit at that place whatever it is, as TypeScript did, so a mistyped one can still reach the account of the right number.
+- **WhatsApp decides, not a new rule.** Which form an account has depends on when it was made, so the server asks for both.
+- **The number of the request stays first.** The other form is asked for only when that one has no account. Both forms belong to the same line, so an account under each is not expected.
+- **The chat takes the number that WhatsApp knows.** Answers arrive under it. With the old number they would open a second chat.
+- **Two chats are not merged,** as everywhere else (§14.1). The message goes to the chat that gets the answers.
+- **Only the first send asks.** whatsmeow keeps every account that it learned, also from an incoming message. When it knows only the other form of the number, the server uses that one at once.

@@ -126,6 +126,11 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 				fields.hasPush = true
 				fields.pushName = &name
 			}
+			if env.OldNumber != "" {
+				if err := changeNumber(ctx, tx, sessionID, env.OldNumber, remote, env.RemoteJIDAlt); err != nil {
+					return err
+				}
+			}
 			row, rowChanged, err := ensureContact(ctx, tx, sessionID, remote, fields, aliases)
 			if err != nil {
 				return err

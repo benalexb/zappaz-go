@@ -348,7 +348,7 @@ The eight actions need an enabled session and a connected WhatsApp. In the `sess
 | `block_contact` | `{ "jid": "5511999999999" }` | Confirmation of the block in WhatsApp |
 | `unblock_contact` | `{ "jid": "5511999999999" }` | Confirmation of the unblock in WhatsApp |
 
-In the `user` preset, add `sessionId` at the top level of these arguments. `block_contact`, `unblock_contact`, `send_group_invite_link` and the `send_*_message` tools fail with `The recipient is not on WhatsApp` for a phone number without an account. The queries `get_display_picture`, `is_on_whatsapp` and `get_about` have `readOnlyHint=true`; the others are write operations. The actions change WhatsApp, not the local Zappaz address book.
+In the `user` preset, add `sessionId` at the top level of these arguments. `block_contact`, `unblock_contact`, `send_group_invite_link` and the `send_*_message` tools fail with `The recipient is not on WhatsApp` for a phone number without an account. When WhatsApp knows the account by [another form of the number](api.md#recipients-without-whatsapp), they use that one, so `remoteJid` can differ from the number you sent. The queries `get_display_picture`, `is_on_whatsapp` and `get_about` have `readOnlyHint=true`; the others are write operations. The actions change WhatsApp, not the local Zappaz address book.
 
 ### Webhooks by preset
 

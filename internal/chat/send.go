@@ -152,7 +152,7 @@ func (s *Store) SendChatText(ctx context.Context, sessionID, conversationID stri
 		Text:        proto.String(signed),
 		ContextInfo: wa.MentionContext(mentions),
 	}}
-	return s.dispatch(ctx, sessionID, conversationID, jid, quoted, content, "text", true, in.ClientRequestID, composer)
+	return s.dispatch(ctx, sessionID, jid, quoted, content, "text", true, in.ClientRequestID, composer)
 }
 
 // SendChatMedia checks the upload, builds the WhatsApp message, and sends it.
@@ -193,10 +193,10 @@ func (s *Store) SendChatMedia(ctx context.Context, sessionID, conversationID str
 	if err != nil {
 		return MessageDTO{}, passSend(err, "build chat media")
 	}
-	return s.dispatch(ctx, sessionID, conversationID, jid, quoted, content, in.Kind, false, in.ClientRequestID, composer)
+	return s.dispatch(ctx, sessionID, jid, quoted, content, in.Kind, false, in.ClientRequestID, composer)
 }
 
-func (s *Store) dispatch(ctx context.Context, sessionID, conversationID, jid, quoted string, content *waE2E.Message, kind string, preview bool, clientID string, composer Composer) (MessageDTO, error) {
+func (s *Store) dispatch(ctx context.Context, sessionID, jid, quoted string, content *waE2E.Message, kind string, preview bool, clientID string, composer Composer) (MessageDTO, error) {
 	to, err := parseChatJID(jid)
 	if err != nil {
 		return MessageDTO{}, err
@@ -208,17 +208,19 @@ func (s *Store) dispatch(ctx context.Context, sessionID, conversationID, jid, qu
 	if err != nil {
 		return MessageDTO{}, passSend(err, "send chat message")
 	}
-	return s.confirmSent(ctx, sessionID, conversationID, result)
+	return s.confirmSent(ctx, sessionID, result)
 }
 
-func (s *Store) confirmSent(ctx context.Context, sessionID, conversationID string, result *wa.SendResult) (MessageDTO, error) {
+// confirmSent reads the message from the chat that has it. That is another one than the caller's when the number of the
+// recipient has two forms, each with a chat.
+func (s *Store) confirmSent(ctx context.Context, sessionID string, result *wa.SendResult) (MessageDTO, error) {
 	if result == nil || result.Env == nil || result.Env.Key().ID == "" {
 		return MessageDTO{}, apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, sendUncertain)
 	}
 	if result.Ref == nil || result.Ref.ID == "" {
 		return MessageDTO{}, apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, sendUnconfirmed)
 	}
-	dto, err := s.GetMessage(ctx, sessionID, conversationID, result.Ref.ID)
+	dto, err := s.GetMessage(ctx, sessionID, result.Ref.ConversationID, result.Ref.ID)
 	if err == nil {
 		return dto, nil
 	}

@@ -601,6 +601,8 @@
     "signHint": "Define el nombre de la firma en la configuración de la sesión",
     "send": "Enviar mensaje",
     "unavailable": "Envío no disponible · borrador conservado",
+    "otherChat": "Este contacto tiene otra conversación, con el número que usa WhatsApp. El mensaje está allí.",
+    "openOtherChat": "Abrir conversación",
     "errors": {
       "unconfirmed": "Envío no confirmado. Actualiza el historial antes de intentarlo de nuevo para evitar duplicados.",
       "send": "No se pudo enviar el mensaje",

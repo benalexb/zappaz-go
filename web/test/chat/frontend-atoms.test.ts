@@ -54,12 +54,12 @@ describe('chat cache atoms', () => {
     expect(store.get(chatLiveCacheAtom).conversations[0].displayName).toBe('event')
   })
 
-  test('only reconciles optimistic messages with matching session, conversation and request ID', () => {
+  test('only reconciles optimistic messages with matching session and request ID', () => {
     const store = createStore()
     store.set(chatSessionIdAtom, mockSessionId)
     const requestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     const pending = { ...mockMessage(1, conversationId), clientRequestId: requestId, localStatus: 'sending' as const }
-    const other = { ...pending, conversationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }
+    const other = { ...pending, clientRequestId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }
     store.set(chatOptimisticMessagesAtom, [pending, other])
     store.set(applyChatMessagesAtom, [{ ...pending, sessionId: foreignSession }])
     expect(store.get(chatOptimisticMessagesAtom)).toEqual([pending, other])
