@@ -1,8 +1,14 @@
+# Without a name, Compose would use the folder and share the database volume of docker-compose.dev.yml.
+name: zappaz
+
 services:
   app:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-}
     restart: unless-stopped
     init: true
     environment:

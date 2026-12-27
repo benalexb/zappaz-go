@@ -47,7 +47,8 @@ func (e *Envelope) Key() Key {
 	k := e.Info.Key
 	out.RemoteJID = deref(k.RemoteJID)
 	out.ID = deref(k.ID)
-	out.Participant = deref(k.Participant)
+	// A message that the phone sends again can name the device of its author.
+	out.Participant = jidutil.NormalizedUser(deref(k.Participant))
 	out.FromMe = k.GetFromMe()
 	if out.Participant == "" && !out.FromMe && jidutil.IsGroup(out.RemoteJID) {
 		out.Participant = jidutil.NormalizedUser(e.Info.GetParticipant())
