@@ -41,12 +41,17 @@ Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `
 
 The production Compose file uses PostgreSQL 17, the internal network `backend`, the external network `dokploy-network`, a volume for media and the `zappaz healthcheck` health check with a 30-second `start_period`. `APP_ENV` is `production`. `DATABASE_URL` is built from `POSTGRES_PASSWORD`.
 
-Check out the tag of a release and set `VERSION` to it, in the shell or in the environment that the orchestrator gives to Compose. `COMMIT` is optional. The build has no access to Git, so without `VERSION` the server calls itself `dev` in `zappaz version`, in MCP and in the `User-Agent` of the webhooks.
+### Building a release
+
+There is no published image: Compose builds it from the checked out tag. In Dokploy, select the tag and set `VERSION` to it under **Environment**. The build cannot read it from Git. Without it the server calls itself `dev` in `zappaz version`, in MCP and in the `User-Agent` of outgoing requests.
+
+Outside Dokploy, first copy `docker/.env.compose.example` to `.env` in the repository root and fill it in. The file publishes no host port, so the HTTPS proxy must be on the network `dokploy-network`.
 
 ```bash
 git checkout v0.1.0
+docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
 VERSION=v0.1.0 COMMIT=$(git rev-parse --short HEAD) \
-  docker compose -f docker/docker-compose.prod.yml up -d --build
+  docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
 ```
 
 ### Docker without Compose (external database)

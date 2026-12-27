@@ -184,6 +184,23 @@ func TestFromLivePrefersSourceWebMessage(t *testing.T) {
 	}
 }
 
+func TestKeyDropsTheDeviceOfAResentGroupMessage(t *testing.T) {
+	env := FromLive(&events.Message{
+		Info: types.MessageInfo{MessageSource: types.MessageSource{
+			Chat:    types.JID{User: "1", Server: types.GroupServer},
+			IsGroup: true,
+		}},
+		SourceWebMsg: &waWeb.WebMessageInfo{Key: &waCommon.MessageKey{
+			RemoteJID:   proto.String("1@g.us"),
+			ID:          proto.String("SRC"),
+			Participant: proto.String("1001:7@lid"),
+		}},
+	})
+	if got := env.Key().Participant; got != "1001@lid" {
+		t.Fatalf("participant %q", got)
+	}
+}
+
 func TestFromHistoryPicksAltByChatServer(t *testing.T) {
 	conv := &waHistorySync.Conversation{PnJID: proto.String("5511@s.whatsapp.net"), LidJID: proto.String("5@lid")}
 	lid := FromHistory(&waWeb.WebMessageInfo{Key: &waCommon.MessageKey{RemoteJID: proto.String("5@lid")}}, conv)

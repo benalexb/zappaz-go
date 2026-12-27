@@ -1,3 +1,6 @@
+# Without a name, Compose would use the folder and share the database volume of docker-compose.dev.yml.
+name: zappaz
+
 services:
   app:
     build:

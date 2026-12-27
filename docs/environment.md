@@ -58,6 +58,7 @@ With **Docker without Compose**, set `DATABASE_URL` to the full URL of a Postgre
 Copy the fields of `docker/.env.compose.example` to **Environment** in Dokploy:
 
 ```env
+VERSION=v0.1.0
 APP_URL=https://zappaz.example.com
 CLIENT_SECRET=change-me
 POSTGRES_PASSWORD=change-me
@@ -66,6 +67,7 @@ ADMIN_PASSWORD=change-me-to-a-strong-password
 # ADMIN_RESET_PASSWORD=true
 ```
 
+- `VERSION` and `COMMIT`: build arguments, not settings of the server. `VERSION` is the tag that you deploy; without it the server calls itself `dev`. `COMMIT` is optional. See [building a release](deployment.md#building-a-release).
 - `APP_URL`: the installation's public HTTPS origin, with no path, query, credentials or fragment. A trailing slash is normalized. Required in production; the development default is `http://localhost:5173`. In production, the CSP derives the explicit WSS target of `connect-src` from this origin, including a non-default port, even when the proxy delivers HTTP to the server. The Host and `Forwarded`/`X-Forwarded-*` headers do not change that target. In development and test, the CSP uses the request's origin, to keep dynamic local ports working.
 - `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. Integrations use API keys with an explicit scope.
 - `POSTGRES_PASSWORD`: generate another value with `openssl rand -hex 32`. Use only URL-safe characters (hexadecimal is recommended), because Compose puts it in the PostgreSQL connection string. Changing the variable does not change the password of an initialized database; rotate it in the database at the same time.
