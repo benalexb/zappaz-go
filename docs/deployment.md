@@ -41,6 +41,14 @@ Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `
 
 The production Compose file uses PostgreSQL 17, the internal network `backend`, the external network `dokploy-network`, a volume for media and the `zappaz healthcheck` health check with a 30-second `start_period`. `APP_ENV` is `production`. `DATABASE_URL` is built from `POSTGRES_PASSWORD`.
 
+Check out the tag of a release and set `VERSION` to it, in the shell or in the environment that the orchestrator gives to Compose. `COMMIT` is optional. The build has no access to Git, so without `VERSION` the server calls itself `dev` in `zappaz version`, in MCP and in the `User-Agent` of the webhooks.
+
+```bash
+git checkout v0.1.0
+VERSION=v0.1.0 COMMIT=$(git rev-parse --short HEAD) \
+  docker compose -f docker/docker-compose.prod.yml up -d --build
+```
+
 ### Docker without Compose (external database)
 
 Outside Compose, set `DATABASE_URL` to the full URL of a PostgreSQL server the container can reach. `localhost` inside the container is the container itself.
