@@ -24,6 +24,9 @@ import (
 const (
 	// sendExtra keeps the detached send alive after the typing delay so the row can still be stored.
 	sendExtra = 120 * time.Second
+	// sendGrace is what a send has left, besides the typing delay, when the server stops. With the longest delay of 10 s
+	// it still fits in the 20 s of the shutdown.
+	sendGrace = 5 * time.Second
 	// typingLead is the pause after presence subscribe and before the composing indicator.
 	typingLead = 500 * time.Millisecond
 )
@@ -96,7 +99,7 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 	if runtimeDone(slot) {
 		return nil, disconnected(context.Cause(slot.run))
 	}
-	ctx, cancel := boundSendContext(ctx, slot.run, req.DelayMS)
+	ctx, cancel := e.boundSendContext(ctx, slot.run, req.DelayMS)
 	defer cancel()
 	given := req.To
 	req.To = slot.rt.learnedNumber(ctx, given)
@@ -150,7 +153,7 @@ func (e *Engine) EditText(ctx context.Context, sessionID string, key normalize.K
 	if !ok {
 		return nil, errors.New("session disconnected")
 	}
-	ctx, cancel := boundSendContext(ctx, slot.run, 0)
+	ctx, cancel := e.boundSendContext(ctx, slot.run, 0)
 	defer cancel()
 	msg := BuildEditContent(text, mentions)
 	applyAutoPreview(ctx, msg)
@@ -174,6 +177,8 @@ func (e *Engine) Revoke(ctx context.Context, sessionID string, key normalize.Key
 	if err != nil {
 		return nil, errors.New("session disconnected")
 	}
+	ctx, cancel := e.boundSendContext(ctx, slot.run, 0)
+	defer cancel()
 	chat, err := types.ParseJID(key.RemoteJID)
 	if err != nil {
 		return nil, fmt.Errorf("parse revoke chat: %w", err)
@@ -251,22 +256,21 @@ func runtimeDone(slot sendSlot) bool {
 	return slot.run != nil && slot.run.Err() != nil
 }
 
-// boundSendContext detaches from the caller so a dropped HTTP request still stores a message or an edit that was sent.
-// Logout and engine stop cancel it through the runtime context.
-func boundSendContext(ctx, run context.Context, delayMS int) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(delayMS)*time.Millisecond+sendExtra)
+// boundSendContext detaches from the caller so a dropped HTTP request still stores a message, an edit or a deletion that
+// was sent. Logout and engine stop cancel it through the runtime context. The engine stops only after the HTTP server,
+// which waits for the open handlers, so a send without an answer from WhatsApp must end soon after serving does.
+func (e *Engine) boundSendContext(ctx, run context.Context, delayMS int) (context.Context, context.CancelFunc) {
+	delay := time.Duration(delayMS) * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), delay+sendExtra)
+	stopServing := context.AfterFunc(e.serving, func() { time.AfterFunc(delay+sendGrace, cancel) })
 	if run == nil {
-		return ctx, cancel
+		return ctx, func() { stopServing(); cancel() }
 	}
 	if run.Err() != nil {
 		cancel()
-		return ctx, cancel
 	}
-	stop := context.AfterFunc(run, cancel)
-	return ctx, func() {
-		stop()
-		cancel()
-	}
+	stopRun := context.AfterFunc(run, cancel)
+	return ctx, func() { stopServing(); stopRun(); cancel() }
 }
 
 func (slot sendSlot) typing(ctx context.Context, req SendRequest) error {

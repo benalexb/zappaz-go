@@ -436,6 +436,7 @@
     "fromContact": "Contact: ",
     "fromNamed": "{{name}}: ",
     "deleteFailed": "Could not delete the message for everyone.",
+    "deleteUnconfirmed": "Deletion not confirmed. Check the history before trying again.",
     "edited": "Edited",
     "localTime": "Local time of receipt",
     "status": {

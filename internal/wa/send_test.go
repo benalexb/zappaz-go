@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -475,6 +476,60 @@ func TestEditTextOutlivesTheRequest(t *testing.T) {
 	}
 }
 
+func TestRevokeOutlivesTheRequest(t *testing.T) {
+	cli := &sendClient{id: "R1"}
+	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.onSend = cancel
+	if env, err := eng.Revoke(ctx, "s", key); err != nil || ctx.Err() == nil || env.Key().ID != "R1" {
+		t.Fatalf("the end of the request stopped the deletion: %v", err)
+	}
+	cli.onSend = nil
+	eng.runtime("s").cancel()
+	if _, err := eng.Revoke(t.Context(), "s", key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a logout did not stop the deletion: %v", err)
+	}
+}
+
+// The HTTP server waits for the handlers when it stops, so a send that WhatsApp does not answer must not hold it up.
+func TestSendsEndSoonAfterServing(t *testing.T) {
+	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
+	for name, tc := range map[string]struct {
+		send func(context.Context, *Engine) error
+		want time.Duration
+	}{
+		"revoke": {func(ctx context.Context, eng *Engine) error { _, err := eng.Revoke(ctx, "s", key); return err }, 5 * time.Second},
+		"edit": {func(ctx context.Context, eng *Engine) error {
+			_, err := eng.EditText(ctx, "s", key, "novo", nil)
+			return err
+		}, 5 * time.Second},
+		"send with the longest delay": {func(ctx context.Context, eng *Engine) error { _, err := eng.Send(ctx, "s", slowRequest()); return err }, 15 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cli := &sendClient{silent: true}
+				eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+				serving, stop := context.WithCancel(t.Context())
+				if err := eng.Start(t.Context(), serving); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				stop()
+				start := time.Now()
+				if err := tc.send(ctx, eng); !errors.Is(err, context.Canceled) || len(cli.sent) != 1 {
+					t.Fatal(err, len(cli.sent))
+				}
+				if took := time.Since(start); took != tc.want {
+					t.Fatalf("ended after %s, not %s", took, tc.want)
+				}
+			})
+		})
+	}
+}
+
 func slowRequest() SendRequest {
 	return SendRequest{
 		To: phoneJID("5511888000001"), Content: textMessage("oi"), Type: "text", DelayMS: 10000,
@@ -584,6 +639,7 @@ type sendClient struct {
 	lid         map[string]string
 	onSend      func()
 	onSub       func()
+	silent      bool // WhatsApp gives no answer
 }
 
 func (c *sendClient) SendMessage(ctx context.Context, to types.JID, message *waE2E.Message) (whatsmeow.SendResponse, error) {
@@ -591,6 +647,9 @@ func (c *sendClient) SendMessage(ctx context.Context, to types.JID, message *waE
 		c.onSend()
 	}
 	c.sent = append(c.sent, sentMsg{to: to, msg: message})
+	if c.silent {
+		<-ctx.Done()
+	}
 	if c.sendErr != nil {
 		return whatsmeow.SendResponse{DebugTimings: c.timings}, c.sendErr
 	}

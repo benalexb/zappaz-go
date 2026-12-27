@@ -23,8 +23,8 @@ const (
 	editTextRequired = "Enter the message text"
 	editTextLimit    = 65536
 	editTextTooLong  = "Use at most 65,536 characters"
-	// editStoreTimeout is for the row of an edit that WhatsApp already has.
-	editStoreTimeout = 30 * time.Second
+	// confirmedStoreTimeout is for the row of an edit or a deletion that WhatsApp already has.
+	confirmedStoreTimeout = 30 * time.Second
 )
 
 // MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
@@ -143,9 +143,8 @@ func (s *Store) EditMessage(ctx context.Context, sessionID, conversationID, reco
 		failed.Cause = err
 		return MessageDTO{}, failed
 	}
-	// The request can end meanwhile. The stored message still has to follow WhatsApp, also because the next edit starts
-	// from its mentions.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), editStoreTimeout)
+	// The next edit starts from the mentions of the stored message.
+	ctx, cancel := confirmedStoreContext(ctx)
 	defer cancel()
 	// A confirmed edit may omit the proto. Store the same content the editor was given.
 	if content == nil {
@@ -189,6 +188,8 @@ func (s *Store) DeleteChatMessage(ctx context.Context, sessionID, conversationID
 		slog.Warn("WhatsApp deletion could not be confirmed", "sessionId", sessionID, "err", err)
 		return MessageDTO{}, unconfirmedDelete(err)
 	}
+	ctx, cancel := confirmedStoreContext(ctx)
+	defer cancel()
 	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
 		return MessageDTO{}, err
 	}
@@ -225,15 +226,19 @@ func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, message
 		warnAPIDelete(sessionID, messageID, err)
 		return APIDeleteResult{Err: unconfirmedDelete(err)}
 	}
-	own, ownErr := s.ownJID(ctx, sessionID)
-	if ownErr != nil {
-		slog.Error("WhatsApp deletion was confirmed but the session jid could not be read", "sessionId", sessionID, "err", ownErr)
-		own = ""
-	}
-	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
+	ctx, cancel := confirmedStoreContext(ctx)
+	defer cancel()
+	// The session's own JID is only for poll votes.
+	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, ""); err != nil {
 		slog.Error("WhatsApp deletion was confirmed but the chat row was not updated", "sessionId", sessionID, "err", err)
 	}
 	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID, Envelope: revoked}}
+}
+
+// confirmedStoreContext detaches from the request, which can end while WhatsApp confirms an edit or a deletion.
+// The stored message still has to follow WhatsApp.
+func confirmedStoreContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), confirmedStoreTimeout)
 }
 
 func unconfirmedDelete(cause error) error {
@@ -324,11 +329,6 @@ func (s *Store) liveSession(ctx context.Context, sessionID string, editor Messag
 		return "", apperr.New(http.StatusConflict, apperr.CodeSessionNotConnected, "Session is disconnected")
 	}
 	return own, nil
-}
-
-func (s *Store) ownJID(ctx context.Context, sessionID string) (string, error) {
-	own, _, err := s.sessionEnabled(ctx, sessionID)
-	return own, err
 }
 
 func (s *Store) sessionEnabled(ctx context.Context, sessionID string) (string, bool, error) {

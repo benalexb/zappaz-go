@@ -436,6 +436,7 @@
     "fromContact": "Contato: ",
     "fromNamed": "{{name}}: ",
     "deleteFailed": "Não foi possível apagar a mensagem para todos.",
+    "deleteUnconfirmed": "Exclusão não confirmada. Confira o histórico antes de tentar novamente.",
     "edited": "Editada",
     "localTime": "Horário de recebimento local",
     "status": {

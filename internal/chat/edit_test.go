@@ -398,10 +398,11 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	if _, deleted, _ := messageState(t, pool, other.ID); !deleted {
 		t.Fatal("other not tombstoned")
 	}
-	ctx, cancel := context.WithCancel(t.Context())
 	stale := seedText(t, store, sessionID, "5511888000305@s.whatsapp.net", "stale-wa", "ainda", true)
-	cancelEditor := &editFake{onRevoke: cancel}
-	result = store.DeleteMessageForEveryone(ctx, sessionID, "stale-wa", cancelEditor)
+	if _, err := pool.Exec(t.Context(), `ALTER TABLE wa_messages ADD CONSTRAINT refuse_tombstone CHECK (deleted_at IS NULL) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	result = store.DeleteMessageForEveryone(t.Context(), sessionID, "stale-wa", &editFake{})
 	if result.Err != nil || result.Deleted == nil || result.Deleted.MessageID != "stale-wa" {
 		t.Fatal(result)
 	}
@@ -410,6 +411,9 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "chat row was not updated") || strings.Contains(logs.String(), "5511888000305") || strings.Contains(logs.String(), "ainda") {
 		t.Fatal(logs.String())
+	}
+	if _, err := pool.Exec(t.Context(), `ALTER TABLE wa_messages DROP CONSTRAINT refuse_tombstone`); err != nil {
+		t.Fatal(err)
 	}
 	okEditor := &editFake{}
 	mine := seedText(t, store, sessionID, "5511888000306@s.whatsapp.net", "mine-wa", "meu", true)
@@ -420,6 +424,34 @@ func TestDeleteMessageForEveryone(t *testing.T) {
 	text, deleted, _ := messageState(t, pool, mine.ID)
 	if !deleted || text != nil {
 		t.Fatalf("text %v deleted %v", text, deleted)
+	}
+}
+
+func TestDeleteOutlivesTheRequest(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	for name, remove := range map[string]func(context.Context, *Ref, MessageEditor) error{
+		"chat": func(ctx context.Context, ref *Ref, editor MessageEditor) error {
+			dto, err := store.DeleteChatMessage(ctx, sessionID, ref.ConversationID, ref.ID, editor)
+			if err == nil && dto.DeletedAt == nil {
+				return errors.New("the answer has no deletion")
+			}
+			return err
+		},
+		"api": func(ctx context.Context, _ *Ref, editor MessageEditor) error {
+			return store.DeleteMessageForEveryone(ctx, sessionID, "cut-off-api", editor).Err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ref := seedText(t, store, sessionID, "5511888000401@s.whatsapp.net", "cut-off-"+name, "oi", true)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if err := remove(ctx, ref, &editFake{connected: true, onRevoke: cancel}); err != nil || ctx.Err() == nil {
+				t.Fatal(err, ctx.Err())
+			}
+			if text, deleted, _ := messageState(t, pool, ref.ID); !deleted || text != nil {
+				t.Fatalf("text %v deleted %v", text, deleted)
+			}
+		})
 	}
 }
 
