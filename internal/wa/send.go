@@ -174,6 +174,8 @@ func (e *Engine) Revoke(ctx context.Context, sessionID string, key normalize.Key
 	if err != nil {
 		return nil, errors.New("session disconnected")
 	}
+	ctx, cancel := boundSendContext(ctx, slot.run, 0)
+	defer cancel()
 	chat, err := types.ParseJID(key.RemoteJID)
 	if err != nil {
 		return nil, fmt.Errorf("parse revoke chat: %w", err)
@@ -251,7 +253,7 @@ func runtimeDone(slot sendSlot) bool {
 	return slot.run != nil && slot.run.Err() != nil
 }
 
-// boundSendContext detaches from the caller so a dropped HTTP request still stores a message or an edit that was sent.
+// boundSendContext detaches from the caller so a dropped HTTP request still stores a message, an edit or a deletion that was sent.
 // Logout and engine stop cancel it through the runtime context.
 func boundSendContext(ctx, run context.Context, delayMS int) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(delayMS)*time.Millisecond+sendExtra)

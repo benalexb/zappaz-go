@@ -2306,6 +2306,8 @@ Routes:
 3. `key := {ID: messageId, RemoteJID: conversation.jid, FromMe: true}`; send the revoke built from it. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed".
 4. `UpdateMessage(key, Deleted)`; return 200 `{status:"success", data: MessageDTO}`.
 
+In both ways to delete, the revoke and the update of the row go on when the request ends, as in an edit. Otherwise the message could be gone on WhatsApp and stay in the chat. A logout or a stop of the engine still cancels the send.
+
 ### 15.7 Outbound media (API sends from URL or base64)
 
 **Source decoding** (`outbound.DecodeMediaSource(ctx, source, fileName) (data []byte, mimeType string, err error)`, TS `createMediaMessage` + `getMimeTypeFrom*`). The request schema already guaranteed "base64 within the size limit, or a permitted URL" (§18.4).
@@ -4054,7 +4056,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 **Sending**
 - [x] API sends: text, image, video, audio, voice note, document, location, contact; `delay`, `quoted`, mentions, signature, link preview (§15). `TestSendTextSignsPreviewQuoteDelayMentions` and the per-kind send tests.
 - [x] Chat composer sends, including browser voice recordings (§15.8). `TestSendText`, `TestSendMedia`, `TestSendVoice`, `TestChatSend` (multipart upload route), `TestSendVoiceChromeRecording` (bytes from Chrome 158 `MediaRecorder`, which carry no duration), `web/test/chat/voice-browser.test.ts`.
-- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestEditMessageMentions`, `TestDeleteMessageForEveryone`, `TestEditUnknownKeyAndDeleteNil`.
+- [x] Edit and delete for everyone, API and chat (§15.6). `TestEditMessage`, `TestEditMessageMentions`, `TestDeleteMessageForEveryone`, `TestDeleteOutlivesTheRequest`, `TestEditUnknownKeyAndDeleteNil`.
 - [x] Send history and usage invalidation (§14.10). `TestSendTextStoresForwardsAndRecordsHistory`, `TestHistoryBucketUsesMondayYear`.
 - [x] Response shapes (§15.10). `TestSendResponseJSONText`, `TestChatSend` (chat edit and delete 200 bodies, checked against the OpenAPI schema).
 

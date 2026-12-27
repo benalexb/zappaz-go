@@ -475,6 +475,23 @@ func TestEditTextOutlivesTheRequest(t *testing.T) {
 	}
 }
 
+func TestRevokeOutlivesTheRequest(t *testing.T) {
+	cli := &sendClient{id: "R1"}
+	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+	key := normalize.Key{RemoteJID: "5511888000001@s.whatsapp.net", ID: "old", FromMe: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.onSend = cancel
+	if env, err := eng.Revoke(ctx, "s", key); err != nil || ctx.Err() == nil || env.Key().ID != "R1" {
+		t.Fatalf("the end of the request stopped the deletion: %v", err)
+	}
+	cli.onSend = nil
+	eng.runtime("s").cancel()
+	if _, err := eng.Revoke(t.Context(), "s", key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a logout did not stop the deletion: %v", err)
+	}
+}
+
 func slowRequest() SendRequest {
 	return SendRequest{
 		To: phoneJID("5511888000001"), Content: textMessage("oi"), Type: "text", DelayMS: 10000,

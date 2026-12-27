@@ -125,7 +125,7 @@ Confirmed messages that are not deleted have an actions arrow in the top right c
 
 The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 
-`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` asks WhatsApp to revoke your own message in one of the session's visible conversations. It needs the session enabled and connected. It returns `{status:'success',data:MessageDTO}` with the deleted message, and changes the record only after WhatsApp accepts; failures are reported. This is not the same as [deleting the conversation locally](conversations.md#permanent-local-deletion). `messageRecordId` is the internal UUID, not the WhatsApp ID `messageId`.
+`DELETE /api/v1/session/:sessionId/conversations/:conversationId/messages/:messageRecordId` asks WhatsApp to revoke your own message in one of the session's visible conversations. It needs the session enabled and connected. It returns `{status:'success',data:MessageDTO}` with the deleted message, and changes the record only after WhatsApp accepts; failures are reported. Once the deletion is on its way, it goes on even if the request ends. This is not the same as [deleting the conversation locally](conversations.md#permanent-local-deletion). `messageRecordId` is the internal UUID, not the WhatsApp ID `messageId`.
 
 ## Text editing
 
