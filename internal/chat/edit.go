@@ -228,12 +228,8 @@ func (s *Store) DeleteMessageForEveryone(ctx context.Context, sessionID, message
 	}
 	ctx, cancel := confirmedStoreContext(ctx)
 	defer cancel()
-	own, ownErr := s.ownJID(ctx, sessionID)
-	if ownErr != nil {
-		slog.Error("WhatsApp deletion was confirmed but the session jid could not be read", "sessionId", sessionID, "err", ownErr)
-		own = ""
-	}
-	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, own); err != nil {
+	// The session's own JID is only for poll votes.
+	if err := s.UpdateMessage(ctx, sessionID, key, MessageUpdate{Deleted: true}, ""); err != nil {
 		slog.Error("WhatsApp deletion was confirmed but the chat row was not updated", "sessionId", sessionID, "err", err)
 	}
 	return APIDeleteResult{Deleted: &APIDeletedMessage{MessageID: key.ID, Envelope: revoked}}
@@ -333,11 +329,6 @@ func (s *Store) liveSession(ctx context.Context, sessionID string, editor Messag
 		return "", apperr.New(http.StatusConflict, apperr.CodeSessionNotConnected, "Session is disconnected")
 	}
 	return own, nil
-}
-
-func (s *Store) ownJID(ctx context.Context, sessionID string) (string, error) {
-	own, _, err := s.sessionEnabled(ctx, sessionID)
-	return own, err
 }
 
 func (s *Store) sessionEnabled(ctx context.Context, sessionID string) (string, bool, error) {

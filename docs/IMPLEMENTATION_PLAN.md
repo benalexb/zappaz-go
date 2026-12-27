@@ -919,7 +919,7 @@ Port Hono's `cors()` behaviour with these options; implement it in ~80 lines, no
 
 ### 8.12 Graceful shutdown
 
-On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, stop the webhook dispatcher after draining (max 10 s), disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), close the DB pool. A disable that waits for WhatsApp to unlink the device cannot use up the 20 s (§14.10). One that waits for a dial or another logout can, and so can a logout, archive or delete that gets no answer; the later steps are then skipped. Sessions that are still waiting for their first connection stop waiting at the signal (§12.16). Exit 0. A second signal exits immediately with code 1.
+On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, stop the webhook dispatcher after draining (max 10 s), disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), close the DB pool. A disable that waits for WhatsApp to unlink the device cannot use up the 20 s (§14.10). One that waits for a dial or another logout can, and so can a logout, archive or delete that gets no answer; the later steps are then skipped. A send, an edit or a deletion that WhatsApp does not answer cannot: from the signal it has 5 s left, plus the typing delay of a send (at most 10 s). Sessions that are still waiting for their first connection stop waiting at the signal (§12.16). Exit 0. A second signal exits immediately with code 1.
 
 ---
 
@@ -2169,7 +2169,7 @@ func (c *Conn) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 
 `Conn.Send` steps (TS `WhatsappSession.sendMessage`):
 
-1. **Detach from the request.** `ctx = context.WithoutCancel(ctx)` with a timeout of `DelayMS + 120 s`. A client that disconnects mid-send must not leave a message that was sent but not stored. The runtime context still bounds it: if the session is logged out or deleted, the send aborts with 409 `SESSION_NOT_CONNECTED`, or with the 500 of step 5 when WhatsApp can already have the message. When whatsmeow has learned an account only for the other form of a phone number (§12.14), `learnedNumber` takes that number for all steps, and `Envelope.OldNumber` keeps the one of the request.
+1. **Detach from the request.** `ctx = context.WithoutCancel(ctx)` with a timeout of `DelayMS + 120 s`, or `DelayMS + 5 s` from the moment the server stops (§8.12). A client that disconnects mid-send must not leave a message that was sent but not stored. The runtime context still bounds it: if the session is logged out or deleted, the send aborts with 409 `SESSION_NOT_CONNECTED`, or with the 500 of step 5 when WhatsApp can already have the message. When whatsmeow has learned an account only for the other form of a phone number (§12.14), `learnedNumber` takes that number for all steps, and `Envelope.OldNumber` keeps the one of the request.
 2. **Delay and typing** (§15.5) when `DelayMS > 0`.
 3. **Auto link preview** (§15.3) when `AutoLinkPreview` and the content is text.
 4. **Quote** (§15.4) when `QuotedID != ""`.
@@ -2284,7 +2284,7 @@ Sleeps use `select` on `ctx.Done()`. Presence errors are logged at debug and do 
 8. `sink.UpdateMessage(ctx, sessionID, key, chat.MessageUpdate{Message: newContent}, ownJID)` (§14.2 edit branch).
 9. Reload the row; missing → 404 "Message not found"; return its DTO.
 
-From step 7 on, the edit goes on when the request ends, as in TS. Otherwise WhatsApp could show an edit that the stored message does not have. A logout or a stop of the engine still cancels the send.
+From step 7 on, the edit goes on when the request ends, as in TS. Otherwise WhatsApp could show an edit that the stored message does not have. A logout or a stop of the engine still cancels the send, and so does the stop of the server after 5 s (§8.12).
 
 Routes:
 - Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
@@ -2294,7 +2294,7 @@ Routes:
 
 1. `env, err := sink.FindRawMessage(ctx, sessionID, messageId, "")`. Not found, ambiguous or any error → warn `Could not delete message <id> because it was not found` → respond 200 `{status:"success", deleted:null}`. (Parity: TS caught every error here.)
 2. `revoke := &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: REVOKE, Key: &waCommon.MessageKey{RemoteJID, FromMe, ID, Participant (only when non-empty)}}}` from the stored key (this also allows a group admin to revoke someone else's message, as TS did). Send it to `RemoteJID`. Any error → the same warn and `deleted:null`.
-3. Success → `sink.UpdateMessage(ctx, sessionID, storedKey, chat.MessageUpdate{Deleted: true}, ownJID)` so the chat shows the tombstone. TS skipped this because of `emitOwnEvents: false`, which left a deleted message visible in its own UI (§29). Update errors are logged, not returned.
+3. Success → `sink.UpdateMessage(ctx, sessionID, storedKey, chat.MessageUpdate{Deleted: true}, "")` so the chat shows the tombstone. TS skipped this because of `emitOwnEvents: false`, which left a deleted message visible in its own UI (§29). Update errors are logged, not returned.
 4. Respond 200 `{status:"success", deleted: <SendResponseJSON of the revoke envelope, §15.10>}`.
 
 `chat.APIDeleteResult` also carries the reason (`Err`) whenever `deleted` is null. HTTP does not send it; the MCP tool `delete_message` returns it as its error (§20.3, §29): 404 `MESSAGE_NOT_FOUND` "Message not found" (also for a row whose key a cleared chat removed), 409 `AMBIGUOUS_MESSAGE_ID`, 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed" for a failed revoke, and any other lookup error as it is.
@@ -2306,7 +2306,7 @@ Routes:
 3. `key := {ID: messageId, RemoteJID: conversation.jid, FromMe: true}`; send the revoke built from it. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp deletion could not be confirmed".
 4. `UpdateMessage(key, Deleted)`; return 200 `{status:"success", data: MessageDTO}`.
 
-In both ways to delete, the revoke and the update of the row go on when the request ends, as in an edit. Otherwise the message could be gone on WhatsApp and stay in the chat. A logout or a stop of the engine still cancels the send.
+In both ways to delete, the revoke and the update of the row go on when the request ends, as in an edit. Otherwise the message could be gone on WhatsApp and stay in the chat. A logout or a stop of the engine still cancels the send, and so does the stop of the server after 5 s (§8.12).
 
 ### 15.7 Outbound media (API sends from URL or base64)
 

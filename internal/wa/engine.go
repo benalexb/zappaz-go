@@ -26,7 +26,8 @@ type Engine struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	stopping bool
-	startup  sync.WaitGroup // the connections that Start left running
+	startup  sync.WaitGroup  // the connections that Start left running
+	serving  context.Context // see Start
 }
 
 // startupDials is how many sessions the startup connects at a time.
@@ -47,13 +48,16 @@ func NewWith(deps Deps) *Engine {
 		forward:  deps.Forward,
 		ctx:      ctx,
 		cancel:   cancel,
+		serving:  context.Background(),
 	}
 }
 
 // Start removes orphan devices, loads the enabled sessions and returns. They connect in the background, at most
 // startupDials at a time, until serving ends. When Start returns, every enabled session has a runtime and none is
 // stored as open. Call Stop only after that.
+// The end of serving also limits the sends, see boundSendContext. Call Start before the first send.
 func (e *Engine) Start(ctx, serving context.Context) error {
+	e.serving = serving
 	if err := e.deleteOrphans(ctx); err != nil {
 		return err
 	}
