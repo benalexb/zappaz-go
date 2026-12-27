@@ -601,6 +601,8 @@
     "signHint": "Set the signature name in the session settings",
     "send": "Send message",
     "unavailable": "Sending unavailable · draft kept",
+    "otherChat": "This contact has another chat, for the number that WhatsApp uses. The message is there.",
+    "openOtherChat": "Open chat",
     "errors": {
       "unconfirmed": "Sending not confirmed. Refresh the history before trying again to avoid sending it twice.",
       "send": "Could not send the message",

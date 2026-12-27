@@ -15,11 +15,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/coder/websocket"
 	"go.mau.fi/whatsmeow"
 	waBinary "go.mau.fi/whatsmeow/binary"
@@ -50,7 +52,7 @@ func TestNumberWithoutWhatsApp(t *testing.T) {
 			_, err = eng.BlockContact(t.Context(), "s", unregistered)
 			requireNotOnWhatsApp(t, err)
 
-			if got := wire.received(); !slices.Equal(got, []string{"iq usync", "iq usync", "iq usync", "iq usync"}) {
+			if got := wire.received(); !slices.Equal(got, []string{"iq usync", "iq usync"}) {
 				t.Fatal("something else was sent", got)
 			}
 			if len(sink.stored) != 0 || len(hist.rows) != 0 {
@@ -102,17 +104,27 @@ func TestNumberWithTwoForms(t *testing.T) {
 				t.Fatal(err)
 			}
 			known := phoneJID(tc.known)
+			// The answers arrive in the chat of the known number, so a message to quote is there.
+			sink.raw = func(_, chat string) (*normalize.Envelope, error) {
+				if chat != known.String() {
+					return nil, nil
+				}
+				return sentEnvelope(chat, textMessage("antes"), "Q1", time.Time{}, true, ""), nil
+			}
 
 			on, err := eng.IsOnWhatsApp(t.Context(), "s", tc.given)
 			if err != nil || !on.IsOnWhatsApp {
 				t.Fatal(on, err)
 			}
-			res, err := eng.Send(t.Context(), "s", SendRequest{To: to, Content: textMessage("oi"), Type: "text"})
+			res, err := eng.Send(t.Context(), "s", SendRequest{To: to, Content: textMessage("oi"), Type: "text", QuotedID: "Q1"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if res.Env.Key().RemoteJID != known.String() || res.Env.OldNumber != to.String() {
 				t.Fatal(res.Env.Key(), res.Env.OldNumber)
+			}
+			if id := res.Env.Info.Message.GetExtendedTextMessage().GetContextInfo().GetStanzaID(); id != "Q1" {
+				t.Fatal("the quote is lost", id)
 			}
 			if len(sink.stored) != 1 || len(fwd.events) != 1 || len(hist.rows) != 1 || hist.rows[0].recipient != known.String() {
 				t.Fatal(sink.stored, fwd.events, hist.rows)
@@ -126,6 +138,12 @@ func TestNumberWithTwoForms(t *testing.T) {
 			if sent != 1 {
 				t.Fatal(wire.received())
 			}
+			// whatsmeow asks for the account of the number before it changes the list.
+			for _, block := range []func(context.Context, string, string) (StatusMessage, error){eng.BlockContact, eng.UnblockContact} {
+				if _, err := block(t.Context(), "s", tc.given); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if out := logs.String(); strings.Contains(out, "ERROR") || strings.Contains(out, to.User) {
 				t.Fatal(out)
 			}
@@ -133,25 +151,49 @@ func TestNumberWithTwoForms(t *testing.T) {
 	}
 }
 
-// With an account for each form, the server must not choose who gets the message.
-func TestNumberWithTwoAccounts(t *testing.T) {
-	cli := &lookupClient{rows: []types.IsOnWhatsAppResponse{
-		{IsIn: true, JID: types.NewJID("777", types.HiddenUserServer), PhoneNumber: phoneJID("541112345678")},
-		{IsIn: true, JID: types.NewJID("888", types.HiddenUserServer), PhoneNumber: phoneJID("5491112345678")},
-	}}
+// The answer names the account of each number. Only the numbers that were asked for count.
+func TestKnownNumber(t *testing.T) {
+	const short, long = "541112345678", "5491112345678"
+	row := func(lid, number string, in bool) types.IsOnWhatsAppResponse {
+		return types.IsOnWhatsAppResponse{IsIn: in, JID: types.NewJID(lid, types.HiddenUserServer), PhoneNumber: phoneJID(number)}
+	}
+	for name, tc := range map[string]struct {
+		rows []types.IsOnWhatsAppResponse
+		want string
+	}{
+		"only the other form":          {[]types.IsOnWhatsAppResponse{row("777", short, false), row("777", long, true)}, long},
+		"only the given form":          {[]types.IsOnWhatsAppResponse{row("777", short, true), row("777", long, false)}, short},
+		"one number for both forms":    {[]types.IsOnWhatsAppResponse{row("777", long, true), row("777", long, true)}, long},
+		"one account under both forms": {[]types.IsOnWhatsAppResponse{row("777", short, true), row("777", long, true)}, long},
+		"two accounts":                 {[]types.IsOnWhatsAppResponse{row("888", long, true), row("777", short, true)}, short},
+		"no account":                   {[]types.IsOnWhatsAppResponse{row("777", short, false), row("777", long, false)}, ""},
+		"another number":               {[]types.IsOnWhatsAppResponse{row("777", "541199999999", true)}, ""},
+		"no number":                    {[]types.IsOnWhatsAppResponse{{IsIn: true, JID: types.NewJID("777", types.HiddenUserServer)}}, ""},
+		"no answer":                    {nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := knownNumber(t.Context(), &lookupClient{rows: tc.rows}, phoneJID(short), whatsmeow.ErrRecipientNotOnWhatsApp)
+			if got.User != tc.want || (tc.want == "") != errors.Is(err, whatsmeow.ErrRecipientNotOnWhatsApp) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
+// An unanswered question is not an answer. A number with one form is not asked for again.
+func TestLookupFails(t *testing.T) {
+	cli := &lookupClient{err: errors.New("rate limited")}
 	cli.sendErr = whatsmeow.ErrRecipientNotOnWhatsApp
 	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
 	_, err := eng.Send(t.Context(), "s", SendRequest{To: phoneJID("541112345678"), Content: textMessage("oi"), Type: "text"})
-	requireNotOnWhatsApp(t, err)
-	if len(cli.sent) != 1 || !slices.Equal(cli.phones, []string{"+541112345678", "+5491112345678"}) {
-		t.Fatal(cli.sent, cli.phones)
-	}
-	// An unanswered question is not an answer.
-	cli.err = errors.New("rate limited")
-	_, err = eng.Send(t.Context(), "s", SendRequest{To: phoneJID("541112345678"), Content: textMessage("oi"), Type: "text"})
 	if !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error") || !errors.Is(err, cli.err) {
 		t.Fatal(err)
 	}
+	if len(cli.sent) != 1 || !slices.Equal(cli.phones, []string{"+541112345678", "+5491112345678"}) {
+		t.Fatal(cli.sent, cli.phones)
+	}
+	_, err = eng.Send(t.Context(), "s", SendRequest{To: phoneJID("14155552671"), Content: textMessage("oi"), Type: "text"})
+	requireNotOnWhatsApp(t, err)
 }
 
 type lookupClient struct {
@@ -275,6 +317,9 @@ func (w *fakeWire) answer(plain []byte) ([]byte, error) {
 			return nil, nil
 		}
 		return waBinary.Marshal(waBinary.Node{Tag: "ack", Attrs: waBinary.Attrs{"id": node.Attrs["id"], "class": "message", "t": "1700000000"}})
+	}
+	if node.AttrGetter().OptionalString("xmlns") == "blocklist" {
+		return waBinary.Marshal(waBinary.Node{Tag: "iq", Attrs: waBinary.Attrs{"id": node.Attrs["id"], "type": "result", "from": types.ServerJID}, Content: []waBinary.Node{{Tag: "list"}}})
 	}
 	users := w.users
 	if w.accounts != nil {

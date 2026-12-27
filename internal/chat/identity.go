@@ -103,7 +103,7 @@ func ensureContact(ctx context.Context, tx pgx.Tx, sessionID, jid string, fields
 
 // changeNumber moves the contact and the chat of one phone JID to another form of the same number, by which WhatsApp
 // knows the account. The answers arrive under that one. Nothing changes when both numbers have a chat, because their
-// histories are never merged. The caller holds the session lock.
+// histories are never merged, or when one of the contacts has another LID. The caller holds the session lock.
 func changeNumber(ctx context.Context, tx pgx.Tx, sessionID, from, to, lid string) error {
 	oldPhone, _, err := jidutil.ContactIdentifiers(from)
 	if err != nil {
@@ -117,11 +117,6 @@ func changeNumber(ctx context.Context, tx pgx.Tx, sessionID, from, to, lid strin
 	if err != nil || len(contacts) == 0 {
 		return err
 	}
-	for _, row := range contacts {
-		if row.LID != nil && *row.LID != lid {
-			return nil
-		}
-	}
 	current, err := loadContacts(ctx, tx, sessionID, candidateJIDs(to, []string{lid}), newPhone, lid)
 	if err != nil {
 		return err
@@ -131,6 +126,12 @@ func changeNumber(ctx context.Context, tx pgx.Tx, sessionID, from, to, lid strin
 			contacts = append(contacts, row)
 		}
 	}
+	// A contact of another account, which had one of these numbers before.
+	for _, row := range contacts {
+		if row.LID != nil && *row.LID != lid {
+			return nil
+		}
+	}
 	conversations, err := loadIdentityConversations(ctx, tx, sessionID, contactIDs(contacts), identityJIDs([]string{from, to}, contacts))
 	if err != nil || len(conversations) > 1 {
 		return err
@@ -138,6 +139,9 @@ func changeNumber(ctx context.Context, tx pgx.Tx, sessionID, from, to, lid strin
 	existing := pickContact(contacts, conversations)
 	redundant := exceptContact(contacts, existing.ID)
 	merged, _ := mergeContact(existing, contacts, redundant, contactFields{}, newPhone, lid)
+	if merged.AvatarURL == nil {
+		merged.AvatarCheckedAt = nil // The old number had no account to ask for a picture.
+	}
 	if err := moveConversations(ctx, tx, sessionID, existing.ID, contactIDs(redundant)); err != nil {
 		return err
 	}
@@ -149,6 +153,10 @@ func changeNumber(ctx context.Context, tx pgx.Tx, sessionID, from, to, lid strin
 	}
 	if _, err := tx.Exec(ctx, `UPDATE wa_contacts SET jid = $3 WHERE session_id = $1 AND id = $2`, sessionID, existing.ID, to); err != nil {
 		return fmt.Errorf("change contact number: %w", err)
+	}
+	// The history of a deleted chat now comes under the new number, and must not come back.
+	if _, err := tx.Exec(ctx, `UPDATE wa_conversation_deletions SET jid = $3 WHERE session_id = $1 AND jid = $2`, sessionID, from, to); err != nil {
+		return fmt.Errorf("change deletion receipt number: %w", err)
 	}
 	if len(conversations) == 0 {
 		return nil

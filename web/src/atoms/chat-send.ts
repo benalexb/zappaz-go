@@ -1,6 +1,8 @@
 import { hasWhatsAppLink } from '@shared/whatsapp-format'
 import { atom } from 'jotai'
 import { atomWithMutation, queryClientAtom } from 'jotai-tanstack-query'
+import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { ApiError, isRefused } from '@/lib/api-error'
 import { chatKeys } from '@/lib/chat/merge'
 import type { ChatMessage } from '@/lib/chat/types'
@@ -16,7 +18,7 @@ import {
 } from './chat-cache'
 import { mediaMaxFileSizeBytesAtom } from './media'
 import { sessionKeys } from './session'
-import { chatRepliesAtom, chatSessionIdAtom } from './ui'
+import { chatRepliesAtom, chatSessionIdAtom, selectedChatIdAtom } from './ui'
 
 interface SendInput {
   sessionId: string
@@ -187,11 +189,21 @@ export const sendApiChatTextAtom = atom(
       })
       if (!payload.replyTo && get(chatRepliesAtom)[replyKey]?.id === reply?.id)
         set(chatRepliesAtom, (previous) => ({ ...previous, [replyKey]: undefined }))
-      if (get(chatSessionIdAtom) === sessionId) set(applyChatMessagesAtom, [message])
-      // The message can be in another chat, when the same person has one for each form of the number.
-      set(chatOptimisticMessagesAtom, (items) =>
-        items.filter((item) => item.clientRequestId !== clientRequestId),
-      )
+      if (get(chatSessionIdAtom) === sessionId) {
+        set(applyChatMessagesAtom, [message])
+        // The same person can have a chat for each form of the number, and the open one does not show the message.
+        if (message.conversationId !== payload.conversationId)
+          toast.info(t('chat:composer.otherChat'), {
+            id: 'chat-other-number',
+            action: {
+              label: t('chat:composer.openOtherChat'),
+              onClick: () => {
+                if (get(chatSessionIdAtom) === sessionId)
+                  set(selectedChatIdAtom, message.conversationId)
+              },
+            },
+          })
+      }
       void get(queryClientAtom).invalidateQueries({ queryKey: sessionKeys.history(sessionId) })
       void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
       return true

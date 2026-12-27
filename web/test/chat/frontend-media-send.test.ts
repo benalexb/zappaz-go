@@ -5,10 +5,11 @@ import { createStore } from 'jotai/vanilla'
 import { QueryClient } from '@tanstack/react-query'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { type Action, toast } from 'sonner'
 import MessageMedia from '../../src/components/chat/messages/message-media.tsx'
 import { applyChatMessagesAtom, chatConnectionStatusAtom, chatLiveCacheAtom, chatOptimisticMessagesAtom, chatSessionStateAtom } from '../../src/atoms/chat-cache.ts'
 import { sendApiChatTextAtom } from '../../src/atoms/chat-send.ts'
-import { chatRepliesAtom, chatSessionIdAtom } from '../../src/atoms/ui.ts'
+import { chatRepliesAtom, chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui.ts'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
 import { mockThumbnailBase64 } from './mock-thumbnail.ts'
 import { api } from '../../src/lib/api-client.ts'
@@ -156,6 +157,27 @@ describe('media sending', () => {
     expect(await store.set(sendApiChatTextAtom, { conversationId, text: 'oi' })).toBe(true)
     expect(store.get(chatOptimisticMessagesAtom)).toEqual([])
     expect(store.get(chatLiveCacheAtom).messages.map(message => message.conversationId)).toEqual([other])
+    const notice = toast.getToasts().find(item => item.id === 'chat-other-number')
+    if (!notice || !('action' in notice)) throw new Error('the person is not told about the other chat')
+    const action = notice.action as Action
+    action.onClick({} as Parameters<Action['onClick']>[0])
+    expect(store.get(selectedChatIdAtom)).toBe(other)
+  })
+
+  test.each(['before', 'after'])('a confirmation from the other chat %s an HTTP failure leaves no pending message', async order => {
+    const store = readyStore()
+    let started!: (config: InternalAxiosRequestConfig) => void
+    const requestStarted = new Promise<InternalAxiosRequestConfig>(resolve => { started = resolve })
+    let rejectRequest!: (error: Error) => void
+    api.defaults.adapter = config => { started(config); return new Promise((_, reject) => { rejectRequest = reject }) }
+    const sending = store.set(sendApiChatTextAtom, { conversationId, text: 'oi' })
+    const { clientRequestId } = JSON.parse((await requestStarted).data)
+    const confirm = () => store.set(applyChatMessagesAtom, [mockMessage(515, mockConversations[1].id, { clientRequestId, fromMe: true, text: 'oi' })])
+    if (order === 'before') confirm()
+    rejectRequest(new Error('timeout'))
+    expect(await sending).toBe(order === 'before')
+    if (order === 'after') confirm()
+    expect(store.get(chatOptimisticMessagesAtom)).toEqual([])
   })
 
   test('a request that the server refuses is marked as not sent and gives the caller the reason', async () => {

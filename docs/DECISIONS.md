@@ -389,8 +389,9 @@ A send to such a number answered 500 "Internal server error" ([#94](https://gith
 Some Brazilian, Mexican and Argentine mobile numbers are written with and without an extra digit. `CreateJID` always drops it, and WhatsApp may know the account only by the other form ([#96](https://github.com/benalexb/zappaz-go/issues/96)).
 
 - **`CreateJID` stays as it is.** Most accounts are found with its result, and stored chats use it. Only a number without an account is asked for again.
+- **A wrong digit is not noticed.** `CreateJID` drops the digit at that place whatever it is, as TypeScript did, so a mistyped one can still reach the account of the right number.
 - **WhatsApp decides, not a new rule.** Which form an account has depends on when it was made, so the server asks for both.
-- **Two accounts are an error.** The server must not choose who gets a message.
+- **The number of the request stays first.** The other form is asked for only when that one has no account. Both forms belong to the same line, so an account under each is not expected.
 - **The chat takes the number that WhatsApp knows.** Answers arrive under it. With the old number they would open a second chat.
 - **Two chats are not merged,** as everywhere else (§14.1). The message goes to the chat that gets the answers.
-- **The result is not remembered for the next API send.** It costs two more questions, but only for these numbers, and a remembered number could be wrong after its account changes.
+- **Only the first send asks.** whatsmeow keeps every account that it learned, also from an incoming message. When it knows only the other form of the number, the server uses that one at once.

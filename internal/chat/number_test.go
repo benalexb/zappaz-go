@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"go.mau.fi/whatsmeow/types"
@@ -78,6 +79,33 @@ func TestSendChangesNumberOfChat(t *testing.T) {
 	}
 }
 
+// The history sync names the new number. It must not bring back a chat that was deleted under the old one, and the
+// picture of the account can be asked for now.
+func TestNumberChangeKeepsDeletion(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	fake := numberFake{&sendFake{connected: true, store: store}}
+	old := seedText(t, store, sessionID, shortJID, "old", "apagada", true)
+	if _, err := pool.Exec(t.Context(), `UPDATE wa_contacts SET avatar_checked_at = now() WHERE session_id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeleteConversation(t.Context(), sessionID, old.ConversationID, config.MediaStorage{}); err != nil {
+		t.Fatal(err)
+	}
+	to, _ := types.ParseJID(shortJID)
+	if _, err := fake.Send(t.Context(), sessionID, wa.SendRequest{To: to, ClientRequestID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	var checked bool
+	if err := pool.QueryRow(t.Context(), `SELECT avatar_checked_at IS NOT NULL FROM wa_contacts WHERE session_id = $1`, sessionID).Scan(&checked); err != nil || checked {
+		t.Fatal(checked, err)
+	}
+	env := textEnv(numberID, "old", "apagada", true, 1700000000, "")
+	env.RemoteJIDAlt = longJID
+	if ref, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceHistory, "", ""); err != nil || ref != nil {
+		t.Fatal(ref, err)
+	}
+}
+
 // Two chats are never merged. The message goes to the one that gets the answers.
 func TestSendWithChatForEachNumber(t *testing.T) {
 	store, _, sessionID := testStore(t)
@@ -109,6 +137,29 @@ func TestSendKeepsNumberOfOtherAccount(t *testing.T) {
 	var count int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wa_contacts WHERE session_id = $1 AND ((jid = $2 AND lid = '888@lid') OR (jid = $3 AND lid = $4))`,
 		sessionID, shortJID, longJID, numberID).Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+}
+
+// A contact of a former account can still have the new number. Its history stays with it.
+func TestSendKeepsHistoryOfFormerAccount(t *testing.T) {
+	store, pool, sessionID := testStore(t)
+	fake := numberFake{&sendFake{connected: true, store: store}}
+	env := textEnv("888@lid", "other", "antes", false, 1700000000, "")
+	env.RemoteJIDAlt = longJID
+	if _, err := store.StoreMessage(t.Context(), sessionID, env, events.SourceLive, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveContact(t.Context(), sessionID, SaveContactInput{PhoneNumber: "541112345678", Name: "Ana"}); err != nil {
+		t.Fatal(err)
+	}
+	to, _ := types.ParseJID(shortJID)
+	if _, err := fake.Send(t.Context(), sessionID, wa.SendRequest{To: to, ClientRequestID: "x"}); !IsIdentityConflict(err) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wa_contacts WHERE session_id = $1 AND ((lid = '888@lid' AND NOT is_saved) OR (phone_number = '541112345678' AND is_saved))`,
+		sessionID).Scan(&count); err != nil || count != 2 {
 		t.Fatal(count, err)
 	}
 }

@@ -98,6 +98,8 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 	}
 	ctx, cancel := boundSendContext(ctx, slot.run, req.DelayMS)
 	defer cancel()
+	given := req.To
+	req.To = slot.rt.learnedNumber(ctx, given)
 	if err := slot.typing(ctx, req); err != nil {
 		return nil, e.sendFailure(slot, sessionID, req, err, false)
 	}
@@ -126,8 +128,8 @@ func (e *Engine) Send(ctx context.Context, sessionID string, req SendRequest) (*
 		return nil, e.sendFailure(slot, sessionID, req, err, mayHaveArrived(resp, err))
 	}
 	env := sentEnvelope(to.String(), msg, resp.ID, resp.Timestamp, true, sendParticipant(to, own))
-	if to != req.To {
-		env.OldNumber = req.To.String()
+	if to != given {
+		env.OldNumber = given.String()
 	}
 	slot.rt.fillSendAlt(ctx, env)
 	ref := e.storeSent(ctx, sessionID, env, own, req.ClientRequestID)

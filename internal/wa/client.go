@@ -132,6 +132,7 @@ var (
 	_ sessionActions       = (*meowClient)(nil)
 	_ groupAPI             = (*meowClient)(nil)
 	_ profilePictureLookup = (*meowClient)(nil)
+	_ numberLookup         = (*meowClient)(nil)
 	_ interface {
 		ProfilePicture(context.Context, string) (*string, error)
 	} = (*meowClient)(nil)

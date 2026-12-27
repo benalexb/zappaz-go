@@ -199,8 +199,8 @@ export const applyChatMessagesAtom = atom(null, (get, set, messages: MessageDTO[
       (item) =>
         !messages.some(
           (message) =>
+            // Not the conversation: a message can be stored in the chat of the other form of the number.
             message.sessionId === item.sessionId &&
-            message.conversationId === item.conversationId &&
             message.clientRequestId !== null &&
             message.clientRequestId === item.clientRequestId,
         ),
