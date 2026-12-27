@@ -425,8 +425,12 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 	if !remote && cli != nil {
 		res.unlink = cli.Logout(ctx)
 	}
-	rt.forget(cli)
+	now := rt.forget(cli)
 	saveErr := rt.save(ctx)
+	if remote {
+		// Before the cleanup, which can take long or fail. A requested logout sends nothing: the caller has its answer.
+		rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: intPtr(401), Reason: "logged_out", Date: iso(now)})
+	}
 	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
 		rel()
 	}
@@ -440,8 +444,8 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 }
 
 // forget drops the identity and the client, which is cli, and closes it for good. After it, the caller can wait for
-// pending and delete the device.
-func (rt *Runtime) forget(cli Client) {
+// pending and delete the device. It returns the time that it stored as disconnected.
+func (rt *Runtime) forget(cli Client) time.Time {
 	now := clock.Now()
 	rt.mu.Lock()
 	rt.client = nil
@@ -465,6 +469,7 @@ func (rt *Runtime) forget(cli Client) {
 	if cli != nil {
 		cli.Disconnect()
 	}
+	return now
 }
 
 // deleteLogin removes the stored device. A session that failed to connect has one but no client.

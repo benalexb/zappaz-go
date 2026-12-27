@@ -447,7 +447,9 @@ func newArchive(t *testing.T) *archiveCase {
 
 func (a *archiveCase) engine(t *testing.T) *Engine {
 	t.Helper()
-	eng := NewWith(Deps{Store: a.store, Devices: a.devices, Opener: keepDevice{a.opener}, Sink: a.sink, Forward: &recForward{}})
+	fwd := &recForward{}
+	eng := NewWith(Deps{Store: a.store, Devices: a.devices, Opener: keepDevice{a.opener}, Sink: a.sink, Forward: fwd})
+	fwd.eng = eng
 	t.Cleanup(func() { eng.Stop(context.Background()) })
 	return eng
 }
