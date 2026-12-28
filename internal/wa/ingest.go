@@ -94,17 +94,16 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	if evt == nil {
 		return true
 	}
-	if evt.Info.Chat.Server == types.NewsletterServer {
-		return true
-	}
-	cfg := rt.config()
-	if cfg.IgnoreGroups && evt.Info.IsGroup {
-		return true
-	}
-	if evt.Info.Category == "peer" {
+	if rt.skips(evt.Info) {
 		return true
 	}
 	env := normalize.FromLive(evt)
+	if normalize.OnlySenderKey(env.Info.GetMessage()) {
+		return true // stored, it would take the place of the content, which comes with the same ID
+	}
+	if evt.UnavailableRequestID != "" && env.Info.GetMessage() == nil {
+		return true // the phone does not have the content either, but the sender can still send it again
+	}
 	rt.fillAlt(ctx, env, rt.pnForLID)
 	if handled, ok := rt.applyPollVote(ctx, evt, env); handled {
 		return ok
@@ -135,6 +134,22 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 	rt.forward(name, map[string]any{"message": body})
 	rt.forwardDerived(env, own)
 	return true
+}
+
+// skips reports a message of a chat that is not kept, or one between our own devices.
+func (rt *Runtime) skips(info types.MessageInfo) bool {
+	return info.Chat.Server == types.NewsletterServer || info.Category == "peer" || info.IsGroup && rt.config().IgnoreGroups
+}
+
+// onUndecryptable logs a message that is missing. Nothing is stored for it, so that a copy that comes later is. whatsmeow
+// asks for one, except for a message that WhatsApp keeps from linked devices, such as a view-once photo.
+func (rt *Runtime) onUndecryptable(evt *events.UndecryptableMessage) {
+	if rt.skips(evt.Info) || evt.Info.Chat.Server == types.BroadcastServer ||
+		evt.UnavailableType == events.UnavailableTypeViewOnce || evt.UnavailableType == events.UnavailableTypeSenderDrop {
+		return
+	}
+	slog.Warn("could not decrypt a WhatsApp message", "sessionId", rt.id, "messageId", evt.Info.ID,
+		"group", evt.Info.IsGroup, "unavailable", evt.IsUnavailable)
 }
 
 // adminsAge is how long one list of admins is used, unless the group changes them. An admin can delete many messages in

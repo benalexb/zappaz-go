@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -66,5 +67,29 @@ func TestNormalizeContentUnwrapsInOrderAndStopsAtFive(t *testing.T) {
 	empty := wrap("ephemeral", nil)
 	if NormalizeContent(empty) != nil {
 		t.Fatal("empty inner")
+	}
+}
+
+func TestOnlySenderKey(t *testing.T) {
+	t.Parallel()
+	key := &waE2E.SenderKeyDistributionMessage{GroupID: proto.String("1@g.us")}
+	newer := &waE2E.Message{SenderKeyDistributionMessage: key}
+	newer.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 19000, protowire.VarintType), 1))
+	for name, c := range map[string]struct {
+		msg  *waE2E.Message
+		want bool
+	}{
+		"nothing":               {nil, false},
+		"empty":                 {&waE2E.Message{}, false},
+		"only context":          {&waE2E.Message{MessageContextInfo: &waE2E.MessageContextInfo{}}, false},
+		"key":                   {&waE2E.Message{SenderKeyDistributionMessage: key}, true},
+		"key and context":       {&waE2E.Message{SenderKeyDistributionMessage: key, MessageContextInfo: &waE2E.MessageContextInfo{}}, true},
+		"fast ratchet key":      {&waE2E.Message{FastRatchetKeySenderKeyDistributionMessage: key}, true},
+		"key and text":          {&waE2E.Message{SenderKeyDistributionMessage: key, Conversation: proto.String("oi")}, false},
+		"key and unknown field": {newer, false},
+	} {
+		if got := OnlySenderKey(c.msg); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
