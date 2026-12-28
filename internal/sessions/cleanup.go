@@ -87,6 +87,9 @@ func (c *Cleaner) cleanup(ctx context.Context, sessionID string, deleteSession b
 			return err
 		}
 		conversations = ids
+		if err := q.KeepMessageIDs(ctx, dbq.KeepMessageIDsParams{Now: clock.Now(), SessionID: sessionID}); err != nil {
+			return err
+		}
 		if err := q.DeleteMessagesBySession(ctx, sessionID); err != nil {
 			return err
 		}

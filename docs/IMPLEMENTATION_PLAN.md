@@ -2020,7 +2020,7 @@ whatsmeow's own tables follow the same rules (§12.4).
 
 ### 14.3 Ordering, unread counts and read state
 
-- Message order everywhere is `(order_at, id)`. `order_at` = WhatsApp timestamp, or insertion time when missing. UUIDv7 ids make ties stable.
+- Message order everywhere is `(order_at, id)`. `order_at` = WhatsApp timestamp, or insertion time when missing. UUIDv7 ids make ties stable. `ClearSessionMessages` (§14.10) first copies the ids and revisions of the messages and their media to `wa_message_ids`. `insertMessage` takes them back for the same `(conversation, WhatsApp id)` and goes on from the old revisions, because the web app keeps the copy with the highest one (§29.7, entry 86).
 - **Unread** counts only messages with `from_me = false` and `content->>'liveReceived' = 'true'` (history imports never count as unread).
 - `ReadConversation(conversationID, messageRecordID)` (TS `readConversation`): 404 `Message not found` when the conversation (listed) or message is missing; ignore when the message is not after the current `(last_read_order_at, last_read_message_id)`; otherwise recount unread messages after it and set `last_read_message_id`, `last_read_order_at`, `unread_count`, `revision + 1`.
 - `SetReadState(conversationID, read)` (TS `setConversationReadState`): needs the latest message (404 `Message not found`); `read` → unread 0 and last-read = latest; `!read` → `unread_count = max(1, current)` and last-read NULL.
@@ -3375,7 +3375,7 @@ func (s *Scheduler) Stop()                   // cancel and wait (bounded by the 
 
 1. `SELECT DISTINCT session_id FROM wa_messages WHERE created_at <= $cutoff [AND session_id = $only]`.
 2. For each session, one chat transaction (session advisory lock, §7.4): find the distinct affected `conversation_id`s; delete the old messages (cascades their media rows and receipts); then for each affected conversation recompute `last_message_id`/`last_activity_at` from the newest remaining message (`ORDER BY order_at DESC, id DESC`), recompute `unread_count` with the §14.3 rule (`from_me = false`, `liveReceived`, after the read marker), and `revision + 1`.
-3. After commit, publish `ChatChange{SessionID, ConversationID, MessagesPruned: true}` for each affected conversation.
+3. After commit, publish `ChatChange{SessionID, ConversationID, MessagesPruned: true}` for each affected conversation. Before all this, delete the `wa_message_ids` rows with `cleared_at <= $cutoff`.
 4. Return the total deleted count.
 
 Media **files** of pruned messages are not deleted here: their rows are gone, so they become orphans and the same job's `ReconcileOrphans` deletes them (TS order, kept). Note that `ReconcileOrphans` skips objects younger than 24 hours (§16.7), so files of messages pruned in this run disappear within the next day.
@@ -4225,6 +4225,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 83 | A send did not check whether the phone number has WhatsApp. whatsmeow does, and the Go port answered 500 "Internal server error" | 400 `RECIPIENT_NOT_ON_WHATSAPP`, also for a group invite, block and unblock. The web chat says why a request was refused, and marks as unconfirmed only what may have been sent ([#94](https://github.com/benalexb/zappaz-go/issues/94)) | Fix | §12.15, §15.1, §15.8 |
 | 84 | A send, block or `is-on-whatsapp` used only one form of a Brazilian, Mexican or Argentine number that can be written with and without an extra digit, so it failed for an account that WhatsApp knows by the other form | WhatsApp is asked for both forms, and the one that has the account is used. The chat takes that number ([#96](https://github.com/benalexb/zappaz-go/issues/96)) | Fix | §12.14, §12.15, §14.1, §15.1 |
 | 85 | Two servers on one database, as during a deployment that starts the new one first, both connected the sessions and took them from each other until the old one had stopped. Go did not reconnect after the 440 (entry 19), but the old server stored `close` for sessions that were connected | the new server connects them only after the old one has stopped. A change of a session waits for that, up to 30 s, then 503 `SERVER_STARTING`. The stored status is compared with the connection every minute | Fix | §12.16, §22.2 |
+| 86 | A logout deleted the messages, and the history import of the next login gave them new record and media IDs, so links that another app had saved stopped working | they get their old IDs back | Fix | §14.3, §22.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

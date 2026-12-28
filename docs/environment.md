@@ -102,7 +102,7 @@ When unset, the defaults are 90 days for messages and 1 day for webhook logs. Us
 
 The process scheduler runs the cleanup at the top of every hour. The cutoff is counted in 24-hour days from the time of the run. Changes need a restart or redeploy. Production Compose forwards both variables at runtime.
 
-Message retention also removes thumbnails and the matching media through the existing cleanup flow. `off` does not stop manual deletions, cleanup on logout or session deletion, or retries of file removal. Orphan media reconciliation stays active while media storage is on and keeps the files of existing messages. The session's own picture still refreshes every hour. Contact pictures are looked up only on demand, with a one-hour cache, and need no environment variable.
+Message retention also removes thumbnails and the matching media through the existing cleanup flow. It also removes the message IDs that a logout kept, counted from the logout. `off` does not stop manual deletions, cleanup on logout or session deletion, or retries of file removal. Orphan media reconciliation stays active while media storage is on and keeps the files of existing messages. The session's own picture still refreshes every hour. Contact pictures are looked up only on demand, with a one-hour cache, and need no environment variable.
 
 ### Sessions per user
 

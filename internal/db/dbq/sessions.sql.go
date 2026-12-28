@@ -411,6 +411,28 @@ func (q *Queries) InsertWASession(ctx context.Context, arg InsertWASessionParams
 	return err
 }
 
+const keepMessageIDs = `-- name: KeepMessageIDs :exec
+INSERT INTO wa_message_ids (session_id, conversation_id, message_id, id, revision, media_id, media_revision, cleared_at)
+SELECT m.session_id, m.conversation_id, m.message_id, m.id, m.revision, a.id, a.revision, $1
+FROM wa_messages m
+LEFT JOIN wa_message_media a ON a.message_id = m.id
+WHERE m.session_id = $2
+ON CONFLICT (session_id, conversation_id, message_id) DO UPDATE SET
+  id = EXCLUDED.id, revision = EXCLUDED.revision, media_id = EXCLUDED.media_id,
+  media_revision = EXCLUDED.media_revision, cleared_at = EXCLUDED.cleared_at
+`
+
+type KeepMessageIDsParams struct {
+	Now       time.Time
+	SessionID string
+}
+
+// Call it before DeleteMessagesBySession. insertMessage takes the ids back.
+func (q *Queries) KeepMessageIDs(ctx context.Context, arg KeepMessageIDsParams) error {
+	_, err := q.db.Exec(ctx, keepMessageIDs, arg.Now, arg.SessionID)
+	return err
+}
+
 const listConversationIDs = `-- name: ListConversationIDs :many
 SELECT id
 FROM wa_conversations

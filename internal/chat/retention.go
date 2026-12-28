@@ -15,6 +15,11 @@ import (
 // conversation. An empty onlySessionID covers every session. The count is messages
 // deleted in the sessions that committed. Events go out after each commit.
 func (s *Store) PruneMessages(ctx context.Context, cutoff time.Time, onlySessionID string) (int64, error) {
+	// The ids that a logout kept, in case the messages come back.
+	if _, err := s.pool.Exec(ctx, `
+		DELETE FROM wa_message_ids WHERE cleared_at <= $1 AND ($2 = '' OR session_id = $2)`, cutoff, onlySessionID); err != nil {
+		return 0, fmt.Errorf("prune message ids: %w", err)
+	}
 	sessions, err := s.pruneSessionIDs(ctx, cutoff, onlySessionID)
 	if err != nil {
 		return 0, err

@@ -174,12 +174,12 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 			return nil
 		}
 		hasLink := preview != nil || (normalized.Text != nil && normalize.HasWhatsAppLink(*normalized.Text))
-		saved, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, hasLink, env.Info.Status)
+		saved, ids, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, hasLink, env.Info.Status)
 		if err != nil {
 			return err
 		}
 		if hasMedia {
-			if err := insertMedia(ctx, tx, sessionID, conversation.ID, saved.ID, saved.Type, cols); err != nil {
+			if err := insertMedia(ctx, tx, sessionID, conversation.ID, ids, saved.Type, cols); err != nil {
 				return err
 			}
 		}
@@ -364,10 +364,41 @@ func findMessageByWAID(ctx context.Context, tx pgx.Tx, sessionID, conversationID
 	return &row, nil
 }
 
-func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, hasLink bool, status *waWeb.WebMessageInfo_Status) (storedMessage, error) {
-	id, err := newID()
+// messageIDs are the ids and the first revisions of a new message and its media.
+type messageIDs struct {
+	message       string
+	revision      int32
+	media         string
+	mediaRevision int32
+}
+
+// takeMessageIDs returns the ids that the message had before a logout deleted it, or new ones. The revisions go on from
+// the old ones, because a client keeps the copy with the highest revision.
+func takeMessageIDs(ctx context.Context, tx pgx.Tx, sessionID, conversationID, waID string) (messageIDs, error) {
+	message, err := newID()
 	if err != nil {
-		return storedMessage{}, err
+		return messageIDs{}, err
+	}
+	media, err := newID()
+	if err != nil {
+		return messageIDs{}, err
+	}
+	ids := messageIDs{message: message, revision: 1, media: media, mediaRevision: 1}
+	err = tx.QueryRow(ctx, `
+		DELETE FROM wa_message_ids
+		WHERE session_id = $1 AND conversation_id = $2 AND message_id = $3
+		RETURNING id, revision + 1, COALESCE(media_id, $4), COALESCE(media_revision, 0) + 1`,
+		sessionID, conversationID, waID, media).Scan(&ids.message, &ids.revision, &ids.media, &ids.mediaRevision)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return messageIDs{}, fmt.Errorf("take message ids: %w", err)
+	}
+	return ids, nil
+}
+
+func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, hasLink bool, status *waWeb.WebMessageInfo_Status) (storedMessage, messageIDs, error) {
+	ids, err := takeMessageIDs(ctx, tx, sessionID, conversation.ID, key.ID)
+	if err != nil {
+		return storedMessage{}, messageIDs{}, err
 	}
 	now := clock.Now()
 	orderAt := now
@@ -375,7 +406,7 @@ func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversatio
 	if message.Timestamp != nil {
 		sent, err := time.Parse(time.RFC3339Nano, *message.Timestamp)
 		if err != nil {
-			return storedMessage{}, fmt.Errorf("parse message timestamp: %w", err)
+			return storedMessage{}, messageIDs{}, fmt.Errorf("parse message timestamp: %w", err)
 		}
 		sentAt = &sent
 		orderAt = sent
@@ -399,16 +430,16 @@ func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversatio
 	_, err = tx.Exec(ctx, `
 		INSERT INTO wa_messages (
 			id, session_id, conversation_id, message_id, from_me, sender_jid, sender_name, type, text,
-			has_link, sent_at, order_at, status, content, raw_content, client_request_id, created_at, updated_at
+			has_link, sent_at, order_at, status, content, raw_content, client_request_id, revision, created_at, updated_at
 		) VALUES (
-			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18
 		)`,
-		id, sessionID, conversation.ID, key.ID, message.FromMe, message.Sender.ID, message.Sender.Name, msgType, message.Text,
-		hasLink, sentAt, orderAt, statusValue, body, raw, request, now)
+		ids.message, sessionID, conversation.ID, key.ID, message.FromMe, message.Sender.ID, message.Sender.Name, msgType, message.Text,
+		hasLink, sentAt, orderAt, statusValue, body, raw, request, ids.revision, now)
 	if err != nil {
-		return storedMessage{}, fmt.Errorf("insert message: %w", err)
+		return storedMessage{}, messageIDs{}, fmt.Errorf("insert message: %w", err)
 	}
-	return storedMessage{ID: id, Type: msgType, OrderAt: orderAt, FromMe: message.FromMe, ClientRequestID: request}, nil
+	return storedMessage{ID: ids.message, Type: msgType, OrderAt: orderAt, FromMe: message.FromMe, ClientRequestID: request}, ids, nil
 }
 
 func setClientRequest(ctx context.Context, tx pgx.Tx, messageID, conversationID, requestID string) error {
@@ -425,18 +456,14 @@ func setClientRequest(ctx context.Context, tx pgx.Tx, messageID, conversationID,
 	return nil
 }
 
-func insertMedia(ctx context.Context, tx pgx.Tx, sessionID, conversationID, messageID, kind string, cols mediaColumns) error {
-	id, err := newID()
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `
+func insertMedia(ctx context.Context, tx pgx.Tx, sessionID, conversationID string, ids messageIDs, kind string, cols mediaColumns) error {
+	_, err := tx.Exec(ctx, `
 		INSERT INTO wa_message_media (
 			id, session_id, conversation_id, message_id, kind, mime_type, file_name, size, duration,
-			width, height, voice, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
-		id, sessionID, conversationID, messageID, kind, cols.mime, cols.fileName, cols.size, cols.duration,
-		cols.width, cols.height, cols.voice, clock.Now())
+			width, height, voice, revision, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)`,
+		ids.media, sessionID, conversationID, ids.message, kind, cols.mime, cols.fileName, cols.size, cols.duration,
+		cols.width, cols.height, cols.voice, ids.mediaRevision, clock.Now())
 	if err != nil {
 		return fmt.Errorf("insert message media: %w", err)
 	}
