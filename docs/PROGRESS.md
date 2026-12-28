@@ -60,7 +60,7 @@ Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a
 
 - §26.6: the owner's run on 2026-12-04 is recorded in `docs/DECISIONS.md`, "manual run of §26.6".
 - §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 38,424,736 bytes with the web build embedded gzipped (PR #11), under the 40 MB target. It was 44,597,408 bytes before. `make size` and the CI `docker` job fail at 40,000,000 bytes or more. The image is under 160 MB. A browser pass against that binary signed in, opened a deep link, ran the service worker, rendered a PDF and showed the PWA update prompt.
-- §28 (issue #6, PR #13): 47 of 48 items are ticked, each with its tests. The new tests found five bugs, now fixed: the realtime hub closed sockets on shutdown without 1001, a streamed JSON body could pass the cap and be decoded, the PWA manifest was served as `text/plain`, `serve` closed realtime sockets after the engine instead of right after HTTP, and the `messages.reaction` sender came from the target key instead of the reacting message. The last item, the history-sync toast, needs one look on a test session.
+- §28 (issue #6, PR #13; stored group messages added in PR #53): 48 of 49 items are ticked, each with its tests or recorded evidence. The new tests in PR #13 found five bugs, now fixed: the realtime hub closed sockets on shutdown without 1001, a streamed JSON body could pass the cap and be decoded, the PWA manifest was served as `text/plain`, `serve` closed realtime sockets after the engine instead of right after HTTP, and the `messages.reaction` sender came from the target key instead of the reacting message. The last item, the history-sync toast, needs one look on a test session.
 - `govulncheck ./...` found nothing on `0d7934a`. `go test -race -count=3 ./...` exited 0 in 52 s.
 - Load (`-tags load`): one session reached 859.37/s on the owner's machine, which is the per-session ceiling. Four sessions on one engine reached 1,047.99/s in total, p99 3.62 ms, with flat goroutines and heap. See `docs/DECISIONS.md`, "load target is per process".
 - `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
@@ -80,7 +80,7 @@ Issue [#85](https://github.com/benalexb/zappaz-go/issues/85): the chat shows gro
 
 ## Known gaps
 
-- [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 47 of 48 (PR #13). The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.
+- [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 48 of 49. The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.
 - [#2](https://github.com/benalexb/zappaz-go/issues/2): live poll votes are fixed in code (PR #9) but not checked on a phone. `TestWhatsApp` is that check.
 - [#3](https://github.com/benalexb/zappaz-go/issues/3): reconnect after a 440 is fixed in code (PR #8) but not checked live.
 - §26.6 step 7: logout from both sides and delete, on a throwaway session.
