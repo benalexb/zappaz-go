@@ -84,7 +84,7 @@
       "title": "Conexão e recebimento",
       "description": "Preferências de presença e sincronização da sessão.",
       "sync": "Sincronizar histórico",
-      "syncDescription": "Importa as mensagens anteriores ao vincular o dispositivo, sem salvar contatos na agenda. Se a sessão já estiver vinculada, ative esta opção, desconecte a sessão e vincule-a novamente. Desconectar apaga as mensagens armazenadas no Zappaz.",
+      "syncDescription": "Importa o histórico disponibilizado pelo WhatsApp quando você escaneia o QR Code, sem salvar contatos na agenda. Se a sessão já estiver conectada, ative esta opção e salve as alterações. Depois, desconecte a sessão e conecte-a novamente com um novo QR Code. Desconectar exclui as mensagens e as mídias armazenadas no Zappaz.",
       "groups": "Ignorar grupos",
       "groupsDescription": "Não processa os eventos recebidos de grupos.",
       "online": "Marcar como online",

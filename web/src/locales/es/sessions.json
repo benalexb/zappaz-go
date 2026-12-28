@@ -25,7 +25,7 @@
     "name": "Nombre de la sesión",
     "namePlaceholder": "Nombre de la sesión",
     "sync": "Sincronizar historial de WhatsApp",
-    "syncDescription": "Importa en segundo plano el historial que ofrece WhatsApp después de conectar. No agrega personas a la agenda automáticamente. Elígelo ahora: WhatsApp solo envía el historial al vincular el dispositivo.",
+    "syncDescription": "Importa en segundo plano el historial que ofrece WhatsApp después de conectar. No agrega personas a la agenda automáticamente. Decídelo ahora: WhatsApp solo envía el historial al vincular el dispositivo.",
     "submit": "Crear sesión",
     "created": "Sesión creada correctamente",
     "failed": "Error al crear la sesión"
@@ -84,7 +84,7 @@
       "title": "Conexión y recepción",
       "description": "Preferencias de presencia y sincronización de la sesión.",
       "sync": "Sincronizar historial",
-      "syncDescription": "Importa los mensajes anteriores al vincular el dispositivo, sin guardar contactos en la agenda. Si la sesión ya está vinculada, activa esta opción, desconéctala y vuelve a vincularla. Desconectar elimina los mensajes guardados en Zappaz.",
+      "syncDescription": "Al vincular el dispositivo con el código QR, importa el historial que ofrece WhatsApp, sin guardar contactos en la agenda. Si la sesión ya está vinculada, activa esta opción y guarda los cambios. Después, desconecta la sesión y vuelve a vincularla. Desconectar elimina los mensajes y los archivos multimedia almacenados en Zappaz.",
       "groups": "Ignorar grupos",
       "groupsDescription": "No procesa los eventos recibidos de grupos.",
       "online": "Mostrar en línea",

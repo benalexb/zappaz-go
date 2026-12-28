@@ -32,7 +32,7 @@ The server downloads and imports the batches of a session one after another, wha
 
 Imported messages (`source: "history"`) are not added to an open conversation one by one: the interface refetches the loaded pages, at most once per second. A message older than those pages appears when you scroll up to it.
 
-Pending batches are stored. A new connection does not interrupt the import, and after a restart it goes on where it stopped as soon as the session is connected. The counters live in the process and start from zero then. The end of the login, such as a logout, deletes the pending batches. Stored messages stay. Failures keep the data and appear in the chat. Synced contacts do not join the address book automatically, and conversations without messages do not enter the list, as described in [visibility](conversations.md#model-and-visibility).
+Pending batches are stored. A new connection does not interrupt the import, and after a restart it goes on where it stopped as soon as the session is connected. The counters live in the process and start from zero then. The end of the login, such as a logout, deletes the pending batches. A logout also deletes the stored messages and media; a lock or a ban keeps them. Failures keep the data and appear in the chat. Synced contacts do not join the address book automatically, and conversations without messages do not enter the list, as described in [visibility](conversations.md#model-and-visibility).
 
 ## Diagnosing sync failures
 

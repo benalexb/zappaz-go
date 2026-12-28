@@ -84,7 +84,7 @@
       "title": "Connection and receiving",
       "description": "Presence and sync preferences for the session.",
       "sync": "Sync history",
-      "syncDescription": "Imports earlier messages when the device is linked, without saving contacts to the contact list. If the session is already linked, turn this on, then disconnect it and link it again. Disconnecting deletes the messages stored in Zappaz.",
+      "syncDescription": "Imports the history that WhatsApp provides when you link the device with the QR code, without saving contacts to the contact list. If the session is already linked, turn this on and save the changes. Then disconnect the session and link it again. Disconnecting deletes the messages and media stored in Zappaz.",
       "groups": "Ignore groups",
       "groupsDescription": "Does not process events received from groups.",
       "online": "Show as online",
