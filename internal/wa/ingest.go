@@ -105,6 +105,9 @@ func (rt *Runtime) onMessage(ctx context.Context, evt *events.Message) bool {
 		return true
 	}
 	env := normalize.FromLive(evt)
+	if normalize.OnlySenderKey(env.Info.GetMessage()) {
+		return true // stored, it would take the place of the content, which comes with the same ID
+	}
 	rt.fillAlt(ctx, env, rt.pnForLID)
 	if handled, ok := rt.applyPollVote(ctx, evt, env); handled {
 		return ok

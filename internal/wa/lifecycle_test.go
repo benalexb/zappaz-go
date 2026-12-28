@@ -338,6 +338,9 @@ func TestConnectAfterTerminalClose(t *testing.T) {
 			if status, _ := eng.Status("s"); status != "open" {
 				t.Fatalf("new client connected, status %s", status)
 			}
+			if n := eng.sink.(*recSink).count(); n != 0 {
+				t.Fatalf("the reconnect deleted the messages %d times", n)
+			}
 		})
 	}
 }

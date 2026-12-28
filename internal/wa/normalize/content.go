@@ -1,6 +1,9 @@
 package normalize
 
-import "go.mau.fi/whatsmeow/proto/waE2E"
+import (
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"google.golang.org/protobuf/reflect/protoreflect"
+)
 
 // NormalizeContent unwraps the same wrappers Baileys unwraps, at most five
 // times. The first present wrapper in the list wins for that pass.
@@ -41,4 +44,24 @@ func unwrapOnce(msg *waE2E.Message) *waE2E.Message {
 	default:
 		return msg
 	}
+}
+
+// OnlySenderKey reports a message that brings the key of its sender for the group and no content. The first group message
+// of a device has one next to the content, and whatsmeow sends an event for each of the two, both with the ID of the message.
+// A field that whatsmeow does not know can be content.
+func OnlySenderKey(msg *waE2E.Message) bool {
+	if msg.GetSenderKeyDistributionMessage() == nil && msg.GetFastRatchetKeySenderKeyDistributionMessage() == nil {
+		return false
+	}
+	fields := msg.ProtoReflect()
+	only := len(fields.GetUnknown()) == 0
+	fields.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		switch field.Name() {
+		case "senderKeyDistributionMessage", "fastRatchetKeySenderKeyDistributionMessage", "messageContextInfo":
+		default:
+			only = false
+		}
+		return only
+	})
+	return only
 }
