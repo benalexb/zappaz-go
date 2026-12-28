@@ -95,7 +95,7 @@ func (b *mcpBackend) GroupParticipants(ctx context.Context, sessionID, groupID s
 }
 
 func (b *mcpBackend) ListGroupMessages(ctx context.Context, sessionID, groupID string, limit int, before, after string) (any, error) {
-	list, err := b.groups.ListGroupMessages(ctx, sessionID, groupID, b.secret, chat.MessageQuery{Limit: limit, Before: before, After: after})
+	list, err := b.chats.ListGroupMessages(ctx, sessionID, groupID, b.secret, chat.MessageQuery{Limit: limit, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}
