@@ -1,8 +1,8 @@
 # Progress
 
-Updated: 2026-12-05
+Updated: 2026-12-28
 
-M0 to M11 are done. M12 is done except its §28 box, which waits on one manual check (issue #6). Each milestone below names its closing commit and its last recorded check. The repository history starts at `09670aa`, the first M8 commit, which already holds M0 to M7, so their closing commits are not in this history. Commit hashes in older records that are not in `git log` come from before that point. What is still open is under "Known gaps".
+M0 to M12 are done, except the manual checks listed under "Known gaps". Each milestone below names its closing commit and its last recorded check. The repository history starts at `09670aa`, the first M8 commit, which already holds M0 to M7, so their closing commits are not in this history. Commit hashes in older records that are not in `git log` come from before that point. What is still open is under "Known gaps".
 
 ## Milestones
 
@@ -60,7 +60,7 @@ Closing commit: PR #12, which closes issue #7. Before it: `595d780` reconnects a
 
 - §26.6: the owner's run on 2026-12-04 is recorded in `docs/DECISIONS.md`, "manual run of §26.6".
 - §1.3 targets: unpaired cold start answered `/health` in 0.062 s at 72,540 KiB RSS. Idle RSS with one open session was 37,280 KiB. The stripped binary is 38,424,736 bytes with the web build embedded gzipped (PR #11), under the 40 MB target. It was 44,597,408 bytes before. `make size` and the CI `docker` job fail at 40,000,000 bytes or more. The image is under 160 MB. A browser pass against that binary signed in, opened a deep link, ran the service worker, rendered a PDF and showed the PWA update prompt.
-- §28 (issue #6, PR #13; stored group messages added in PR #53): 48 of 49 items are ticked, each with its tests or recorded evidence. The new tests in PR #13 found five bugs, now fixed: the realtime hub closed sockets on shutdown without 1001, a streamed JSON body could pass the cap and be decoded, the PWA manifest was served as `text/plain`, `serve` closed realtime sockets after the engine instead of right after HTTP, and the `messages.reaction` sender came from the target key instead of the reacting message. The last item, the history-sync toast, needs one look on a test session.
+- §28 (issue #6, PR #13; stored group messages added in PR #53): all 49 items are ticked, each with its tests or recorded evidence. The new tests in PR #13 found five bugs, now fixed: the realtime hub closed sockets on shutdown without 1001, a streamed JSON body could pass the cap and be decoded, the PWA manifest was served as `text/plain`, `serve` closed realtime sockets after the engine instead of right after HTTP, and the `messages.reaction` sender came from the target key instead of the reacting message. The last item, the history-sync toast, was accepted on 2026-12-28 without a look at it (`docs/DECISIONS.md`, "history-sync toast accepted without a look").
 - `govulncheck ./...` found nothing on `0d7934a`. `go test -race -count=3 ./...` exited 0 in 52 s.
 - Load (`-tags load`): one session reached 859.37/s on the owner's machine, which is the per-session ceiling. Four sessions on one engine reached 1,047.99/s in total, p99 3.62 ms, with flat goroutines and heap. See `docs/DECISIONS.md`, "load target is per process".
 - `TestWhatsApp` (`-tags whatsapp`) pairs a fresh session, exchanges a message and a poll vote with a second account, and logs out. It has not been run against a phone yet.
@@ -80,7 +80,7 @@ Issue [#85](https://github.com/benalexb/zappaz-go/issues/85): the chat shows gro
 
 ## Known gaps
 
-- [#6](https://github.com/benalexb/zappaz-go/issues/6): §28 is 48 of 49. The history-sync toast still needs one look on a test session. Then tick that item and the M12 §28 box.
+- The history-sync toast was not confirmed on a real session. The sync itself was (`docs/DECISIONS.md`, "history-sync toast accepted without a look").
 - [#2](https://github.com/benalexb/zappaz-go/issues/2): live poll votes are fixed in code (PR #9) but not checked on a phone. `TestWhatsApp` is that check.
 - [#3](https://github.com/benalexb/zappaz-go/issues/3): reconnect after a 440 is fixed in code (PR #8) but not checked live.
 - §26.6 step 7: logout from both sides and delete, on a throwaway session.
@@ -98,8 +98,6 @@ Use test accounts only. The agent does not send from the connected session.
 - Issue #84: in a group, send a message that mentions a member (`@number` in the text and `mentions`), and a reply that does the same. Edit both through the API without `mentions`. On another member's phone, the mention must still be a link, and the reply must still show its quote.
 - Issue #108: tap a click-to-WhatsApp ad that points at a linked test number, and write to it. The `inbound-message.upsert` webhook must have `ad.sourceId` equal to the ID of the ad in Ads Manager, and `GET …/messages` must return the same `ad`.
 - Issue #3: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Connect" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. `TestConnectAfterTerminalClose` covers the same path with fakes.
-
-- Issue #6: on a test session with `syncFullHistory` on, pair or reconnect so a history sync runs. The chat must show "Syncing history…" with the message count, then "The history provided by WhatsApp is synced". `web/test/chat/status-toasts-browser.test.ts` already drives these toasts in Chrome with fake state. Record the date and what you saw in the §28 item, tick it, and tick the M12 §28 box.
 
 Record each result in `docs/DECISIONS.md`.
 
