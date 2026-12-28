@@ -31,7 +31,7 @@ type Handler struct {
 	Store         MessageStore
 }
 
-// Mount registers the integration send, edit and delete routes.
+// Mount registers the integration send, edit, delete and reaction routes.
 // guard is the caller's waGuards stack. Mount does not authenticate.
 //
 // PATCH /api/v1/session/{sessionId}/message/{messageId} needs a 512 KiB body limit.
@@ -49,6 +49,7 @@ func Mount(r chi.Router, guard func(http.Handler) http.Handler, h Handler) {
 	r.Post("/api/v1/session/{sessionId}/message/location", h.sendLocation)
 	r.Patch("/api/v1/session/{sessionId}/message/{messageId}", h.edit)
 	r.Delete("/api/v1/session/{sessionId}/message/{messageId}", h.delete)
+	r.Put("/api/v1/session/{sessionId}/message/{messageId}/reaction", h.react)
 }
 
 func (h Handler) sendText(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +164,19 @@ func (h Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "deleted": deleted})
+}
+
+func (h Handler) react(w http.ResponseWriter, r *http.Request) {
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	dto, err := ReactToMessage(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "messageId"), body, h.Sender, h.Store)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": dto})
 }
 
 func (h Handler) signature(ctx context.Context, sessionID string) (chat.SignatureConfig, error) {

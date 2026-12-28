@@ -111,6 +111,21 @@ func (b *actionBackend) GroupParticipants(_ context.Context, sessionID, groupID 
 	return b.result, b.err
 }
 
+func (b *actionBackend) SearchMessages(_ context.Context, sessionID string, args map[string]any) (any, error) {
+	b.call = actionCall{method: "SearchMessages", sessionID: sessionID, data: args}
+	return b.result, b.err
+}
+
+func (b *actionBackend) GetMessageMedia(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	b.call = actionCall{method: "GetMessageMedia", sessionID: sessionID, identifier: conversationID, messageID: messageID}
+	return b.result, b.err
+}
+
+func (b *actionBackend) SendReaction(_ context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
+	b.call = actionCall{method: "SendReaction", sessionID: sessionID, identifier: conversationID, messageID: messageID, data: map[string]any{"emoji": emoji}}
+	return b.result, b.err
+}
+
 func (b *actionBackend) FetchOlderMessages(_ context.Context, sessionID, conversationID string) (any, error) {
 	b.call = actionCall{method: "FetchOlderMessages", sessionID: sessionID, identifier: conversationID}
 	return b.result, b.err
@@ -479,6 +494,21 @@ func TestActionToolCalls(t *testing.T) {
 			name: "list_conversations",
 			args: map[string]any{"query": "Ana", "labelId": "label-1", "limit": json.Number("7"), "cursor": "cursor"},
 			want: actionCall{method: "ListConversations", data: map[string]any{"query": "Ana", "labelId": "label-1", "limit": 7, "cursor": "cursor"}},
+		},
+		{
+			name: "search_messages",
+			args: map[string]any{"query": "Ana", "fromMe": true},
+			want: actionCall{method: "SearchMessages", data: map[string]any{"query": "Ana", "fromMe": true}},
+		},
+		{
+			name: "get_message_media",
+			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1"},
+			want: actionCall{method: "GetMessageMedia", identifier: "chat-1", messageID: "wa-1"},
+		},
+		{
+			name: "send_reaction",
+			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1", "emoji": "👍"},
+			want: actionCall{method: "SendReaction", identifier: "chat-1", messageID: "wa-1", data: map[string]any{"emoji": "👍"}},
 		},
 		{
 			name: "fetch_older_messages",

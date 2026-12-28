@@ -459,6 +459,45 @@ func TestEditTextAndRevokeSkipStore(t *testing.T) {
 	}
 }
 
+func TestReact(t *testing.T) {
+	const own, group = "5511000000000@s.whatsapp.net", "120363000000000001@g.us"
+	cli := &sendClient{id: "R1", at: time.Unix(1700000100, 0)}
+	cli.user = own
+	sink, fwd := &sendSink{}, &sendForward{}
+	eng := sendEngine(t, "open", cli, sink, nil, fwd)
+	key := normalize.Key{RemoteJID: group, ID: "old", Participant: "98765432101234@lid"}
+	at, err := eng.React(t.Context(), "s", key, "👍")
+	if err != nil || !at.Equal(cli.at) || len(cli.sent) != 1 || cli.sent[0].to.String() != group {
+		t.Fatal(at, err, cli.sent)
+	}
+	reaction := cli.sent[0].msg.GetReactionMessage()
+	want := &waCommon.MessageKey{RemoteJID: proto.String(group), ID: proto.String("old"), FromMe: proto.Bool(false), Participant: proto.String("98765432101234@lid")}
+	if reaction.GetText() != "👍" || reaction.GetSenderTimestampMS() < 1700000000000 || !proto.Equal(reaction.GetKey(), want) {
+		t.Fatal(reaction)
+	}
+	if len(fwd.events) != 1 || fwd.events[0].event != "messages.reaction" {
+		t.Fatal(fwd.events)
+	}
+	items := fwd.events[0].payload.(map[string]any)["reactions"].([]reactionItem)
+	if len(items) != 1 || !items[0].Sender.FromMe || *items[0].Sender.ID != own || items[0].Emoji != "👍" || *items[0].ID != "old" {
+		t.Fatalf("%+v", items)
+	}
+	// An empty text removes it, and has to be in the message.
+	if _, err := eng.React(t.Context(), "s", key, ""); err != nil || cli.sent[1].msg.GetReactionMessage().Text == nil || cli.sent[1].msg.GetReactionMessage().GetText() != "" {
+		t.Fatal(err, cli.sent)
+	}
+	cli.sendErr = errors.New("offline")
+	if _, err := eng.React(t.Context(), "s", key, "👍"); !errors.Is(err, cli.sendErr) || len(fwd.events) != 2 {
+		t.Fatal(err, fwd.events)
+	}
+	if _, err := eng.React(t.Context(), "missing", key, "👍"); err == nil {
+		t.Fatal("a missing session reacted")
+	}
+	if len(sink.stored) != 0 {
+		t.Fatal(sink.stored)
+	}
+}
+
 func TestEditTextOutlivesTheRequest(t *testing.T) {
 	cli := &sendClient{}
 	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})

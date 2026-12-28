@@ -271,7 +271,7 @@ Example of poll content before any votes:
 These events share a message reference: `{ id, chatId, remoteJid, lid, fromMe }`, where `id` is the WhatsApp ID.
 
 - `messages.update`: `payload.messages` holds the reference plus `status` (a receipt in a private chat) or `pollVotes` (a vote, in the vote format above). An edit or a deletion for everyone sends only the reference; read the message for its current content. The chat applies votes per voter to the stored poll. whatsmeow's internal update fields are not exposed.
-- `messages.reaction`: `payload.reactions` holds the reference plus `sender: { id, fromMe }`, `emoji` and `timestamp`. The reference identifies the target message; `sender` identifies who reacted. `timestamp` is ISO UTC or `null`; an empty emoji removes the reaction.
+- `messages.reaction`: `payload.reactions` holds the reference plus `sender: { id, fromMe }`, `emoji` and `timestamp`. The reference identifies the target message; `sender` identifies who reacted. `timestamp` is ISO UTC or `null`; an empty emoji removes the reaction. Your own reactions have `fromMe: true`, from the phone, the [API](api.md#reacting-to-a-message) and MCP alike.
 - `message-receipt.update`: `payload.receipts` holds the reference plus `recipientId`, `deliveredAt`, `readAt` and `playedAt`. Missing dates are `null`.
 
 ## Other events

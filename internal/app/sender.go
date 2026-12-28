@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
@@ -42,4 +43,8 @@ func (s engineSender) EditText(ctx context.Context, sessionID string, key normal
 
 func (s engineSender) Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error) {
 	return s.engine.Revoke(ctx, sessionID, key)
+}
+
+func (s engineSender) React(ctx context.Context, sessionID string, key normalize.Key, emoji string) (time.Time, error) {
+	return s.engine.React(ctx, sessionID, key, emoji)
 }

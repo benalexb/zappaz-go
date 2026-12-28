@@ -146,6 +146,13 @@ func (mcpStub) EditMessage(context.Context, string, string, map[string]any) (any
 func (mcpStub) ListConversations(context.Context, string, string, string, int, string) (any, error) {
 	return nil, nil
 }
+func (mcpStub) SearchMessages(context.Context, string, map[string]any) (any, error) { return nil, nil }
+func (mcpStub) GetMessageMedia(context.Context, string, string, string) (any, error) {
+	return nil, nil
+}
+func (mcpStub) SendReaction(context.Context, string, string, string, string) (any, error) {
+	return nil, nil
+}
 func (mcpStub) FetchOlderMessages(context.Context, string, string) (any, error) { return nil, nil }
 func (mcpStub) MarkConversation(context.Context, string, string, bool) (any, error) {
 	return nil, nil

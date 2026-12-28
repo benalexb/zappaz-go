@@ -25,6 +25,7 @@ type mcpBackend struct {
 	messages waapi.Handler
 	chats    *chat.Store
 	older    chat.OlderSource
+	files    mediaViewer
 	secret   string // signs the history cursors
 }
 

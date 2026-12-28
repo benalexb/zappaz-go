@@ -11,12 +11,14 @@ const (
 	outboundSize = 16
 	mediaSize    = 4
 	webhookSize  = 16
+	searchSize   = 4 // of the 20 database connections
 )
 
 var (
 	outbound = newSem(outboundSize)
 	media    = newSem(mediaSize)
 	webhook  = newSem(webhookSize)
+	search   = newSem(searchSize)
 )
 
 // TryOutbound takes one outbound slot. The release function is idempotent.
@@ -28,6 +30,9 @@ func TryMedia() (func(), bool) { return media.tryAcquire() }
 // AcquireWebhook waits for a delivery slot. The release function is idempotent.
 // Webhook workers use this instead of TryOutbound so a burst does not fail link previews.
 func AcquireWebhook(ctx context.Context) (func(), error) { return webhook.acquire(ctx) }
+
+// AcquireSearch waits for one of the slots of the message search. The release function is idempotent.
+func AcquireSearch(ctx context.Context) (func(), error) { return search.acquire(ctx) }
 
 type sem struct{ slots chan struct{} }
 

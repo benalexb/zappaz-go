@@ -135,6 +135,28 @@ Do not retry failures automatically; check the history first. A send confirmed b
 For the internal UUID and the app, see [editing in the chat](chat/messages.md#text-editing).
 In MCP, the same operation is [`edit_message`](mcp.md#editing-messages), in the `session` and `user` presets.
 
+## Reacting to a message
+
+`PUT /api/v1/session/:sessionId/message/:messageId/reaction` reacts to a stored message, received or sent, in a one-to-one chat or a group. `messageId` is its **WhatsApp ID**. The session must be enabled and connected.
+
+```sh
+curl -X PUT 'http://localhost:3001/api/v1/session/SESSION_ID/message/WHATSAPP_ID/reaction' \
+  -H 'x-api-key: YOUR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{"emoji":"👍"}'
+```
+
+`emoji` is exactly one emoji. WhatsApp keeps one reaction of each person on a message, so a new one replaces your last one, and `""` removes it. The answer is HTTP 200 with `{status:"success",data:MessageDTO}`, where `reactions` has the current ones. The session's webhooks get [`messages.reaction`](webhook-payloads.md#statuses-reactions-and-receipts) with `fromMe: true`, as for a reaction from the phone.
+
+Errors:
+
+- 400: invalid input, or the session is disabled or disconnected.
+- 404: the session has no message with that ID.
+- 409: WhatsApp takes no reaction to this message, because it was deleted or is a notice of the chat, or the WhatsApp ID exists in more than one conversation.
+- 502: WhatsApp did not confirm the reaction. You can send it again.
+
+In MCP, the same operation is [`send_reaction`](mcp.md#reactions).
+
 ## Authentication
 
 ### App login, my account and user administration

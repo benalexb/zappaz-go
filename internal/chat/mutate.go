@@ -37,6 +37,8 @@ type Reaction struct {
 	FromMe    bool
 	Emoji     string
 	Timestamp *string
+	// Newest is for a reaction that was just sent. Timestamps are in seconds, so it can have the one of the last.
+	Newest bool
 }
 
 type editableMessage struct {
@@ -239,7 +241,7 @@ func (s *Store) StoreReaction(ctx context.Context, sessionID string, key normali
 		}
 		doc := contentObject(row.Content)
 		versions, _ := doc["reactionVersions"].(map[string]any)
-		if reactionStale(versions[reaction.SenderJID], reaction.Timestamp) {
+		if !reaction.Newest && reactionStale(versions[reaction.SenderJID], reaction.Timestamp) {
 			return nil
 		}
 		doc["reactions"] = nextReactions(doc["reactions"], reaction)
@@ -455,12 +457,13 @@ func reactionStale(previous any, timestamp *string) bool {
 	return *timestamp <= prev
 }
 
+// nextReactions keeps one reaction for each person. The account itself can have two JIDs, a phone number and a LID.
 func nextReactions(current any, reaction Reaction) []any {
 	var kept []any
 	items, _ := current.([]any)
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
-		if !ok || entry["senderJid"] == reaction.SenderJID {
+		if !ok || entry["senderJid"] == reaction.SenderJID || reaction.FromMe && entry["fromMe"] == true {
 			continue
 		}
 		kept = append(kept, entry)

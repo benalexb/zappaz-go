@@ -8,6 +8,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -60,7 +61,20 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 			Status: 400, Code: apperr.CodeValidationError, Message: "Invalid request data", Issues: issues,
 		}
 	}
-	found, err := s.listedMessage(ctx, sessionID, conversationID, messageID)
+	return s.requireListedMessage(ctx, sessionID, conversationID, "id", messageID)
+}
+
+// MessageByWhatsAppID returns one message of a listed chat by the ID that WhatsApp gave it.
+func (s *Store) MessageByWhatsAppID(ctx context.Context, sessionID, conversationID, messageID string) (MessageDTO, error) {
+	if err := RequireUUID("conversationId", conversationID); err != nil {
+		return MessageDTO{}, err
+	}
+	// No message has an ID that PostgreSQL refuses.
+	return s.requireListedMessage(ctx, sessionID, conversationID, "message_id", pgtext.Clean(messageID))
+}
+
+func (s *Store) requireListedMessage(ctx context.Context, sessionID, conversationID, column, id string) (MessageDTO, error) {
+	found, err := s.listedMessage(ctx, sessionID, conversationID, column, id)
 	if err != nil {
 		return MessageDTO{}, err
 	}
@@ -70,15 +84,16 @@ func (s *Store) GetMessage(ctx context.Context, sessionID, conversationID, messa
 	return *found, nil
 }
 
-// listedMessage returns nil when the row is missing or the web app does not show its chat.
-func (s *Store) listedMessage(ctx context.Context, sessionID, conversationID, messageID string) (*MessageDTO, error) {
+// listedMessage finds a message by the value of column, which is id or message_id. It returns nil when the row is
+// missing or the web app does not show its chat.
+func (s *Store) listedMessage(ctx context.Context, sessionID, conversationID, column, id string) (*MessageDTO, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+messageColumns+` FROM wa_messages m
-		WHERE m.session_id = $1 AND m.conversation_id = $2 AND m.id = $3
+		WHERE m.session_id = $1 AND m.conversation_id = $2 AND m.`+column+` = $3
 			AND EXISTS (
 				SELECT 1 FROM wa_conversations c
 				WHERE c.session_id = m.session_id AND c.id = m.conversation_id AND `+db.ListedChat+`
-			)`, sessionID, conversationID, messageID)
+			)`, sessionID, conversationID, id)
 	if err != nil {
 		return nil, fmt.Errorf("get message: %w", err)
 	}

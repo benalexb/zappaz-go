@@ -1,0 +1,160 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/chat"
+	"github.com/benalexb/zappaz-go/internal/mcpserver"
+	"github.com/benalexb/zappaz-go/internal/media"
+	"github.com/benalexb/zappaz-go/internal/pgtext"
+)
+
+// mcpFound is one message of a search, with its chat. Position is a cursor of list_messages.
+type mcpFound struct {
+	ConversationID string     `json:"conversationId"`
+	Chat           string     `json:"chat"`
+	JID            string     `json:"jid"`
+	IsGroup        bool       `json:"isGroup"`
+	Position       string     `json:"position"`
+	Message        mcpMessage `json:"message"`
+}
+
+// mcpFile says what the file of a message is. Shown is false when its content is not in the result, and Note says why.
+type mcpFile struct {
+	MessageID   string `json:"messageId"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+	Shown       bool   `json:"shown"`
+	Note        string `json:"note,omitempty"`
+	Content     string `json:"content,omitempty"`
+}
+
+// mediaViewer is the part of media.Service that shows a file.
+type mediaViewer interface {
+	View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (media.View, error)
+}
+
+func (b *mcpBackend) SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error) {
+	query, err := mcpSearchQuery(args)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		list, err := b.chats.SearchMessages(ctx, sessionID, b.secret, query)
+		if err != nil {
+			return nil, err
+		}
+		out := mcpPage[mcpFound]{
+			Data: make([]mcpFound, len(list.Data)),
+			Page: chat.PageInfo{HasMore: list.HasMore, NextCursor: list.NextCursor},
+		}
+		for i, hit := range list.Data {
+			out.Data[i] = mcpFound{
+				ConversationID: hit.Conversation.ID, Chat: mcpCut(hit.Conversation.DisplayName, maxName), JID: hit.JID,
+				IsGroup: hit.Conversation.IsGroup, Position: hit.Position, Message: mcpMessageOf(hit.Message, maxText),
+			}
+		}
+		fits, err := mcpFit(out.Data, false)
+		if err != nil {
+			return nil, err
+		}
+		if fits == len(out.Data) {
+			return out, nil
+		}
+		query.Limit = fits // as in ListMessages
+	}
+}
+
+// mcpSearchQuery reads arguments that the schema of the tool has checked. Only the times are not in it.
+func mcpSearchQuery(args map[string]any) (chat.SearchQuery, error) {
+	text := func(name string) string { value, _ := args[name].(string); return value }
+	query := chat.SearchQuery{
+		Text: pgtext.Clean(text("query")), ConversationID: text("conversationId"), Cursor: text("cursor"),
+	}
+	if limit, ok := args["limit"].(json.Number); ok {
+		n, err := limit.Int64()
+		if err != nil {
+			return chat.SearchQuery{}, apperr.BadRequest("Invalid limit")
+		}
+		query.Limit = int(n)
+	}
+	if fromMe, ok := args["fromMe"].(bool); ok {
+		query.FromMe = &fromMe
+	}
+	if query.ConversationID != "" {
+		if err := chat.RequireUUID("conversationId", query.ConversationID); err != nil {
+			return chat.SearchQuery{}, err
+		}
+	}
+	for name, at := range map[string]*time.Time{"since": &query.Since, "until": &query.Until} {
+		if text(name) == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.RFC3339, text(name))
+		if err != nil {
+			return chat.SearchQuery{}, apperr.BadRequest(name + " needs a date, a time and a time zone, such as 2026-12-28T00:00:00-03:00")
+		}
+		*at = parsed
+	}
+	return query, nil
+}
+
+// GetMessageMedia shows a photo, a sticker or a text file, and only describes any other file.
+func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error) {
+	item, err := b.chats.MessageByWhatsAppID(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	if item.DeletedAt != nil {
+		return nil, apperr.NotFound("The message was deleted")
+	}
+	if item.Media == nil {
+		return nil, apperr.BadRequest("The message has no file")
+	}
+	out := mcpFile{MessageID: item.MessageID, Type: item.Type, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout)}
+	if !media.CanView(item.Media.Kind, item.Media.MimeType) {
+		out.Note = "This kind of file cannot be opened here. The user can open it in Zappaz or on the phone."
+		return out, nil
+	}
+	view, err := b.files.View(ctx, sessionID, conversationID, item.Media.ID, item.Media.Kind)
+	if errors.Is(err, media.ErrNotViewable) {
+		out.Note = "The content of the file cannot be shown here. It may be damaged, animated or of another type than its name says."
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.Shown = true
+	if view.Image != nil {
+		return mcpserver.ImageResult{Data: view.Image, MimeType: media.ViewMIME, Info: out}, nil
+	}
+	out.Content = mcpCut(view.Text, maxText)
+	if view.Truncated || out.Content != view.Text {
+		out.Note = "The file is longer. This is its start."
+	}
+	return out, nil
+}
+
+func (b *mcpBackend) SendReaction(ctx context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
+	emoji, err := chat.ParseReaction(map[string]any{"emoji": emoji})
+	if err != nil {
+		return nil, err
+	}
+	item, err := b.chats.MessageByWhatsAppID(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	editor, ok := b.messages.Sender.(chat.MessageEditor)
+	if !ok {
+		return nil, mcpInternal(errors.New("message editor is not configured"))
+	}
+	saved, err := b.chats.ReactToMessage(ctx, sessionID, conversationID, item.ID, emoji, editor)
+	if err != nil {
+		return nil, err
+	}
+	return mcpMessageOf(saved, maxText), nil
+}

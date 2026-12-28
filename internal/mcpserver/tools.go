@@ -56,6 +56,10 @@ type Backend interface {
 	EditMessage(ctx context.Context, sessionID, messageID string, data map[string]any) (any, error)
 	ListConversations(ctx context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error)
 	ListMessages(ctx context.Context, sessionID, conversationID string, limit int, before, after string) (any, error)
+	// SearchMessages gets the arguments as the schema of the tool has checked them.
+	SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error)
+	GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
+	SendReaction(ctx context.Context, sessionID, conversationID, messageID, emoji string) (any, error)
 	FetchOlderMessages(ctx context.Context, sessionID, conversationID string) (any, error)
 	MarkConversation(ctx context.Context, sessionID, conversationID string, read bool) (any, error)
 	ListLabels(ctx context.Context, sessionID string) (any, error)
@@ -78,6 +82,13 @@ type Backend interface {
 	GetAbout(ctx context.Context, sessionID, jid string) (any, error)
 	BlockContact(ctx context.Context, sessionID, jid string) (any, error)
 	UnblockContact(ctx context.Context, sessionID, jid string) (any, error)
+}
+
+// ImageResult is a tool result that shows an image. Info is the text that goes with it.
+type ImageResult struct {
+	Data     []byte
+	MimeType string
+	Info     any
 }
 
 type toolFunc func(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error)
@@ -233,7 +244,7 @@ func classify(name string) toolKind {
 	case "get_session", "update_session", "delete_session",
 		"get_webhooks", "create_webhook", "get_webhook_logs", "get_webhook_log",
 		"retry_webhook_log", "update_webhook", "delete_webhook",
-		"list_conversations", "list_messages", "list_group_messages", "mark_conversation",
+		"list_conversations", "list_messages", "search_messages", "get_message_media", "list_group_messages", "mark_conversation",
 		"list_labels", "set_conversation_labels", "list_contacts", "save_contact":
 		return toolKind{scoped: true}
 	case "connect_session", "logout_session":
@@ -398,6 +409,10 @@ func schemaFor(preset, name string, advertised json.RawMessage) (*jsonSchema, er
 }
 
 func toolSuccess(result any) (*mcp.CallToolResult, error) {
+	image, hasImage := result.(ImageResult)
+	if hasImage {
+		result = image.Info
+	}
 	if isNil(result) {
 		result = map[string]string{"status": "success"}
 	}
@@ -407,8 +422,11 @@ func toolSuccess(result any) (*mcp.CallToolResult, error) {
 	if err := enc.Encode(result); err != nil {
 		return nil, err
 	}
-	text := strings.TrimSuffix(buf.String(), "\n")
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+	content := []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
+	if hasImage {
+		content = append(content, &mcp.ImageContent{Data: image.Data, MIMEType: image.MimeType})
+	}
+	return &mcp.CallToolResult{Content: content}, nil
 }
 
 func toolError(text string) *mcp.CallToolResult {

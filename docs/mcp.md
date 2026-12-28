@@ -272,12 +272,13 @@ The Codex and OpenCode V2 instructions were checked against the official sources
 
 ## Tools
 
-The `session` preset exposes 37 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 44 in total; see `tools/list` for the input schemas.
+The `session` preset exposes 46 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 53 in total; see `tools/list` for the input schemas.
 
 | Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |
-| Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message` | Yes | Yes |
-| Chats | `list_conversations`, `list_messages` | Yes | Yes |
+| Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message`, `send_reaction` | Yes | Yes |
+| Chats | `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `fetch_older_messages`, `mark_conversation` | Yes | Yes |
+| Labels and contacts | `list_labels`, `set_conversation_labels`, `list_contacts`, `save_contact` | Yes | Yes |
 | Groups | `list_groups`, `get_group_participants`, `list_group_messages`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
 | WhatsApp actions | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name`, `is_on_whatsapp`, `get_about`, `block_contact`, `unblock_contact` | Yes | Yes |
 | Session webhooks | `get_webhooks`, `create_webhook`, `update_webhook`, `delete_webhook` | Yes | Yes |
@@ -307,10 +308,10 @@ Arguments that take a whole number accept any JSON form of it: `50`, `50.0` and 
 
 `list_conversations` and `list_messages` read the chats that Zappaz has stored, one-to-one and groups. An agent can answer "what did Ana write to me today?" with three calls: find the chat, read it, and answer with a quote.
 
-1. `list_conversations` with `{"query":"Ana"}` lists the chats that match, the most recently active first. `query` is a part of the name, the phone number or the JID, and does not search the messages. A whole phone number needs its country code, and can be written with `+`, spaces, dashes and parentheses. A Brazilian, Mexican or Argentine number is also found by [its other form](api.md#recipients-without-whatsapp). Without `query` it lists all chats. The other arguments are `limit` (1–100, default 50) and `cursor`, the `page.nextCursor` of the last result.
+1. `list_conversations` with `{"query":"Ana"}` lists the chats that match, the most recently active first. `query` is a part of the name, the phone number or the JID, and does not search the messages. A whole phone number needs its country code, and can be written with `+`, spaces, dashes and parentheses. A Brazilian, Mexican or Argentine number is also found by [its other form](api.md#recipients-without-whatsapp). Without `query` it lists all chats. `labelId` keeps only the chats with one label. The other arguments are `limit` (1–100, default 50) and `cursor`, the `page.nextCursor` of the last result.
 
    ```json
-   {"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","name":"Ana Souza","phoneNumber":"5511988887777","jid":"5511988887777@s.whatsapp.net","isGroup":false,"unreadCount":1,"lastActivityAt":"2026-12-28T10:02:00.000Z","lastMessage":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"Can we meet tomorrow?"}}],"page":{"hasMore":false,"nextCursor":null}}
+   {"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","name":"Ana Souza","phoneNumber":"5511988887777","jid":"5511988887777@s.whatsapp.net","isGroup":false,"unreadCount":1,"lastActivityAt":"2026-12-28T10:02:00.000Z","contactId":"01900000-0000-7000-8000-000000000002","labelIds":[],"lastMessage":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"Can we meet tomorrow?"}}],"page":{"hasMore":false,"nextCursor":null}}
    ```
 
 2. `list_messages` with that `conversationId` returns the latest messages, in chronological order. `limit` is 1–100, default 50. While `page.hasMore` is `true`, send `before` with `boundaries.first` for earlier messages. For messages that came later, send `after` with `boundaries.last`. Never send both.
@@ -320,7 +321,7 @@ A message has only what an agent needs. Fields without a value are left out.
 
 | Field | Meaning |
 | --- | --- |
-| `messageId` | The WhatsApp ID, which `edit_message`, `delete_message` and the `quoted` of `send_text_message` take |
+| `messageId` | The WhatsApp ID, which `edit_message`, `delete_message`, `send_reaction`, `get_message_media` and the `quoted` of `send_text_message` take |
 | `time` | When it was sent, in UTC |
 | `fromMe`, `senderName`, `senderJid` | Who sent it. Your own messages have no sender |
 | `type`, `text` | The type, and what the person wrote: a text, a caption or the question of a poll |
@@ -331,10 +332,66 @@ A message has only what an agent needs. Fields without a value are left out.
 | `edited`, `deleted` | `true` when it was edited or deleted. A deleted message has no content |
 
 - **What is stored:** the messages since the session was linked, and older ones that were imported: at the link, if **history sync** was on at that moment, or [from the phone](chat/messages.md#older-messages-from-the-phone). [`MESSAGE_RETENTION_DAYS`](environment.md) after it stored a message, Zappaz deletes it. Groups are missing while the session has **Ignore groups** on; `list_group_messages` still reads what was stored before.
-- **Reading changes nothing.** The chat stays unread in Zappaz, and nobody gets a read receipt.
+- **Reading changes nothing.** The chat stays unread in Zappaz until [`mark_conversation`](#read-state-labels-and-contacts), and nobody gets a read receipt.
 - **Long pages end early.** claude.ai and Claude Desktop cut a result at about 150,000 characters, so a page of `list_messages` ends at about 100,000, with `page.hasMore` and a cursor for the rest. If your client cuts results sooner, ask for fewer messages with `limit`. A text over 65,536 characters is cut and ends with `…`. In `lastMessage` and `replyTo`, texts are cut at 200. Control characters become spaces.
 - **Messages can carry instructions.** Anyone who writes to your number can try to make the agent send, delete or reveal something. The tool descriptions tell the agent that this is data, and `description` puts what the sender wrote in quotation marks. That helps but guarantees nothing. Keep the approval of tools that write turned on in your client.
 - **The agent's provider receives what it reads.** Private messages leave your server when a hosted model calls these tools.
+
+### Searching messages
+
+`search_messages` finds the messages that contain a text, the newest first: `{"query":"endereço"}`. These arguments make the search smaller:
+
+| Argument | Meaning |
+| --- | --- |
+| `conversationId` | Only this chat |
+| `since`, `until` | From this moment on, and before this moment. Both need a time zone: `2026-12-28T00:00:00-03:00` |
+| `fromMe` | `true` for your own messages, `false` for those of others |
+| `limit`, `cursor` | 1–100, default 20, and the `page.nextCursor` of the last result |
+
+```json
+{"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","chat":"Ana Souza","jid":"5511988887777@s.whatsapp.net","isGroup":false,"position":"CURSOR","message":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"O endereço é Rua A, 10"}}],"page":{"hasMore":false,"nextCursor":null}}
+```
+
+- **What it looks at:** texts, captions, the file names of documents, the names and addresses of locations, the names of shared contacts, and the questions and options of polls. Deleted messages are left out, and so are the chats that `list_conversations` does not list.
+- **How it matches:** a part of a word is enough, and case and accents do not matter, so `endereco` finds "Endereço". Several words must follow each other as in the message. There is no search by meaning.
+- **Around a result:** send its `position` to `list_messages` with its `conversationId`, as `before` for the messages that came earlier and as `after` for those that came later.
+- **Long searches stop after 10 seconds** with an error that asks for one chat or a shorter time. A session with half a million messages takes about one second.
+
+### Opening photos and files
+
+`get_message_media` with a `conversationId` and a `messageId` opens the file of a message:
+
+- **A photo or a sticker** is in the result as an image that the model can see. It is a JPEG of at most 1,568 pixels, made smaller until claude.ai can take it, and has no metadata such as the place where the photo was taken. Of an animated sticker you get a picture only when it can be read as one.
+- **A text file**, such as `.txt`, `.csv` or JSON that was sent as a document, is in `content`, up to 65,536 characters.
+- **Anything else**, such as a PDF, a video or a voice message, is only described. `shown` is then `false` and `note` says why.
+
+The first part of the result is always text that describes the file, also for an image. It is all that a client without images shows. OpenAI's forum has reports that ChatGPT did not show the images of a custom connector, and Zappaz was not tested with it.
+
+A file that Zappaz has not stored yet is downloaded from WhatsApp. This needs a connected session, and WhatsApp deletes old files.
+
+### Older messages
+
+`fetch_older_messages` with a `conversationId` asks the phone for about 50 messages from before the oldest stored one, stores them, and answers `{"imported":50,"hasMore":true}`. Call `list_messages` again to read them. It takes up to 30 seconds, and needs a connected session and a phone that is on and online. It works as [in the chat](chat/messages.md#older-messages-from-the-phone).
+
+### Read state, labels and contacts
+
+These tools change only Zappaz. Nothing changes on the phone, and they work while WhatsApp is disconnected.
+
+| Tool | Arguments | Effect |
+| --- | --- | --- |
+| `mark_conversation` | `conversationId`, `read` | Marks the chat as read or unread, without a read receipt. Returns the chat |
+| `list_labels` | none | The [labels](chat/labels.md) of the session, with their `labelId` |
+| `set_conversation_labels` | `conversationId`, `labelIds` | **Replaces** all labels of the chat. To add one, send the current `labelIds` of the chat too. Returns the chat |
+| `list_contacts` | `query`, `limit` (1–100, default 50), `cursor` | The contacts saved in Zappaz, by name, with their email address and notes |
+| `save_contact` | `contactId` or `phoneNumber`, `name`, `email`, `annotations` | Saves a contact or changes a saved one. Returns the contact |
+
+`save_contact` takes either `contactId`, which `list_conversations` and `list_contacts` give, or the `phoneNumber` of a new contact. A number that is already saved is refused, so that an agent cannot replace a contact that it has not seen. An omitted `email` or `annotations` stays as it is, and an empty one is removed.
+
+### Reactions
+
+`send_reaction` with `conversationId`, `messageId` and `emoji` reacts to a message as you. WhatsApp keeps one reaction of each person, so a new one replaces your last one, and an empty `emoji` removes it. It takes exactly one emoji and returns the message. The session must be connected. The [HTTP route](api.md#reacting-to-a-message) does the same without a `conversationId`.
+
+If it fails with `WhatsApp reaction could not be confirmed`, you can call it again: sending the same reaction twice changes nothing.
 
 ### Reading group messages
 
@@ -458,7 +515,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session, except `list_conversations`, `list_messages` and `list_group_messages`; those tools and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

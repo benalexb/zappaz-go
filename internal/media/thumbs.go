@@ -59,29 +59,13 @@ func GenerateThumb(b []byte) (Thumb, error) {
 }
 
 func encodeThumb(b []byte) (Thumb, error) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
+	img, orientation, err := decodeImage(b)
 	if err != nil {
-		return Thumb{}, fmt.Errorf("decode image config: %w", err)
+		return Thumb{}, err
 	}
-	if cfg.Width < 1 || cfg.Height < 1 {
-		return Thumb{}, fmt.Errorf("decode image config: non-positive dimension %dx%d", cfg.Width, cfg.Height)
-	}
-	// Bun.Image reports maxPixels from the header, before it allocates RGBA.
-	if cfg.Width > maxThumbPixels || cfg.Height > maxThumbPixels/cfg.Width {
-		return Thumb{}, errors.New("Image: input exceeds maxPixels limit") //nolint:staticcheck // ST1005: Bun Image error text.
-	}
-	img, _, err := image.Decode(bytes.NewReader(b))
-	if err != nil {
-		return Thumb{}, fmt.Errorf("decode image: %w", err)
-	}
-	if format == "jpeg" {
-		img = orient(img, exifOrientation(b))
-	}
+	img = orient(img, orientation)
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
-	if w < 1 || h < 1 {
-		return Thumb{}, fmt.Errorf("decode image: empty bounds")
-	}
 	for _, enc := range thumbEncodings {
 		dw, dh := fitInside(w, h, enc.size)
 		dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
@@ -97,6 +81,32 @@ func encodeThumb(b []byte) (Thumb, error) {
 	}
 	// generate-thumb.ts throws this when every encoding is still over 4 KB of base64.
 	return Thumb{}, errors.New("Generated thumbnail exceeds the 4 KB base64 limit") //nolint:staticcheck // ST1005: TypeScript error text.
+}
+
+// decodeImage reads a jpeg, png, gif or webp of up to 40 megapixels, and the EXIF orientation of a jpeg.
+func decodeImage(b []byte) (image.Image, int, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, 0, fmt.Errorf("decode image config: %w", err)
+	}
+	if cfg.Width < 1 || cfg.Height < 1 {
+		return nil, 0, fmt.Errorf("decode image config: non-positive dimension %dx%d", cfg.Width, cfg.Height)
+	}
+	// Bun.Image reports maxPixels from the header, before it allocates RGBA.
+	if cfg.Width > maxThumbPixels || cfg.Height > maxThumbPixels/cfg.Width {
+		return nil, 0, errors.New("Image: input exceeds maxPixels limit") //nolint:staticcheck // ST1005: Bun Image error text.
+	}
+	img, _, err := image.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, 0, fmt.Errorf("decode image: %w", err)
+	}
+	if img.Bounds().Empty() {
+		return nil, 0, errors.New("decode image: empty bounds")
+	}
+	if format == "jpeg" {
+		return img, exifOrientation(b), nil
+	}
+	return img, 1, nil
 }
 
 // fitInside matches Bun's resize fit "inside" and does not enlarge a smaller image.

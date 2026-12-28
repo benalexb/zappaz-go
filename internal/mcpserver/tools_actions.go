@@ -23,6 +23,9 @@ func init() {
 	actionTools["edit_message"] = editMessage
 	actionTools["list_conversations"] = listConversations
 	actionTools["list_messages"] = listMessages
+	actionTools["search_messages"] = searchMessages
+	actionTools["get_message_media"] = getMessageMedia
+	actionTools["send_reaction"] = sendReaction
 	actionTools["fetch_older_messages"] = fetchOlderMessages
 	actionTools["mark_conversation"] = markConversation
 	actionTools["list_labels"] = listLabels
@@ -125,6 +128,38 @@ func listGroupMessages(ctx context.Context, b Backend, sessionID string, args ma
 		return nil, err
 	}
 	return b.ListGroupMessages(ctx, sessionID, groupID, limit, before, after)
+}
+
+func searchMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	return b.SearchMessages(ctx, sessionID, args)
+}
+
+func getMessageMedia(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.GetMessageMedia(ctx, sessionID, conversationID, messageID)
+}
+
+func sendReaction(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	emoji, err := stringArg(args, "emoji")
+	if err != nil {
+		return nil, err
+	}
+	return b.SendReaction(ctx, sessionID, conversationID, messageID, emoji)
+}
+
+func messageArgs(args map[string]any) (conversationID, messageID string, err error) {
+	if conversationID, err = stringArg(args, "conversationId"); err != nil {
+		return "", "", err
+	}
+	messageID, err = stringArg(args, "messageId")
+	return conversationID, messageID, err
 }
 
 func listConversations(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

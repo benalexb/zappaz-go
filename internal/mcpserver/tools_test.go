@@ -24,8 +24,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 and 91), and whether each only reads.
+// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94), and whether each only reads.
 var addedTools = map[string]bool{
+	"search_messages": true, "get_message_media": true, "send_reaction": false,
 	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
 	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
 }
@@ -143,8 +144,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 50)
-	assertPresetList(t, session, sessionToolsJSON, 43)
+	assertPresetList(t, user, userToolsJSON, 53)
+	assertPresetList(t, session, sessionToolsJSON, 46)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -1126,6 +1127,21 @@ func (f *fakeBackend) DeleteMessage(_ context.Context, sessionID, messageID stri
 
 func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string, data map[string]any) (any, error) {
 	f.note(recordedCall{method: "EditMessage", sessionID: sessionID, ids: []string{messageID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SearchMessages(_ context.Context, sessionID string, args map[string]any) (any, error) {
+	f.note(recordedCall{method: "SearchMessages", sessionID: sessionID, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetMessageMedia(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	f.note(recordedCall{method: "GetMessageMedia", sessionID: sessionID, ids: []string{conversationID, messageID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SendReaction(_ context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
+	f.note(recordedCall{method: "SendReaction", sessionID: sessionID, ids: []string{conversationID, messageID, emoji}})
 	return f.outcome()
 }
 

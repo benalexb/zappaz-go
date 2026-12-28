@@ -101,6 +101,7 @@ var routeGuards = map[string]guardStack{
 	"POST /api/v1/session/{sessionId}/message/location":                stackWA,
 	"PATCH /api/v1/session/{sessionId}/message/{messageId}":            stackWA,
 	"DELETE /api/v1/session/{sessionId}/message/{messageId}":           stackWA,
+	"PUT /api/v1/session/{sessionId}/message/{messageId}/reaction":     stackWA,
 	"GET /api/v1/session/{sessionId}/message/{messageId}/media/base64": stackChat,
 	"GET /api/v1/session/{sessionId}/message/{messageId}/media/binary": stackChat,
 

@@ -36,6 +36,9 @@ const libraryKindMessage = `Invalid option: expected one of "media"|"document"|"
 
 const libraryMediaExists = `EXISTS (SELECT 1 FROM wa_message_media md WHERE md.session_id = m.session_id AND md.conversation_id = m.conversation_id AND md.message_id = m.id)`
 
+var librarySelect = `SELECT ` + prefixed("m", messageColumns) + `, c.jid, c.contact_id,
+	(SELECT g.name FROM wa_groups g WHERE g.session_id = c.session_id AND g.jid = c.jid)`
+
 const libraryFrom = ` FROM wa_messages m
 JOIN wa_conversations c ON c.session_id = m.session_id AND c.id = m.conversation_id
 WHERE `
@@ -112,8 +115,7 @@ func (s *Store) ListLibrary(ctx context.Context, sessionID, secret string, query
 		}
 		where, args = libraryWhere(sessionID, query.ConversationID, query.Kind, cursorID, cursorAt)
 		limit := args.add(query.Limit + 1)
-		rows, err := tx.Query(ctx, `SELECT `+prefixed("m", messageColumns)+`, c.jid, c.contact_id,
-			(SELECT g.name FROM wa_groups g WHERE g.session_id = c.session_id AND g.jid = c.jid)`+libraryFrom+where+
+		rows, err := tx.Query(ctx, librarySelect+libraryFrom+where+
 			` ORDER BY m.order_at DESC, m.id DESC LIMIT `+limit, args.values...)
 		if err != nil {
 			return fmt.Errorf("list library: %w", err)
@@ -126,32 +128,8 @@ func (s *Store) ListLibrary(ctx context.Context, sessionID, secret string, query
 		if out.HasMore {
 			found = found[:query.Limit]
 		}
-		if len(found) == 0 {
-			out.Data = []LibraryEntryDTO{}
-			return nil
-		}
-		messageIDs, contactIDs := libraryIDs(found)
-		media, err := libraryMedia(ctx, tx, sessionID, messageIDs)
-		if err != nil {
+		if out.Data, err = libraryEntries(ctx, tx, sessionID, found); err != nil {
 			return err
-		}
-		contacts, err := libraryContacts(ctx, tx, sessionID, contactIDs)
-		if err != nil {
-			return err
-		}
-		out.Data = make([]LibraryEntryDTO, len(found))
-		for i, row := range found {
-			var contact *dbq.WaContact
-			if row.contactID != nil {
-				if item, ok := contacts[*row.contactID]; ok {
-					contact = &item
-				}
-			}
-			var attached *dbq.WaMessageMedium
-			if item, ok := media[row.message.ID]; ok {
-				attached = &item
-			}
-			out.Data[i] = libraryEntry(sessionID, row, contact, attached)
 		}
 		if !out.HasMore {
 			return nil
@@ -248,6 +226,34 @@ func scanLibraryRow(row pgx.CollectableRow) (libraryRow, error) {
 		&item.jid, &item.contactID, &item.groupName,
 	)
 	return item, err
+}
+
+// libraryEntries adds the attachment and the name of the chat to each row.
+func libraryEntries(ctx context.Context, tx pgx.Tx, sessionID string, rows []libraryRow) ([]LibraryEntryDTO, error) {
+	messageIDs, contactIDs := libraryIDs(rows)
+	media, err := libraryMedia(ctx, tx, sessionID, messageIDs)
+	if err != nil {
+		return nil, err
+	}
+	contacts, err := libraryContacts(ctx, tx, sessionID, contactIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LibraryEntryDTO, len(rows))
+	for i, row := range rows {
+		var contact *dbq.WaContact
+		if row.contactID != nil {
+			if item, ok := contacts[*row.contactID]; ok {
+				contact = &item
+			}
+		}
+		var attached *dbq.WaMessageMedium
+		if item, ok := media[row.message.ID]; ok {
+			attached = &item
+		}
+		out[i] = libraryEntry(sessionID, row, contact, attached)
+	}
+	return out, nil
 }
 
 func libraryIDs(rows []libraryRow) (messages []string, contacts []string) {

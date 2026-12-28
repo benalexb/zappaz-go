@@ -2304,6 +2304,14 @@ Routes:
 - Chat: `PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}` (guards: rate limit, session, session auth; body limit 512 KiB) → 200 `{status:"success", data: MessageDTO}`.
 - API: `PATCH /api/v1/session/{sessionId}/message/{messageId}` (WhatsApp id) → `FindLegacyMessage(sessionID, messageId)` (the row-level lookup behind `FindRawMessage`; two matches → 409 `AMBIGUOUS_MESSAGE_ID` "AMBIGUOUS_MESSAGE_ID: specify the conversation"; none → 404 "Message not found"), then the shared rules with its `conversation_id` and record id → 200 `{status:"success", data: MessageDTO}`.
 
+**Reaction, API** (`PUT /api/v1/session/{sessionId}/message/{messageId}/reaction`, strict `{emoji}`; TS had none, §29.7 entry 94). `chat.Store.ReactToMessage`, which `send_reaction` (§20.3) shares:
+
+1. `emoji` is empty, which removes the reaction, or exactly one emoji. The check knows the blocks of the emoji and their joiners, skin tones and flags, not each emoji → 400 with an issue for `emoji`.
+2. Find the message as the edit does. A deleted message, a notice of the chat, a chat that is not listed by its type, or a group message without an author → 409 `CONFLICT` "WhatsApp does not take a reaction to this message". Then the session must be enabled and connected.
+3. Send `reactionMessage` with the key of the message. In a group the key has the author in the form of the stored envelope. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp reaction could not be confirmed".
+4. Store the reaction in place of the last one of the account, which can be under its other JID form, also when both have the same second. Send `messages.reaction` to the webhooks (§17.6) and the live event of the message.
+5. Respond 200 `{status:"success", data: MessageDTO}`.
+
 **Delete for everyone, API** (`DELETE /api/v1/session/{sessionId}/message/{messageId}`, TS `deleteMessageForEveryOne(id)`):
 
 1. `env, err := sink.FindRawMessage(ctx, sessionID, messageId, "")`. Not found, ambiguous or any error → warn `Could not delete message <id> because it was not found` → respond 200 `{status:"success", deleted:null}`. (Parity: TS caught every error here.)
@@ -2668,7 +2676,7 @@ Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound
 | Semaphore | Size | Used by |
 |---|---|---|
 | `Outbound` | 16 | every SSRF-client request (§18): webhooks, link previews, media URLs, geocoding, display pictures |
-| `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
+| `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `View` (§20.3), `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
 
 Implement with a buffered channel and `select { case ch <- struct{}{}: … default: … }`. The release function is idempotent (`sync.Once`).
 
@@ -3035,6 +3043,7 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | POST | `/api/v1/session/{sessionId}/message/location` | `waGuards` | §15.9 |
 | PATCH | `/api/v1/session/{sessionId}/message/{messageId}` | `waGuards > Body(512 KiB)` | §15.6 |
 | DELETE | `/api/v1/session/{sessionId}/message/{messageId}` | `waGuards` | §15.6 |
+| PUT | `/api/v1/session/{sessionId}/message/{messageId}/reaction` | `waGuards` | §15.6 |
 | GET | `/api/v1/session/{sessionId}/message/{messageId}/media/base64` | `chatGuards` | §16.5 |
 | GET | `/api/v1/session/{sessionId}/message/{messageId}/media/binary` | `chatGuards` | §16.5, §16.9 |
 
@@ -3160,7 +3169,7 @@ The handler takes the preset from what is stored: a session → `session`, a use
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and `list_conversations` and `list_messages` added (§29.7, entry 90). Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3174,9 +3183,9 @@ Then:
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`). Rewrite every whole number in plain digits (`50.0` and `5e1` become `50`, `-0` becomes `0`): JavaScript has one number type, so TS accepts every form, and later code parses the digits or passes them on as text.
 2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character). Without a usable one the call ends here, with the problems of step 5 for all the arguments. Only then are the arguments validated before steps 3 and 4.
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
-4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages` and `list_group_messages`): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
-6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`).
+6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`). An image result has that text first, then an `ImageContent`.
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
    - **Invalid arguments** (an `*apperr.Error` with `Issues`): the text that TS's SDK gives, `Input validation error: Invalid arguments for tool <tool>: <path>: <message>, <path>: <message>`. For example, `Input validation error: Invalid arguments for tool send_text_message: data.number: Invalid input: expected string, received undefined, data.mentions.1: Invalid input: expected string, received number`.
      - It has the problems in the order of the schema, with the unknown keys of an object after its properties. A problem of the whole arguments object, such as `Unrecognized key: "x"`, has no path.
@@ -3201,6 +3210,15 @@ Then:
 | `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
 | `list_conversations` | §14.7 conversation list `{query, limit, cursor}` | offline, read-only | `query` = `q`. Without a chat for it, a phone number is searched by its digits, then by its other form (§12.14). A cursor goes on with the form that found the page. Short result, below |
 | `list_messages` | §14.7 message list `{conversationId, limit, before, after}` | offline, read-only | only a listed chat (§14.2), else "Conversation not found". Short result, below |
+| `search_messages` | `SearchMessages` `{query, conversationId, since, until, fromMe, limit, cursor}` | offline, read-only | `limit` 1..100, default 20. Below |
+| `get_message_media` | message by its WhatsApp ID, then `media.View` `{conversationId, messageId}` | offline, read-only | the download of a file that is not stored needs a connected session (§16.5). Below |
+| `fetch_older_messages` | §12.10 older messages `{conversationId}` | connected | result `{imported, hasMore}` |
+| `mark_conversation` | §14.8 read state `{conversationId, read}` | offline | result = the short conversation |
+| `list_labels` | §14.7 label list | offline, read-only | result `{data: [{labelId, name, description?}]}` |
+| `set_conversation_labels` | §14.8 labels of a chat `{conversationId, labelIds}` | offline, destructive | replaces all; result = the short conversation |
+| `list_contacts` | §14.7 contact list `{query, limit, cursor}` | offline, read-only | saved contacts only. `query` as in `list_conversations` |
+| `save_contact` | §14.8 `{contactId}` or `{phoneNumber}`, `{name, email?, annotations?}` | offline, destructive | both or neither → "Send either contactId or phoneNumber"; a saved number → the 409 of the route |
+| `send_reaction` | §15.6 reaction `{conversationId, messageId, emoji}` | connected | result = the short message |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
 | `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
@@ -3224,7 +3242,11 @@ Then:
 - Limits, in UTF-16 units: 65,536 for a text, 200 for the text of a last message or a quote, 1,000 for a description, 100 for a name; and 50 reactions.
 - When the messages of a page are over 100,000 characters as JSON, the page is read again with the number that fits, counted from where the page starts, and at least one. The store then makes the cursors.
 
-The session preset has the 37 tools from `send_text_message` onwards; the user preset has all 44. There are no privacy tools (TS parity).
+**Search** (`internal/chat/search.go`): the text becomes a regular expression that ignores case and the accents of the Latin letters in Portuguese and Spanish, in both Unicode forms, and takes any space for a space. It is compared with what a person reads in the message: the text, or the name and address of a location, the names of contacts, the question and options of a poll, or a document's file name and caption. Only listed chats (§14.2) and messages that were not deleted. Four searches run at once, and each statement ends after 10 seconds → 503 `REQUEST_TIMEOUT` "The search took too long. Search in one chat, or in a shorter time". Each result has a cursor of `list_messages` in `position`.
+
+**Files** (`internal/media/view.go`): images and stickers, images sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The §16.6 limit of 40 megapixels applies. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. It takes one of the media slots (§16.8).
+
+The session preset has the 46 tools from `send_text_message` onwards; the user preset has all 53. There are no privacy tools (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
@@ -3236,6 +3258,7 @@ The session preset has the 37 tools from `send_text_message` onwards; the user p
 - Batch POST → 400. GET → 405.
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - The chat tools on a real database: a private chat, a group, a hidden group, search by name, number and JID, paging both ways, an unknown chat, a chat of another session, an empty page, a page that ends early, every message type in short form, and the walk from finding a chat to answering with a quote.
+- Search, files, contacts, labels, read state, older messages and reactions on a real database, with their errors and a disconnected session.
 - Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
@@ -4257,6 +4280,10 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 88 | Messages from before the history that WhatsApp sends at the login could not be had, and an attachment without a download path failed without asking the phone | the phone is asked for older messages, 50 at a time, and for a new path | Product | §12.10, §12.13 |
 | 89 | `/mcp` always needed `x-zappaz-preset`, which Claude on the web can only send with Anthropic's approval, and refused the Origin `https://claude.ai` | an API key restricted to one session is enough by itself, and that exact Origin is accepted on `/mcp` ([#124](https://github.com/benalexb/zappaz-go/issues/124)) | Product | §20.1, §20.2 |
 | 90 | MCP read only stored group messages | `list_conversations` and `list_messages` read every chat that the web app lists, in a short form ([#125](https://github.com/benalexb/zappaz-go/issues/125)) | Product | §20.3 |
+| 91 | MCP could not search the messages, and the web app cannot either | `search_messages` finds a text in all chats or in one, without looking at case or accents ([#126](https://github.com/benalexb/zappaz-go/issues/126)) | Product | §20.3 |
+| 92 | MCP could not open the file of a message | `get_message_media` shows photos and stickers and returns text files ([#127](https://github.com/benalexb/zappaz-go/issues/127)) | Product | §20.3 |
+| 93 | MCP could not ask the phone for older messages, or change the contacts, labels and read state of Zappaz | `fetch_older_messages`, `mark_conversation`, `list_labels`, `set_conversation_labels`, `list_contacts` and `save_contact`, and `list_conversations` filters by label ([#128](https://github.com/benalexb/zappaz-go/issues/128)) | Product | §20.3 |
+| 94 | Neither the API nor MCP could send a reaction | `PUT …/message/{messageId}/reaction` and `send_reaction`. The webhooks get it as `messages.reaction` ([#129](https://github.com/benalexb/zappaz-go/issues/129)) | Product | §15.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4412,7 +4439,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
 | `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Media not found`, `Media unavailable or expired`, `Group not found`, `Display picture not found` | §14, §16, §12.15 |
 | `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
-| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists` | §8.4 |
+| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `WhatsApp does not take a reaction to this message` | §8.4, §15.6 |
 | `SESSION_NOT_ENABLED` | 400 in the route guards, 409 in the chat, 404 when retrying a webhook log | `Session not enabled`, `Session is disabled` | §9.6, §12.2, §15, §16.5 |
 | `SESSION_NOT_CONNECTED` | 400 in the route guards, 409 in the chat (503 in one TS path; keep each call site's status) | `Session not connected`, `Session is disconnected` | §9.6, §12.2, §15, §16.5 |
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |
@@ -4426,7 +4453,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Could not remove all the media of the session. Try again.` | §16.5, §14.10 |
 | `SERVER_STARTING` | 503 | `The server is still starting. Try again in a moment.` (changes of a session while the old server still runs) | §12.16 |
 | `PAYLOAD_TOO_LARGE` | 413 | `Request body exceeds the configured request limit`, `Request body is too large`, `Upload body is too large`, `File exceeds N MiB`, `Media exceeds N MiB`, `Encoded voice note exceeds N MiB` | §8.5, §15.7, §15.8, §16.5 |
-| `REQUEST_TIMEOUT` | 408 | `Request body read timed out` | §8.5 |
+| `REQUEST_TIMEOUT` | 408, 503 | `Request body read timed out`, `The search took too long. Search in one chat, or in a shorter time` (503) | §8.5, §20.3 |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | `File is empty`, `File bytes do not match media kind`, `Could not decode the audio recording`, `Audio encoding timed out` | §15.8 |
 | `RANGE_NOT_SATISFIABLE` | 416 | adds `Content-Range: bytes */<size>` and `Cache-Control: private, no-store` | §8.3, §16.9 |
 | `RATE_LIMITED` | 429 | `Too many requests` (default), `Rate limit exceeded. Blocked until <T>, five seconds.`, `API key rate limit exceeded`, `Resource capacity exceeded; retry later` | §8.9, §9.3, §16.8, §14.10, §17 |
@@ -4455,7 +4482,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `INVALID_PASSWORD` | 400 | `Invalid password` | §9.4 |
 | `BANNED_USER` | 403 | `You have been banned from this application. …` | §9.4 |
 | `KEY_NOT_FOUND` | 404 | `API Key not found` | §9.4 |
-| `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
+| `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
 The `/api/auth/*` router puts `code` and `message` at the top of the body for its own errors, without the envelope (§9.4).
 

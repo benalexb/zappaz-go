@@ -161,7 +161,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		httpapi.WithOlderMessages(engine),
 		httpapi.WithWebhooks(hooks, disp),
 		httpapi.WithActions(actions),
-		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, secret: cfg.ClientSecret}),
+		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, secret: cfg.ClientSecret}),
 	)
 	defer api.Close()
 	srv := &http.Server{
