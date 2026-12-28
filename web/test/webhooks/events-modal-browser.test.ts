@@ -13,6 +13,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('webhook-events')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/webhooks/events-modal-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

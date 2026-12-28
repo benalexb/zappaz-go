@@ -16,7 +16,7 @@ beforeAll(async () => {
   const cssName = (await readdir(join(outDir, 'assets'))).find(file => /^index-.*\.css$/.test(file))
   if (!cssName) throw new Error('Application stylesheet missing')
   const css = await readFile(join(outDir, 'assets', cssName), 'utf8')
-  const fixture = await Bun.build({ entrypoints: ['./test/chat/contact-panel-browser-fixture.tsx'], target: 'browser', outdir: directory, naming: '[name].[ext]' })
+  const fixture = await Bun.build({ development: true, entrypoints: ['./test/chat/contact-panel-browser-fixture.tsx'], target: 'browser', outdir: directory, naming: '[name].[ext]' })
   if (!fixture.success) throw new Error(`Fixture build failed: ${fixture.logs.join('\n')}`)
   const script = await readFile(join(directory, 'contact-panel-browser-fixture.js'), 'utf8')
   html = join(directory, 'fixture.html')

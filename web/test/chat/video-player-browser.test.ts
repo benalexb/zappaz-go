@@ -8,7 +8,7 @@ test.skipIf(!chrome)('video player handles responsive speed, playback, keyboard,
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('video-player-browser')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/video-player-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/video-player-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

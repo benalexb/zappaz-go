@@ -402,3 +402,8 @@ A logout from the phone sent no `connection.update`, so an app that relies on we
 
 - **A logout, disable, archive or deletion that is requested here sends none.** Whoever asks for it gets the answer of the call. A disable, an archive and a deletion also stop the webhooks of the session right after, and the event could be lost. This holds too when WhatsApp reports a logout while one of them runs. Baileys reports its own logout as a close with 401, so zappaz-lite may have sent one here. That was not checked.
 - **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. It then gets no QR code after 30 seconds and has to repeat the call.
+
+## 2026-12-28 — Bun 1.5 and Alpine 3.25 (§25.3, §25.5)
+
+- **The browser tests bundle with `development: true`.** From 1.5, `Bun.build` makes a production build by default. React's production build has no `act`, so 28 tests failed. The fixtures that do not use `act` get the option too, so that all of them test the same React build as before.
+- **CI tests the `ffmpeg` of the image.** Alpine 3.25 replaces `ffmpeg` 8.1.4 with 9.1. The `go` job uses the one of the runner, so a break in the image would have passed.

@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     if (!chrome) throw new Error('Chrome required')
     const dir = await mkdtemp(join(tmpdir(), 'appearance-'))
     const build = await Bun.build({
+      development: true,
       entrypoints: ['./test/account/appearance-browser-fixture.tsx'],
       target: 'browser',
     })
