@@ -191,6 +191,13 @@ func TestRemoteLogoutForwardsClose(t *testing.T) {
 			a.connect(t)
 			fwd := a.eng.forward.(*recForward)
 			before := len(fwd.closes())
+			// A receiver sees the session closed, in the webhook body and in the API.
+			fwd.on = func() {
+				if status, jid := a.eng.Snapshot("s"); status != "close" || jid != nil {
+					t.Errorf("session in the webhook: status %s jid %v", status, jid)
+				}
+				a.wantClosedRow(t, "")
+			}
 			// The close must not wait for the cleanup, which can take long or fail.
 			atCleanup := -1
 			a.sink.clear = func() error {
@@ -209,12 +216,34 @@ func TestRemoteLogoutForwardsClose(t *testing.T) {
 				last.Reason != "logged_out" || last.Date != iso(*rt.disconnected) {
 				t.Fatalf("payload %+v lastDisconnect %+v", got[0], last)
 			}
-			// The webhook body also has the status and the JID of the runtime.
-			if status, jid := fwd.session(); status != "close" || jid != nil {
-				t.Fatalf("session in the webhook: status %s jid %v", status, jid)
-			}
-			a.wantClosedRow(t, "")
 		})
+	}
+}
+
+// An event that was still being handled must not reach the app after the close, or it would show a number that is
+// logged out as connecting. A row that could not be stored does not hold the close back.
+func TestRemoteLogoutCloseComesLast(t *testing.T) {
+	t.Parallel()
+	a := newArchive(t)
+	a.connect(t)
+	a.store.fail(errors.New("database down"))
+	fwd := a.eng.forward.(*recForward)
+	before := len(fwd.reasons())
+	rt := a.eng.runtime("s")
+	rt.mu.Lock()
+	rt.pending.Add(1) // as in handle, for a Disconnected
+	rt.mu.Unlock()
+	handled := make(chan error, 1)
+	go func() {
+		a.cli.emit(&events.LoggedOut{Reason: events.ConnectFailureLoggedOut})
+		handled <- nil
+	}()
+	wantBlocked(t, "logout", handled)
+	rt.forwardConnection("connecting", nil, false, nil)
+	rt.pending.Done()
+	_ = wantEnd(t, "logout", handled)
+	if got := fwd.reasons()[before:]; !slices.Equal(got, []string{"", "logged_out"}) {
+		t.Fatalf("forwarded %q", got)
 	}
 }
 
@@ -819,30 +848,21 @@ func (s *recSink) count() int {
 type recForward struct {
 	mu    sync.Mutex
 	items []connectionUpdate
-	// eng is optional. status and jid are its snapshot at the last event, as the dispatcher takes it.
-	eng    *Engine
-	status string
-	jid    *string
+	// on runs after each event, without the lock. Set it before the events start.
+	on func()
 }
 
-func (f *recForward) Forward(sessionID, _ string, payload any) {
+func (f *recForward) Forward(_ string, _ string, payload any) {
 	body, ok := payload.(connectionUpdate)
 	if !ok {
 		return
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.items = append(f.items, body)
-	if f.eng != nil {
-		f.status, f.jid = f.eng.Snapshot(sessionID)
+	f.mu.Unlock()
+	if f.on != nil {
+		f.on()
 	}
-}
-
-// session is what the last event says about the session.
-func (f *recForward) session() (status string, jid *string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.status, f.jid
 }
 
 func (f *recForward) closes() []connectionUpdate {

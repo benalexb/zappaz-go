@@ -427,14 +427,15 @@ func (rt *Runtime) completeLogout(ctx context.Context, remote bool) logoutResult
 	}
 	now := rt.forget(cli)
 	saveErr := rt.save(ctx)
-	if remote {
-		// Before the cleanup, which can take long or fail. A requested logout sends nothing: the caller has its answer.
-		rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: intPtr(401), Reason: "logged_out", Date: iso(now)})
-	}
 	if rel, isRelease := ctx.Value(releaseKey{}).(func()); isRelease {
 		rel()
 	}
 	rt.pending.Wait()
+	if remote {
+		// After the handlers, so that a Disconnected still being handled cannot send connecting after this. Before the
+		// cleanup, which can take long or fail. A requested logout sends nothing: the caller has its answer.
+		rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: intPtr(401), Reason: "logged_out", Date: iso(now)})
+	}
 	res.login = errors.Join(saveErr, rt.deleteLogin(ctx, cli, device))
 	if rt.engine.sink != nil {
 		res.data = rt.engine.sink.ClearSessionMessages(context.WithoutCancel(ctx), rt.id)

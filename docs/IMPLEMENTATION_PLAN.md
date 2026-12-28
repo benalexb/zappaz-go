@@ -1481,8 +1481,8 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 
 1. If `!remote` and a client exists: `cli.Logout(ctx)` (tells WhatsApp to unlink the device). Its error is returned to the caller **after** local cleanup finishes (local state must not stay half-logged-out).
 2. Drop the client (`gen++`), end its context, then `cli.Disconnect()`. The order matters. After a failed attempt whatsmeow reconnects in the background, and an attempt that is about to start undoes a `Disconnect`. Once the context has ended, whatsmeow opens no connection, and `Disconnect` waits for one that it was opening, so that it does not read the device while step 5 deletes it.
-3. status `close`, `profilePictureURL = nil`; persist `{status:"close", jid:NULL, profile_picture_url:NULL, connected_at:NULL, disconnected_at:now, device_jid:NULL}`. If `remote`, then forward the close `{statusCode:401, reason:"logged_out"}`, before the cleanup of the next steps. A logout that somebody requested here forwards nothing.
-4. Wait for `rt.pending` (in-flight handlers of the old generation, and the history worker, whose download or import has just been cancelled, §12.10).
+3. status `close`, `profilePictureURL = nil`; persist `{status:"close", jid:NULL, profile_picture_url:NULL, connected_at:NULL, disconnected_at:now, device_jid:NULL}`.
+4. Wait for `rt.pending` (in-flight handlers of the old generation, and the history worker, whose download or import has just been cancelled, §12.10). If `remote`, then forward the close `{statusCode:401, reason:"logged_out"}`: after the last event of those handlers, and before the cleanup of the next steps. A logout that somebody requested here forwards nothing.
 5. Delete the device if it still exists (`cli.Store.Delete(ctx)`; ignore "not found"). Without a client, delete the stored `device_jid` from the device table and log warn `Deleting a WhatsApp login without unlinking the device; it may stay listed on the phone`.
 6. `sink.ClearSessionMessages(ctx, id)` (TS `clearSessionMessages`: wipes the session's chat data, §14.10).
 
