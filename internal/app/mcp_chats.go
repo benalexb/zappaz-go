@@ -24,7 +24,6 @@ const (
 	maxAbout     = 1_000  // a description, which can list many contacts or options
 	maxName      = 100
 	maxID        = 128 // the longest ID that a send takes in quoted
-	maxEmoji     = 40
 	maxReactions = 50
 )
 
@@ -227,7 +226,7 @@ func mcpMessageOf(item chat.MessageDTO, textLimit int) mcpMessage {
 			continue
 		}
 		out.Reactions = append(out.Reactions, mcpReaction{
-			Emoji: mcpCut(reaction.Emoji, maxEmoji), FromMe: reaction.FromMe, SenderJID: mcpCut(reaction.SenderJID, maxID),
+			Emoji: mcpCut(reaction.Emoji, chat.MaxEmoji), FromMe: reaction.FromMe, SenderJID: mcpCut(reaction.SenderJID, maxID),
 		})
 	}
 	// The sender of a reply writes the ID and the text of its quote. Nothing checks them, and no real ID is this long.

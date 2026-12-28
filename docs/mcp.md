@@ -311,7 +311,7 @@ Arguments that take a whole number accept any JSON form of it: `50`, `50.0` and 
 1. `list_conversations` with `{"query":"Ana"}` lists the chats that match, the most recently active first. `query` is a part of the name, the phone number or the JID, and does not search the messages. A whole phone number needs its country code, and can be written with `+`, spaces, dashes and parentheses. A Brazilian, Mexican or Argentine number is also found by [its other form](api.md#recipients-without-whatsapp). Without `query` it lists all chats. `labelId` keeps only the chats with one label. The other arguments are `limit` (1–100, default 50) and `cursor`, the `page.nextCursor` of the last result.
 
    ```json
-   {"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","name":"Ana Souza","phoneNumber":"5511988887777","jid":"5511988887777@s.whatsapp.net","isGroup":false,"unreadCount":1,"lastActivityAt":"2026-12-28T10:02:00.000Z","contactId":"01900000-0000-7000-8000-000000000002","labelIds":[],"lastMessage":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"Can we meet tomorrow?"}}],"page":{"hasMore":false,"nextCursor":null}}
+   {"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","name":"Ana Souza","phoneNumber":"5511988887777","jid":"5511988887777@s.whatsapp.net","isGroup":false,"unreadCount":1,"lastActivityAt":"2026-12-28T10:02:00.000Z","contactId":"01900000-0000-7000-8000-000000000002","labelIds":["01900000-0000-7000-8000-000000000003"],"lastMessage":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"Can we meet tomorrow?"}}],"page":{"hasMore":false,"nextCursor":null}}
    ```
 
 2. `list_messages` with that `conversationId` returns the latest messages, in chronological order. `limit` is 1–100, default 50. While `page.hasMore` is `true`, send `before` with `boundaries.first` for earlier messages. For messages that came later, send `after` with `boundaries.last`. Never send both.
@@ -363,7 +363,7 @@ A message has only what an agent needs. Fields without a value are left out.
 
 - **A photo or a sticker** is in the result as an image that the model can see. It is a JPEG of at most 1,568 pixels, made smaller until claude.ai can take it, and has no metadata such as the place where the photo was taken. Of an animated sticker you get a picture only when it can be read as one.
 - **A text file**, such as `.txt`, `.csv` or JSON that was sent as a document, is in `content`, up to 65,536 characters.
-- **Anything else**, such as a PDF, a video or a voice message, is only described. `shown` is then `false` and `note` says why.
+- **Anything else**, such as a PDF, an image over 24 megapixels, a video or a voice message, is only described. `shown` is then `false` and `note` says why.
 
 The first part of the result is always text that describes the file, also for an image. It is all that a client without images shows. OpenAI's forum has reports that ChatGPT did not show the images of a custom connector, and Zappaz was not tested with it.
 
@@ -385,13 +385,13 @@ These tools change only Zappaz. Nothing changes on the phone, and they work whil
 | `list_contacts` | `query`, `limit` (1–100, default 50), `cursor` | The contacts saved in Zappaz, by name, with their email address and notes |
 | `save_contact` | `contactId` or `phoneNumber`, `name`, `email`, `annotations` | Saves a contact or changes a saved one. Returns the contact |
 
-`save_contact` takes either `contactId`, which `list_conversations` and `list_contacts` give, or the `phoneNumber` of a new contact. A number that is already saved is refused, so that an agent cannot replace a contact that it has not seen. An omitted `email` or `annotations` stays as it is, and an empty one is removed.
+`save_contact` takes either `contactId`, which `list_conversations` and `list_contacts` give, or the `phoneNumber` of a new contact. A number that is already saved is refused, so that an agent cannot replace a contact that it has not seen. An omitted `email` or `annotations` stays as it is, an empty one is removed, and any other **replaces** what was saved. `list_conversations` does not show the notes, so read them with `list_contacts` before you add to them.
 
 ### Reactions
 
 `send_reaction` with `conversationId`, `messageId` and `emoji` reacts to a message as you. WhatsApp keeps one reaction of each person, so a new one replaces your last one, and an empty `emoji` removes it. It takes exactly one emoji and returns the message. The session must be connected. The [HTTP route](api.md#reacting-to-a-message) does the same without a `conversationId`.
 
-If it fails with `WhatsApp reaction could not be confirmed`, you can call it again: sending the same reaction twice changes nothing.
+It does not work in the announcement group of a community, where WhatsApp takes only encrypted reactions. If it fails with `WhatsApp reaction could not be confirmed`, you can call it again: sending the same reaction twice changes nothing.
 
 ### Reading group messages
 

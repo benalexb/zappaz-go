@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -254,7 +255,14 @@ func classify(name string) toolKind {
 	}
 }
 
-func callTool(ctx context.Context, backend Backend, preset, name string, schema json.RawMessage, handler toolFunc, req *mcp.CallToolRequest) *mcp.CallToolResult {
+func callTool(ctx context.Context, backend Backend, preset, name string, schema json.RawMessage, handler toolFunc, req *mcp.CallToolRequest) (result *mcp.CallToolResult) {
+	// The SDK runs a tool in its own goroutine, outside the recover of the HTTP server, so a panic would end the process.
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("MCP tool panic", "tool", name, "err", p, "trace", string(debug.Stack()))
+			result = toolError("Unable to complete operation")
+		}
+	}()
 	args, err := decodeArgs(rawArguments(req))
 	if err != nil {
 		return toolFailure(name, err)
@@ -285,11 +293,11 @@ func callTool(ctx context.Context, backend Backend, preset, name string, schema 
 	if handler == nil {
 		return toolError("Unable to complete operation")
 	}
-	result, err := handler(ctx, backend, sessionID, args)
+	value, err := handler(ctx, backend, sessionID, args)
 	if err != nil {
 		return toolFailure(name, nestIssues(args, err))
 	}
-	ok, err := toolSuccess(result)
+	ok, err := toolSuccess(value)
 	if err != nil {
 		return toolFailure(name, err)
 	}

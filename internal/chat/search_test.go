@@ -1,12 +1,14 @@
 package chat
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/google/uuid"
 )
@@ -51,6 +53,11 @@ func TestSearchMessages(t *testing.T) {
 	file := add(sessionID, ana, "file", "document", nil, `{}`)
 	exec(`INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind, file_name) VALUES ($1, $2, $3, $4, 'document', 'Orçamento_50%.pdf')`, uuid.NewString(), sessionID, ana, file)
 	add(sessionID, ana, "album", "album", strPtr("Media album"), `{"album": {}}`)
+	add(sessionID, ana, "quoted", "contact", nil, `{"contacts": [{"name": "Ana \"Nina\" Souza"}, {"name": "Beto"}]}`)
+	add(sessionID, ana, "price", "text", strPtr("Total: R$\u00a01.234,50"), `{}`)
+	for _, id := range []string{"long1", "long2"} {
+		add(sessionID, ana, id, "text", strPtr(strings.Repeat("a", 300)), `{}`)
+	}
 	add(sessionID, ana, "odd", "contact", nil, `{"contacts": "none", "location": 3}`)
 
 	find := func(query SearchQuery) []string {
@@ -85,6 +92,11 @@ func TestSearchMessages(t *testing.T) {
 		"a location":           {SearchQuery{Text: "sao joao"}, []string{"place"}},
 		"an address":           {SearchQuery{Text: "rua b"}, []string{"place"}},
 		"a contact":            {SearchQuery{Text: "mecanico"}, []string{"card"}},
+		"a quoted name":        {SearchQuery{Text: `ana "nina" souza`}, []string{"quoted"}},
+		"names are no JSON":    {SearchQuery{Text: `", "`}, []string{}},
+		"no name":              {SearchQuery{Text: "null"}, []string{}},
+		"a space in a price":   {SearchQuery{Text: "r$ 1.234,50"}, []string{"price"}},
+		"a copied price":       {SearchQuery{Text: "R$\u00a01.234,50"}, []string{"price"}},
 		"a poll option":        {SearchQuery{Text: "terca"}, []string{"poll"}},
 		"a poll question":      {SearchQuery{Text: "que dia?"}, []string{"poll"}},
 		"a file name":          {SearchQuery{Text: "orcamento_50%"}, []string{"file"}},
@@ -132,8 +144,10 @@ func TestSearchMessages(t *testing.T) {
 	if _, err := store.SearchMessages(t.Context(), sessionID, secret, SearchQuery{Text: "a", ConversationID: channel, Limit: 2}); !isCode(err, 404, apperr.CodeConversationNotFound, "Conversation not found") {
 		t.Fatal(err)
 	}
-	if got := find(SearchQuery{Text: strings.Repeat("é", 200)}); len(got) != 0 {
-		t.Fatal(got)
+	// A cursor has at most 4,096 characters, also for the longest text.
+	long, err := store.SearchMessages(t.Context(), sessionID, secret, SearchQuery{Text: strings.Repeat("a", 200), Limit: 1})
+	if err != nil || !long.HasMore || len(*long.NextCursor) > 4096 {
+		t.Fatal(err, long)
 	}
 
 	// A session that ignores groups does not show them.
@@ -158,6 +172,24 @@ func TestSearchMessagesTimeout(t *testing.T) {
 	}
 	_, err = store.SearchMessages(t.Context(), sessionID, "s", SearchQuery{Text: "a", Limit: 1})
 	if !isCode(err, 503, apperr.CodeRequestTimeout, "The search took too long. Search in one chat, or in a shorter time") {
+		t.Fatal(err)
+	}
+}
+
+func TestSearchMessagesWaits(t *testing.T) {
+	store, _, sessionID := testStore(t)
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+		release, ok := limits.AcquireSearch(ctx)
+		cancel()
+		if !ok {
+			break
+		}
+		defer release()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := store.SearchMessages(ctx, sessionID, "s", SearchQuery{Text: "a", Limit: 1}); !isCode(err, 429, apperr.CodeRateLimited, "Resource capacity exceeded; retry later") {
 		t.Fatal(err)
 	}
 }

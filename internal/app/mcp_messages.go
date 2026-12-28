@@ -8,6 +8,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
+	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/pgtext"
@@ -31,11 +32,6 @@ type mcpFile struct {
 	Shown       bool   `json:"shown"`
 	Note        string `json:"note,omitempty"`
 	Content     string `json:"content,omitempty"`
-}
-
-// mediaViewer is the part of media.Service that shows a file.
-type mediaViewer interface {
-	View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (media.View, error)
 }
 
 func (b *mcpBackend) SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error) {
@@ -90,17 +86,23 @@ func mcpSearchQuery(args map[string]any) (chat.SearchQuery, error) {
 			return chat.SearchQuery{}, err
 		}
 	}
-	for name, at := range map[string]*time.Time{"since": &query.Since, "until": &query.Until} {
-		if text(name) == "" {
-			continue
-		}
-		parsed, err := time.Parse(time.RFC3339, text(name))
-		if err != nil {
-			return chat.SearchQuery{}, apperr.BadRequest(name + " needs a date, a time and a time zone, such as 2026-12-28T00:00:00-03:00")
-		}
-		*at = parsed
+	var err error
+	if query.Since, err = mcpTime("since", text("since")); err != nil {
+		return chat.SearchQuery{}, err
 	}
-	return query, nil
+	query.Until, err = mcpTime("until", text("until"))
+	return query, err
+}
+
+func mcpTime(name, value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	at, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, apperr.BadRequest(name + " needs a date, a time and a time zone, such as 2026-12-28T00:00:00-03:00")
+	}
+	return at, nil
 }
 
 // GetMessageMedia shows a photo, a sticker or a text file, and only describes any other file.
@@ -122,7 +124,7 @@ func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversatio
 	}
 	view, err := b.files.View(ctx, sessionID, conversationID, item.Media.ID, item.Media.Kind)
 	if errors.Is(err, media.ErrNotViewable) {
-		out.Note = "The content of the file cannot be shown here. It may be damaged, animated or of another type than its name says."
+		out.Note = "The content of the file cannot be shown here. It may be damaged, animated, too large, in an unusual text encoding, or of another type than its name says."
 		return out, nil
 	}
 	if err != nil {
@@ -133,8 +135,11 @@ func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversatio
 		return mcpserver.ImageResult{Data: view.Image, MimeType: media.ViewMIME, Info: out}, nil
 	}
 	out.Content = mcpCut(view.Text, maxText)
-	if view.Truncated || out.Content != view.Text {
+	switch {
+	case view.Truncated || jsutil.LenUTF16(view.Text) > maxText:
 		out.Note = "The file is longer. This is its start."
+	case view.Text == "":
+		out.Note = "The file is empty."
 	}
 	return out, nil
 }

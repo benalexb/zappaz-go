@@ -5,6 +5,7 @@ package limits
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 const (
@@ -12,6 +13,7 @@ const (
 	mediaSize    = 4
 	webhookSize  = 16
 	searchSize   = 4 // of the 20 database connections
+	viewSize     = 1 // one large image can need a few hundred megabytes
 )
 
 var (
@@ -19,6 +21,7 @@ var (
 	media    = newSem(mediaSize)
 	webhook  = newSem(webhookSize)
 	search   = newSem(searchSize)
+	view     = newSem(viewSize)
 )
 
 // TryOutbound takes one outbound slot. The release function is idempotent.
@@ -31,8 +34,15 @@ func TryMedia() (func(), bool) { return media.tryAcquire() }
 // Webhook workers use this instead of TryOutbound so a burst does not fail link previews.
 func AcquireWebhook(ctx context.Context) (func(), error) { return webhook.acquire(ctx) }
 
-// AcquireSearch waits for one of the slots of the message search. The release function is idempotent.
-func AcquireSearch(ctx context.Context) (func(), error) { return search.acquire(ctx) }
+// slotWait is how long a search or an image waits for its turn, so that calls do not pile up. Tests shorten it.
+var slotWait = 20 * time.Second
+
+// AcquireSearch waits for one of the slots of the message search. False means that none was free for 20 seconds.
+func AcquireSearch(ctx context.Context) (func(), bool) { return search.acquireSoon(ctx) }
+
+// AcquireView waits for the slot in which an image is prepared for an agent. It is not one of the media slots, which
+// other work gives up on when they are taken.
+func AcquireView(ctx context.Context) (func(), bool) { return view.acquireSoon(ctx) }
 
 type sem struct{ slots chan struct{} }
 
@@ -54,6 +64,13 @@ func (s *sem) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (s *sem) acquireSoon(ctx context.Context) (func(), bool) {
+	ctx, cancel := context.WithTimeout(ctx, slotWait)
+	defer cancel()
+	release, err := s.acquire(ctx)
+	return release, err == nil
 }
 
 func (s *sem) release() func() {

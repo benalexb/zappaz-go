@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -12,8 +13,8 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 )
 
-// maxEmoji is above the longest emoji, a family of four with skin tones, in UTF-16 units.
-const maxEmoji = 40
+// MaxEmoji is above the longest emoji, a family of four with skin tones, in UTF-16 units.
+const MaxEmoji = 40
 
 // ParseReaction reads the strict body of a reaction. An empty emoji takes the reaction back.
 func ParseReaction(data map[string]any) (string, error) {
@@ -42,7 +43,10 @@ func (s *Store) ReactToMessage(ctx context.Context, sessionID, conversationID, r
 	key := normalize.Key{ID: loaded.row.MessageID, RemoteJID: loaded.jid, FromMe: loaded.row.FromMe}
 	if jidutil.IsGroup(loaded.jid) && !key.FromMe {
 		// The phones of the others find the message by its author, in the form that the message has.
-		if raw, err := normalize.DecodeRaw(loaded.row.RawContent); err == nil {
+		raw, err := normalize.DecodeRaw(loaded.row.RawContent)
+		if err != nil {
+			slog.Warn("Stored message could not be decoded", "sessionId", sessionID, "messageId", loaded.row.MessageID, "err", err)
+		} else {
 			key.Participant = raw.Key().Participant
 		}
 		if key.Participant == "" {
@@ -58,6 +62,10 @@ func (s *Store) ReactToMessage(ctx context.Context, sessionID, conversationID, r
 		return MessageDTO{}, err
 	}
 	sent, err := editor.React(ctx, sessionID, key, emoji)
+	var refused *apperr.Error
+	if errors.As(err, &refused) {
+		return MessageDTO{}, refused
+	}
 	if err != nil {
 		slog.Warn("WhatsApp reaction could not be confirmed", "sessionId", sessionID, "err", err)
 		failed := apperr.New(http.StatusBadGateway, apperr.CodeInternalServerError, "WhatsApp reaction could not be confirmed")
@@ -67,7 +75,7 @@ func (s *Store) ReactToMessage(ctx context.Context, sessionID, conversationID, r
 	ctx, cancel := confirmedStoreContext(ctx)
 	defer cancel()
 	at := isoTime(sent)
-	if err := s.StoreReaction(ctx, sessionID, key, Reaction{SenderJID: own, FromMe: true, Emoji: emoji, Timestamp: &at, Newest: true}); err != nil {
+	if err := s.StoreReaction(ctx, sessionID, key, Reaction{SenderJID: own, FromMe: true, Emoji: emoji, Timestamp: &at, Sent: true}); err != nil {
 		return MessageDTO{}, err
 	}
 	saved, err := s.loadChatMessage(ctx, sessionID, conversationID, recordID)
@@ -80,7 +88,7 @@ func (s *Store) ReactToMessage(ctx context.Context, sessionID, conversationID, r
 // isEmoji reports whether the text is one emoji: a symbol, a flag, a keycap, or several symbols that a zero width
 // joiner makes one. It knows the blocks of the emoji and not each of them, so that a new one works too.
 func isEmoji(text string) bool {
-	if jsutil.LenUTF16(text) > maxEmoji {
+	if jsutil.LenUTF16(text) > MaxEmoji {
 		return false
 	}
 	runes := []rune(text)
@@ -98,7 +106,7 @@ func isEmoji(text string) bool {
 		if is(i+1, 0x1F3FB, 0x1F3FF) || is(i+1, 0xFE0F, 0xFE0F) { // the skin, or the colored form
 			i++
 		}
-		if is(i+1, 0xE0020, 0xE007E) { // the flags of England, Scotland and Wales spell their region
+		if runes[i] == 0x1F3F4 && is(i+1, 0xE0020, 0xE007E) { // the flags of England, Scotland and Wales spell their region
 			for is(i+1, 0xE0020, 0xE007E) {
 				i++
 			}
@@ -121,5 +129,5 @@ func emojiSymbol(r rune) bool {
 		return true
 	}
 	return r >= 0x2194 && r <= 0x21AA || r >= 0x231A && r <= 0x23FF || r >= 0x25AA && r <= 0x27BF ||
-		r >= 0x2B05 && r <= 0x2B55 || r >= 0x1F000 && r < 0x1F1E6 || r > 0x1F1FF && r <= 0x1FAFF
+		r >= 0x2B05 && r <= 0x2B55 || r >= 0x1F000 && r < 0x1F1E6 || r > 0x1F1FF && r < 0x1F3FB || r > 0x1F3FF && r <= 0x1FAFF
 }

@@ -20,6 +20,7 @@ import (
 
 const (
 	maxThumbPixels = 40_000_000
+	maxImageSide   = 65_535 // also the limit of a jpeg. Scaling needs memory for each pixel of a side
 	maxThumbBase64 = 4096
 	thumbMIME      = "image/jpeg"
 )
@@ -83,7 +84,7 @@ func encodeThumb(b []byte) (Thumb, error) {
 	return Thumb{}, errors.New("Generated thumbnail exceeds the 4 KB base64 limit") //nolint:staticcheck // ST1005: TypeScript error text.
 }
 
-// decodeImage reads a jpeg, png, gif or webp of up to 40 megapixels, and the EXIF orientation of a jpeg.
+// decodeImage reads a jpeg, png, gif or webp of up to 40 megapixels and 65,535 pixels a side, and the EXIF orientation of a jpeg.
 func decodeImage(b []byte) (image.Image, int, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
@@ -93,7 +94,7 @@ func decodeImage(b []byte) (image.Image, int, error) {
 		return nil, 0, fmt.Errorf("decode image config: non-positive dimension %dx%d", cfg.Width, cfg.Height)
 	}
 	// Bun.Image reports maxPixels from the header, before it allocates RGBA.
-	if cfg.Width > maxThumbPixels || cfg.Height > maxThumbPixels/cfg.Width {
+	if cfg.Width > maxImageSide || cfg.Height > maxImageSide || cfg.Height > maxThumbPixels/cfg.Width {
 		return nil, 0, errors.New("Image: input exceeds maxPixels limit") //nolint:staticcheck // ST1005: Bun Image error text.
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))

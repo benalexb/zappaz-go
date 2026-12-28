@@ -23,7 +23,7 @@ func TestParseReaction(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"a", "1", "ok", " ", "👍 ", "👍👍", "❤️👍", "🇧", "🇧🇷🇧🇷", "👍\u200d", "\u200d👍", "\ufe0f", "1️⃣2️⃣", "👍a", "🏴󠁧󠁢", "é", "👍\x00",
+		"a", "1", "ok", " ", "👍 ", "👍👍", "❤️👍", "🇧", "🇧🇷🇧🇷", "👍\u200d", "\u200d👍", "\ufe0f", "1️⃣2️⃣", "👍a", "🏴󠁧󠁢", "é", "👍\x00", "\U0001f3fd", "👍\U000e0067\U000e007f",
 	} {
 		if _, err := ParseReaction(map[string]any{"emoji": bad}); !isCode(err, 400, apperr.CodeValidationError, "Invalid request data") {
 			t.Errorf("%q: %v", bad, err)
@@ -89,7 +89,16 @@ func TestReactToMessage(t *testing.T) {
 	if err != nil || len(dto.Reactions) != 1 || dto.Reactions[0].Emoji != "😂" {
 		t.Fatalf("%v %+v", err, dto.Reactions)
 	}
+	editor.reactedAt = time.Unix(1700000300, 0)
 	if got := react(private, ""); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	// The answer of WhatsApp can come after a newer reaction from the phone.
+	phone.Info.Key.ID, phone.Info.MessageTimestamp = proto.String("r2"), proto.Uint64(1700000500)
+	if _, err := store.StoreMessage(t.Context(), sessionID, phone, events.SourceLive, "5511000000000@s.whatsapp.net", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := react(private, "👍"); len(got) != 1 || got[0].Emoji != "😂" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -112,6 +121,7 @@ func TestReactToMessageRefused(t *testing.T) {
 	refuse(Ref{ConversationID: private.ConversationID, ID: "01900000-0000-7000-8000-0000000000a2"}, editor, 404, apperr.CodeMessageNotFound, "Message not found")
 	refuse(*private, &editFake{}, 409, apperr.CodeSessionNotConnected, "Session is disconnected")
 	refuse(*private, &editFake{connected: true, reactErr: errors.New("offline")}, 502, apperr.CodeInternalServerError, "WhatsApp reaction could not be confirmed")
+	refuse(*private, &editFake{connected: true, reactErr: apperr.Conflict("not here")}, 409, apperr.CodeConflict, "not here")
 	if dto, err := store.GetMessage(t.Context(), sessionID, private.ConversationID, private.ID); err != nil || len(dto.Reactions) != 0 {
 		t.Fatalf("%v %+v", err, dto.Reactions)
 	}

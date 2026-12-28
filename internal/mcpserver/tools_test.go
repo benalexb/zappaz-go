@@ -415,6 +415,15 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("panic", func(t *testing.T) {
+		b.reset()
+		result := callTool(t.Context(), b, presetUser, "list_sessions", mustTool(t, "list_sessions").InputSchema,
+			func(context.Context, Backend, string, map[string]any) (any, error) { panic("boom") }, &mcp.CallToolRequest{})
+		if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || text != "Unable to complete operation" {
+			t.Fatal(text)
+		}
+	})
+
 	t.Run("gate error", func(t *testing.T) {
 		b.reset()
 		b.gateErr = errors.New("db down")
@@ -1391,4 +1400,15 @@ func resultText(t *testing.T, res *mcp.CallToolResult) string {
 		t.Fatalf("content %T", res.Content[0])
 	}
 	return text.Text
+}
+
+func mustTool(t *testing.T, name string) catalogTool {
+	t.Helper()
+	for _, tool := range userCatalog {
+		if tool.Name == name {
+			return tool
+		}
+	}
+	t.Fatal(name)
+	return catalogTool{}
 }

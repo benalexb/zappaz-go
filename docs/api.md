@@ -152,7 +152,7 @@ Errors:
 
 - 400: invalid input, or the session is disabled or disconnected.
 - 404: the session has no message with that ID.
-- 409: WhatsApp takes no reaction to this message, because it was deleted or is a notice of the chat, or the WhatsApp ID exists in more than one conversation.
+- 409: the message takes no reaction, because it was deleted, is a notice of the chat, or is in the announcement group of a community, or the WhatsApp ID exists in more than one conversation.
 - 502: WhatsApp did not confirm the reaction. You can send it again.
 
 In MCP, the same operation is [`send_reaction`](mcp.md#reactions).

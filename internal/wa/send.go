@@ -205,6 +205,16 @@ func (e *Engine) React(ctx context.Context, sessionID string, key normalize.Key,
 	if err != nil {
 		return time.Time{}, fmt.Errorf("parse reaction chat: %w", err)
 	}
+	if groups, ok := slot.cli.(groupAPI); ok && chat.Server == types.GroupServer {
+		// There WhatsApp takes only encrypted reactions, so the others would not see this one.
+		info, err := groups.GetGroupInfo(ctx, chat)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("get reaction group: %w", err)
+		}
+		if info.IsDefaultSubGroup {
+			return time.Time{}, apperr.Conflict("Zappaz cannot react in the announcement group of a community")
+		}
+	}
 	msg := BuildReaction(key, emoji, clock.Now())
 	resp, err := slot.sender.SendMessage(ctx, chat, msg)
 	if err != nil {

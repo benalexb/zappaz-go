@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/limits"
@@ -26,7 +29,7 @@ func TestCanView(t *testing.T) {
 	}{
 		{"image", "image/jpeg", true}, {"image", "", true}, {"sticker", "image/webp", true},
 		{"document", "image/png", true}, {"document", "text/csv; charset=utf-8", true}, {"document", "TEXT/PLAIN", true},
-		{"document", "application/json", true}, {"document", "application/pdf", false}, {"document", "", false},
+		{"document", "application/json", true}, {"document", "application/pdf", false}, {"document", "image/heic", false}, {"document", "image/svg+xml", false}, {"document", "", false},
 		{"video", "video/mp4", false}, {"audio", "audio/ogg", false}, {"video", "image/jpeg", false},
 	} {
 		mime := &tc.mime
@@ -106,11 +109,15 @@ func TestViewImageOrientation(t *testing.T) {
 }
 
 func TestViewImageRefused(t *testing.T) {
-	// A header that says 50,000 by 50,000 pixels, without the pixels.
-	bomb := bytes.Clone(pngBytes(t))
-	copy(bomb[16:24], []byte{0, 0, 0xc3, 0x50, 0, 0, 0xc3, 0x50})
-	for name, body := range map[string][]byte{"text": []byte("not an image"), "empty": nil, "bomb": bomb, "cut": pngBytes(t)[:60]} {
-		if _, err := viewImage(body); !errors.Is(err, ErrNotViewable) {
+	for name, body := range map[string][]byte{
+		"text": []byte("not an image"), "empty": nil, "bomb": pngHeader(50_000, 50_000), "thin": pngHeader(65_536, 1), "tall": pngHeader(1, 40_000_000),
+		"cut": pngBytes(t)[:60],
+	} {
+		_, err := viewImage(body)
+		if !errors.Is(err, ErrNotViewable) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if limit := strings.Contains(fmt.Sprint(err), "maxPixels limit"); limit != slices.Contains([]string{"bomb", "thin", "tall"}, name) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -161,18 +168,22 @@ func TestView(t *testing.T) {
 		mustApp(t, err, http.StatusNotFound, apperr.CodeNotFound, "Media not found")
 	}
 
-	var releases []func()
-	for {
-		release, ok := limits.TryMedia()
-		if !ok {
-			break
+	for name, body := range map[string][]byte{"too large": pngHeader(5_000, 5_000), "not an image": []byte("%PDF"), "no pixels": pngHeader(4_000, 6_000)} {
+		store.objs["k1"] = body
+		if _, err := open("image"); !errors.Is(err, ErrNotViewable) || strings.Contains(err.Error(), "5000 by 5000 pixels") != (name == "too large") {
+			t.Errorf("%s: %v", name, err)
 		}
-		releases = append(releases, release)
 	}
-	_, err = open("image")
-	for _, release := range releases {
-		release()
+	store.objs["k1"] = pngBytes(t)
+
+	release, ok := limits.AcquireView(t.Context())
+	if !ok {
+		t.Fatal("no slot")
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	_, err = svc.View(ctx, row.sessionID, row.conversationID, row.mediaID, "image")
+	cancel()
+	release()
 	mustApp(t, err, http.StatusTooManyRequests, apperr.CodeRateLimited, "Resource capacity exceeded; retry later")
 
 	if _, err := row.pool.Exec(t.Context(), `UPDATE wa_message_media SET kind = 'document', mime_type = 'text/plain' WHERE id = $1`, row.mediaID); err != nil {

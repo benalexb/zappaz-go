@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/google/uuid"
@@ -62,6 +63,7 @@ func TestMCPSearchMessages(t *testing.T) {
 		t.Fatal(got)
 	}
 	c.refused(t, "search_messages", map[string]any{"query": "a", "since": "2026-12-28"}, "since needs a date, a time and a time zone, such as 2026-12-28T00:00:00-03:00")
+	c.refused(t, "search_messages", map[string]any{"query": "a", "since": "x", "until": "y"}, "since needs a date, a time and a time zone, such as 2026-12-28T00:00:00-03:00")
 	c.refused(t, "search_messages", map[string]any{"query": "a", "conversationId": "x"}, "Input validation error: Invalid arguments for tool search_messages: conversationId: Invalid UUID")
 	c.refused(t, "search_messages", map[string]any{"query": " "}, "The text to search is empty")
 
@@ -111,6 +113,8 @@ func TestMCPGetMessageMedia(t *testing.T) {
 	add("sticker", "sticker", "image/webp", "", []byte("RIFF, but not an image"))
 	add("table", "document", "text/csv", "prices.csv", []byte("item;price\nbolt;1"))
 	add("long", "document", "text/plain", "long.txt", []byte(strings.Repeat("a", 70_000)))
+	add("empty", "document", "text/plain", "empty.txt", []byte{})
+	add("feed", "document", "text/plain", "feed.txt", []byte("a\fb"))
 	add("report", "document", "application/pdf", "report.pdf", nil)
 	add("gone", "image", "image/jpeg", "", nil)
 	c.addMessage(t, c.session, ana, "text", "oi")
@@ -132,8 +136,10 @@ func TestMCPGetMessageMedia(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"table":   `{"messageId":"table","type":"document","description":"Document, \"prices.csv\", \"text/csv\", 1.5 kB","shown":true,"content":"item;price\nbolt;1"}`,
+		"empty":   `{"messageId":"empty","type":"document","description":"Document, \"empty.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is empty."}`,
+		"feed":    `{"messageId":"feed","type":"document","description":"Document, \"feed.txt\", \"text/plain\", 1.5 kB","shown":true,"content":"a b"}`,
 		"report":  `{"messageId":"report","type":"document","description":"Document, \"report.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"This kind of file cannot be opened here. The user can open it in Zappaz or on the phone."}`,
-		"sticker": `{"messageId":"sticker","type":"sticker","description":"Sticker, 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated or of another type than its name says."}`,
+		"sticker": `{"messageId":"sticker","type":"sticker","description":"Sticker, 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, in an unusual text encoding, or of another type than its name says."}`,
 		"long":    `{"messageId":"long","type":"document","description":"Document, \"long.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is longer. This is its start.","content":"` + strings.Repeat("a", 65_536) + `…"}`,
 	} {
 		if text, isErr := c.call(t, "get_message_media", ask(id)); isErr || text != want {
@@ -191,4 +197,30 @@ func rawEnvelope(t *testing.T, id string) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// The same tools, with the session in the arguments.
+func TestMCPChatToolsInUserPreset(t *testing.T) {
+	c := newChatTools(t)
+	c.exec(t, `UPDATE wa_sessions SET enabled = true, status = 'open', jid = '5511000000000@s.whatsapp.net' WHERE id = $1`, c.session)
+	ana := c.addChat(t, c.session, "5511988887777@s.whatsapp.net", "Ana", "5511988887777")
+	c.addMessage(t, c.session, ana, "hello", "oi")
+	c.client = mcpClient(t, connectedBackend{c.backend}, mcpGate{user: auth.User{ID: "admin", Role: "ADMIN"}, session: auth.WASession{ID: c.session, Enabled: true}}, map[string]string{
+		"X-Zappaz-Preset": "user",
+	})
+	for tool, args := range map[string]map[string]any{
+		"search_messages":         {"query": "oi"},
+		"send_reaction":           {"conversationId": ana, "messageId": "hello", "emoji": "👍"},
+		"mark_conversation":       {"conversationId": ana, "read": true},
+		"list_labels":             {},
+		"set_conversation_labels": {"conversationId": ana, "labelIds": []string{}},
+		"list_contacts":           {},
+		"save_contact":            {"phoneNumber": "5511977776666", "name": "Beto"},
+	} {
+		c.refused(t, tool, args, "Input validation error: Invalid arguments for tool "+tool+": sessionId: Invalid input: expected string, received undefined")
+		args["sessionId"] = c.session
+		if text, isErr := c.call(t, tool, args); isErr {
+			t.Errorf("%s: %s", tool, text)
+		}
+	}
 }

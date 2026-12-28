@@ -267,6 +267,7 @@ Rules:
 | MIME sniffing | `github.com/gabriel-vasile/mimetype` | `v1.4.16` | Pure Go, wide coverage, like TS `file-type` |
 | QR codes | `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | Bitmap access for exact margin and scale |
 | Images | stdlib `image/{jpeg,png,gif}` + `golang.org/x/image` (`draw`, `webp`) | `v0.49.0` | Thumbnails without cgo |
+| Text | `golang.org/x/text` (`unicode/norm`, `encoding/charmap`) | `v0.45.0` | Message search and text files in MCP (§20.3). whatsmeow and pgx already needed it |
 | HTML parsing | `golang.org/x/net/html` | already transitive (`v0.62.0+`) | Link previews |
 | Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.62.0`) | argon2id |
 | UUIDs | `github.com/google/uuid` | already transitive (`v1.6.0`) | |
@@ -2308,8 +2309,8 @@ Routes:
 
 1. `emoji` is empty, which removes the reaction, or exactly one emoji. The check knows the blocks of the emoji and their joiners, skin tones and flags, not each emoji → 400 with an issue for `emoji`.
 2. Find the message as the edit does. A deleted message, a notice of the chat, a chat that is not listed by its type, or a group message without an author → 409 `CONFLICT` "WhatsApp does not take a reaction to this message". Then the session must be enabled and connected.
-3. Send `reactionMessage` with the key of the message. In a group the key has the author in the form of the stored envelope. Any error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp reaction could not be confirmed".
-4. Store the reaction in place of the last one of the account, which can be under its other JID form, also when both have the same second. Send `messages.reaction` to the webhooks (§17.6) and the live event of the message.
+3. Send `reactionMessage` with the key of the message. In a group the key has the author in the form of the stored envelope. In the announcement group of a community → 409 `CONFLICT` "Zappaz cannot react in the announcement group of a community", because WhatsApp takes only encrypted reactions there. Any other error → 502 `INTERNAL_SERVER_ERROR` "WhatsApp reaction could not be confirmed".
+4. Store the reaction in place of the last one of the account, which can be under its other JID form, also when both have the same second, but not in place of a later one. Send `messages.reaction` to the webhooks (§17.6) and the live event of the message.
 5. Respond 200 `{status:"success", data: MessageDTO}`.
 
 **Delete for everyone, API** (`DELETE /api/v1/session/{sessionId}/message/{messageId}`, TS `deleteMessageForEveryOne(id)`):
@@ -2630,7 +2631,7 @@ Reason: whatsmeow builds `https://<media host><directPath>…`, so a crafted dir
 
 **Stored-media thumbnail** (`GenerateThumb(b []byte) (*Thumb, error)`, TS `generateThumb`):
 1. Acquire the media-processing semaphore without waiting (full → 429).
-2. `image.DecodeConfig` (jpeg, png, gif, webp): more than 40,000,000 pixels → error. Decode.
+2. `image.DecodeConfig` (jpeg, png, gif, webp): more than 40,000,000 pixels, or 65,535 on one side → error. Scaling needs memory for each pixel of a side, so a file of 10 KB with one long line could use up the memory. Decode.
 3. For JPEG, apply the EXIF orientation (TS `autoOrient: true`). Write a minimal reader, `exifOrientation([]byte) int`: the APP1 `Exif\0\0` segment, TIFF byte order, IFD0 tag `0x0112`. Apply the 8 orientations with a small rotate/flip helper. Do not add an EXIF library.
 4. Try, in order, (max side, JPEG quality) = (64, 50), (64, 30), (48, 30), (32, 20), (16, 15). Fit inside `size × size` without enlarging: `scale = min(size/w, size/h, 1)`, dimensions `max(1, round(w × scale))` × `max(1, round(h × scale))`. Resize with `draw.CatmullRom`. Encode JPEG. Return the first result whose **base64** length ≤ 4,096 as `{thumbnail_base64, thumbnail_mime_type: "image/jpeg", thumbnail_width, thumbnail_height}`.
 5. None fits → error `Generated thumbnail exceeds the 4 KB base64 limit`.
@@ -2671,12 +2672,14 @@ Inputs that need seeking are written to a 0600 temp file under `os.TempDir()/zap
 
 ### 16.8 Processing limits
 
-Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound`, `wa` and `webhooks` so none of them imports another for it. Both semaphores are **non-blocking**: when full, the caller gets 429 `RATE_LIMITED` "Resource capacity exceeded; retry later", or skips optional work.
+Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound`, `wa` and `webhooks` so none of them imports another for it. `Outbound` and `MediaProcessing` are **non-blocking**: when full, the caller gets 429 `RATE_LIMITED` "Resource capacity exceeded; retry later", or skips optional work.
 
 | Semaphore | Size | Used by |
 |---|---|---|
 | `Outbound` | 16 | every SSRF-client request (§18): webhooks, link previews, media URLs, geocoding, display pictures |
-| `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `View` (§20.3), `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
+| `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
+| `Search` | 4 | the message search of MCP (§20.3). A caller waits up to 20 seconds, then gets the 429 |
+| `View` | 1 | an image for `get_message_media` (§20.3), as `Search`. A large image needs hundreds of megabytes for a moment |
 
 Implement with a buffered channel and `select { case ch <- struct{}{}: … default: … }`. The release function is idempotent (`sync.Once`).
 
@@ -3186,7 +3189,7 @@ Then:
 4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
 6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`). An image result has that text first, then an `ImageContent`.
-7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
+7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`. A panic is logged as `MCP tool panic` and gives the same text, because the SDK runs tools outside the recover of the HTTP server.
    - **Invalid arguments** (an `*apperr.Error` with `Issues`): the text that TS's SDK gives, `Input validation error: Invalid arguments for tool <tool>: <path>: <message>, <path>: <message>`. For example, `Input validation error: Invalid arguments for tool send_text_message: data.number: Invalid input: expected string, received undefined, data.mentions.1: Invalid input: expected string, received number`.
      - It has the problems in the order of the schema, with the unknown keys of an object after its properties. A problem of the whole arguments object, such as `Unrecognized key: "x"`, has no path.
      - The messages are the zod ones of §8.4. A number has two more: `expected int, received number` for a fraction, and `expected number, received Infinity` for one that JavaScript cannot hold, such as `1e400`. An integer outside ±9007199254740991 also gets `Too big: expected int to be <=9007199254740991` (or `Too small`, `>=-9007199254740991`).
@@ -3218,7 +3221,7 @@ Then:
 | `set_conversation_labels` | §14.8 labels of a chat `{conversationId, labelIds}` | offline, destructive | replaces all; result = the short conversation |
 | `list_contacts` | §14.7 contact list `{query, limit, cursor}` | offline, read-only | saved contacts only. `query` as in `list_conversations` |
 | `save_contact` | §14.8 `{contactId}` or `{phoneNumber}`, `{name, email?, annotations?}` | offline, destructive | both or neither → "Send either contactId or phoneNumber"; a saved number → the 409 of the route |
-| `send_reaction` | §15.6 reaction `{conversationId, messageId, emoji}` | connected | result = the short message |
+| `send_reaction` | §15.6 reaction `{conversationId, messageId, emoji}` | connected, destructive | result = the short message |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
 | `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
@@ -3242,9 +3245,9 @@ Then:
 - Limits, in UTF-16 units: 65,536 for a text, 200 for the text of a last message or a quote, 1,000 for a description, 100 for a name; and 50 reactions.
 - When the messages of a page are over 100,000 characters as JSON, the page is read again with the number that fits, counted from where the page starts, and at least one. The store then makes the cursors.
 
-**Search** (`internal/chat/search.go`): the text becomes a regular expression that ignores case and the accents of the Latin letters in Portuguese and Spanish, in both Unicode forms, and takes any space for a space. It is compared with what a person reads in the message: the text, or the name and address of a location, the names of contacts, the question and options of a poll, or a document's file name and caption. Only listed chats (§14.2) and messages that were not deleted. Four searches run at once, and each statement ends after 10 seconds → 503 `REQUEST_TIMEOUT` "The search took too long. Search in one chat, or in a shorter time". Each result has a cursor of `list_messages` in `position`.
+**Search** (`internal/chat/search.go`): the text becomes a regular expression that ignores case and the accents of the Latin letters in Portuguese and Spanish, in both Unicode forms, and takes any space for a space. It is compared with what a person reads in the message: the text, or the name and address of a location, the names of contacts, the question and options of a poll, or a document's file name and caption. Only listed chats (§14.2) and messages that were not deleted. Four searches run at once, and another one waits up to 20 seconds for its turn, then 429. The transaction turns `enable_sort` and `jit` off, because PostgreSQL cannot estimate how many messages match. Each statement ends after 10 seconds → 503 `REQUEST_TIMEOUT` "The search took too long. Search in one chat, or in a shorter time". Each result has a cursor of `list_messages` in `position`.
 
-**Files** (`internal/media/view.go`): images and stickers, images sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The §16.6 limit of 40 megapixels applies. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. It takes one of the media slots (§16.8).
+**Files** (`internal/media/view.go`): images and stickers, JPEG, PNG, GIF and WebP sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The limit is 24 megapixels, and 65,535 pixels a side as in §16.6. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. Images are prepared one at a time (§16.8).
 
 The session preset has the 46 tools from `send_text_message` onwards; the user preset has all 53. There are no privacy tools (TS parity).
 
@@ -4439,7 +4442,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
 | `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Media not found`, `Media unavailable or expired`, `Group not found`, `Display picture not found` | §14, §16, §12.15 |
 | `ROUTE_NOT_FOUND` | 404 | `Route not found` (unknown path or method) | §8.2 |
-| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `WhatsApp does not take a reaction to this message` | §8.4, §15.6 |
+| `CONFLICT` | 409 | `Conflict` (default), `A resource with the same unique fields already exists`, `WhatsApp does not take a reaction to this message`, `Zappaz cannot react in the announcement group of a community` | §8.4, §15.6 |
 | `SESSION_NOT_ENABLED` | 400 in the route guards, 409 in the chat, 404 when retrying a webhook log | `Session not enabled`, `Session is disabled` | §9.6, §12.2, §15, §16.5 |
 | `SESSION_NOT_CONNECTED` | 400 in the route guards, 409 in the chat (503 in one TS path; keep each call site's status) | `Session not connected`, `Session is disconnected` | §9.6, §12.2, §15, §16.5 |
 | `AMBIGUOUS_MESSAGE_ID` | 409 | `AMBIGUOUS_MESSAGE_ID: specify the conversation` | §14.2, §15.4 |

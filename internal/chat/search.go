@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -49,8 +50,8 @@ var searchTimeout = 10 * time.Second
 // searchText is what a person reads in a message m. The text of the last three types was made up by the server.
 const searchText = `CASE m.type
 	WHEN 'location' THEN concat_ws(' ', m.content->'location'->>'name', m.content->'location'->>'address')
-	WHEN 'contact' THEN jsonb_path_query_array(m.content, '$.contacts[*].name')::text
-	WHEN 'poll' THEN concat_ws(' ', m.text, jsonb_path_query_array(m.content, '$.poll.options[*].name')::text)
+	WHEN 'contact' THEN (SELECT string_agg(x #>> '{}', ' ') FROM jsonb_path_query(m.content, '$.contacts[*].name') x)
+	WHEN 'poll' THEN concat_ws(' ', m.text, (SELECT string_agg(x #>> '{}', ' ') FROM jsonb_path_query(m.content, '$.poll.options[*].name') x))
 	WHEN 'document' THEN concat_ws(' ', (SELECT md.file_name FROM wa_message_media md WHERE md.message_id = m.id), m.text)
 	WHEN 'album' THEN NULL WHEN 'system' THEN NULL WHEN 'unavailable' THEN NULL
 	ELSE m.text END`
@@ -66,19 +67,24 @@ func (s *Store) SearchMessages(ctx context.Context, sessionID, secret string, qu
 			return SearchList{}, err
 		}
 	}
-	scope := []any{"search", sessionID, pattern, query.ConversationID, query.Since.UnixMilli(), query.Until.UnixMilli(), query.FromMe}
+	// The pattern can be longer than a cursor may be.
+	scope := []any{"search", sessionID, fmt.Sprintf("%x", sha256.Sum256([]byte(pattern))), query.ConversationID, query.Since.UnixMilli(), query.Until.UnixMilli(), query.FromMe}
 	cursorID, cursorAt, err := decodeOrderCursor(secret, query.Cursor, scope)
 	if err != nil {
 		return SearchList{}, err
 	}
-	release, err := limits.AcquireSearch(ctx)
-	if err != nil {
-		return SearchList{}, err
+	release, ok := limits.AcquireSearch(ctx)
+	if !ok {
+		return SearchList{}, apperr.RateLimited("Resource capacity exceeded; retry later")
 	}
 	defer release()
 	out := SearchList{Data: []SearchHit{}}
 	err = db.InTx(ctx, s.pool, func(_ *dbq.Queries, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, strconv.FormatInt(searchTimeout.Milliseconds(), 10)); err != nil {
+		// PostgreSQL cannot know how often a pattern matches, and guesses "almost never". It then reads and sorts every
+		// match instead of walking the index until the page is full, which takes seconds for a common word. JIT makes
+		// each search slower for the same reason.
+		if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true), set_config('enable_sort', 'off', true),
+			set_config('jit', 'off', true)`, strconv.FormatInt(searchTimeout.Milliseconds(), 10)); err != nil {
 			return fmt.Errorf("search messages: %w", err)
 		}
 		where, args := searchWhere(sessionID, pattern, query, cursorID, cursorAt)
@@ -168,6 +174,9 @@ var searchLetters = func() map[rune]string {
 	return letters
 }()
 
+// anySpace names the spaces that do not break a line, because \s has them only in some locales. Prices use them.
+const anySpace = "[\\s\u00a0\u2007\u202f]+"
+
 // combining matches the accents that some keyboards send as a character after the letter.
 const combining = "[\u0300-\u036f]"
 
@@ -178,7 +187,7 @@ func searchPattern(text string) string {
 	var out strings.Builder
 	for i, word := range strings.Fields(norm.NFC.String(text)) {
 		if i > 0 {
-			out.WriteString(`\s+`)
+			out.WriteString(anySpace)
 		}
 		for _, letter := range word {
 			switch class := searchLetters[letter]; {

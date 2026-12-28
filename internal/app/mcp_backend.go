@@ -8,6 +8,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/sessions"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/benalexb/zappaz-go/internal/waapi"
@@ -25,7 +26,7 @@ type mcpBackend struct {
 	messages waapi.Handler
 	chats    *chat.Store
 	older    chat.OlderSource
-	files    mediaViewer
+	files    *media.Service
 	secret   string // signs the history cursors
 }
 

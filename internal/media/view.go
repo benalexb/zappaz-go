@@ -28,6 +28,8 @@ const (
 	// maxViewBytes keeps an image below 150,000 characters in base64, where claude.ai cuts a tool result.
 	maxViewBytes = 96_000
 	maxViewText  = 80_000 // bytes of a text file
+	// maxViewPixels is above the photos of a phone. The worst JPEG of this size needs about 500 MB while it is decoded.
+	maxViewPixels = 24_000_000
 )
 
 // viewEncodings goes from sharp to small. The first one that fits in maxViewBytes wins. Models shrink a longer side
@@ -50,7 +52,14 @@ func CanView(kind string, mimeType *string) bool {
 }
 
 func viewsImage(kind string, mimeType *string) bool {
-	return kind == "image" || kind == "sticker" || kind == "document" && strings.HasPrefix(viewType(mimeType), "image/")
+	if kind != "document" {
+		return kind == "image" || kind == "sticker"
+	}
+	switch viewType(mimeType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
+	}
+	return false
 }
 
 func viewsText(kind string, mimeType *string) bool {
@@ -73,12 +82,6 @@ func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, 
 		return View{}, err
 	}
 	defer file.Release()
-	// Before the file is read, because the slot also limits the memory for the files.
-	release, ok := limits.TryMedia()
-	if !ok {
-		return View{}, apperr.RateLimited("Resource capacity exceeded; retry later")
-	}
-	defer release()
 	object, err := file.Open()
 	if err != nil {
 		return View{}, fmt.Errorf("view media: %w", err)
@@ -90,6 +93,22 @@ func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, 
 			return View{}, fmt.Errorf("view media: %w", err)
 		}
 		return viewText(head)
+	}
+	release, ok := limits.AcquireView(ctx)
+	if !ok {
+		return View{}, apperr.RateLimited("Resource capacity exceeded; retry later")
+	}
+	defer release()
+	// Only the header, because a file can be large and something else than an image.
+	cfg, _, err := image.DecodeConfig(object)
+	if err != nil {
+		return View{}, fmt.Errorf("%w: %w", ErrNotViewable, err)
+	}
+	if cfg.Width < 1 || cfg.Height > maxViewPixels/cfg.Width {
+		return View{}, fmt.Errorf("%w: %d by %d pixels", ErrNotViewable, cfg.Width, cfg.Height)
+	}
+	if _, err := object.Seek(0, io.SeekStart); err != nil {
+		return View{}, fmt.Errorf("view media: %w", err)
 	}
 	body, err := readLimited(object, m.MaxBytes)
 	if errors.Is(err, errStoredTooLarge) {
@@ -106,15 +125,19 @@ func viewImage(body []byte) (View, error) {
 	if err != nil {
 		return View{}, fmt.Errorf("%w: %w", ErrNotViewable, err)
 	}
+	size := 0
 	for _, enc := range viewEncodings {
-		w, h := fitInside(img.Bounds().Dx(), img.Bounds().Dy(), enc.size)
-		small := image.NewRGBA(image.Rect(0, 0, w, h))
-		// JPEG has no transparency, and a sticker on black is hard to see.
-		draw.Draw(small, small.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-		draw.CatmullRom.Scale(small, small.Bounds(), img, img.Bounds(), draw.Over, nil)
-		img = small // the next one is not larger, and starts faster from this one
+		if enc.size != size {
+			size = enc.size
+			w, h := fitInside(img.Bounds().Dx(), img.Bounds().Dy(), size)
+			small := image.NewRGBA(image.Rect(0, 0, w, h))
+			// JPEG has no transparency, and a sticker on black is hard to see.
+			draw.Draw(small, small.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+			draw.CatmullRom.Scale(small, small.Bounds(), img, img.Bounds(), draw.Over, nil)
+			img = small // the next size is not larger, and starts faster from this one
+		}
 		var out bytes.Buffer
-		upright := orient(small, orientation)
+		upright := orient(img, orientation)
 		if err := jpeg.Encode(&out, upright, &jpeg.Options{Quality: enc.quality}); err != nil {
 			return View{}, fmt.Errorf("view media: %w", err)
 		}

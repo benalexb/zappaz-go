@@ -498,6 +498,25 @@ func TestReact(t *testing.T) {
 	}
 }
 
+// WhatsApp takes only encrypted reactions in the announcement group of a community.
+func TestReactInAnnouncementGroup(t *testing.T) {
+	cli := &groupCmdClient{info: &types.GroupInfo{}}
+	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
+	key := normalize.Key{RemoteJID: "120363000000000001@g.us", ID: "old", FromMe: true}
+	if _, err := eng.React(t.Context(), "s", key, "👍"); err != nil || len(cli.sent) != 1 {
+		t.Fatal(err, cli.sent)
+	}
+	cli.info.IsDefaultSubGroup = true
+	var refused *apperr.Error
+	if _, err := eng.React(t.Context(), "s", key, "👍"); !errors.As(err, &refused) || refused.Status != 409 || len(cli.sent) != 1 {
+		t.Fatal(err, cli.sent)
+	}
+	cli.infoErr = errors.New("offline")
+	if _, err := eng.React(t.Context(), "s", key, "👍"); !errors.Is(err, cli.infoErr) || len(cli.sent) != 1 {
+		t.Fatal(err, cli.sent)
+	}
+}
+
 func TestEditTextOutlivesTheRequest(t *testing.T) {
 	cli := &sendClient{}
 	eng := sendEngine(t, "open", cli, &sendSink{}, nil, &sendForward{})
