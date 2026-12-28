@@ -25,7 +25,7 @@
     "name": "Nome da Sessão",
     "namePlaceholder": "Nome da sessão",
     "sync": "Sincronizar histórico do WhatsApp",
-    "syncDescription": "Importa o histórico disponibilizado pelo WhatsApp em segundo plano após conectar. Não adiciona pessoas à agenda automaticamente.",
+    "syncDescription": "Importa o histórico disponibilizado pelo WhatsApp em segundo plano após conectar. Não adiciona pessoas à agenda automaticamente. Escolha agora: o WhatsApp só envia o histórico ao vincular o dispositivo.",
     "submit": "Criar Sessão",
     "created": "Sessão criada com sucesso",
     "failed": "Erro ao criar sessão"
@@ -84,7 +84,7 @@
       "title": "Conexão e recebimento",
       "description": "Preferências de presença e sincronização da sessão.",
       "sync": "Sincronizar histórico",
-      "syncDescription": "Importa o histórico disponível na próxima conexão, sem salvar contatos na agenda.",
+      "syncDescription": "Importa o histórico disponibilizado pelo WhatsApp quando você escaneia o QR Code, sem salvar contatos na agenda. Se a sessão já estiver conectada, ative esta opção e salve as alterações. Depois, desconecte a sessão e conecte-a novamente com um novo QR Code. Desconectar exclui as mensagens e as mídias armazenadas no Zappaz.",
       "groups": "Ignorar grupos",
       "groupsDescription": "Não processa os eventos recebidos de grupos.",
       "online": "Marcar como online",
