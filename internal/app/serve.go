@@ -53,7 +53,7 @@ func Run() error {
 }
 
 // Serve migrates, bootstraps the administrator and serves until ctx ends, then shuts down
-// in the §8.12 order: HTTP, realtime sockets (1001), jobs, the webhook drain, WhatsApp.
+// in the §8.12 order: HTTP, realtime sockets (1001), jobs, WhatsApp, the webhook drain.
 func Serve(ctx context.Context, cfg *config.Config) error { return serve(ctx, cfg, wa.Open) }
 
 // serve takes the engine's constructor, so that tests can replace the WhatsApp client.
@@ -118,12 +118,19 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	minute.Add(jobs.ConversationMediaCleanup(pool, cfg.MediaStorage))
 	minute.Start(context.Background())
 	defer stopScheduler(minute)
-	loader, err := startEngine(startCtx, ctx, lock, engine)
+	loader, err := startEngine(startCtx, ctx, lock, engine, disp.ReloadGlobal)
 	startCancel()
 	if err != nil {
 		return err
 	}
-	defer loader.stop()
+	// Before the webhook drain. The server that waits for the sessions gets them at once, and what arrived until the end
+	// is still delivered.
+	stopWhatsApp := func() {
+		loader.stop()
+		stopEngine(engine)
+		lock.Release()
+	}
+	defer stopWhatsApp()
 	svc := sessions.New(pool, cfg.MediaStorage, cfg.SessionQuotaPerUser, engine, clean)
 	svc.StopWith(ctx)
 	svc.WaitFor(loader.started)
@@ -194,6 +201,8 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return err
 	case err := <-loader.failed:
 		return err
+	case <-lock.Lost():
+		return errors.New("lost the database connection, and another server has taken the WhatsApp sessions")
 	case <-ctx.Done():
 	}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -205,15 +214,14 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	// Shutdown does not track hijacked connections, so the sockets are closed here.
 	api.Close()
 	slog.Info("Realtime sockets closed")
-	// Jobs stop after the listener and before the webhook drain (§8.12).
+	// Jobs stop after the listener and before WhatsApp (§8.12).
 	stopScheduler(hourly)
 	stopScheduler(minute)
 	slog.Info("Scheduled tasks stopped")
+	stopWhatsApp()
+	slog.Info("WhatsApp sessions disconnected")
 	stopWebhooks(disp)
 	slog.Info("Webhook deliveries drained")
-	loader.stop()
-	stopEngine(engine)
-	slog.Info("WhatsApp sessions disconnected")
 	return nil
 }
 
@@ -227,8 +235,9 @@ type engineLoader struct {
 
 // startEngine loads the sessions, which then connect in the background, so that WhatsApp cannot delay the listener.
 // During a deployment, the old server can still run them. Then it returns at once and loads them after that server has
-// stopped: some platforms stop the old server only when the new one is healthy.
-func startEngine(ctx, serving context.Context, lock *db.InstanceLock, engine *wa.Engine) (*engineLoader, error) {
+// stopped: some platforms stop the old server only when the new one is healthy. The global webhooks are then loaded
+// again with reload, because the old server could change them until it stopped.
+func startEngine(ctx, serving context.Context, lock *db.InstanceLock, engine *wa.Engine, reload func(context.Context) error) (*engineLoader, error) {
 	waitCtx, cancel := context.WithCancel(serving)
 	l := &engineLoader{started: make(chan struct{}), failed: make(chan error, 1), cancel: cancel}
 	load := func(ctx context.Context) error {
@@ -256,7 +265,13 @@ func startEngine(ctx, serving context.Context, lock *db.InstanceLock, engine *wa
 		slog.Info("The other server has stopped; loading the WhatsApp sessions")
 		loadCtx, loadCancel := context.WithTimeout(waitCtx, 2*time.Minute)
 		defer loadCancel()
-		if err := load(loadCtx); err != nil && waitCtx.Err() == nil {
+		err := reload(loadCtx)
+		if err != nil {
+			err = fmt.Errorf("reload global webhooks: %w", err)
+		} else {
+			err = load(loadCtx)
+		}
+		if err != nil && waitCtx.Err() == nil {
 			l.failed <- err
 		}
 	})

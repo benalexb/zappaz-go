@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -102,6 +104,98 @@ func TestServeReportsLateLoadFailure(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the server goes on without its sessions")
+	}
+}
+
+// TestServeStopsWhenAnotherServerTakesOver: the database connection breaks while another server waits, and that one is
+// faster. Two servers must not run the sessions, so the first one stops, and the platform starts it again.
+func TestServeStopsWhenAnotherServerTakesOver(t *testing.T) {
+	dsn, port, cfg := serveConfig(t)
+	storeSessions(t, dsn)
+	phone := newPhone()
+	server := startServer(t, cfg, port, phone)
+	phone.waitOwner(t, 0)
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	other, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Release()
+	taken := make(chan error, 1)
+	go func() {
+		_, err := other.Exec(t.Context(), `SELECT pg_advisory_lock(hashtextextended($1::text, 0))`, db.WhatsAppLockKey())
+		taken <- err
+	}()
+	const locks = `FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 1
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT `+locks+` AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `SELECT pg_terminate_backend(pid) `+locks+` AND granted`); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-taken; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-server.served:
+		if err == nil || !strings.Contains(err.Error(), "another server has taken the WhatsApp sessions") {
+			t.Fatalf("serve %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server goes on")
+	}
+	phone.mu.Lock()
+	defer phone.mu.Unlock()
+	if len(phone.live) != 0 {
+		t.Fatalf("%d sessions are still connected", len(phone.live))
+	}
+}
+
+// TestStartEngineReloadsAfterTheWait: the old server can change the global webhooks until it has stopped.
+func TestStartEngineReloadsAfterTheWait(t *testing.T) {
+	dsn, _, _ := serveConfig(t)
+	storeSessions(t, dsn)
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	oldLock, lock := db.NewInstanceLock(pool), db.NewInstanceLock(pool)
+	defer oldLock.Release()
+	defer lock.Release()
+	if ok, err := oldLock.TryAcquire(t.Context()); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	phone := newPhone()
+	engine := phone.engine(nil, wa.NewStore(pool), nil)
+	defer stopEngine(engine)
+	reloaded := make(chan int, 1)
+	loader, err := startEngine(t.Context(), t.Context(), lock, engine, func(context.Context) error {
+		phone.mu.Lock()
+		defer phone.mu.Unlock()
+		reloaded <- len(phone.live)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loader.stop()
+	select {
+	case <-reloaded:
+		t.Fatal("reloaded before the old server stopped")
+	case <-time.After(700 * time.Millisecond):
+	}
+	oldLock.Release()
+	phone.waitOwner(t, 0)
+	if live := <-reloaded; live != 0 {
+		t.Fatalf("%d sessions were connected before the reload", live)
 	}
 }
 

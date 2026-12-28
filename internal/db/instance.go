@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -29,21 +30,27 @@ const instanceClose = 5 * time.Second
 type InstanceLock struct {
 	config *pgx.ConnConfig
 	conn   *pgx.Conn
+	own    []int32 // the database processes of our connections; the last one that broke can still have the lock
 	held   atomic.Bool
+	lost   chan struct{}
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
 // NewInstanceLock prepares the lock for the pool's database.
 func NewInstanceLock(pool *pgxpool.Pool) *InstanceLock {
-	return &InstanceLock{config: pool.Config().ConnConfig}
+	return &InstanceLock{config: pool.Config().ConnConfig, lost: make(chan struct{})}
 }
 
 // Held reports whether this process has the lock now.
 func (l *InstanceLock) Held() bool { return l.held.Load() }
 
+// Lost is closed when the connection broke and another process, which was waiting, took the lock before this one could.
+// This process must then disconnect the WhatsApp sessions.
+func (l *InstanceLock) Lost() <-chan struct{} { return l.lost }
+
 // TryAcquire takes the lock if no other process has it. After a true result, the lock is kept until Release: when its
-// connection breaks, it is taken again.
+// connection breaks, it is taken again, unless another process was faster (see Lost).
 func (l *InstanceLock) TryAcquire(ctx context.Context) (bool, error) {
 	ok, err := l.try(ctx)
 	if !ok || err != nil {
@@ -86,14 +93,49 @@ func (l *InstanceLock) try(ctx context.Context) (bool, error) {
 			l.disconnect()
 			return false, fmt.Errorf("prepare the instance lock: %w", err)
 		}
+		var pid int32
+		if err := conn.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			l.disconnect()
+			return false, fmt.Errorf("prepare the instance lock: %w", err)
+		}
+		l.own = append(l.own, pid)
 	}
 	var ok bool
 	if err := l.conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1::text, 0))`, WhatsAppLockKey()).Scan(&ok); err != nil {
 		l.disconnect()
 		return false, fmt.Errorf("take the instance lock: %w", err)
 	}
+	if ok {
+		l.own = l.own[len(l.own)-1:]
+	}
 	l.held.Store(ok)
 	return ok, nil
+}
+
+// retake is try after the connection broke. taken reports that another process has the lock now. The database can also
+// still count our broken connection as the holder, until it notices that nobody is there.
+func (l *InstanceLock) retake(ctx context.Context) (ok, taken bool, err error) {
+	if ok, err = l.try(ctx); ok || err != nil {
+		return ok, false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, instanceTry)
+	defer cancel()
+	var ours bool
+	err = l.conn.QueryRow(ctx, `
+		SELECT pid = ANY($2::int[]) FROM pg_locks
+		WHERE locktype = 'advisory' AND objsubid = 1 AND granted
+		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		  AND (classid::bigint << 32 | objid::bigint) = hashtextextended($1::text, 0)`, WhatsAppLockKey(), l.own).Scan(&ours)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows): // released in the meantime
+		return false, false, nil
+	case err != nil:
+		l.disconnect()
+		return false, false, fmt.Errorf("find the holder of the instance lock: %w", err)
+	case ours:
+		return false, false, errors.New("the database has not ended the broken connection yet")
+	}
+	return false, true, nil
 }
 
 // poll repeats take until it succeeds or ctx ends. A database error does not end it, because the database can be
@@ -136,7 +178,15 @@ func (l *InstanceLock) keep(ctx context.Context) {
 		}
 		l.disconnect()
 		slog.Warn("Lost the database connection that reserves the WhatsApp sessions; connecting again", "err", err)
-		if l.poll(ctx, l.try) != nil {
+		taken := false
+		if l.poll(ctx, func(ctx context.Context) (ok bool, err error) {
+			ok, taken, err = l.retake(ctx)
+			return ok || taken, err
+		}) != nil {
+			return
+		}
+		if taken {
+			close(l.lost)
 			return
 		}
 		slog.Info("The WhatsApp sessions are reserved again")

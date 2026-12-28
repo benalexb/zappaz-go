@@ -27,9 +27,9 @@ Default local URL: `http://localhost:3001`. The development frontend is at `http
 
 A failure to migrate, to load the global webhooks or the sessions, or to listen stops the process. A failure to load the webhooks of one session is only logged. The WhatsApp connections start after step 3 and run in the background, four at a time, so `/health` and the API answer while sessions are still connecting. Until its turn comes, a session is `connecting`, and actions that need a connection answer `SESSION_NOT_CONNECTED`. A connect request does not wait for the turn. A connection that is not open within 20 seconds, because WhatsApp or a proxy does not answer, counts as failed, so it cannot hold up the others. A session that is logged out, disabled, archived or deleted before its turn does not connect.
 
-Only one server at a time runs the sessions of a database. During a deployment that starts the new server before it stops the old one, the new one listens and is healthy, but it does step 3 only after the old one has stopped. Until then the list shows the status that the old server stores, and changes of a session wait (`SERVER_STARTING` after 30 seconds). If the new server fails and is removed, the old one keeps its connections. The log says `Another server on this database runs the WhatsApp sessions; waiting for it to stop`.
+Only one server at a time runs the sessions of a database. During a deployment that starts the new server before it stops the old one, the new one listens and is healthy, but it does step 3 only after the old one has stopped. Until then the list shows the status that the old server stores, and changes of a session wait (`SERVER_STARTING` after 30 seconds). If the new server fails and is removed, the old one keeps its connections. If the first server loses its database connection while another one waits, that one can take the sessions; the first server then exits with an error, and waits after its restart. The log says `Another server on this database runs the WhatsApp sessions; waiting for it to stop`.
 
-On a shutdown signal, the sessions that still wait are left for the next startup. The server then stops HTTP, the WebSocket, the tasks and the webhook deliveries, and disconnects WhatsApp last. No device is logged out.
+On a shutdown signal, the sessions that still wait are left for the next startup. The server then stops HTTP, the WebSocket and the tasks, disconnects WhatsApp, and finishes the webhook deliveries last. No device is logged out.
 
 ## Cleanup on logout and session deletion
 
@@ -45,7 +45,7 @@ Media writes and session cleanup do not overlap. The database rows go after the 
 
 Tasks run inside the process, without the operating system's cron. Message cleanup (with orphan media reconciliation), webhook log cleanup, the session picture refresh and the deletion of expired logins run at the top of every hour. A task that is still running when its next turn comes skips that turn.
 
-Every minute, the stored status of each session is compared with its connection and corrected if it differs, for example after a failed write.
+Every minute, the stored status of each session is compared with the one that the server has in memory and corrected if it differs, for example after a failed write.
 
 The retry that deletes media of deleted conversations runs at startup and every minute, without overlapping. The WebSocket authorization is checked again every 15 seconds.
 
