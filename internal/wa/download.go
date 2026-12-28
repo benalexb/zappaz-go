@@ -64,18 +64,26 @@ func (e *Engine) Download(ctx context.Context, sessionID string, env *normalize.
 	if !ok {
 		return nil, mediaGone(nil)
 	}
-	if !validDirectPath(part.directPath()) {
+	// Old messages can come without a path. The phone then uploads the file again, as for a path that has expired.
+	missing := part.directPath() == "" && len(part.mediaKey()) > 0
+	if !missing && !validDirectPath(part.directPath()) {
 		return nil, mediaGone(nil)
 	}
 	if part.over(maxBytes) {
 		return nil, payloadTooLarge(maxBytes)
+	}
+	if missing {
+		// The phone can take 30 seconds, so this comes before the slot, which all sessions share.
+		if err := e.refreshMedia(ctx, slot, sessionID, env, part); err != nil {
+			return nil, err
+		}
 	}
 	release, ok := limits.TryMedia()
 	if !ok {
 		return nil, apperr.RateLimited("Resource capacity exceeded; retry later")
 	}
 	defer release()
-	return e.fetch(ctx, slot, sessionID, env, part, maxBytes, true)
+	return e.fetch(ctx, slot, sessionID, env, part, maxBytes, !missing)
 }
 
 type downloadSlot struct {
@@ -127,6 +135,11 @@ func (e *Engine) refreshMedia(ctx context.Context, slot downloadSlot, sessionID 
 	info, err := retryInfo(key)
 	if err != nil {
 		return err
+	}
+	if info.IsGroup && info.IsFromMe && info.Sender.IsEmpty() {
+		if own, err := types.ParseJID(slot.rt.ownJID()); err == nil {
+			info.Sender = own.ToNonAD() // an empty participant would be sent otherwise
+		}
 	}
 	if err := slot.cli.SendMediaRetryReceipt(ctx, info, part.mediaKey()); err != nil {
 		return fmt.Errorf("send media retry receipt: %w", err)

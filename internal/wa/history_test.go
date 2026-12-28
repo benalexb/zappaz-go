@@ -290,7 +290,13 @@ func (h *historyCase) start() {
 
 func (h *historyCase) connect(t *testing.T, cli *fakeClient) {
 	t.Helper()
-	h.opener.queue(cli)
+	h.open(t, cli, cli)
+}
+
+// open connects as, which wraps cli.
+func (h *historyCase) open(t *testing.T, cli *fakeClient, as Client) {
+	t.Helper()
+	h.opener.queue(as)
 	if err := h.eng.Connect(t.Context(), "s"); err != nil {
 		t.Fatal(err)
 	}
@@ -401,9 +407,10 @@ type memBatch struct {
 	HistoryBatch
 	session, device, message string
 	attempts                 int
+	onDemand                 bool
 }
 
-func (s *memHistory) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error {
+func (s *memHistory) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte, onDemand bool) error {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	if err := errors.Join(ctx.Err(), s.addErr); err != nil {
@@ -416,16 +423,16 @@ func (s *memHistory) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, 
 	}
 	s.batches = append(s.batches, &memBatch{
 		HistoryBatch: HistoryBatch{ID: sessionID + " " + deviceJID + " " + messageID, Notification: notification},
-		session:      sessionID, device: deviceJID, message: messageID,
+		session:      sessionID, device: deviceJID, message: messageID, onDemand: onDemand,
 	})
 	return nil
 }
 
-func (s *memHistory) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error) {
+func (s *memHistory) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string, onDemand bool) (*HistoryBatch, error) {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	for _, b := range s.batches {
-		if b.session == sessionID && b.device == deviceJID && b.Notification != nil {
+		if b.session == sessionID && b.device == deviceJID && b.onDemand == onDemand && b.Notification != nil {
 			next := b.HistoryBatch
 			return &next, ctx.Err()
 		}

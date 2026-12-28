@@ -7,6 +7,7 @@ import { t as translate } from '@/i18n'
 import { groupChatMessages } from '@/lib/chat/group-messages'
 import type { ReplyDTO } from '@/lib/chat/schemas'
 import { type ChatMessage, messageDay } from '@/lib/chat/types'
+import { errorText } from '@/lib/error-text'
 import { cn } from '@/lib/utils'
 import MediaGallery from './media-gallery'
 import MessageBubble from './message-bubble'
@@ -25,7 +26,22 @@ interface MessageHistoryProps {
   hasOlder?: boolean
   loadingOlder?: boolean
   onLoadOlder?: () => Promise<unknown>
+  /** Imports messages that are only on the phone. False when the phone has no more. */
+  onAskPhone?: () => Promise<boolean>
   scrollToBottomRequest?: number
+}
+
+const isNearBottom = (history: HTMLElement) =>
+  history.scrollHeight - history.scrollTop - history.clientHeight < 80
+
+/** The distance of a message from the start of the scrolled content. */
+const messageTop = (history: HTMLElement, id: string) => {
+  const item = Array.from(history.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    ({ dataset }) => dataset.messageId === id,
+  )
+  return item
+    ? item.getBoundingClientRect().top - history.getBoundingClientRect().top + history.scrollTop
+    : null
 }
 
 export default function MessageHistory({
@@ -39,6 +55,7 @@ export default function MessageHistory({
   hasOlder,
   loadingOlder,
   onLoadOlder,
+  onAskPhone,
   scrollToBottomRequest,
 }: MessageHistoryProps) {
   const { t } = useTranslation('chat')
@@ -58,6 +75,8 @@ export default function MessageHistory({
     blob: Blob | null
   } | null>(null)
   const mediaTrigger = useRef<HTMLElement | null>(null)
+  const [phone, setPhone] = useState<'ready' | 'loading' | 'end'>('ready')
+  const first = useRef<{ id: string; top: number; lastId?: string } | null>(null)
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navigation = useRef(0)
@@ -208,7 +227,19 @@ export default function MessageHistory({
       history.scrollTop = anchor.current.top + history.scrollHeight - anchor.current.height
       lastScrollTop.current = history.scrollTop
       anchor.current = null
+    } else if (
+      first.current &&
+      first.current.id !== firstId &&
+      (!nearBottom.current || first.current.lastId === lastId)
+    ) {
+      // Messages from the phone come at any time, so the messages that were there keep their place.
+      const top = messageTop(history, first.current.id)
+      if (top !== null) history.scrollTop += top - first.current.top
+      lastScrollTop.current = history.scrollTop
+      nearBottom.current = isNearBottom(history)
     } else if (nearBottom.current) scrollToBottom()
+    const top = firstId ? messageTop(history, firstId) : null
+    first.current = firstId && top !== null ? { id: firstId, top, lastId } : null
   }, [firstId, lastId, loadingOlder, loading, scrollToBottom])
 
   return (
@@ -243,6 +274,40 @@ export default function MessageHistory({
             >
               {loadingOlder ? t('loading') : t('conversation.loadOlder')}
             </Button>
+          </div>
+        )}
+        {!hasOlder && !loading && messages.length > 0 && (onAskPhone || phone !== 'ready') && (
+          <div className="mb-4 text-center">
+            <p
+              role="status"
+              className={phone === 'end' ? 'text-sm text-muted-foreground' : 'sr-only'}
+            >
+              {phone === 'end' && t('conversation.phoneEnd')}
+              {phone === 'loading' && t('conversation.phoneLoading')}
+            </p>
+            {phone !== 'end' && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!onAskPhone}
+                aria-disabled={phone === 'loading'}
+                className="aria-disabled:opacity-50"
+                onClick={async () => {
+                  if (!onAskPhone || phone === 'loading') return
+                  setPhone('loading')
+                  try {
+                    setPhone((await onAskPhone()) ? 'ready' : 'end')
+                  } catch (error) {
+                    setPhone('ready')
+                    toast.error(errorText(error, translate('chat:conversation.phoneFailed')))
+                  }
+                }}
+              >
+                {phone === 'loading'
+                  ? t('conversation.phoneLoading')
+                  : t('conversation.phoneOlder')}
+              </Button>
+            )}
           </div>
         )}
         {loading && (

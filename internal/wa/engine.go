@@ -477,7 +477,7 @@ func (e *Engine) Reconfigure(id string, cfg Config, displayName string) {
 	h := rt.history
 	rt.mu.Unlock()
 	if h != nil {
-		h.check() // full sync can be off now
+		h.login.check() // full sync can be off now
 	}
 }
 

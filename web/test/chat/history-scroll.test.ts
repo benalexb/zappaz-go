@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { chrome, devToolsPort } from '../support/chrome'
 import { tempDir } from '../support/tmp'
 
-test.skipIf(!chrome).each(['history-scroll-fixture', 'conversation-scroll-fixture', 'reply-scroll-fixture'])('%s scroll behavior', async (fixture) => {
+test.skipIf(!chrome).each(['history-scroll-fixture', 'conversation-scroll-fixture', 'reply-scroll-fixture', 'phone-history-fixture', 'phone-page-fixture'])('%s scroll behavior', async (fixture) => {
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('history-scroll')
   try {
@@ -12,7 +12,7 @@ test.skipIf(!chrome).each(['history-scroll-fixture', 'conversation-scroll-fixtur
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, `${fixture}.js`), 'utf8')
     const html = join(dir, 'fixture.html')
-    await writeFile(html, `<html><head><meta charset="utf-8"><style>.hidden { display: none !important } section[aria-label^="Histórico de "] { height: 200px; overflow-y: auto; overflow-anchor: none } li { min-height: 45px }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
+    await writeFile(html, `<html><head><meta charset="utf-8"><style>.hidden { display: none !important } .sr-only { position: absolute } section[aria-label^="Histórico de "] { height: 200px; overflow-y: auto; overflow-anchor: none } li { min-height: 45px }</style></head><body><div id="root"></div><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`)
     const browser = Bun.spawn([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${dir}/chrome`, `file://${html}`], { stdout: 'ignore', stderr: 'ignore' })
     try {
       const port = await devToolsPort(join(dir, 'chrome'))

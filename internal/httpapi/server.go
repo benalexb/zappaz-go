@@ -37,6 +37,7 @@ type serverOptions struct {
 	connected func(string) bool
 	pictures  chat.AvatarPictures
 	groups    chat.GroupDirectory
+	older     chat.OlderSource
 	sender    chat.Composer
 	messages  *waapi.Handler
 	media     *media.Service
@@ -72,6 +73,11 @@ func WithPictures(pictures chat.AvatarPictures) Option {
 // WithGroups lists the members of a group through the open WhatsApp session.
 func WithGroups(groups chat.GroupDirectory) Option {
 	return func(o *serverOptions) { o.groups = groups }
+}
+
+// WithOlderMessages asks the phone for older messages through the open WhatsApp session.
+func WithOlderMessages(source chat.OlderSource) Option {
+	return func(o *serverOptions) { o.older = source }
 }
 
 // WithSender registers chat text, media, edit and delete.
@@ -161,7 +167,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		mountMCP(r, cfg, accounts, lim, opt.mcp)
 	}
 	if opt.chat != nil {
-		mountConversations(api, accounts, lim, opt.chat, opt.groups, cfg.ClientSecret, cfg.MediaStorage)
+		mountConversations(api, accounts, lim, opt.chat, opt.groups, opt.older, cfg.ClientSecret, cfg.MediaStorage)
 		mountLabels(api, accounts, lim, opt.chat)
 		mountQuick(api, accounts, lim, opt.chat)
 		mountAvatar(api, accounts, lim, opt.chat, opt.pictures)

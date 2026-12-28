@@ -143,6 +143,9 @@ func (rt *Runtime) onConnected(ctx context.Context, gen uint64) {
 	if lid != "" {
 		rt.jidAlt = lid
 	}
+	if rt.deviceJID != "" {
+		rt.historyLocked() // after a pairing. A dial of a paired session has started it
+	}
 	rt.changedLocked()
 	bg := rt.bg
 	rt.mu.Unlock()

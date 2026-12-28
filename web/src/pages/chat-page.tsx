@@ -1,4 +1,5 @@
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
+import { queryClientAtom } from 'jotai-tanstack-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -7,13 +8,14 @@ import {
   chatAccessEffectAtom,
   chatConnectionStatusAtom,
   chatConversationPagesAtom,
+  chatKeys,
   chatMessagePagesAtom,
   chatSessionStateAtom,
   visibleChatConversationsAtom,
 } from '@/atoms/chat-cache'
 import { markApiChatReadAtom, sendApiChatTextAtom } from '@/atoms/chat-send'
 import { chatPresenceEffectAtom, realtimeChatEffectAtom } from '@/atoms/realtime-chat'
-import { selectedChatIdAtom } from '@/atoms/ui'
+import { chatSessionIdAtom, selectedChatIdAtom } from '@/atoms/ui'
 import ChatSearchSync from '@/components/chat/chat-search-sync'
 import ChatStatusToasts from '@/components/chat/chat-status-toasts'
 import ConversationList from '@/components/chat/conversation-list'
@@ -21,9 +23,11 @@ import ConversationPanel from '@/components/chat/conversation-panel'
 import EditMessageDialog from '@/components/chat/messages/edit-message-dialog'
 import { t as translate } from '@/i18n'
 import { errorText } from '@/lib/error-text'
+import { fetchOlderChatMessages } from '@/services/chat'
 
 export default function ChatPage() {
   const { t } = useTranslation('chat')
+  const store = useStore()
   const conversations = useAtomValue(apiChatConversationsAtom)
   const visibleConversations = useAtomValue(visibleChatConversationsAtom)
   const [selectedId, setSelectedId] = useAtom(selectedChatIdAtom)
@@ -77,6 +81,25 @@ export default function ChatPage() {
           hasOlder={messagePages.hasNextPage}
           loadingOlder={messagePages.isFetchingNextPage}
           onLoadOlder={() => messagePages.fetchNextPage()}
+          onAskPhone={async () => {
+            if (!selectedConversation) return true
+            const { sessionId, id } = selectedConversation
+            const { imported, hasMore } = await fetchOlderChatMessages(sessionId, id)
+            if (!imported) return hasMore
+            // The user can leave the conversation during the wait. The query then belongs to another one.
+            const shown = () =>
+              store.get(selectedChatIdAtom) === id && store.get(chatSessionIdAtom) === sessionId
+            if (!shown()) {
+              await store
+                .get(queryClientAtom)
+                .invalidateQueries({ queryKey: chatKeys.messages(sessionId, id) })
+              return hasMore
+            }
+            // The new messages can fill up the last page or come after it.
+            const { data } = await messagePages.refetch()
+            if (shown() && data?.pages.at(-1)?.page.hasMore) await messagePages.fetchNextPage()
+            return hasMore
+          }}
           onRead={onRead}
           onBack={() => {
             const selectedButton = listRef.current?.querySelector<HTMLButtonElement>(

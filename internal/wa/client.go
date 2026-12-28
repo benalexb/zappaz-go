@@ -129,6 +129,7 @@ var (
 	_ MediaUploader        = (*meowClient)(nil)
 	_ mediaDownloader      = (*meowClient)(nil)
 	_ historyDownloader    = (*meowClient)(nil)
+	_ historyRequester     = (*meowClient)(nil)
 	_ sessionActions       = (*meowClient)(nil)
 	_ groupAPI             = (*meowClient)(nil)
 	_ profilePictureLookup = (*meowClient)(nil)
@@ -286,6 +287,18 @@ func (m *meowClient) DownloadHistorySync(ctx context.Context, notif *waE2E.Histo
 
 func (m *meowClient) DeleteHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) error {
 	return m.cli.DeleteMedia(ctx, whatsmeow.MediaHistory, notif.GetDirectPath(), notif.GetFileEncSHA256(), notif.GetEncHandle())
+}
+
+func (m *meowClient) NewRequestID() string { return m.cli.GenerateMessageID() }
+
+// RequestHistory does what SendPeerMessage does, with an ID that is known before the phone can answer.
+func (m *meowClient) RequestHistory(ctx context.Context, id string, before *types.MessageInfo, count int) error {
+	own := m.cli.Store.GetJID().ToNonAD()
+	if own.IsEmpty() {
+		return whatsmeow.ErrNotLoggedIn
+	}
+	_, err := m.cli.SendMessage(ctx, own, m.cli.BuildHistorySyncRequest(before, count), whatsmeow.SendRequestExtra{ID: id, Peer: true})
+	return err
 }
 
 func (m *meowClient) SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error {

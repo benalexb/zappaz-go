@@ -21,6 +21,7 @@ interface ConversationPanelProps {
   hasOlder?: boolean
   loadingOlder?: boolean
   onLoadOlder?: () => Promise<unknown>
+  onAskPhone?: () => Promise<boolean>
   onRead?: (messageId: string) => void
   onBack: () => void
   onSend: (
@@ -42,6 +43,7 @@ export default function ConversationPanel({
   hasOlder,
   loadingOlder,
   onLoadOlder,
+  onAskPhone,
   onRead,
   onBack,
   onSend,
@@ -221,6 +223,7 @@ export default function ConversationPanel({
                 hasOlder={hasOlder}
                 loadingOlder={loadingOlder}
                 onLoadOlder={onLoadOlder}
+                onAskPhone={sendDisabled ? undefined : onAskPhone}
                 scrollToBottomRequest={
                   scrollRequest?.key === conversationKey ? scrollRequest?.version : 0
                 }

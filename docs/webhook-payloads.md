@@ -286,7 +286,7 @@ These events are forwarded outside the normalized message contract, in the stabl
 | `messages.reaction` | `{reactions: [{reference, sender, emoji, timestamp}]}` | reaction |
 | `messages.delete` | `{keys: [...]}` or `{jid, all: true}` | delete for me, or clear the conversation |
 | `messages.media-update` | `[{key, media, error}]` | new attempt to fetch media |
-| `messaging-history.set` | `{syncType, progress, chunkOrder, conversations, contacts, messages}` | full history, only with full sync on; the last three are counts |
+| `messaging-history.set` | `{syncType, progress, chunkOrder, conversations, contacts, messages}` | full history, only with full sync on, and [older messages](chat/messages.md#older-messages-from-the-phone) that were asked for (`syncType` `ON_DEMAND`); the last three are counts |
 | `chats.update` | `[{id, archived?, muteEndTime?, pinned?, unreadCount?}]` | conversation state |
 | `chats.delete` | `[jid]` | conversation deleted |
 | `contacts.upsert` | `[{id, lid, phoneNumber, name}]` | address book contact |

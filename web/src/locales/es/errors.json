@@ -20,6 +20,7 @@
     "STORAGE_UNAVAILABLE": "El almacenamiento multimedia no está disponible. Inténtalo de nuevo más tarde.",
     "SERVER_STARTING": "El servidor todavía se está iniciando. Inténtalo de nuevo en un momento.",
     "MEDIA_UNAVAILABLE": "Este archivo multimedia ya no está disponible.",
+    "PHONE_NOT_RESPONDING": "El teléfono no respondió. Abre WhatsApp en el teléfono e inténtalo de nuevo.",
     "PROFILE_PICTURE_UNAVAILABLE": "No se pudo actualizar la foto de perfil.",
     "SESSION_NOT_FOUND": "No se encontró esta sesión.",
     "SESSION_NOT_ENABLED": "La sesión está desactivada.",

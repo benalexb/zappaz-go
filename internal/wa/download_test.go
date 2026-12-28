@@ -193,6 +193,58 @@ func TestDownloadRetryPersistsPath(t *testing.T) {
 	}
 }
 
+// An old message can come without a path. The phone is asked for one, once.
+func TestDownloadWithoutPath(t *testing.T) {
+	for name, gone := range map[string]bool{"found": false, "gone": true} {
+		t.Run(name, func(t *testing.T) {
+			cli := newDL()
+			if gone {
+				cli.errFor["/v/new"] = whatsmeow.ErrMediaDownloadFailedWith404
+			}
+			cli.onReceipt = func() { cli.emitRetry(t, "m1", "/v/new") }
+			sink := &rawSink{}
+			eng := connectDownloader(t, cli, sink)
+			res, err := eng.Download(t.Context(), "s", downloadEnv("image", "", "image/jpeg", true, nil), 1<<20)
+			if res != nil {
+				t.Cleanup(res.Remove)
+			}
+			if gone != isMediaGone(err) || !gone && err != nil {
+				t.Error(err)
+			}
+			if calls := cli.calls(); len(calls) != 1 || calls[0] != "/v/new" || cli.receipts() != 1 || len(sink.got) != 1 {
+				t.Error(calls, cli.receipts(), sink.got)
+			}
+		})
+	}
+	cli := newDL()
+	env := downloadEnv("image", "", "image/jpeg", true, nil)
+	env.Info.Message.ImageMessage.MediaKey = nil
+	if _, err := connectDownloader(t, cli, &rawSink{}).Download(t.Context(), "s", env, 1<<20); !isMediaGone(err) || cli.receipts() != 0 {
+		t.Error("without a key:", err, cli.receipts())
+	}
+}
+
+// The request for our own attachment in a group names us as the sender.
+func TestDownloadRetryOfOwnGroupMedia(t *testing.T) {
+	cli := newDL()
+	cli.onReceipt = func() { cli.emitRetry(t, "m1", "/v/new") }
+	eng := connectDownloader(t, cli, &rawSink{})
+	rt := eng.runtime("s")
+	rt.mu.Lock()
+	rt.jid = "5511999990000:3@s.whatsapp.net"
+	rt.mu.Unlock()
+	env := downloadEnv("image", "", "image/jpeg", true, nil)
+	env.Info.Key.RemoteJID = proto.String("120363000000000001@g.us")
+	res, err := eng.Download(t.Context(), "s", env, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(res.Remove)
+	if info, _ := cli.receipt(); info.Sender != types.NewJID("5511999990000", types.DefaultUserServer) {
+		t.Errorf("sender %q", info.Sender)
+	}
+}
+
 func TestDownloadRetryUpdatesStoredVideo(t *testing.T) {
 	cli := newDL()
 	cli.errFor["/v/old"] = whatsmeow.ErrMediaDownloadFailedWith410

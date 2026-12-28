@@ -209,7 +209,7 @@ func (c *batchClient) importBatch(t *testing.T, engine *wa.Engine, data *waHisto
 	return ""
 }
 
-type batchOpener struct{ cli *batchClient }
+type batchOpener struct{ cli wa.Client }
 
 func (o batchOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (wa.Client, string, error) {
 	return o.cli, "", nil
@@ -217,6 +217,12 @@ func (o batchOpener) Open(context.Context, string, string, func() (string, bool)
 
 // storingEngine is an open session with full history sync that stores through the production sink.
 func storingEngine(t *testing.T) (*batchClient, *wa.Engine, *pgxpool.Pool) {
+	t.Helper()
+	return storingEngineOf(t, func(cli *batchClient) wa.Client { return cli })
+}
+
+// storingEngineOf opens the client that wrap makes.
+func storingEngineOf(t *testing.T, wrap func(*batchClient) wa.Client) (*batchClient, *wa.Engine, *pgxpool.Pool) {
 	t.Helper()
 	pool := testdb.New(t)
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{})
@@ -226,7 +232,7 @@ func storingEngine(t *testing.T) (*batchClient, *wa.Engine, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	cli := &batchClient{callClient: &callClient{}, session: session.ID}
-	engine := wa.NewWith(wa.Deps{Store: wa.NewStore(pool), Opener: batchOpener{cli}, Sink: engineSink{chat: chat.New(pool)}})
+	engine := wa.NewWith(wa.Deps{Store: wa.NewStore(pool), Opener: batchOpener{wrap(cli)}, Sink: engineSink{chat: chat.New(pool)}})
 	t.Cleanup(func() { engine.Stop(context.Background()) })
 	if err := engine.Connect(t.Context(), session.ID); err != nil {
 		t.Fatal(err)

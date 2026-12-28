@@ -449,3 +449,19 @@ WhatsApp puts the details of a click-to-WhatsApp ad in the first message of the 
 - **A message of type `unknown`, such as a video note, does not get it.** The normalizer does not read the context of those kinds, which also holds the quote and the mentions.
 - **Messages that are already stored do not get it.** Their `raw_content` has the ad, but nothing reads that again.
 - **The fixture `ctwa-ad` is not a recorded message.** Its fields are those of whatsmeow's protobuf. Its `.ts.json` was written by hand, without a run of `make golden-ts`. A real ad still has to be checked once (`docs/PROGRESS.md`).
+
+## 2026-12-28 — Older messages from the phone (§12.10, §29.7)
+
+The history that WhatsApp sends at a login ends at some date, and a session without history sync has none. The phone can send older messages of one chat on request, as it does for WhatsApp Web.
+
+- **The request waits for the messages.** It answers with the number of new messages, so an app does not have to listen for events. After 30 seconds it gives up, but the messages are still stored when they come.
+- **It works while history sync is off.** Somebody asked for exactly these messages.
+- **It does not show as a history sync.** The progress belongs to the import after a login, and would wait for more batches.
+- **`hasMore` can be true when nothing was imported.** The phone counts messages that Zappaz does not store, such as notices in a group. One call goes on from the last message that the phone sent until something is stored, for 10 requests and 30 seconds at most, and the next call goes on from there. That place is kept in memory for the login.
+- **A private chat is asked for by its phone number first,** and by its LID after 10 seconds without an answer or after an answer without messages. Phones are reported to ignore requests for a LID ([mautrix/whatsapp#969](https://github.com/mautrix/whatsapp/issues/969)). The form that was answered goes first the next time. When only whatsmeow knows the phone number, the contact gets it before the request, so that the answer does not make a second conversation.
+- **These batches have their own queue.** They do not wait for the import after a login, which can take minutes.
+- **Callers that ask for the same messages share one request,** and a caller that hangs up does not end it.
+- **An answer that names another request does not end the current one,** also when it is for the same chat. Only an answer without a request ID is matched by its chat.
+- **Without a stored message there is nothing to ask for.** WhatsApp needs a message to start from.
+- **An attachment without a download path is asked for once,** like one whose path has expired. For our own attachment in a group, that request names our own number as the sender. whatsmeow would send an empty one.
+- **Not tested with a real phone.** The tests use a client that answers as the protocol of whatsmeow describes it.

@@ -286,7 +286,7 @@ In both, `messageId` is the WhatsApp ID, not the internal UUID `messageRecordId`
 
 - The chat uses a [binary download scoped by conversation](chat/media.md#persistence-thumbnails-and-downloads).
 - Live logs use `logs.subscribe`/`logs.entry` on the `/api/ws` WebSocket. See [realtime](realtime.md#live-logs).
-- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502 or 503. The `/api/auth/*` routes answer their own errors differently: `{ "message": "...", "code": "..." }`. Only 408, 413, 500, a 429 for capacity and the 503 of a failed user removal keep the first shape there.
+- Errors have the shape `{ "ok": false, "error": { "code": "...", "message": "...", "issues": [] } }`. `issues` is optional and appears on validation errors. The status depends on the operation: 400, 401, 403, 404, 408, 409, 413, 415, 416, 429, 500, 502, 503 or 504. The `/api/auth/*` routes answer their own errors differently: `{ "message": "...", "code": "..." }`. Only 408, 413, 500, a 429 for capacity and the 503 of a failed user removal keep the first shape there.
 
 ## Error codes
 
@@ -304,6 +304,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `CONVERSATION_NOT_FOUND`, `CONVERSATION_EMPTY`, `CONTACT_NOT_FOUND`, `CONTACT_PHONE_TAKEN`, `CONTACT_IDENTITY_CONFLICT`, `LABEL_NOT_FOUND`, `QUICK_MESSAGE_NOT_FOUND`, `QUICK_COMMAND_TAKEN` | Chat records |
 | `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
 | `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp returned no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
+| `PHONE_NOT_RESPONDING` | The phone did not answer a request for [older messages](chat/messages.md#older-messages-from-the-phone) in 30 seconds (504) |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
 | `SERVER_STARTING` | During a deployment, the old server still runs the sessions. Creating, changing, connecting, logging out, archiving or deleting a session waits up to 30 seconds for it to stop, then answers 503. Repeat the call |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
@@ -314,7 +315,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 
 ## History sync
 
-The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under **Session settings** (**Sync history**). Explicit values are respected; a change applies at once and does not make WhatsApp send the history again. Batches that are still waiting when you turn it off are not imported, and turning it on again does not bring them back. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync).
+The session setting `syncFullHistory` defaults to `false` and can be changed in the session details, under **Session settings** (**Sync history**). Explicit values are respected; a change applies at once and does not make WhatsApp send the history again. Batches that are still waiting when you turn it off are not imported, and turning it on again does not bring them back. Progress and diagnosis are in [chat sync](chat/realtime.md#history-sync). WhatsApp decides how far back that history goes. Messages before it can be fetched [one conversation at a time](chat/messages.md#older-messages-from-the-phone), also while the setting is off.
 
 ## Permanent session deletion
 

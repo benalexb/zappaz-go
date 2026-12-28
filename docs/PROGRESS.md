@@ -85,6 +85,7 @@ Issue [#85](https://github.com/benalexb/zappaz-go/issues/85): the chat shows gro
 - [#3](https://github.com/benalexb/zappaz-go/issues/3): reconnect after a 440 is fixed in code (PR #8) but not checked live.
 - §26.6 step 7: logout from both sides and delete, on a throwaway session.
 - A live edit setting `edited_at`.
+- Older messages from the phone (§12.10) are not checked on a phone: a private chat that came with a LID, a group with more than 50 notices in a row, the end of the history, an attachment from an old message, and our own old attachment in a group.
 - The manual parts of the §27 boxes for M3, M4, M5, M6, M8 and M10 are partial. Each box says what is recorded and what is not.
 
 ## Manual steps for a human

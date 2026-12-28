@@ -60,13 +60,13 @@ func TestHistoryBatchStore(t *testing.T) {
 	session, other := fixtures.Session(t, pool, fixtures.SessionOpts{}), fixtures.Session(t, pool, fixtures.SessionOpts{})
 	add := func(sessionID, device, message, data string) {
 		t.Helper()
-		if err := store.AddHistoryBatch(t.Context(), sessionID, device, message, []byte(data)); err != nil {
+		if err := store.AddHistoryBatch(t.Context(), sessionID, device, message, []byte(data), false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	next := func(sessionID, device string) *wa.HistoryBatch {
 		t.Helper()
-		batch, err := store.NextHistoryBatch(t.Context(), sessionID, device)
+		batch, err := store.NextHistoryBatch(t.Context(), sessionID, device, false)
 		if err != nil {
 			t.Fatal(err)
 		}

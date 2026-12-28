@@ -7,6 +7,7 @@ import {
   deleteChatConversation,
   deleteChatMessage,
   editChatMessage,
+  fetchOlderChatMessages,
   findSavedChatContact,
   getChatContacts,
   getChatConversation,
@@ -44,6 +45,14 @@ function respond(data: unknown) {
 }
 afterEach(() => {
   api.defaults.adapter = originalAdapter
+})
+
+test('older messages are asked for in their conversation', async () => {
+  respond({ status: 'success', data: { imported: 3, hasMore: true } })
+  expect(await fetchOlderChatMessages(mockSessionId, conversation.id)).toEqual({ imported: 3, hasMore: true })
+  expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+    `post /api/v1/session/${mockSessionId}/conversations/${conversation.id}/messages/older`,
+  ])
 })
 
 describe('frontend chat REST client', () => {
