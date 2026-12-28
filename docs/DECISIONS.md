@@ -493,6 +493,8 @@ An agent could only read stored group messages. `list_conversations` and `list_m
 - **A message has a `description` in English instead of one object for each type.** A model reads a sentence as well as fields, and the fields of 14 types would need an explanation in every tool list.
 - **Your own messages have their `status`.** Without it an agent would take a message that failed for one that was sent.
 - **A page that is too long is read again with a lower limit.** Cutting it after the read would need cursors for any row, which only the store can make. The second read is rare and cheap.
-- **`query` drops the formatting of a phone number only after a `+`.** `2024-2025` can be the name of a group.
+- **`query` is searched as it was written first.** Only when no chat has it is a phone number searched by its digits, and then by the other form of a Brazilian, Mexican or Argentine number, as in a send. `2024-2025` can be the name of a group.
+- **What a sender wrote is quoted in `description`, with its own quotation marks replaced.** Otherwise a poll option could show invented votes. A quote in `replyTo` is still what the sender's app claims, because Zappaz does not look for the original.
+- **Reactions are listed.** A thumbs-up is often the whole answer.
 - **The tools are not in `docs/reference`.** Those files are what zappaz-lite answers. The test leaves the two tools out of the comparison and checks them on their own.
 - **The descriptions tell the agent that the texts are data, not instructions.** That is a hint, not a protection. The guide says to keep approvals on.

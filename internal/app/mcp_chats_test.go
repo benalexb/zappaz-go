@@ -163,6 +163,7 @@ func TestMCPListConversations(t *testing.T) {
 		" +55 (11) 98888-7777\n": {"Ana Souza"},
 		"+5521":                  {"Bia"},
 		"+Ana":                   {},
+		"()":                     {},
 		"bom dia":                {},
 		"%":                      {},
 		"\x00":                   {}, // PostgreSQL has no text with a NUL
@@ -188,6 +189,63 @@ func TestMCPListConversations(t *testing.T) {
 	c.refused(t, "list_messages", map[string]any{"conversationId": team}, "Conversation not found")
 	if text, isErr := c.call(t, "list_group_messages", map[string]any{"groupId": "120363000000000001@g.us"}); isErr || !strings.Contains(text, "bom dia") {
 		t.Fatalf("list_group_messages: %s", text)
+	}
+}
+
+// People write a phone number in many ways, and WhatsApp knows some accounts by another form of theirs.
+func TestMCPFindChatByNumber(t *testing.T) {
+	c := newChatTools(t)
+	for name, phone := range map[string]string{"Minas": "553188887777", "Mexico": "5215512345678", "Argentina": "5491123456789"} {
+		c.addMessage(t, c.session, c.addChat(t, c.session, phone+"@s.whatsapp.net", name, phone), "M", "oi")
+	}
+	c.addMessage(t, c.session, c.addChat(t, c.session, "77@lid", "São Paulo", "5511988887777"), "M", "oi")
+	c.addMessage(t, c.session, c.addChat(t, c.session, "120363000000000001@g.us", "Class 2024-2025", ""), "M", "oi")
+	for query, want := range map[string]string{
+		"+55 31 98888-7777":            "Minas",
+		"5531988887777":                "Minas",
+		"+55 31 8888-7777":             "Minas",
+		"+52 55 1234 5678":             "Mexico",
+		"+54 11 2345-6789":             "Argentina",
+		"55 11 98888-7777":             "São Paulo",
+		"(11) 98888.7777":              "São Paulo",
+		"+55\u00a011\u00a098888-7777":  "São Paulo",
+		"5511988887777@s.whatsapp.net": "São Paulo",
+		"2024-2025":                    "Class 2024-2025",
+	} {
+		if got, _ := c.chats(t, map[string]any{"query": query}); !slices.Equal(got, []string{want}) {
+			t.Errorf("%q: %v want %v", query, got, want)
+		}
+	}
+	// The cursor of a page goes on with the form that found it, be it the first or a later one.
+	c.addMessage(t, c.session, c.addChat(t, c.session, "120363000000000002@g.us", "Parents 2024-2025", ""), "M", "oi")
+	for query, want := range map[string][]string{
+		"+888-877 77": {"São Paulo", "Minas"},
+		"2024-2025":   {"Parents 2024-2025", "Class 2024-2025"},
+	} {
+		first, page := c.chats(t, map[string]any{"query": query, "limit": 1})
+		if !page.Page.HasMore {
+			t.Fatalf("%q: %v %+v", query, first, page.Page)
+		}
+		rest, page := c.chats(t, map[string]any{"query": query, "cursor": *page.Page.NextCursor})
+		if got := append(first, rest...); !slices.Equal(got, want) || page.Page.HasMore {
+			t.Fatalf("%q: %v %+v", query, got, page.Page)
+		}
+	}
+	c.refused(t, "list_conversations", map[string]any{"query": "+888-877 77", "cursor": "x"}, "Invalid pagination cursor")
+}
+
+// list_conversations has no limit on its page, so each chat has to be small.
+func TestMCPLastMessageIsShort(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", 5_000)
+	item := mcpConversationOf(chat.ConversationDTO{DisplayName: long, LastMessage: &chat.MessageDTO{
+		Type: "document", Text: &long, Sender: chat.SenderDTO{Name: &long}, Media: &chat.MediaDTO{FileName: &long},
+		ReplyTo:   &chat.ReplyDTO{MessageID: "Q", Text: &long},
+		Reactions: slices.Repeat([]normalize.Reaction{{Emoji: long, SenderJID: "2@lid"}}, 200),
+	}})
+	raw, err := json.Marshal(item)
+	if err != nil || len(raw) > 1_000 {
+		t.Fatalf("%d bytes %v: %s", len(raw), err, raw)
 	}
 }
 
@@ -285,6 +343,11 @@ func TestMCPListMessagesEndsLongPagesEarly(t *testing.T) {
 	}
 	// One message over the limit is a page of its own.
 	c.addMessage(t, c.session, ana, "HUGE", strings.Repeat(`"`, maxText+10))
+	c.addMessage(t, c.session, ana, "CONTROL", strings.Repeat("\x01", maxText))
+	if text, isErr := c.call(t, "list_messages", map[string]any{"conversationId": ana}); isErr || jsutil.LenUTF16(text) > maxPageChars {
+		t.Fatalf("control characters make %d characters", jsutil.LenUTF16(text))
+	}
+	c.exec(t, `DELETE FROM wa_messages WHERE message_id = 'CONTROL'`)
 	c.addMessage(t, c.session, ana, "LAST", "ok")
 	if ids, _ := c.messages(t, map[string]any{"conversationId": ana}); !slices.Equal(ids, []string{"LAST"}) {
 		t.Fatalf("%v", ids)
@@ -334,19 +397,19 @@ func TestMCPMessageShortForm(t *testing.T) {
 		{"deleted", chat.MessageDTO{Type: "text", Text: ptr("oi"), DeletedAt: ptr(at), EditedAt: ptr(at)}, mcpMessage{Deleted: true}},
 		{"image", chat.MessageDTO{Type: "image", Text: ptr("look"), Media: &chat.MediaDTO{Size: ptr(120_400.0)}}, mcpMessage{Text: "look", Description: "Image, 120.4 kB"}},
 		{"image without details", chat.MessageDTO{Type: "image"}, mcpMessage{Description: "Image"}},
-		{"video", chat.MessageDTO{Type: "video", Media: &chat.MediaDTO{Duration: ptr(35.0), Size: ptr(2_500_000.0)}}, mcpMessage{Description: "Video, 35 seconds, 2.5 MB"}},
-		{"voice", chat.MessageDTO{Type: "audio", Media: &chat.MediaDTO{Voice: true, Duration: ptr(8.0)}}, mcpMessage{Description: "Voice message, 8 seconds"}},
+		{"video", chat.MessageDTO{Type: "video", Media: &chat.MediaDTO{Duration: ptr(35.0), Size: ptr(2_500_000.0)}}, mcpMessage{Description: "Video, 35 s, 2.5 MB"}},
+		{"voice", chat.MessageDTO{Type: "audio", Media: &chat.MediaDTO{Voice: true, Duration: ptr(8.0)}}, mcpMessage{Description: "Voice message, 8 s"}},
 		{"audio", chat.MessageDTO{Type: "audio", Media: &chat.MediaDTO{}}, mcpMessage{Description: "Audio"}},
-		{"document", chat.MessageDTO{Type: "document", Media: &chat.MediaDTO{FileName: ptr("a.pdf"), MimeType: ptr("application/pdf")}}, mcpMessage{Description: `Document, "a.pdf", application/pdf`}},
+		{"document", chat.MessageDTO{Type: "document", Media: &chat.MediaDTO{FileName: ptr("a.pdf"), MimeType: ptr("application/pdf")}}, mcpMessage{Description: `Document, "a.pdf", "application/pdf"`}},
 		{"sticker", chat.MessageDTO{Type: "sticker"}, mcpMessage{Description: "Sticker"}},
-		{"location", chat.MessageDTO{Type: "location", Location: &chat.LocationDTO{Latitude: ptr(-23.5), Longitude: ptr(0.0), Name: ptr("Office"), Address: ptr("Rua A, 1")}}, mcpMessage{Description: "Location, Office, Rua A, 1, latitude -23.5, longitude 0"}},
+		{"location", chat.MessageDTO{Type: "location", Location: &chat.LocationDTO{Latitude: ptr(-23.5), Longitude: ptr(0.00001), Name: ptr("Office"), Address: ptr("Rua A, 1")}}, mcpMessage{Description: `Location, "Office", "Rua A, 1", latitude -23.5, longitude 0.00001`}},
 		{"live location", chat.MessageDTO{Type: "location", Location: &chat.LocationDTO{Ended: true}}, mcpMessage{Description: "Live location, ended"}},
 		{"location without details", chat.MessageDTO{Type: "location"}, mcpMessage{Description: "Location"}},
-		{"contacts", chat.MessageDTO{Type: "contact", Contacts: []normalize.SharedContact{contact("Bia", "+55 11 1", "+55 11 2"), contact("Caio"), {}}}, mcpMessage{Description: "Contact: Bia, +55 11 1, +55 11 2; Caio"}},
-		{"poll", chat.MessageDTO{Type: "poll", Text: ptr("Lunch?"), Poll: &normalize.Poll{Options: []normalize.PollOption{{Name: "Yes", Votes: 2}, {Name: "No"}}}}, mcpMessage{Text: "Lunch?", Description: `Poll: "Yes" 2 votes, "No" 0 votes`}},
+		{"contacts", chat.MessageDTO{Type: "contact", Contacts: []normalize.SharedContact{contact("Bia", "+55 11 1", "+55 11 2"), contact("Caio"), {}}}, mcpMessage{Description: `Contact: "Bia, +55 11 1, +55 11 2"; "Caio"`}},
+		{"poll", chat.MessageDTO{Type: "poll", Text: ptr("Lunch?"), Poll: &normalize.Poll{Options: []normalize.PollOption{{Name: "Yes", Votes: 2}, {Name: "No"}}}}, mcpMessage{Text: "Lunch?", Description: `Poll, votes: "Yes" 2, "No" 0`}},
 		{"poll without details", chat.MessageDTO{Type: "poll"}, mcpMessage{Description: "Poll"}},
-		{"album", chat.MessageDTO{Type: "album", Text: ptr("Media album"), Album: &normalize.Album{ExpectedImageCount: 3}}, mcpMessage{Description: "Album: 3 images, 0 videos"}},
-		{"invite", chat.MessageDTO{Type: "group_invite", Text: ptr("Join"), GroupInvite: &normalize.GroupInvite{Name: ptr("Team"), URL: ptr("https://chat.whatsapp.com/x"), ExpiresAt: ptr(at)}}, mcpMessage{Text: "Join", Description: `Group invite, "Team", https://chat.whatsapp.com/x, expires ` + at}},
+		{"album", chat.MessageDTO{Type: "album", Text: ptr("Media album"), Album: &normalize.Album{ExpectedImageCount: 3}}, mcpMessage{Description: "Album, images: 3, videos: 0"}},
+		{"invite", chat.MessageDTO{Type: "group_invite", Text: ptr("Join"), GroupInvite: &normalize.GroupInvite{Name: ptr("Team"), URL: ptr("https://chat.whatsapp.com/x"), ExpiresAt: ptr(at)}}, mcpMessage{Text: "Join", Description: `Group invite, "Team", "https://chat.whatsapp.com/x", expires ` + at}},
 		{"disappearing", chat.MessageDTO{Type: "system", Text: ptr("x"), System: &normalize.System{Kind: "disappearing_mode", Duration: ptr(int64(86400))}}, mcpMessage{Description: "Messages now disappear after 86400 seconds"}},
 		{"disappearing off", chat.MessageDTO{Type: "system", System: &normalize.System{Kind: "disappearing_mode", Duration: ptr(int64(0))}}, mcpMessage{Description: "Disappearing messages turned off"}},
 		{"disappearing changed", chat.MessageDTO{Type: "system", System: &normalize.System{Kind: "disappearing_mode"}}, mcpMessage{Description: "Disappearing messages setting changed"}},
@@ -357,15 +420,20 @@ func TestMCPMessageShortForm(t *testing.T) {
 		{"linked device", chat.MessageDTO{Type: "unavailable", Text: ptr("x"), Unavailable: &normalize.Unavailable{Reason: "linked_device"}}, mcpMessage{Description: "Not available on this linked device. The phone can show it"}},
 		{"missing content", chat.MessageDTO{Type: "unavailable", Unavailable: &normalize.Unavailable{Reason: "missing_content"}}, mcpMessage{Description: "Content not available"}},
 		{"unknown", chat.MessageDTO{Type: "unknown"}, mcpMessage{Description: "Content that Zappaz does not support. The phone can show it"}},
-		{"buttons", chat.MessageDTO{Type: "text", Text: ptr("Choose"), Interactive: &normalize.Interactive{Footer: ptr("Shop"), Buttons: []normalize.InteractiveButton{{Text: ptr("Yes")}, {Text: ptr("Site"), URL: ptr("https://example.com")}, {}}}}, mcpMessage{Text: "Choose", Description: `Footer: Shop. Buttons: "Yes", "Site" https://example.com`}},
+		{"buttons", chat.MessageDTO{Type: "text", Text: ptr("Choose"), Interactive: &normalize.Interactive{Footer: ptr("Shop"), Buttons: []normalize.InteractiveButton{{Text: ptr("Yes")}, {Text: ptr("Site"), URL: ptr("https://example.com")}, {}}}}, mcpMessage{Text: "Choose", Description: `Footer: "Shop". Buttons: "Yes", "Site" "https://example.com"`}},
 		{"list", chat.MessageDTO{Type: "image", Interactive: &normalize.Interactive{List: &normalize.InteractiveList{Sections: []normalize.InteractiveSection{{Rows: []normalize.InteractiveRow{{Title: "A"}, {Title: "B"}}}}}}}, mcpMessage{Description: `Image. List: "A", "B"`}},
-		{"payment", chat.MessageDTO{Type: "text", Interactive: &normalize.Interactive{Payment: &normalize.Payment{Currency: "BRL", TotalAmount: normalize.PaymentAmount{Value: 1050, Offset: 100}, PixCode: "PIX"}}}, mcpMessage{Description: "Payment request: BRL 10.5, PIX code PIX"}},
+		{"payment", chat.MessageDTO{Type: "text", Interactive: &normalize.Interactive{Payment: &normalize.Payment{Currency: "BRL", TotalAmount: normalize.PaymentAmount{Value: 1500000500, Offset: 1000}, PixCode: "PIX"}}}, mcpMessage{Description: `Payment request: BRL 1500000.5, PIX code "PIX"`}},
 		{
 			"reply", chat.MessageDTO{Type: "text", Text: ptr("yes"), ReplyTo: &chat.ReplyDTO{MessageID: "Q", SenderJID: ptr("2@lid"), FromMe: ptr(true), Type: "text", Text: ptr(strings.Repeat("é", 201))}},
 			mcpMessage{Text: "yes", ReplyTo: &mcpReply{MessageID: "Q", SenderJID: "2@lid", FromMe: ptr(true), Type: "text", Text: strings.Repeat("é", 200) + "…"}},
 		},
 		{"reply to an album", chat.MessageDTO{Type: "text", Text: ptr("nice"), ReplyTo: &chat.ReplyDTO{MessageID: "Q", Type: "album", Text: ptr("Media album")}}, mcpMessage{Text: "nice", ReplyTo: &mcpReply{MessageID: "Q", Type: "album"}}},
-		{"long description", chat.MessageDTO{Type: "contact", Contacts: []normalize.SharedContact{contact(strings.Repeat("x", 2000))}}, mcpMessage{Description: "Contact: " + strings.Repeat("x", 991) + "…"}},
+		{"reply with an ID that no message has", chat.MessageDTO{Type: "text", Text: ptr("yes"), ReplyTo: &chat.ReplyDTO{MessageID: strings.Repeat("Q", maxID+1), Type: "text"}}, mcpMessage{Text: "yes"}},
+		{"reply with a sender that nobody has", chat.MessageDTO{Type: "text", Text: ptr("yes"), ReplyTo: &chat.ReplyDTO{MessageID: "Q", SenderJID: ptr(strings.Repeat("2", maxID+1)), Type: "text"}}, mcpMessage{Text: "yes"}},
+		{"reactions", chat.MessageDTO{Type: "text", Text: ptr("ok"), Reactions: []normalize.Reaction{{Emoji: "👍🏽", SenderJID: "2@lid"}, {SenderJID: "3@lid"}, {Emoji: "❤️", FromMe: true}}}, mcpMessage{Text: "ok", Reactions: []mcpReaction{{Emoji: "👍🏽", SenderJID: "2@lid"}, {Emoji: "❤️", FromMe: true}}}},
+		{"forged votes", chat.MessageDTO{Type: "poll", Poll: &normalize.Poll{Options: []normalize.PollOption{{Name: `Yes" 500, "No`}}}}, mcpMessage{Description: `Poll, votes: "Yes' 500, 'No" 0`}},
+		{"control characters", chat.MessageDTO{Type: "text", Text: ptr("a\x01b\nc\td\r\u2028e\u2029👩‍👧")}, mcpMessage{Text: "a b\nc\td\r e 👩‍👧"}},
+		{"long description", chat.MessageDTO{Type: "contact", Contacts: []normalize.SharedContact{contact(strings.Repeat("x", 2000))}}, mcpMessage{Description: `Contact: "` + strings.Repeat("x", 990) + "…"}},
 	} {
 		tc.item.MessageID, tc.item.OrderAt, tc.item.Status = "M1", at, ptr("read")
 		tc.item.Sender = chat.SenderDTO{Name: ptr("Ana"), JID: ptr("1@lid")}

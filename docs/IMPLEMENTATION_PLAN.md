@@ -3199,7 +3199,7 @@ Then:
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
 | `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
 | `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
-| `list_conversations` | §14.7 conversation list `{query, limit, cursor}` | offline, read-only | `query` = `q`; one that starts with `+` and is a phone number is reduced to its digits. Short result, below |
+| `list_conversations` | §14.7 conversation list `{query, limit, cursor}` | offline, read-only | `query` = `q`. Without a chat for it, a phone number is searched by its digits, then by its other form (§12.14). A cursor goes on with the form that found the page. Short result, below |
 | `list_messages` | §14.7 message list `{conversationId, limit, before, after}` | offline, read-only | only a listed chat (§14.2), else "Conversation not found". Short result, below |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
@@ -3216,10 +3216,12 @@ Then:
 | `create_webhook`, `update_webhook` | §17.5 | offline | |
 | `retry_webhook_log`, `delete_webhook` | §17.5 | offline, destructive | |
 
-**Short results of the chat tools** (`internal/app/mcp_chats.go`). `MessageDTO` has 30 fields, most of them for the web app, and Claude cuts a result at about 150,000 characters. So these two tools return `{data, page, boundaries}` (no `boundaries` for conversations) with their own objects, whose fields are in `docs/mcp.md`:
+**Short results of the chat tools** (`internal/app/mcp_chats.go`). `MessageDTO` has 33 fields, most of them for the web app, and claude.ai cuts a result at about 150,000 characters. So these two tools return `{data, page, boundaries}` (no `boundaries` for conversations) with their own objects, whose fields are in `docs/mcp.md`:
 - `messageId` is the WhatsApp ID, and `time` is `orderAt`. An empty field is left out.
-- `description` says in English what a message has besides its text. The text that the server made up for `album`, `system` and `unavailable` is left out, because the description says it from the fields.
-- Limits, in UTF-16 units: 65,536 for a text, 200 for the text of a last message or a quote, 1,000 for a description, 100 for a name.
+- `description` says in English what a message has besides its text. The text that the server made up for `album`, `system` and `unavailable` is left out, because the description says it from the fields. What the sender wrote is in quotation marks there, with those inside it replaced by `'`.
+- The sender of a reply writes its quote, and nothing checks it. `replyTo` is left out when its ID or sender is over 128 characters.
+- Control characters other than tab and line breaks become spaces: each takes six characters in JSON.
+- Limits, in UTF-16 units: 65,536 for a text, 200 for the text of a last message or a quote, 1,000 for a description, 100 for a name; and 50 reactions.
 - When the messages of a page are over 100,000 characters as JSON, the page is read again with the number that fits, counted from where the page starts, and at least one. The store then makes the cursors.
 
 The session preset has the 37 tools from `send_text_message` onwards; the user preset has all 44. There are no privacy tools (TS parity).

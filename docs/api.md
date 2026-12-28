@@ -40,7 +40,7 @@ In production, `/api/auth/*` has its own limits per IP and path: **5 login attem
 
 `X-Forwarded-For` is not used. `X-Real-IP` is trusted only with `TRUST_PROXY=true` and access restricted to the proxy. When a 429 carries `Retry-After` or `X-Retry-After`, wait that long. A 429 from an API key limit, a capacity limit or a quota carries neither.
 
-AI clients can use the [built-in MCP server](mcp.md), with message, group and webhook tools in the same process. External events are in [WhatsApp webhook payloads](webhook-payloads.md); interface events are in [realtime](realtime.md).
+AI clients can use the [built-in MCP server](mcp.md), with chat, message, group and webhook tools in the same process. External events are in [WhatsApp webhook payloads](webhook-payloads.md); interface events are in [realtime](realtime.md).
 
 ## Interactive reference and OpenAPI
 

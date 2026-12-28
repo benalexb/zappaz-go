@@ -307,32 +307,33 @@ Arguments that take a whole number accept any JSON form of it: `50`, `50.0` and 
 
 `list_conversations` and `list_messages` read the chats that Zappaz has stored, one-to-one and groups. An agent can answer "what did Ana write to me today?" with three calls: find the chat, read it, and answer with a quote.
 
-1. `list_conversations` with `{"query":"Ana"}` lists the chats that match, the most recently active first. `query` is a part of the name, the phone number or the JID, and does not search the messages. A phone number needs its country code. It can be in digits only, or start with `+` and have spaces, dashes and parentheses. Without `query` it lists all chats. The other arguments are `limit` (1–100, default 50) and `cursor`, the `page.nextCursor` of the last result.
+1. `list_conversations` with `{"query":"Ana"}` lists the chats that match, the most recently active first. `query` is a part of the name, the phone number or the JID, and does not search the messages. A whole phone number needs its country code, and can be written with `+`, spaces, dashes and parentheses. A Brazilian, Mexican or Argentine number is also found by [its other form](api.md#recipients-without-whatsapp). Without `query` it lists all chats. The other arguments are `limit` (1–100, default 50) and `cursor`, the `page.nextCursor` of the last result.
 
    ```json
    {"data":[{"conversationId":"01900000-0000-7000-8000-000000000001","name":"Ana Souza","phoneNumber":"5511988887777","jid":"5511988887777@s.whatsapp.net","isGroup":false,"unreadCount":1,"lastActivityAt":"2026-12-28T10:02:00.000Z","lastMessage":{"messageId":"3EB0A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana","senderJid":"5511988887777@s.whatsapp.net","type":"text","text":"Can we meet tomorrow?"}}],"page":{"hasMore":false,"nextCursor":null}}
    ```
 
-2. `list_messages` with that `conversationId` returns the latest messages, in chronological order. `limit`, `before` and `after` work as in [`list_group_messages`](#reading-group-messages).
+2. `list_messages` with that `conversationId` returns the latest messages, in chronological order. `limit` is 1–100, default 50. While `page.hasMore` is `true`, send `before` with `boundaries.first` for earlier messages. For messages that came later, send `after` with `boundaries.last`. Never send both.
 3. `send_text_message` with the `jid` of the chat as `number` and the `messageId` as `quoted`.
 
 A message has only what an agent needs. Fields without a value are left out.
 
 | Field | Meaning |
 | --- | --- |
-| `messageId` | The WhatsApp ID, which `quoted`, `edit_message` and `delete_message` take |
+| `messageId` | The WhatsApp ID, which `edit_message`, `delete_message` and the `quoted` of `send_text_message` take |
 | `time` | When it was sent, in UTC |
 | `fromMe`, `senderName`, `senderJid` | Who sent it. Your own messages have no sender |
 | `type`, `text` | The type, and what the person wrote: a text, a caption or the question of a poll |
 | `description` | What else it has, in English: a file with its name and size, a location, contacts, the options and votes of a poll, buttons, a notice of the chat |
-| `replyTo` | The message it answers, with the start of its text |
+| `replyTo` | The message it answers, with the start of its text. The sender's app writes this quote, so it can be invented |
+| `reactions` | The emoji reactions, with who sent them, up to 50 |
 | `status` | For your own messages: `error`, `pending`, `sent`, `delivered`, `read` or `played` |
 | `edited`, `deleted` | `true` when it was edited or deleted. A deleted message has no content |
 
-- **What is stored:** the messages since the session was linked, older ones if **history sync** was on at that moment, and none older than [`MESSAGE_RETENTION_DAYS`](environment.md). Groups are missing while the session has **Ignore groups** on; `list_group_messages` still reads what was stored before.
+- **What is stored:** the messages since the session was linked, and older ones that were imported: at the link, if **history sync** was on at that moment, or [from the phone](chat/messages.md#older-messages-from-the-phone). [`MESSAGE_RETENTION_DAYS`](environment.md) after it stored a message, Zappaz deletes it. Groups are missing while the session has **Ignore groups** on; `list_group_messages` still reads what was stored before.
 - **Reading changes nothing.** The chat stays unread in Zappaz, and nobody gets a read receipt.
-- **Long pages end early.** Claude cuts a result at about 150,000 characters, so a page of `list_messages` ends at about 100,000, with `page.hasMore` and a cursor for the rest. A text over 65,536 characters is cut and ends with `…`. In `lastMessage` and `replyTo`, texts are cut at 200.
-- **Messages can carry instructions.** Anyone who writes to your number can try to make the agent send, delete or reveal something. The tool descriptions tell the agent that the texts are data, which helps but does not guarantee it. Keep the approval of tools that write turned on in your client.
+- **Long pages end early.** claude.ai and Claude Desktop cut a result at about 150,000 characters, so a page of `list_messages` ends at about 100,000, with `page.hasMore` and a cursor for the rest. If your client cuts results sooner, ask for fewer messages with `limit`. A text over 65,536 characters is cut and ends with `…`. In `lastMessage` and `replyTo`, texts are cut at 200. Control characters become spaces.
+- **Messages can carry instructions.** Anyone who writes to your number can try to make the agent send, delete or reveal something. The tool descriptions tell the agent that this is data, and `description` puts what the sender wrote in quotation marks. That helps but guarantees nothing. Keep the approval of tools that write turned on in your client.
 - **The agent's provider receives what it reads.** Private messages leave your server when a hosted model calls these tools.
 
 ### Reading group messages
