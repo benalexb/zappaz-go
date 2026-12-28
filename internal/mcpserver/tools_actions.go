@@ -23,6 +23,15 @@ func init() {
 	actionTools["edit_message"] = editMessage
 	actionTools["list_conversations"] = listConversations
 	actionTools["list_messages"] = listMessages
+	actionTools["search_messages"] = searchMessages
+	actionTools["get_message_media"] = getMessageMedia
+	actionTools["send_reaction"] = sendReaction
+	actionTools["fetch_older_messages"] = fetchOlderMessages
+	actionTools["mark_conversation"] = markConversation
+	actionTools["list_labels"] = listLabels
+	actionTools["set_conversation_labels"] = setConversationLabels
+	actionTools["list_contacts"] = listContacts
+	actionTools["save_contact"] = saveContact
 	actionTools["list_groups"] = listGroups
 	actionTools["get_group_participants"] = getGroupParticipants
 	actionTools["list_group_messages"] = listGroupMessages
@@ -121,20 +130,110 @@ func listGroupMessages(ctx context.Context, b Backend, sessionID string, args ma
 	return b.ListGroupMessages(ctx, sessionID, groupID, limit, before, after)
 }
 
+func searchMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	return b.SearchMessages(ctx, sessionID, args)
+}
+
+func getMessageMedia(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.GetMessageMedia(ctx, sessionID, conversationID, messageID)
+}
+
+func sendReaction(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	emoji, err := stringArg(args, "emoji")
+	if err != nil {
+		return nil, err
+	}
+	return b.SendReaction(ctx, sessionID, conversationID, messageID, emoji)
+}
+
+func messageArgs(args map[string]any) (conversationID, messageID string, err error) {
+	if conversationID, err = stringArg(args, "conversationId"); err != nil {
+		return "", "", err
+	}
+	messageID, err = stringArg(args, "messageId")
+	return conversationID, messageID, err
+}
+
 func listConversations(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
-	query, err := optionalStringArg(args, "query")
+	query, limit, cursor, err := searchArgs(args)
 	if err != nil {
 		return nil, err
 	}
-	limit, err := intArg(args, "limit")
+	labelID, err := optionalStringArg(args, "labelId")
 	if err != nil {
 		return nil, err
 	}
-	cursor, err := optionalStringArg(args, "cursor")
+	return b.ListConversations(ctx, sessionID, query, labelID, limit, cursor)
+}
+
+func listContacts(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	query, limit, cursor, err := searchArgs(args)
 	if err != nil {
 		return nil, err
 	}
-	return b.ListConversations(ctx, sessionID, query, limit, cursor)
+	return b.ListContacts(ctx, sessionID, query, limit, cursor)
+}
+
+// searchArgs reads the arguments of the tools that list what a query finds.
+func searchArgs(args map[string]any) (query string, limit int, cursor string, err error) {
+	if query, err = optionalStringArg(args, "query"); err != nil {
+		return "", 0, "", err
+	}
+	if limit, err = intArg(args, "limit"); err != nil {
+		return "", 0, "", err
+	}
+	if cursor, err = optionalStringArg(args, "cursor"); err != nil {
+		return "", 0, "", err
+	}
+	return query, limit, cursor, nil
+}
+
+func fetchOlderMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, err := stringArg(args, "conversationId")
+	if err != nil {
+		return nil, err
+	}
+	return b.FetchOlderMessages(ctx, sessionID, conversationID)
+}
+
+func markConversation(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, err := stringArg(args, "conversationId")
+	if err != nil {
+		return nil, err
+	}
+	read, ok := args["read"].(bool)
+	if !ok {
+		return nil, invalidRequest()
+	}
+	return b.MarkConversation(ctx, sessionID, conversationID, read)
+}
+
+func listLabels(ctx context.Context, b Backend, sessionID string, _ map[string]any) (any, error) {
+	return b.ListLabels(ctx, sessionID)
+}
+
+func setConversationLabels(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, err := stringArg(args, "conversationId")
+	if err != nil {
+		return nil, err
+	}
+	labelIDs, err := stringSliceArg(args, "labelIds")
+	if err != nil {
+		return nil, err
+	}
+	return b.SetConversationLabels(ctx, sessionID, conversationID, labelIDs)
+}
+
+func saveContact(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	return b.SaveContact(ctx, sessionID, args)
 }
 
 func listMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

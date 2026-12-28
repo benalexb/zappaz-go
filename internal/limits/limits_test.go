@@ -1,6 +1,9 @@
 package limits
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestTryMedia(t *testing.T) {
 	var releases []func()
@@ -23,5 +26,37 @@ func TestTryMedia(t *testing.T) {
 	release()
 	for _, item := range releases[1:] {
 		item()
+	}
+}
+
+func TestSlotsThatWait(t *testing.T) {
+	before := slotWait
+	slotWait = 20 * time.Millisecond
+	t.Cleanup(func() { slotWait = before })
+	first, ok := AcquireView(t.Context())
+	if !ok {
+		t.Fatal("no slot")
+	}
+	if _, ok := AcquireView(t.Context()); ok {
+		t.Fatal("two images at once")
+	}
+	slotWait = time.Minute
+	go first()
+	second, ok := AcquireView(t.Context())
+	if !ok {
+		t.Fatal("did not wait")
+	}
+	second()
+
+	slotWait = 20 * time.Millisecond
+	for range searchSize {
+		release, ok := AcquireSearch(t.Context())
+		if !ok {
+			t.Fatal("no slot")
+		}
+		defer release()
+	}
+	if _, ok := AcquireSearch(t.Context()); ok {
+		t.Fatal("one search too many")
 	}
 }

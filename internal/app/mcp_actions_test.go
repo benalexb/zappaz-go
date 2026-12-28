@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
@@ -724,6 +725,8 @@ type mcpSender struct {
 	result    *wa.SendResult
 	revokeErr error
 	revokes   int
+	reactions []string
+	reactErr  error
 }
 
 func (s *mcpSender) Send(_ context.Context, sessionID string, req wa.SendRequest) (*wa.SendResult, error) {
@@ -753,6 +756,11 @@ func (s *mcpSender) Revoke(context.Context, string, normalize.Key) (*normalize.E
 	return nil, s.revokeErr
 }
 
+func (s *mcpSender) React(_ context.Context, _ string, key normalize.Key, emoji string) (time.Time, error) {
+	s.reactions = append(s.reactions, key.ID+" "+emoji)
+	return time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC), s.reactErr
+}
+
 type mcpStore struct {
 	raw     *chat.RawMessage
 	dto     chat.MessageDTO
@@ -762,6 +770,10 @@ type mcpStore struct {
 
 func (s *mcpStore) FindRawMessage(context.Context, string, string, string) (*chat.RawMessage, error) {
 	return s.raw, nil
+}
+
+func (s *mcpStore) ReactToMessage(context.Context, string, string, string, string, chat.MessageEditor) (chat.MessageDTO, error) {
+	return s.dto, nil
 }
 
 func (s *mcpStore) EditMessage(_ context.Context, _, _, _ string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error) {

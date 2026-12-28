@@ -46,6 +46,7 @@ var (
 type MessageStore interface {
 	FindRawMessage(ctx context.Context, sessionID, waID, chatJID string) (*chat.RawMessage, error)
 	EditMessage(ctx context.Context, sessionID, conversationID, recordID string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error)
+	ReactToMessage(ctx context.Context, sessionID, conversationID, recordID, emoji string, editor chat.MessageEditor) (chat.MessageDTO, error)
 	DeleteMessageForEveryone(ctx context.Context, sessionID, messageID string, editor chat.MessageEditor) chat.APIDeleteResult
 }
 
@@ -209,6 +210,29 @@ func EditMessage(ctx context.Context, sessionID, messageID string, body map[stri
 		return chat.MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
 	}
 	return store.EditMessage(ctx, sessionID, raw.ConversationID, raw.ID, edit, editor)
+}
+
+// ReactToMessage reacts by WhatsApp id. None is 404. Two matches is the store's 409.
+func ReactToMessage(ctx context.Context, sessionID, messageID string, body map[string]any, sender Sender, store MessageStore) (chat.MessageDTO, error) {
+	emoji, err := chat.ParseReaction(body)
+	if err != nil {
+		return chat.MessageDTO{}, err
+	}
+	if store == nil {
+		return chat.MessageDTO{}, internalErr(errors.New("message store is not configured"))
+	}
+	editor, err := asEditor(sender)
+	if err != nil {
+		return chat.MessageDTO{}, err
+	}
+	raw, err := store.FindRawMessage(ctx, sessionID, messageID, "")
+	if err != nil {
+		return chat.MessageDTO{}, err
+	}
+	if raw == nil {
+		return chat.MessageDTO{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+	}
+	return store.ReactToMessage(ctx, sessionID, raw.ConversationID, raw.ID, emoji, editor)
 }
 
 // DeleteMessage revokes by WhatsApp id. The store turns a miss into a nil Deleted with the reason in Err.

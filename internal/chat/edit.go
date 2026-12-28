@@ -27,11 +27,13 @@ const (
 	confirmedStoreTimeout = 30 * time.Second
 )
 
-// MessageEditor sends a text edit or a revoke. The chat tests fake it, so this path does not open a WhatsApp socket.
+// MessageEditor sends a text edit, a revoke or a reaction. The chat tests fake it, so this path does not open a WhatsApp socket.
 type MessageEditor interface {
 	Connected(sessionID string) bool
 	EditText(ctx context.Context, sessionID string, key normalize.Key, text string, mentions []string) (*waE2E.Message, error)
 	Revoke(ctx context.Context, sessionID string, key normalize.Key) (*normalize.Envelope, error)
+	// React returns when WhatsApp took the reaction.
+	React(ctx context.Context, sessionID string, key normalize.Key, emoji string) (time.Time, error)
 }
 
 // APIDeleteResult is the API delete-for-everyone result.

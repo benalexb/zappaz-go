@@ -37,7 +37,7 @@ func TestMCPAllow(t *testing.T) {
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner.ID})
 	orphan := fixtures.Session(t, pool, fixtures.SessionOpts{})
 	svc := sessionsService(t, pool)
-	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{}, nil, "")
+	b := &mcpBackend{sessions: svc}
 
 	if err := b.Allow(ctx, owner.ID, "USER", session.ID); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestMCPSessions(t *testing.T) {
 	owner := fixtures.User(t, pool, fixtures.UserOpts{})
 	other := fixtures.User(t, pool, fixtures.UserOpts{})
 	svc := sessionsService(t, pool)
-	b := NewMCPBackend(svc, nil, nil, nil, nil, waapi.Handler{}, nil, "")
+	b := &mcpBackend{sessions: svc}
 
 	_, err := b.CreateSession(ctx, owner.ID, "USER", map[string]any{
 		"enabled": false, "config": map[string]any{},
@@ -150,7 +150,7 @@ func TestMCPSessions(t *testing.T) {
 func TestMCPGate(t *testing.T) {
 	engine := wa.NewWith(wa.Deps{})
 	t.Cleanup(func() { engine.Stop(context.Background()) })
-	b := NewMCPBackend(nil, nil, nil, engine, nil, waapi.Handler{}, nil, "")
+	b := &mcpBackend{engine: engine}
 	enabled, connected, err := b.Gate(context.Background(), "missing")
 	if err != nil || enabled || connected {
 		t.Fatalf("missing runtime enabled=%v connected=%v err=%v", enabled, connected, err)
@@ -170,7 +170,7 @@ func TestMCPWebhooks(t *testing.T) {
 	hooks := &webhooks.Service{Pool: pool}
 	secret := "hook-secret"
 	stub := retryStub{dto: webhooks.LogDTO{ID: "log-1", WebhookID: "hook"}}
-	b := NewMCPBackend(nil, hooks, stub, nil, nil, waapi.Handler{}, nil, "")
+	b := &mcpBackend{hooks: hooks, retry: stub}
 
 	_, err := b.CreateWebhook(ctx, session.ID, map[string]any{})
 	mustApp(t, err, http.StatusBadRequest, "Invalid request data")
@@ -242,7 +242,7 @@ func TestMCPWebhooks(t *testing.T) {
 	if !ok || log.ID != "log-1" {
 		t.Fatalf("retry %T %#v", replay, replay)
 	}
-	failed := NewMCPBackend(nil, hooks, retryStub{err: apperr.NotFound("Webhook log not found")}, nil, nil, waapi.Handler{}, nil, "")
+	failed := &mcpBackend{hooks: hooks, retry: retryStub{err: apperr.NotFound("Webhook log not found")}}
 	_, err = failed.RetryWebhookLog(ctx, session.ID, dto.ID, "log-1")
 	mustApp(t, err, http.StatusNotFound, "Webhook log not found")
 
@@ -280,7 +280,7 @@ func TestMCPWebhookPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	backend := NewMCPBackend(sessionsService(t, pool), hooks, nil, nil, nil, waapi.Handler{}, nil, "")
+	backend := &mcpBackend{sessions: sessionsService(t, pool), hooks: hooks}
 	gate := mcpGate{user: auth.User{ID: user.ID, Role: "USER"}, session: auth.WASession{ID: session.ID, Enabled: true}}
 
 	presets := map[string]struct {
@@ -360,7 +360,7 @@ func TestMCPGroupMessages(t *testing.T) {
 		want = append(want, fixtures.Message(t, pool, session.ID, groupID).ID)
 	}
 	store := chat.New(pool)
-	backend := NewMCPBackend(sessionsService(t, pool), nil, nil, nil, nil, waapi.Handler{}, store, secret)
+	backend := &mcpBackend{sessions: sessionsService(t, pool), chats: store, secret: secret}
 	client := mcpClient(t, backend, mcpGate{session: auth.WASession{ID: session.ID}}, map[string]string{
 		"X-Zappaz-Preset": "session", "X-Zappaz-Session-Id": session.ID, "X-Api-Key": "key",
 	})
@@ -463,7 +463,7 @@ func TestMCPArgumentErrors(t *testing.T) {
 		Sender: sender, Limits: mcpMediaLimits(),
 		Signatures: func(context.Context, string) (chat.SignatureConfig, error) { return chat.SignatureConfig{}, nil },
 	}
-	backend := connectedBackend{NewMCPBackend(sessionsService(t, pool), &webhooks.Service{Pool: pool}, nil, nil, nil, messages, nil, "")}
+	backend := connectedBackend{&mcpBackend{sessions: sessionsService(t, pool), hooks: &webhooks.Service{Pool: pool}, messages: messages}}
 	gate := mcpGate{user: auth.User{ID: user.ID, Role: "USER"}, session: auth.WASession{ID: session.ID, Enabled: true}}
 	userClient := mcpClient(t, backend, gate, map[string]string{"X-Zappaz-Preset": "user"})
 	sessionClient := mcpClient(t, backend, gate, map[string]string{

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/wa/jidutil"
@@ -189,6 +190,40 @@ func (e *Engine) Revoke(ctx context.Context, sessionID string, key normalize.Key
 		return nil, fmt.Errorf("send revoke: %w", err)
 	}
 	return sentEnvelope(key.RemoteJID, msg, resp.ID, resp.Timestamp, key.FromMe, ""), nil
+}
+
+// React sends a reaction to the message that key names, and returns when WhatsApp took it. An empty emoji removes the
+// one that was sent before. It does not store the reaction. The webhooks get it like one from the phone.
+func (e *Engine) React(ctx context.Context, sessionID string, key normalize.Key, emoji string) (time.Time, error) {
+	slot, err := e.sendSlot(sessionID)
+	if err != nil {
+		return time.Time{}, errors.New("session disconnected")
+	}
+	ctx, cancel := e.boundSendContext(ctx, slot.run, 0)
+	defer cancel()
+	chat, err := types.ParseJID(key.RemoteJID)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse reaction chat: %w", err)
+	}
+	if groups, ok := slot.cli.(groupAPI); ok && chat.Server == types.GroupServer {
+		// There WhatsApp takes only encrypted reactions, so the others would not see this one.
+		info, err := groups.GetGroupInfo(ctx, chat)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("get reaction group: %w", err)
+		}
+		if info.IsDefaultSubGroup {
+			return time.Time{}, apperr.Conflict("Zappaz cannot react in the announcement group of a community")
+		}
+	}
+	msg := BuildReaction(key, emoji, clock.Now())
+	resp, err := slot.sender.SendMessage(ctx, chat, msg)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("send reaction: %w", err)
+	}
+	own := slot.rt.ownJID()
+	env := sentEnvelope(key.RemoteJID, msg, resp.ID, resp.Timestamp, true, sendParticipant(chat, own))
+	slot.rt.forwardReaction(env, msg.GetReactionMessage(), own)
+	return resp.Timestamp, nil
 }
 
 func (e *Engine) sendSlot(sessionID string) (sendSlot, error) {

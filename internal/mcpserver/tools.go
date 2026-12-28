@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,8 +55,18 @@ type Backend interface {
 	SendMessage(ctx context.Context, sessionID, kind string, data map[string]any) (any, error)
 	DeleteMessage(ctx context.Context, sessionID, messageID string) (any, error)
 	EditMessage(ctx context.Context, sessionID, messageID string, data map[string]any) (any, error)
-	ListConversations(ctx context.Context, sessionID, query string, limit int, cursor string) (any, error)
+	ListConversations(ctx context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error)
 	ListMessages(ctx context.Context, sessionID, conversationID string, limit int, before, after string) (any, error)
+	// SearchMessages gets the arguments as the schema of the tool has checked them.
+	SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error)
+	GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
+	SendReaction(ctx context.Context, sessionID, conversationID, messageID, emoji string) (any, error)
+	FetchOlderMessages(ctx context.Context, sessionID, conversationID string) (any, error)
+	MarkConversation(ctx context.Context, sessionID, conversationID string, read bool) (any, error)
+	ListLabels(ctx context.Context, sessionID string) (any, error)
+	SetConversationLabels(ctx context.Context, sessionID, conversationID string, labelIDs []string) (any, error)
+	ListContacts(ctx context.Context, sessionID, query string, limit int, cursor string) (any, error)
+	SaveContact(ctx context.Context, sessionID string, data map[string]any) (any, error)
 	ListGroups(ctx context.Context, sessionID string) (any, error)
 	GroupParticipants(ctx context.Context, sessionID, groupID string) (any, error)
 	ListGroupMessages(ctx context.Context, sessionID, groupID string, limit int, before, after string) (any, error)
@@ -72,6 +83,13 @@ type Backend interface {
 	GetAbout(ctx context.Context, sessionID, jid string) (any, error)
 	BlockContact(ctx context.Context, sessionID, jid string) (any, error)
 	UnblockContact(ctx context.Context, sessionID, jid string) (any, error)
+}
+
+// ImageResult is a tool result that shows an image. Info is the text that goes with it.
+type ImageResult struct {
+	Data     []byte
+	MimeType string
+	Info     any
 }
 
 type toolFunc func(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error)
@@ -227,7 +245,8 @@ func classify(name string) toolKind {
 	case "get_session", "update_session", "delete_session",
 		"get_webhooks", "create_webhook", "get_webhook_logs", "get_webhook_log",
 		"retry_webhook_log", "update_webhook", "delete_webhook",
-		"list_conversations", "list_messages", "list_group_messages":
+		"list_conversations", "list_messages", "search_messages", "get_message_media", "list_group_messages", "mark_conversation",
+		"list_labels", "set_conversation_labels", "list_contacts", "save_contact":
 		return toolKind{scoped: true}
 	case "connect_session", "logout_session":
 		return toolKind{scoped: true, enabledOnly: true}
@@ -236,7 +255,14 @@ func classify(name string) toolKind {
 	}
 }
 
-func callTool(ctx context.Context, backend Backend, preset, name string, schema json.RawMessage, handler toolFunc, req *mcp.CallToolRequest) *mcp.CallToolResult {
+func callTool(ctx context.Context, backend Backend, preset, name string, schema json.RawMessage, handler toolFunc, req *mcp.CallToolRequest) (result *mcp.CallToolResult) {
+	// The SDK runs a tool in its own goroutine, outside the recover of the HTTP server, so a panic would end the process.
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("MCP tool panic", "tool", name, "err", p, "trace", string(debug.Stack()))
+			result = toolError("Unable to complete operation")
+		}
+	}()
 	args, err := decodeArgs(rawArguments(req))
 	if err != nil {
 		return toolFailure(name, err)
@@ -267,11 +293,11 @@ func callTool(ctx context.Context, backend Backend, preset, name string, schema 
 	if handler == nil {
 		return toolError("Unable to complete operation")
 	}
-	result, err := handler(ctx, backend, sessionID, args)
+	value, err := handler(ctx, backend, sessionID, args)
 	if err != nil {
 		return toolFailure(name, nestIssues(args, err))
 	}
-	ok, err := toolSuccess(result)
+	ok, err := toolSuccess(value)
 	if err != nil {
 		return toolFailure(name, err)
 	}
@@ -391,6 +417,10 @@ func schemaFor(preset, name string, advertised json.RawMessage) (*jsonSchema, er
 }
 
 func toolSuccess(result any) (*mcp.CallToolResult, error) {
+	image, hasImage := result.(ImageResult)
+	if hasImage {
+		result = image.Info
+	}
 	if isNil(result) {
 		result = map[string]string{"status": "success"}
 	}
@@ -400,8 +430,11 @@ func toolSuccess(result any) (*mcp.CallToolResult, error) {
 	if err := enc.Encode(result); err != nil {
 		return nil, err
 	}
-	text := strings.TrimSuffix(buf.String(), "\n")
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+	content := []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
+	if hasImage {
+		content = append(content, &mcp.ImageContent{Data: image.Data, MIMEType: image.MimeType})
+	}
+	return &mcp.CallToolResult{Content: content}, nil
 }
 
 func toolError(text string) *mcp.CallToolResult {

@@ -39,7 +39,7 @@ func (s *Store) LoadChange(ctx context.Context, change events.ChatChange) (Chang
 		}
 	}
 	if change.MessageID != "" {
-		if out.Message, err = s.listedMessage(ctx, change.SessionID, change.ConversationID, change.MessageID); err != nil {
+		if out.Message, err = s.listedMessage(ctx, change.SessionID, change.ConversationID, "id", change.MessageID); err != nil {
 			return ChangeSnapshot{}, err
 		}
 	}

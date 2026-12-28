@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
@@ -201,6 +202,10 @@ func (f *chatSendFake) EditText(_ context.Context, _ string, _ normalize.Key, te
 func (f *chatSendFake) Revoke(_ context.Context, _ string, key normalize.Key) (*normalize.Envelope, error) {
 	f.revoked = key
 	return &normalize.Envelope{}, nil
+}
+
+func (f *chatSendFake) React(context.Context, string, normalize.Key, string) (time.Time, error) {
+	return time.Time{}, nil
 }
 
 func (f *chatSendFake) Send(ctx context.Context, sessionID string, req wa.SendRequest) (*wa.SendResult, error) {

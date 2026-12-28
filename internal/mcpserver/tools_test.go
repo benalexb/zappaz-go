@@ -24,10 +24,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94), and whether each only reads.
+var addedTools = map[string]bool{
+	"search_messages": true, "get_message_media": true, "send_reaction": false,
+	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
+	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
+}
+
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
 	// zappaz-lite cannot edit the mentions of a message (§29.7, entry 79).
 	const editMentions = "/inputSchema/properties/data/properties/mentions"
-	added := map[string]bool{"list_conversations": true, "list_messages": true} // §29.7, entry 90
+	added := map[string]bool{}
+	for name := range addedTools {
+		added[name] = true
+	}
 	assertCatalog(t, withoutTools(t, userToolsJSON, added), "mcp-tools-user.json", "/15"+editMentions)
 	assertCatalog(t, withoutTools(t, sessionToolsJSON, added), "mcp-tools-session.json", "/8"+editMentions)
 }
@@ -60,7 +70,7 @@ func withoutTools(t *testing.T, catalog []byte, names map[string]bool) []byte {
 }
 
 // The reference has no tools to compare these with, so this checks what the comparison does for the others.
-func TestAddedToolsAreReadOnlyInBothPresets(t *testing.T) {
+func TestAddedToolsAreTheSameInBothPresets(t *testing.T) {
 	if got := capture.Portuguese(userToolsJSON) + capture.Portuguese(sessionToolsJSON); got != "" {
 		t.Error(got)
 	}
@@ -73,9 +83,9 @@ func TestAddedToolsAreReadOnlyInBothPresets(t *testing.T) {
 		t.Fatalf("no %s", name)
 		return catalogTool{}
 	}
-	for _, name := range []string{"list_conversations", "list_messages"} {
+	for name, readOnly := range addedTools {
 		user, session := find(userCatalog, name), find(sessionCatalog, name)
-		if !session.Annotations.ReadOnlyHint || user.Description != session.Description || cmp.Diff(user.Annotations, session.Annotations) != "" {
+		if session.Annotations.ReadOnlyHint != readOnly || readOnly && *session.Annotations.DestructiveHint || user.Description != session.Description || cmp.Diff(user.Annotations, session.Annotations) != "" {
 			t.Errorf("%s: %#v %#v", name, user, session)
 		}
 		want, got := schemaMap(t, session.InputSchema), schemaMap(t, user.InputSchema)
@@ -134,8 +144,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 44)
-	assertPresetList(t, session, sessionToolsJSON, 37)
+	assertPresetList(t, user, userToolsJSON, 53)
+	assertPresetList(t, session, sessionToolsJSON, 46)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -405,6 +415,15 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("panic", func(t *testing.T) {
+		b.reset()
+		result := callTool(t.Context(), b, presetUser, "list_sessions", mustTool(t, "list_sessions").InputSchema,
+			func(context.Context, Backend, string, map[string]any) (any, error) { panic("boom") }, &mcp.CallToolRequest{})
+		if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || text != "Unable to complete operation" {
+			t.Fatal(text)
+		}
+	})
+
 	t.Run("gate error", func(t *testing.T) {
 		b.reset()
 		b.gateErr = errors.New("db down")
@@ -528,8 +547,8 @@ func TestToolCalls(t *testing.T) {
 			args map[string]any
 			want map[string]any
 		}{
-			{map[string]any{}, map[string]any{"query": "", "limit": 50, "cursor": ""}},
-			{map[string]any{"query": "Ana", "limit": 5, "cursor": "c1"}, map[string]any{"query": "Ana", "limit": 5, "cursor": "c1"}},
+			{map[string]any{}, map[string]any{"query": "", "labelId": "", "limit": 50, "cursor": ""}},
+			{map[string]any{"query": "Ana", "labelId": "l1", "limit": 5, "cursor": "c1"}, map[string]any{"query": "Ana", "labelId": "l1", "limit": 5, "cursor": "c1"}},
 		} {
 			b.reset()
 			b.gateEnabled, b.gateConnected = false, false
@@ -1120,9 +1139,54 @@ func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string
 	return f.outcome()
 }
 
-func (f *fakeBackend) ListConversations(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
+func (f *fakeBackend) SearchMessages(_ context.Context, sessionID string, args map[string]any) (any, error) {
+	f.note(recordedCall{method: "SearchMessages", sessionID: sessionID, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) GetMessageMedia(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	f.note(recordedCall{method: "GetMessageMedia", sessionID: sessionID, ids: []string{conversationID, messageID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SendReaction(_ context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
+	f.note(recordedCall{method: "SendReaction", sessionID: sessionID, ids: []string{conversationID, messageID, emoji}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) FetchOlderMessages(_ context.Context, sessionID, conversationID string) (any, error) {
+	f.note(recordedCall{method: "FetchOlderMessages", sessionID: sessionID, ids: []string{conversationID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) MarkConversation(_ context.Context, sessionID, conversationID string, read bool) (any, error) {
+	f.note(recordedCall{method: "MarkConversation", sessionID: sessionID, ids: []string{conversationID}, args: map[string]any{"read": read}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListLabels(_ context.Context, sessionID string) (any, error) {
+	f.note(recordedCall{method: "ListLabels", sessionID: sessionID})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SetConversationLabels(_ context.Context, sessionID, conversationID string, labelIDs []string) (any, error) {
+	f.note(recordedCall{method: "SetConversationLabels", sessionID: sessionID, ids: append([]string{conversationID}, labelIDs...)})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListContacts(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
+	f.note(recordedCall{method: "ListContacts", sessionID: sessionID, args: map[string]any{"query": query, "limit": limit, "cursor": cursor}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) SaveContact(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	f.note(recordedCall{method: "SaveContact", sessionID: sessionID, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListConversations(_ context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error) {
 	f.note(recordedCall{method: "ListConversations", sessionID: sessionID, args: map[string]any{
-		"query": query, "limit": limit, "cursor": cursor,
+		"query": query, "labelId": labelID, "limit": limit, "cursor": cursor,
 	}})
 	return f.outcome()
 }
@@ -1336,4 +1400,15 @@ func resultText(t *testing.T, res *mcp.CallToolResult) string {
 		t.Fatalf("content %T", res.Content[0])
 	}
 	return text.Text
+}
+
+func mustTool(t *testing.T, name string) catalogTool {
+	t.Helper()
+	for _, tool := range userCatalog {
+		if tool.Name == name {
+			return tool
+		}
+	}
+	t.Fatal(name)
+	return catalogTool{}
 }

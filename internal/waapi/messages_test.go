@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
@@ -452,6 +453,7 @@ func TestMountRoutesAndJSON(t *testing.T) {
 		"POST /api/v1/session/{sessionId}/message/location",
 		"PATCH /api/v1/session/{sessionId}/message/{messageId}",
 		"DELETE /api/v1/session/{sessionId}/message/{messageId}",
+		"PUT /api/v1/session/{sessionId}/message/{messageId}/reaction",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%v", got)
@@ -641,7 +643,12 @@ func (c *captureSender) Revoke(context.Context, string, normalize.Key) (*normali
 	return nil, nil
 }
 
+func (c *captureSender) React(context.Context, string, normalize.Key, string) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 type fakeStore struct {
+	reaction   string
 	raw        *chat.RawMessage
 	findErr    error
 	finds      int
@@ -655,6 +662,14 @@ type fakeStore struct {
 func (f *fakeStore) FindRawMessage(context.Context, string, string, string) (*chat.RawMessage, error) {
 	f.finds++
 	return f.raw, f.findErr
+}
+
+func (f *fakeStore) ReactToMessage(_ context.Context, _, conversationID, recordID, emoji string, editor chat.MessageEditor) (chat.MessageDTO, error) {
+	if editor == nil {
+		return chat.MessageDTO{}, errors.New("nil editor")
+	}
+	f.editConv, f.editRecord, f.reaction = conversationID, recordID, emoji
+	return f.dto, nil
 }
 
 func (f *fakeStore) EditMessage(_ context.Context, _, conversationID, recordID string, edit chat.MessageEdit, editor chat.MessageEditor) (chat.MessageDTO, error) {
@@ -682,4 +697,26 @@ func (memUpload) Upload(ctx context.Context, data []byte, _ whatsmeow.MediaType)
 		MediaKey: bytes.Repeat([]byte{1}, 32), FileEncSHA256: bytes.Repeat([]byte{2}, 32),
 		FileSHA256: bytes.Repeat([]byte{3}, 32), FileLength: uint64(len(data)),
 	}, nil
+}
+
+func TestReactToMessageRoute(t *testing.T) {
+	store := &fakeStore{raw: &chat.RawMessage{ID: "rec-1", ConversationID: "conv-1"}, dto: chat.MessageDTO{ID: "rec-1"}}
+	h := Handler{Sender: &captureSender{}, Store: store}
+	const path = "/api/v1/session/sess/message/wamid/reaction"
+	for _, emoji := range []string{"👍", ""} {
+		store.reaction = "none"
+		rec := serve(h, http.MethodPut, path, `{"emoji":"`+emoji+`"}`)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"id":"rec-1"`) || store.editConv != "conv-1" || store.editRecord != "rec-1" || store.reaction != emoji {
+			t.Fatalf("%d %s %+v", rec.Code, rec.Body, store)
+		}
+	}
+	finds := store.finds
+	for _, body := range []string{`{}`, `{"emoji":"ok"}`, `{"emoji":"👍👍"}`, `{"emoji":1}`, `{"emoji":"👍","x":1}`} {
+		requireHTTPError(t, serve(h, http.MethodPut, path, body), 400, "VALIDATION_ERROR", "Invalid request data")
+	}
+	if store.finds != finds {
+		t.Fatal("a refused body looked for the message")
+	}
+	store.raw = nil
+	requireHTTPError(t, serve(h, http.MethodPut, path, `{"emoji":"👍"}`), 404, "MESSAGE_NOT_FOUND", "Message not found")
 }

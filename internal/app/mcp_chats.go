@@ -24,7 +24,6 @@ const (
 	maxAbout     = 1_000  // a description, which can list many contacts or options
 	maxName      = 100
 	maxID        = 128 // the longest ID that a send takes in quoted
-	maxEmoji     = 40
 	maxReactions = 50
 )
 
@@ -36,11 +35,13 @@ type mcpPage[T any] struct {
 
 type mcpConversation struct {
 	ConversationID string      `json:"conversationId"`
+	ContactID      string      `json:"contactId,omitempty"`
 	Name           string      `json:"name"`
 	PhoneNumber    string      `json:"phoneNumber,omitempty"`
 	JID            string      `json:"jid"`
 	IsGroup        bool        `json:"isGroup"`
 	UnreadCount    int32       `json:"unreadCount"`
+	LabelIDs       []string    `json:"labelIds,omitempty"`
 	LastActivityAt *string     `json:"lastActivityAt"`
 	LastMessage    *mcpMessage `json:"lastMessage"`
 }
@@ -76,18 +77,16 @@ type mcpReaction struct {
 	SenderJID string `json:"senderJid,omitempty"`
 }
 
-func (b *mcpBackend) ListConversations(ctx context.Context, sessionID, query string, limit int, cursor string) (any, error) {
-	var list chat.ConversationList
-	var err error
-	for _, form := range mcpChatSearches(query) {
-		list, err = b.chats.ListConversations(ctx, sessionID, b.secret, chat.ConversationQuery{Q: form, Limit: limit, Cursor: cursor})
-		if cursor != "" && err == nil {
-			break // a cursor is valid only for the form that found its page
-		}
-		if cursor == "" && (err != nil || len(list.Data) > 0) {
-			break
+func (b *mcpBackend) ListConversations(ctx context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error) {
+	if labelID != "" {
+		if err := chat.RequireUUID("labelId", labelID); err != nil {
+			return nil, err
 		}
 	}
+	list, err := mcpSearch(query, cursor, func(form string) (chat.ConversationList, bool, error) {
+		list, err := b.chats.ListConversations(ctx, sessionID, b.secret, chat.ConversationQuery{Q: form, LabelID: labelID, Limit: limit, Cursor: cursor})
+		return list, len(list.Data) > 0, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -128,15 +127,32 @@ func (b *mcpBackend) ListMessages(ctx context.Context, sessionID, conversationID
 	}
 }
 
-// mcpFit counts the messages that fit in one result, starting at the end where the page starts. It is at least 1.
-func mcpFit(messages []mcpMessage, newestFirst bool) (int, error) {
-	size := 0
-	for i := range messages {
-		at := i
-		if newestFirst {
-			at = len(messages) - 1 - i
+// mcpSearch runs a list with each way to write the query until one finds something.
+func mcpSearch[T any](query, cursor string, list func(form string) (page T, found bool, err error)) (T, error) {
+	var page T
+	var found bool
+	var err error
+	for _, form := range mcpSearches(query) {
+		page, found, err = list(form)
+		if cursor != "" && err == nil {
+			break // a cursor is valid only for the form that found its page
 		}
-		raw, err := encodeJSON(messages[at])
+		if cursor == "" && (err != nil || found) {
+			break
+		}
+	}
+	return page, err
+}
+
+// mcpFit counts the items that fit in one result, starting at the end where the page starts. It is at least 1.
+func mcpFit[T any](items []T, fromEnd bool) (int, error) {
+	size := 0
+	for i := range items {
+		at := i
+		if fromEnd {
+			at = len(items) - 1 - i
+		}
+		raw, err := encodeJSON(items[at])
 		if err != nil {
 			return 0, mcpInternal(err)
 		}
@@ -145,12 +161,12 @@ func mcpFit(messages []mcpMessage, newestFirst bool) (int, error) {
 			return i, nil
 		}
 	}
-	return len(messages), nil
+	return len(items), nil
 }
 
-// mcpChatSearches returns the ways to search for what a caller wrote, to be tried in order until one finds a chat. The
+// mcpSearches returns the ways to search for what a caller wrote, to be tried in order until one finds something. The
 // store has the digits of a phone number, in the form that WhatsApp knows, while people write +55 11 98888-7777.
-func mcpChatSearches(query string) []string {
+func mcpSearches(query string) []string {
 	query = pgtext.Clean(jsutil.Trim(query))
 	searches := []string{query}
 	digits := strings.Map(func(r rune) rune {
@@ -174,10 +190,10 @@ func mcpChatSearches(query string) []string {
 func mcpConversationOf(item chat.ConversationDTO) mcpConversation {
 	out := mcpConversation{
 		ConversationID: item.ID, Name: mcpCut(item.DisplayName, maxName), JID: item.JID, IsGroup: item.IsGroup,
-		UnreadCount: item.UnreadCount, LastActivityAt: item.LastActivityAt,
+		UnreadCount: item.UnreadCount, LabelIDs: item.LabelIDs, LastActivityAt: item.LastActivityAt,
 	}
-	if item.Contact != nil && item.Contact.PhoneNumber != nil {
-		out.PhoneNumber = *item.Contact.PhoneNumber
+	if item.Contact != nil {
+		out.ContactID, out.PhoneNumber = item.Contact.ID, mcpText(item.Contact.PhoneNumber)
 	}
 	if item.LastMessage != nil {
 		last := mcpMessageOf(*item.LastMessage, maxShortText)
@@ -210,7 +226,7 @@ func mcpMessageOf(item chat.MessageDTO, textLimit int) mcpMessage {
 			continue
 		}
 		out.Reactions = append(out.Reactions, mcpReaction{
-			Emoji: mcpCut(reaction.Emoji, maxEmoji), FromMe: reaction.FromMe, SenderJID: mcpCut(reaction.SenderJID, maxID),
+			Emoji: mcpCut(reaction.Emoji, chat.MaxEmoji), FromMe: reaction.FromMe, SenderJID: mcpCut(reaction.SenderJID, maxID),
 		})
 	}
 	// The sender of a reply writes the ID and the text of its quote. Nothing checks them, and no real ID is this long.

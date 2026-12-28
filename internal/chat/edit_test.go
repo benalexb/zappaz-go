@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/events"
@@ -470,6 +471,19 @@ type editFake struct {
 	revokes   []normalize.Key
 	onEdit    func()
 	onRevoke  func()
+	reactions []reactCall
+	reactErr  error
+	reactedAt time.Time
+}
+
+type reactCall struct {
+	key   normalize.Key
+	emoji string
+}
+
+func (f *editFake) React(_ context.Context, _ string, key normalize.Key, emoji string) (time.Time, error) {
+	f.reactions = append(f.reactions, reactCall{key: key, emoji: emoji})
+	return f.reactedAt, f.reactErr
 }
 
 func (f *editFake) Connected(string) bool { return f != nil && f.connected }

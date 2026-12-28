@@ -37,6 +37,7 @@ type Reaction struct {
 	FromMe    bool
 	Emoji     string
 	Timestamp *string
+	Sent      bool // by Zappaz, just now
 }
 
 type editableMessage struct {
@@ -239,7 +240,7 @@ func (s *Store) StoreReaction(ctx context.Context, sessionID string, key normali
 		}
 		doc := contentObject(row.Content)
 		versions, _ := doc["reactionVersions"].(map[string]any)
-		if reactionStale(versions[reaction.SenderJID], reaction.Timestamp) {
+		if reactionStale(versions[reaction.SenderJID], reaction.Timestamp, reaction.Sent) {
 			return nil
 		}
 		doc["reactions"] = nextReactions(doc["reactions"], reaction)
@@ -447,20 +448,22 @@ func sameInt32(a, b *int32) bool {
 	return *a == *b
 }
 
-func reactionStale(previous any, timestamp *string) bool {
+// reactionStale reports whether a later reaction is stored. Of two in the same second, only a sent one is known to be new.
+func reactionStale(previous any, timestamp *string, sent bool) bool {
 	prev, ok := previous.(string)
 	if !ok || timestamp == nil || *timestamp == "" {
 		return false
 	}
-	return *timestamp <= prev
+	return *timestamp < prev || *timestamp == prev && !sent
 }
 
+// nextReactions keeps one reaction for each person. The account itself can have two JIDs, a phone number and a LID.
 func nextReactions(current any, reaction Reaction) []any {
 	var kept []any
 	items, _ := current.([]any)
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
-		if !ok || entry["senderJid"] == reaction.SenderJID {
+		if !ok || entry["senderJid"] == reaction.SenderJID || reaction.FromMe && entry["fromMe"] == true {
 			continue
 		}
 		kept = append(kept, entry)

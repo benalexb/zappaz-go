@@ -498,3 +498,41 @@ An agent could only read stored group messages. `list_conversations` and `list_m
 - **Reactions are listed.** A thumbs-up is often the whole answer.
 - **The tools are not in `docs/reference`.** Those files are what zappaz-lite answers. The test leaves the two tools out of the comparison and checks them on their own.
 - **The descriptions tell the agent that the texts are data, not instructions.** That is a hint, not a protection. The guide says to keep approvals on.
+
+## 2026-12-28 — Searching messages over MCP (§20.3, §29.7)
+
+`search_messages` answers "where did somebody write the address?" without reading every chat ([#126](https://github.com/benalexb/zappaz-go/issues/126)).
+
+- **No index and no extension.** `pg_trgm` and `unaccent` need rights that a managed database may not give, and an index over all texts makes every stored message slower. On PostgreSQL 16 with 500,000 messages in one session (312 MB, 78 characters on average), a search without results takes 0.8 to 1.1 s on one core, and a common word 5 to 20 ms, because the existing index gives the newest messages first.
+- **The transaction turns `enable_sort` and `jit` off.** PostgreSQL takes every pattern for a rare one. For a common word it read and sorted all matches, which took up to 10 s, instead of stopping when the page was full.
+- **A regular expression with a class for each letter that has accents.** On the same data with the text alone, it took 0.25 s with three cores, about as long as `ILIKE`. Removing the accents of every text with `translate` took more than 4 s.
+- **Letters are listed in both cases.** With the locale `C`, PostgreSQL ignores the case only in ASCII.
+- **Limits:** 10 seconds for each statement and four searches at once, so that they cannot take all the database connections. Another search waits up to 20 seconds for its turn.
+- **The words must follow each other.** A search for words in any order needs a language for its rules, and a session has messages in several. The description tells the agent to try one word.
+- **`position` is a cursor of `list_messages`.** The conversation around a match is usually the answer.
+- **The web app has no search in messages yet.** The issue asks for the tool only.
+
+## 2026-12-28 — Photos and files over MCP (§20.3, §29.7)
+
+- **An image is always encoded again, as JPEG.** That removes the place and the device from it, gives every client a type it knows, and keeps it under the 150,000 characters at which claude.ai cuts a result ([#127](https://github.com/benalexb/zappaz-go/issues/127)).
+- **The text comes first in the result.** Reports in OpenAI's forum from 2026 say that ChatGPT drops the images of a custom connector or shows only the text. Then the agent still knows what the file is. Not tested with ChatGPT.
+- **PDF, voice messages and videos are only described.** Reading them needs a converter or another service, and KISS wins until somebody asks.
+- **One image at a time, of 24 megapixels at most.** Anybody can send a file that needs hundreds of megabytes while it is decoded. Photos of phones are smaller. The other calls wait, because agents ask for several photos at once.
+- **A file that cannot be shown is not an error.** The agent asked correctly and has its answer.
+
+## 2026-12-28 — Contacts, labels and read state over MCP (§20.3, §29.7)
+
+- **`save_contact` takes a phone number only for a new contact.** A number that is already saved gets the 409 of the route, which names the problem, and an agent then looks for the contact first. With a `contactId` the tool does replace notes, so its description asks the agent to read them before ([#128](https://github.com/benalexb/zappaz-go/issues/128)).
+- **The notes of a contact are never cut.** An agent changes them by sending the complete text, and would delete what it did not get.
+- **`set_conversation_labels` replaces, as the route does,** and is marked as destructive for that reason.
+- **Labels are not created over MCP.** They need a color, and a person makes them once.
+
+## 2026-12-28 — Sending a reaction (§15.6, §20.3, §29.7)
+
+- **The webhooks get the reaction.** One from the phone already arrives as `messages.reaction` with `fromMe: true`, and WhatsApp does not send this device its own ([#129](https://github.com/benalexb/zappaz-go/issues/129)).
+- **The route is `PUT`.** The same call twice gives the same result.
+- **The emoji is checked by its Unicode block, not against a list.** A list would refuse the emoji of next year. WhatsApp ignores one that it does not know.
+- **Not in the announcement group of a community.** whatsmeow says that reactions are encrypted there. The others would not see a plain one, so the call is refused. That costs one question to WhatsApp for each reaction in a group.
+- **It is not counted as a sent message.** Edits and deletes are not either (§15.1).
+- **The chat of the web app has no button for it yet.** It shows the reactions, also those sent this way.
+- **Not tested with a real WhatsApp account.**
