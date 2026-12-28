@@ -176,6 +176,17 @@ type WaMessage struct {
 	UpdatedAt       time.Time
 }
 
+type WaMessageID struct {
+	SessionID      string
+	ConversationID string
+	MessageID      string
+	ID             string
+	Revision       int32
+	MediaID        *string
+	MediaRevision  *int32
+	ClearedAt      time.Time
+}
+
 type WaMessageMedium struct {
 	ID                string
 	SessionID         string

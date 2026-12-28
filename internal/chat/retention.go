@@ -39,8 +39,12 @@ func (s *Store) PruneMessages(ctx context.Context, cutoff time.Time, onlySession
 }
 
 func (s *Store) pruneSessionIDs(ctx context.Context, cutoff time.Time, onlySessionID string) ([]string, error) {
-	const all = `SELECT DISTINCT session_id FROM wa_messages WHERE created_at <= $1 ORDER BY session_id`
-	const one = `SELECT DISTINCT session_id FROM wa_messages WHERE created_at <= $1 AND session_id = $2 ORDER BY session_id`
+	const all = `
+		SELECT session_id FROM wa_messages WHERE created_at <= $1
+		UNION SELECT session_id FROM wa_message_ids WHERE cleared_at <= $1 ORDER BY session_id`
+	const one = `
+		SELECT session_id FROM wa_messages WHERE created_at <= $1 AND session_id = $2
+		UNION SELECT session_id FROM wa_message_ids WHERE cleared_at <= $1 AND session_id = $2 ORDER BY session_id`
 	var (
 		rows pgx.Rows
 		err  error
@@ -60,6 +64,10 @@ func (s *Store) pruneSession(ctx context.Context, sessionID string, cutoff time.
 	var deleted int64
 	var conversations []string
 	err := s.tx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+		// The ids that a logout kept, in case the messages come back.
+		if _, err := tx.Exec(ctx, `DELETE FROM wa_message_ids WHERE session_id = $1 AND cleared_at <= $2`, sessionID, cutoff); err != nil {
+			return fmt.Errorf("delete message ids: %w", err)
+		}
 		ids, err := affectedConversations(ctx, tx, sessionID, cutoff)
 		if err != nil {
 			return err

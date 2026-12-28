@@ -201,6 +201,17 @@ WHERE session_id = sqlc.arg(session_id);
 DELETE FROM webhook_logs
 WHERE session_id = sqlc.arg(session_id);
 
+-- name: KeepMessageIDs :exec
+-- Call it before DeleteMessagesBySession. insertMessage takes the ids back.
+INSERT INTO wa_message_ids (session_id, conversation_id, message_id, id, revision, media_id, media_revision, cleared_at)
+SELECT m.session_id, m.conversation_id, m.message_id, m.id, m.revision, a.id, a.revision, sqlc.arg(now)
+FROM wa_messages m
+LEFT JOIN wa_message_media a ON a.message_id = m.id
+WHERE m.session_id = sqlc.arg(session_id)
+ON CONFLICT (session_id, conversation_id, message_id) DO UPDATE SET
+  id = EXCLUDED.id, revision = EXCLUDED.revision, media_id = EXCLUDED.media_id,
+  media_revision = EXCLUDED.media_revision, cleared_at = EXCLUDED.cleared_at;
+
 -- name: DeleteMessagesBySession :exec
 DELETE FROM wa_messages
 WHERE session_id = sqlc.arg(session_id);

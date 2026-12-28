@@ -429,6 +429,16 @@ Group messages of other members were stored as `unknown` without content. A grou
 - **The rows that are already stored stay `unknown`.** Their content was never saved. Webhooks got it, as a second event. A new link with history sync turned on can bring it back, because the logout before it deletes the rows.
 - **A failed decryption is logged as a warning.** Production drops whatsmeow's own warnings, so there was no trace of one. A part that whatsmeow skips without an event, such as one of an unknown type, still leaves none.
 
+## 2026-12-28 — Message IDs survive a logout (§14.3, §22.2, §29.7)
+
+Apps save `messageRecordId` and media links. A logout deletes the messages, and the same messages got new IDs when the history sync brought them back.
+
+- **The old IDs are kept, not derived from WhatsApp's ID.** The ID also decides the order of messages of the same second, and a derived one would mix them. WhatsApp's ID cannot be the record ID itself, because it is unique only in its chat. It stays available as `messageId`.
+- **The revision goes on from the old one.** The web app keeps the copy with the highest revision, so a message that starts at 1 again would be ignored by an open tab.
+- **Only the history import gets old IDs.** The sender of a live message chooses its WhatsApp ID. With an old one, a saved link would show a new message of someone else.
+- **Only IDs are kept.** The content, the media and the thumbnails still go. The rows are deleted when they are used, with the conversation, and by the message retention, which counts from the logout.
+- **IDs from before this change cannot come back** when the logout was before it.
+
 ## 2026-12-28 — The ad that a message came from (§13.4, §29.6)
 
 WhatsApp puts the details of a click-to-WhatsApp ad in the first message of the customer, and the normalizer dropped them. A CRM needs them to know what a lead is asking about ([#108](https://github.com/benalexb/zappaz-go/issues/108)).
