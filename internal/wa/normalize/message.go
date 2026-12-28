@@ -74,6 +74,7 @@ func Normalize(sessionID string, env *Envelope, ownJID string) (*NormalizedMessa
 	if ctx := MessageContext(content); ctx != nil && len(ctx.MentionedJID) > 0 {
 		out.Mentions = append([]string(nil), ctx.MentionedJID...)
 	}
+	out.Ad = adOf(MessageContext(content))
 	return out, nil
 }
 

@@ -69,6 +69,11 @@ func payloadCases() []payloadCase {
 			value: InboundMessageUpsert{Message: textMessage(false, "", "00000000-0000-4000-8000-000000000001")},
 		},
 		{
+			name:  "inbound-message.upsert/ad",
+			file:  "inbound-message.upsert.ad.json",
+			value: InboundMessageUpsert{Message: adMessage()},
+		},
+		{
 			name:  "outbound-message.upsert",
 			file:  "outbound-message.upsert.json",
 			value: OutboundMessageUpsert{Message: textMessage(true, "sent", "00000000-0000-4000-8000-000000000003")},
@@ -288,6 +293,18 @@ func textMessage(fromMe bool, status, rowID string) webhookMessage {
 		MessageID:      sp("ABC123"),
 		ConversationID: sp(convID),
 	}
+}
+
+func adMessage() webhookMessage {
+	message := textMessage(false, "", "00000000-0000-4000-8000-000000000001")
+	message.Ad = &messageAd{
+		SourceType: sp("ad"),
+		SourceID:   sp("120210000000000000"),
+		SourceURL:  sp("https://fb.me/example"),
+		SourceApp:  sp("facebook"),
+		Title:      sp("Two-bedroom apartment"),
+	}
+	return message
 }
 
 func waRef(fromMe bool) messageReference {

@@ -438,3 +438,14 @@ Apps save `messageRecordId` and media links. A logout deletes the messages, and 
 - **Only the history import gets old IDs.** The sender of a live message chooses its WhatsApp ID. With an old one, a saved link would show a new message of someone else.
 - **Only IDs are kept.** The content, the media and the thumbnails still go. The rows are deleted when they are used, with the conversation, and by the message retention, which counts from the logout.
 - **IDs from before this change cannot come back** when the logout was before it.
+
+## 2026-12-28 — The ad that a message came from (§13.4, §29.6)
+
+WhatsApp puts the details of a click-to-WhatsApp ad in the first message of the customer, and the normalizer dropped them. A CRM needs them to know what a lead is asking about ([#108](https://github.com/benalexb/zappaz-go/issues/108)).
+
+- **`ad` is left out when there is none, also in the `MessageDTO`,** where the other objects are `null`. The issue defines it so, and a reader needs one rule for the webhooks and the API.
+- **An ID, a click ID or a link over the limit is `null`, not cut.** A part of it names something else, or nothing. Only the title and the body are cut.
+- **An edit keeps the ad.** The edited message does not repeat it, and the conversation still came from there.
+- **A message of type `unknown`, such as a video note, does not get it.** The normalizer does not read the context of those kinds, which also holds the quote and the mentions.
+- **Messages that are already stored do not get it.** Their `raw_content` has the ad, but nothing reads that again.
+- **The fixture `ctwa-ad` is not a recorded message.** Its fields are those of whatsmeow's protobuf. Its `.ts.json` was written by hand, without a run of `make golden-ts`. A real ad still has to be checked once (`docs/PROGRESS.md`).

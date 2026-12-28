@@ -50,6 +50,7 @@ Message events use the API's own contract, without internal whatsmeow structures
 - `text`: the text, or the media caption, when available.
 - `replyTo`: reference and normalized content of the quoted message, when whatsmeow provides it. Example: `{ "id": "original-message", "senderId": "optional-jid", "type": "text", "text": "Can we meet tomorrow?" }`. For media, it includes `type`, the caption in `text`, metadata in `media`, and `media.thumbnail` when there is a valid JPEG; locations, contacts and reactions use the same fields as the main message. It has no `downloadPath`, because the quoted message may not be stored. Normalization goes one level deep, without a nested `replyTo`, raw `contextInfo`, base64 of the full file or media keys. If the event does not carry the quoted content, only the reference is kept, with `type` as an empty string (the database is not queried).
 - `mentions`: optional list of the mentioned JIDs.
+- `ad`: the [click-to-WhatsApp ad](#click-to-whatsapp-ads) that the message came from. Left out for every other message.
 - `location`: `{ "latitude": -23.5, "longitude": -46.6, "name": "Optional name", "address": "Optional address", "url": "www.google.com" }`. Every field is optional. `"ended": true` marks the last position of a live location that is over. `locationMessage` and `liveLocationMessage` keep the available data even without coordinates; a missing latitude or longitude is omitted, never inferred as `0,0`. The URL is kept as received and may have no protocol; validate it before you create links.
 - `contacts`: list of `{ "name": "Name", "vcard": "original vCard", "parsed": { ... } }`. The three fields are always present in each contact and are `null` when missing or unreadable. The original is kept and the extracted data is sent with it; `parsed` is `null` when the content cannot be read.
 - `reaction`: `{ "messageId": "target-message", "emoji": "👍" }`. An empty emoji means removal.
@@ -64,6 +65,34 @@ Message events use the API's own contract, without internal whatsmeow structures
 | `system`, `unavailable`, `unknown` | `system`, `unavailable` | Notices, and content that is unavailable or not recognized. |
 
 Ephemeral messages, view-once messages and documents with captions are unwrapped into the same contract. These events never include cryptographic keys, raw `contextInfo` or base64 of the full file. The JPEG thumbnail is the exception: when WhatsApp provides one and it is valid, it appears in `media.thumbnail` and/or `replyTo.media.thumbnail` as `{ "mimeType": "image/jpeg", "base64": "...", "width": 80, "height": 60 }`. Previews that are missing, invalid or larger than 256 KiB are omitted. Nothing is downloaded to generate thumbnails. This applies to `inbound-message.upsert`, `outbound-message.upsert` and `messages.send`, in session and global webhooks, and in session logs and retries.
+
+### Click-to-WhatsApp ads
+
+When a customer taps a Meta ad that opens WhatsApp and writes, WhatsApp adds the details of the ad to that message. They are in `ad`, for every `type` of message except `unknown`, whose content the server does not read:
+
+```json
+{
+  "type": "text",
+  "text": "Hello! Can I get more info on this?",
+  "ad": {
+    "sourceType": "ad",
+    "sourceId": "120210000000000000",
+    "sourceUrl": "https://fb.me/example",
+    "sourceApp": "facebook",
+    "title": "Two-bedroom apartment",
+    "body": "Near the park. Write to us!",
+    "ctwaClid": "example-click-id"
+  }
+}
+```
+
+- `ad` is present only when WhatsApp marks the source as an ad (`sourceType` is `ad`) or sends a click ID (`ctwaClid`). Previews that are not ads are left out.
+- All seven fields are always there, each a string or `null`. `sourceId` is the ID of the ad, or of the post when `sourceType` is `post`.
+- `title` and `body` are cut at 1,024 characters. The other values are `null` when they are too long (2,048 characters for `sourceUrl`, 1,024 for the rest), because a part of an ID or of a link is wrong.
+- The values come with the message and the server does not check them with Meta. A modified app can send any of them, so validate `sourceUrl` before you create links.
+- The image of the ad is not included.
+
+The stored message keeps `ad`, also after an edit, and the [message DTO](chat/messages.md#normalized-content) has it. Messages stored before this field existed do not get it.
 
 ### Shared contacts (vCard)
 
