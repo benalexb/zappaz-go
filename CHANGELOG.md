@@ -1,0 +1,31 @@
+# Changelog
+
+Every pull request that changes behaviour adds a line under **Unreleased**, with its number. The version is chosen at the release: **Unreleased** is then renamed to that version and a new empty one goes above it. The version of a build is the release tag, so `web/package.json` is not bumped. While the version is 0.x, a minor version can break the API, the webhooks and the MCP tools.
+
+## Unreleased
+
+## v0.2.0 (2026-12-28)
+
+### Upgrading
+
+- **From v0.1.0, stop the running container before you deploy.** v0.1.0 does not take part in the new handover between two servers. See [redeploying](docs/deployment.md#redeploying). (#106)
+- `DATABASE_URL` needs a direct connection or a pooler in session mode. A pooler in transaction mode no longer works. (#106)
+- During a deployment, a change of a session can answer 503 `SERVER_STARTING`. Repeat the call. (#106)
+- The webhook `messaging-history.set` can also arrive while history sync is off, with the `syncType` `ON_DEMAND`, after somebody asks for older messages. (#112)
+
+### Added
+
+- Older messages from the phone, 50 at a time: a button at the top of a chat and `POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/older`. See [the guide](docs/chat/messages.md#older-messages-from-the-phone). (#112)
+- The details of the click-to-WhatsApp ad that a message came from, in `ad`, in webhooks and in the API. See [the contract](docs/webhook-payloads.md#click-to-whatsapp-ads). (#110)
+
+### Changed
+
+- A message that the history sync brings back after a logout keeps its old `messageRecordId` and media ID, so saved links work again. This does not cover logouts from before this version. (#111)
+- The history sync setting says that WhatsApp sends the history only when the device is linked, and how to import it for a linked session. (#107)
+- The image has Alpine 3.25 and ffmpeg 9.1. (#103)
+
+### Fixed
+
+- Sessions no longer show as disconnected after a redeploy that starts the new server before it stops the old one. (#106)
+- Group messages that arrive with a sender key are stored with their content, not as `unknown`, and send one webhook instead of two. Messages already stored as `unknown` are not repaired. (#109)
+- An attachment that came without a download path is requested from the phone again. (#112)
