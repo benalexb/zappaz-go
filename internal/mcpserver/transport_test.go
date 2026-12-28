@@ -127,34 +127,17 @@ func TestRejectBatchBodyFaults(t *testing.T) {
 
 func TestHandlerRejectsBatchBeforeSDK(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("[]"))
-	req.Header.Set("X-Zappaz-Preset", "user")
 	req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
 	rec := serve(Handler(1024, nil), req)
 	requireApp(t, rec, http.StatusBadRequest, "BAD_REQUEST", "MCP batches are not supported")
 }
 
-func TestHandlerPresetBeforeSDK(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("  {\"jsonrpc\":\"2.0\"}"))
-	rec := serve(Handler(1024, nil), req)
-	requireApp(t, rec, http.StatusBadRequest, "BAD_REQUEST", "Invalid MCP preset")
-}
-
 func TestHandlerMissingStoredCaller(t *testing.T) {
-	tests := []struct {
-		name   string
-		preset string
-	}{
-		{name: "user", preset: "user"},
-		{name: "session", preset: "session"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for name, state := range map[string]*accessState{"no state": nil, "empty state": {}} {
+		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("{}"))
-			req.Header.Set("X-Zappaz-Preset", tc.preset)
-			if tc.preset == "session" {
-				req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
-			}
-			rec := serve(Handler(1024, nil), req)
+			req.Header.Set("X-Zappaz-Preset", "user")
+			rec := serve(Handler(1024, nil), req.WithContext(withAccess(req.Context(), state)))
 			requireApp(t, rec, http.StatusUnauthorized, "UNAUTHORIZED", "Access denied")
 		})
 	}
@@ -164,7 +147,6 @@ func TestHandlerMethodNotAllowed(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			req := httptest.NewRequest(method, "/mcp", nil)
-			req.Header.Set("X-Zappaz-Preset", "user")
 			req = req.WithContext(withAccess(req.Context(), &accessState{user: &auth.Principal{}}))
 			rec := serve(Handler(1024, nil), req)
 			if rec.Code != http.StatusMethodNotAllowed {

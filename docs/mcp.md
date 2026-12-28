@@ -6,14 +6,21 @@ The MCP server uses the official Go SDK in the same process, on port 3001, over 
 
 ```text
 http://localhost:3001/mcp
-x-api-key: YOUR_API_KEY
-x-zappaz-preset: session
-x-zappaz-session-id: SESSION_ID
+x-api-key: YOUR_SESSION_KEY
 ```
 
-In the `session` preset, use `x-api-key: YOUR_API_KEY` with a key restricted to the session or an authorized global key. The `x-zappaz-session-id` header ties the tools to that session. Cookies are also accepted and require a trusted `Origin` on writes.
+An API key **restricted to one session** needs nothing else: it selects the `session` preset, whose tools act on that session alone. This is the simplest and safest setup, and the one that the examples below use.
 
-In the `user` preset, send `x-zappaz-preset: user` and either a global key in `x-api-key` or an authenticated cookie. Do not send the session header: the tools take `sessionId`, and additional tools manage the sessions you can access. Restricted keys do not authorize this preset. Each request checks authentication and permissions again, and the MCP server is created per request. Repeat the headers on every call.
+A **global key** also needs headers that select the preset, on every call. Without them the answer is `400`.
+
+| Tools for | Headers with a global key |
+| --- | --- |
+| One session (`session` preset) | `x-zappaz-preset: session` and `x-zappaz-session-id: SESSION_ID` |
+| All your sessions (`user` preset) | `x-zappaz-preset: user` |
+
+A session key also accepts the headers of the `session` preset. Send both or neither: with only one of them, the answer is `400`. A cookie is accepted in both presets with the same headers as a global key, and requires a trusted `Origin` on writes.
+
+In the `user` preset, send `x-zappaz-preset: user` and either a global key in `x-api-key` or an authenticated cookie. Do not send the session header: the tools take `sessionId`, and additional tools manage the sessions you can access. Restricted keys do not authorize this preset. Each request checks authentication and permissions again, and the MCP server is created per request.
 
 Send one MCP message per POST. JSON-RPC batches (arrays) return `400` before any tool runs, which avoids multiplying operations under a single HTTP admission. The endpoint accepts only POST; GET and DELETE on `/mcp` return 405, because the server keeps no sessions and has no separate SSE stream. The limits on body size, concurrent reads and read time are shared with HTTP; see the [API protections and limits](api.md#external-url-safety).
 
@@ -35,8 +42,8 @@ For the `user` preset, set the headers `x-zappaz-preset: user` and `x-api-key: Y
 ## Before you configure
 
 1. Start the application with the [README setup](../README.md#local-setup) or with Docker Compose.
-2. On the **API keys** page, create a global key or select a session under **Access**. Copy the key, which is shown only once.
-3. Replace `SESSION_ID` and `YOUR_API_KEY` with your values; use `ZAPPAZ_API_KEY` in the environment of clients that support variables.
+2. On the **API keys** page, create a key and select your session under **Access**. Copy the key, which is shown only once.
+3. Replace `YOUR_API_KEY` with the key; use `ZAPPAZ_API_KEY` in the environment of clients that support variables. For a global key, add the [headers of the preset](#connection) next to `x-api-key` in the same way.
 4. Use the API origin, normally `http://localhost:3001`. In production, use `https://zappaz.example.com/mcp`, with the domain set in `APP_URL`; the Host and Origin protections are derived from it.
 
 The examples below contain placeholders, never real credentials. Do not commit configurations with filled-in tokens. When the client allows it, use environment variables or secret storage. Client variables must be available in the editor's or CLI's process; these programs do not load the API's `.env` automatically.
@@ -68,9 +75,7 @@ Add this to `opencode.json` or `opencode.jsonc` and keep your other settings. De
         "oauth": false,
         "protocol": "auto",
         "headers": {
-          "x-api-key": "{env:ZAPPAZ_API_KEY}",
-          "x-zappaz-preset": "session",
-          "x-zappaz-session-id": "SESSION_ID"
+          "x-api-key": "{env:ZAPPAZ_API_KEY}"
         }
       }
     }
@@ -88,10 +93,9 @@ Add the table to `~/.codex/config.toml` for personal use or to `.codex/config.to
 [mcp_servers.zappaz]
 url = "http://localhost:3001/mcp"
 env_http_headers = { "x-api-key" = "ZAPPAZ_API_KEY" }
-http_headers = { "x-zappaz-preset" = "session", "x-zappaz-session-id" = "SESSION_ID" }
 ```
 
-`env_http_headers` maps the header to the variable's name. Do not write the key to the file. Check with `codex mcp list` and `/mcp`. Do not run `codex mcp login zappaz`, because that command is for OAuth.
+`env_http_headers` maps the header to the variable's name. Do not write the key to the file. Headers that are not secret, such as the ones of a preset, go in `http_headers`. Check with `codex mcp list` and `/mcp`. Do not run `codex mcp login zappaz`, because that command is for OAuth.
 
 ### Cursor
 
@@ -103,9 +107,7 @@ Add this to the project's `.cursor/mcp.json`, or to `~/.cursor/mcp.json` for per
     "zappaz": {
       "url": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "YOUR_API_KEY",
-        "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "SESSION_ID"
+        "x-api-key": "YOUR_API_KEY"
       }
     }
   }
@@ -124,9 +126,7 @@ In the agent panel, open **MCP Servers → Manage MCP Servers → View raw confi
     "zappaz": {
       "serverUrl": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "YOUR_API_KEY",
-        "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "SESSION_ID"
+        "x-api-key": "YOUR_API_KEY"
       }
     }
   }
@@ -146,9 +146,7 @@ For the VS Code workspace format, create `.vscode/mcp.json`. Define `ZAPPAZ_API_
       "type": "http",
       "url": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "${env:ZAPPAZ_API_KEY}",
-        "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "SESSION_ID"
+        "x-api-key": "${env:ZAPPAZ_API_KEY}"
       }
     }
   }
@@ -166,9 +164,7 @@ In the terminal, register the HTTP endpoint:
 ```bash
 claude mcp add --transport http --scope user zappaz \
   'http://localhost:3001/mcp' \
-  --header 'x-api-key: ${ZAPPAZ_API_KEY}' \
-  --header 'x-zappaz-preset: session' \
-  --header 'x-zappaz-session-id: SESSION_ID'
+  --header 'x-api-key: ${ZAPPAZ_API_KEY}'
 ```
 
 The command saves the user configuration, available in every project (`--scope local` limits it to the project; `--scope project` writes to `.mcp.json`). The single quotes keep the reference without expanding the key in the command. Do not put real credentials in the shell history. Alternatively, use `.mcp.json` with `ZAPPAZ_API_KEY` in Claude Code's environment:
@@ -180,9 +176,7 @@ The command saves the user configuration, available in every project (`--scope l
       "type": "http",
       "url": "http://localhost:3001/mcp",
       "headers": {
-        "x-api-key": "${ZAPPAZ_API_KEY}",
-        "x-zappaz-preset": "session",
-        "x-zappaz-session-id": "SESSION_ID"
+        "x-api-key": "${ZAPPAZ_API_KEY}"
       }
     }
   }
@@ -193,13 +187,18 @@ Approve the project trust and the MCP configuration when asked. Check with `clau
 
 ### Claude web and Desktop with a remote connector
 
-This flow is different from Claude Code and from Desktop's local stdio configuration. In **Customize → Connectors → Add custom connector** (or **Organization settings → Connectors** on Team/Enterprise), add a public HTTPS URL, for example `https://api.example.com/mcp`.
+This flow is different from Claude Code and from Desktop's local stdio configuration. It works on every Claude plan. On Team and Enterprise, only an Owner can add the connector.
 
-If **Request headers** is available, select **No sign-in** and set `x-api-key: YOUR_API_KEY`, `x-zappaz-preset: session` and `x-zappaz-session-id: SESSION_ID`. No sign-in turns off OAuth, not the authentication that Zappaz requires.
+1. Create an API key **restricted to one session**. Claude sends `x-api-key` for any connector, but the `x-zappaz-*` names only with Anthropic's approval, so a global key does not work here.
+2. In Claude, open **Customize → Connectors → Add custom connector** (or **Organization settings → Connectors** on Team and Enterprise) and enter your public HTTPS URL, for example `https://zappaz.example.com/mcp`.
+3. Enter the key. The dialog has more than one form:
+   - With **API key** among the sign-in choices, select it, enter the key and choose `x-api-key` as the header that Claude sends it in.
+   - Without it, select **No sign-in**, and add the header `x-api-key` with the key as its value under **Request headers** (it can be under **Advanced**).
+4. Add the connector and turn it on in a chat, with the **+** button.
 
-**Request headers is in beta and available only to some organizations**, according to the official documentation. If the option does not appear, this remote flow has no way to provide the credential that Zappaz requires; use Claude Code over direct HTTP or the local Desktop bridge described below. Do not put the token in the URL instead.
+**No sign-in** turns off OAuth, not the authentication that Zappaz requires. Do not put the key in the URL. To change the key later, remove the connector and add it again.
 
-Remote connectors are reached from Anthropic's infrastructure, also in Claude Desktop and Cowork: `localhost`, VPN and private addresses are not reachable just because they work on your machine. Publish over HTTPS, set `APP_URL` and adjust the firewall. Clients that send an Origin must use the installation's domain. Organization credentials can be shared: prefer a key restricted to the session, with the least access needed. Desktop's local stdio configuration is not shared with claude.ai or Cowork.
+Remote connectors are reached from Anthropic's infrastructure, also in Claude Desktop and Cowork: `localhost`, VPN and private addresses are not reachable just because they work on your machine. Publish over HTTPS, set `APP_URL` and adjust the firewall. On Team and Enterprise, everyone in the organization who uses the connector acts with the same key, and so in the same WhatsApp session. Desktop's local stdio configuration is not shared with claude.ai or Cowork.
 
 ### Claude Desktop and stdio clients
 
@@ -220,11 +219,7 @@ In Claude Desktop, open **Settings → Developer → Edit Config** and add the e
         "--protocol",
         "auto",
         "--header",
-        "x-api-key:${ZAPPAZ_API_KEY}",
-        "--header",
-        "x-zappaz-preset:session",
-        "--header",
-        "x-zappaz-session-id:SESSION_ID"
+        "x-api-key:${ZAPPAZ_API_KEY}"
       ],
       "env": {
         "ZAPPAZ_API_KEY": "YOUR_API_KEY"
@@ -253,8 +248,6 @@ To inspect the tools:
 ```bash
 curl 'http://localhost:3001/mcp' \
   -H 'x-api-key: YOUR_API_KEY' \
-  -H 'x-zappaz-preset: session' \
-  -H 'x-zappaz-session-id: SESSION_ID' \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
@@ -266,16 +259,16 @@ The SDK handles protocol negotiation, JSON-RPC and the HTTP/SSE responses. This 
 
 | Symptom | Check |
 | --- | --- |
-| `400` / invalid preset or session | Send `x-zappaz-preset` and, in the `session` preset, `x-zappaz-session-id` on every request. Do not send the session header in the `user` preset, or `sessionId` in the URL. |
+| `400` / invalid preset or session | Use a key restricted to one session and no `x-zappaz-*` header. With a global key, send `x-zappaz-preset` and, in the `session` preset, `x-zappaz-session-id` on every request. Do not send the session header in the `user` preset, or `sessionId` in the URL. |
 | `401` / access denied | Check the ID, the key and the `x-api-key` header. The scope and the owner's current permissions must authorize the session. |
-| `403` | Check that `APP_URL` matches the installation's HTTPS domain. The client's Host and Origin must use that domain; clients without an Origin still need a valid Host and authentication. A key restricted to a session also gets `403` in the `user` preset. |
+| `403` | Check that `APP_URL` matches the installation's HTTPS domain. The client's Host and Origin must use that domain, except for the Origin of Claude on the web; clients without an Origin still need a valid Host and authentication. A key restricted to a session also gets `403` in the `user` preset. |
 | `Session not enabled` / `Session not connected` | Enable and connect the WhatsApp session in the app. MCP can list tools even while WhatsApp is offline. |
 | The client tries to open an OAuth login | Configure header authentication; in OpenCode, use `oauth: false`. |
 | Connection refused | Check that the API is running and the port is reachable. In cloud or container clients, `localhost` points to the client itself, not to your machine. |
 | HTML response or `404` | Use the API origin and the `/mcp` path, without adding `/sse` or `/messages`. Check the proxy's routing. |
 | The bridge does not start | Check `bunx` in the application's PATH and the runtime requirements of `mcp-remote`. |
 
-The Claude, Codex and OpenCode V2 instructions were checked against the official sources on **November 2, 2026**. The examples are configuration templates, not proof of a real connection in every version of these clients. References: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuration](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude and request header authentication](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [Claude network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [mcp-remote](https://github.com/geelen/mcp-remote).
+The Codex and OpenCode V2 instructions were checked against the official sources on **November 2, 2026**, and those for Claude on the web on **December 28, 2026**. The examples are configuration templates, not proof of a real connection in every version of these clients. References: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuration](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude custom connectors and request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [Claude network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [mcp-remote](https://github.com/geelen/mcp-remote).
 
 ## Tools
 
@@ -317,7 +310,7 @@ It reads the database, so it also works while the session is disabled or disconn
 
 ### Editing messages
 
-`edit_message` reuses the service behind the [edit API](api.md#editing-a-text-message). In the `session` preset it takes `{"messageId":"ORIGINAL_WHATSAPP_ID","data":{"text":"Updated text"}}`; the session comes from the authenticated header and the arguments do not accept `sessionId`. In the `user` preset, add `sessionId` at the top level; the tool respects the API key's ownership and scope.
+`edit_message` reuses the service behind the [edit API](api.md#editing-a-text-message). In the `session` preset it takes `{"messageId":"ORIGINAL_WHATSAPP_ID","data":{"text":"Updated text"}}`; the session comes from the key or the header and the arguments do not accept `sessionId`. In the `user` preset, add `sessionId` at the top level; the tool respects the API key's ownership and scope.
 
 `data.mentions` is optional and has the [format of a send](api.md#mentions). Without it, the message keeps its mentions, except the ones whose `@number` the edit removes from the text; with it, the list replaces the current one, and `[]` removes all mentions.
 
@@ -335,7 +328,7 @@ The HTTP route, `DELETE /api/v1/session/:sessionId/message/:messageId`, answers 
 
 ### WhatsApp actions by preset
 
-The eight actions need an enabled session and a connected WhatsApp. In the `session` preset, the session comes only from the authentication and header, and `sessionId` in the arguments is rejected. In the `user` preset, `sessionId` is required: users reach only their own sessions, and administrators can reach any session.
+The eight actions need an enabled session and a connected WhatsApp. In the `session` preset, the session comes only from the key or the header, and `sessionId` in the arguments is rejected. In the `user` preset, `sessionId` is required: users reach only their own sessions, and administrators can reach any session.
 
 | Tool | Arguments in the `session` preset | Result |
 | --- | --- | --- |
@@ -370,7 +363,7 @@ The listing filters follow the HTTP API: `status` is a string with the HTTP code
 { "name": "get_webhook_logs", "arguments": { "sessionId": "SESSION_ID", "webhookId": "WEBHOOK_ID", "event": "presence.update", "page": 1, "pageSize": 100 } }
 ```
 
-After you have a log's `id`, read its details in the `session` preset (the session comes from the headers):
+After you have a log's `id`, read its details in the `session` preset (the session comes from the key or the header):
 
 ```json
 { "name": "get_webhook_log", "arguments": { "webhookId": "WEBHOOK_ID", "logId": "LOG_ID" } }
@@ -389,7 +382,7 @@ A log proves a delivery attempt to the webhook, not that the chat showed `chat.t
 | Preset | Session selection | Credentials |
 | --- | --- | --- |
 | `user` | Pass `sessionId` in each tool's arguments. Regular users reach only their own sessions; administrators can reach any session. | A global key in `x-api-key`, or an authorized user's cookie. |
-| `session` | Send `x-zappaz-session-id` on every request; do not include `sessionId` in the arguments. | A key restricted to the session, an authorized global key or an authorized cookie. |
+| `session` | The session of a restricted key, or `x-zappaz-session-id` on every request; do not include `sessionId` in the arguments. | A key restricted to the session, an authorized global key or an authorized cookie. |
 
 For example, to list webhooks in the `user` preset:
 
@@ -397,7 +390,7 @@ For example, to list webhooks in the `user` preset:
 { "name": "get_webhooks", "arguments": { "sessionId": "SESSION_ID" } }
 ```
 
-In the `session` preset, the equivalent call uses empty arguments (`{}`), because the session is already in the header. To create a webhook, send `data` with `url`, `events` and, optionally, `displayName`, `enabled`, `secret` and `headers`. To update or delete one, pass `webhookId`; in the `user` preset, include `sessionId` too. A webhook created without `enabled` is disabled.
+In the `session` preset, the equivalent call uses empty arguments (`{}`), because the session is already known. To create a webhook, send `data` with `url`, `events` and, optionally, `displayName`, `enabled`, `secret` and `headers`. To update or delete one, pass `webhookId`; in the `user` preset, include `sessionId` too. A webhook created without `enabled` is disabled.
 
 Sends, creations and edits take `{ "data": { ... } }`. In the `user` preset, also include `sessionId` in the arguments of operations tied to a session. Group operations use `groupId`, message deletion uses `messageId`, and webhook updates and deletions use `webhookId`. Participants use `{ "groupId": "group@g.us", "data": ["5511999999999"] }`. `update_group_picture` takes `{ "data": { "identifier": "group@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` takes the optional numbers `page` (from 1, default 1) and `pageSize` (1–100, default 100) and returns `{ status, data, page, pageSize, total }`, with `page` and `pageSize` as strings in the result. A page past the end has an empty `data`.
 
@@ -438,6 +431,7 @@ Sending, deleting, managing sessions and members, and changing webhooks have rea
 ## Protections and deployment
 
 - Host and Origin validation and the rate limit run before the tools. The hosts are derived from `APP_URL` in production; development includes local hosts. See [environment](environment.md).
+- `/mcp` also accepts the exact Origin `https://claude.ai`, which Claude on the web can send. That does not open CORS or cookies to it.
 - Requests without an Origin (non-browser clients) are accepted; they still need a credential and a valid Host.
 - `/mcp` and its subpaths are reserved and do not receive the SPA's HTML.
 - The same build and Docker image include the module. In Dokploy, redeploy the production Compose; MCP needs no migration or seed of its own.

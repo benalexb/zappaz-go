@@ -108,7 +108,6 @@ var payloadValues = map[string]string{
 	"Escolha uma opção:":          "Choose an option:",
 	"Falar com atendente":         "Talk to an agent",
 	"Foto do produto":             "Product photo",
-	"ID_DA_SESSAO":                "SESSION_ID",
 	"MENSAGEM_ORIGINAL123":        "ORIGINAL_MESSAGE123",
 	"Olá!":                        "Hello!",
 	"Olá! Como posso ajudar?":     "Hello! How can I help?",
@@ -209,6 +208,12 @@ func TestEditTakesTheMentionsOfASend(t *testing.T) {
 
 var codeBlock = regexp.MustCompile("(?s)```(json|sh|toml)\n(.*?)\n```")
 
+// sessionHeaders finds the two headers in the examples of zappaz-lite, in JSON, sh and TOML.
+// A key restricted to one session does not need them (§29.7, entry 89).
+var sessionHeaders = regexp.MustCompile(`,\n *"x-zappaz-preset": "session",\n *"x-zappaz-session-id": "ID_DA_SESSAO"` +
+	`| \\\n  --header 'x-zappaz-preset: session' \\\n  --header 'x-zappaz-session-id: ID_DA_SESSAO'` +
+	`|\nhttp_headers = \{ "x-zappaz-preset" = "session", "x-zappaz-session-id" = "ID_DA_SESSAO" \}`)
+
 // The payload and client examples live inside a description, where
 // TestDocumentMatchesCapture accepts any text. They are still part of the contract.
 func TestDescriptionExamplesMatchCapture(t *testing.T) {
@@ -218,7 +223,16 @@ func TestDescriptionExamplesMatchCapture(t *testing.T) {
 		t.Fatalf("captured %d examples, document %d", len(was), len(now))
 	}
 	placeholders := strings.NewReplacer("ID_DA_SESSAO", "SESSION_ID", "SUA_API_KEY", "YOUR_API_KEY")
+	shortened := 0
 	for i := range was {
+		for part := range was[i] {
+			if short := sessionHeaders.ReplaceAllString(was[i][part], ""); short != was[i][part] {
+				was[i][part] = short
+				if part == 0 {
+					shortened++
+				}
+			}
+		}
 		if was[i][1] != "json" {
 			if want := placeholders.Replace(was[i][0]); now[i][0] != want {
 				t.Errorf("example %d:\n%s\nwant\n%s", i, now[i][0], want)
@@ -235,6 +249,10 @@ func TestDescriptionExamplesMatchCapture(t *testing.T) {
 				t.Errorf("example %d %s: captured %v, document %v", i, d.Pointer, d.Captured, d.Document)
 			}
 		}
+	}
+	// Claude Code twice, Codex and OpenCode.
+	if shortened != 4 {
+		t.Errorf("%d examples lost the session headers", shortened)
 	}
 }
 

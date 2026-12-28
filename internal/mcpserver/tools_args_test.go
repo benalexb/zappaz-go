@@ -20,7 +20,6 @@ import (
 // argClient posts tool calls in one preset. The user preset adds a valid sessionId to the arguments.
 type argClient struct {
 	handler http.Handler
-	preset  string
 	state   *accessState
 	user    bool
 }
@@ -39,7 +38,6 @@ func (c argClient) call(t *testing.T, tool, args string) (string, bool) {
 	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
-	r.Header.Set("X-Zappaz-Preset", c.preset)
 	w := httptest.NewRecorder()
 	c.handler.ServeHTTP(w, r.WithContext(withAccess(r.Context(), c.state)))
 	messages := payloads(w.Body.Bytes())
@@ -57,12 +55,12 @@ func argClients(b Backend) map[string]argClient {
 	handler := Handler(1<<20, b)
 	return map[string]argClient{
 		presetUser: {
-			handler: handler, preset: presetUser, user: true,
+			handler: handler, user: true,
 			state: &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}},
 		},
 		presetSession: {
-			handler: handler, preset: presetSession,
-			state: &accessState{session: &auth.WASession{ID: "sess-1", Enabled: true}},
+			handler: handler,
+			state:   &accessState{session: &auth.WASession{ID: "sess-1", Enabled: true}},
 		},
 	}
 }

@@ -76,6 +76,11 @@ func TestCheckOrigin(t *testing.T) {
 		{name: "prod app", production: true, set: true, origin: "https://app.example"},
 		{name: "prod other scheme and port", production: true, set: true, origin: "http://app.example:444"},
 		{name: "prod localhost", production: true, set: true, origin: "http://localhost", want: "Invalid Origin: localhost"},
+		{name: "Claude", production: true, set: true, origin: "https://claude.ai"},
+		{name: "Claude over http", production: true, set: true, origin: "http://claude.ai", want: "Invalid Origin: claude.ai"},
+		{name: "Claude on another port", production: true, set: true, origin: "https://claude.ai:8443", want: "Invalid Origin: claude.ai"},
+		{name: "Claude subdomain", production: true, set: true, origin: "https://x.claude.ai", want: "Invalid Origin: x.claude.ai"},
+		{name: "Claude as a prefix", production: true, set: true, origin: "https://claude.ai.evil.example", want: "Invalid Origin: claude.ai.evil.example"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

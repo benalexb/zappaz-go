@@ -473,3 +473,14 @@ The last item of §28 asked for one look at the chat during a real history sync 
 - **The sync works.** The owner linked a production session again with history sync on, and the apps that use the API could then fetch the old messages and attachments.
 - **The toasts are not confirmed.** The owner does not remember whether the chat showed them. `web/test/chat/status-toasts-browser.test.ts` covers them in Chrome with fake state.
 - **The owner accepted the item on this evidence.** If the toasts are missing during a later sync, open a bug.
+
+## 2026-12-28 — A session key alone on `/mcp` (§20.1, §20.2, §29.7)
+
+Claude on the web sends `x-api-key` for any connector, but the names `x-zappaz-preset` and `x-zappaz-session-id` only after Anthropic approves them ([its documentation](https://claude.com/docs/connectors/custom/add-unlisted)). A key restricted to one session already names the preset and the session ([#124](https://github.com/benalexb/zappaz-go/issues/124)).
+
+- **Only a request without either header follows the new rule.** With one of them, also an empty one, the rules of the presets apply as before. A client that forgets one header learns it.
+- **A global key alone is refused.** It would have to choose between all sessions and one, and the wrong guess gives an agent more access than intended.
+- **The refusal of a global key counts one request against its limit.** The server has to read the key to know its scope.
+- **A key over its limit gets `429` here,** as in the `user` preset. With the headers of the `session` preset it still gets the `401` of zappaz-lite.
+- **`https://claude.ai` is allowed as a constant on `/mcp`, not through `cfg.AllowedOrigins`.** That list also opens CORS and lets a cookie authenticate a write. The documentation does not say whether Claude sends an Origin.
+- **Not tested with Claude on the web.** That needs a build on a public HTTPS address.

@@ -58,7 +58,7 @@ The webhook payloads section shows the `event/payload/session` envelope, `replyT
 
 ### Session webhooks through MCP
 
-MCP offers `get_webhooks`, `create_webhook`, `update_webhook` and `delete_webhook` for session webhooks, even while WhatsApp is disconnected. Authenticate with `x-api-key: YOUR_API_KEY`: the `user` preset requires a global key and takes `sessionId` in the tools. In the `session` preset, the session comes from `x-zappaz-session-id`; use a key restricted to the session or an authorized global key. Neither preset gives access to global webhooks. See [MCP presets and examples](mcp.md#webhooks-by-preset).
+MCP offers `get_webhooks`, `create_webhook`, `update_webhook` and `delete_webhook` for session webhooks, even while WhatsApp is disconnected. Authenticate with `x-api-key: YOUR_API_KEY`: the `user` preset requires a global key and takes `sessionId` in the tools. In the `session` preset, a key restricted to the session is enough; an authorized global key also sends `x-zappaz-session-id`. Neither preset gives access to global webhooks. See [MCP presets and examples](mcp.md#webhooks-by-preset).
 
 ### Global webhooks (administrator)
 
