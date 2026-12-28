@@ -111,6 +111,19 @@ func (b *actionBackend) GroupParticipants(_ context.Context, sessionID, groupID 
 	return b.result, b.err
 }
 
+func (b *actionBackend) ListConversations(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
+	b.call = actionCall{method: "ListConversations", sessionID: sessionID, data: map[string]any{"query": query, "limit": limit, "cursor": cursor}}
+	return b.result, b.err
+}
+
+func (b *actionBackend) ListMessages(_ context.Context, sessionID, conversationID string, limit int, before, after string) (any, error) {
+	b.call = actionCall{
+		method: "ListMessages", sessionID: sessionID,
+		data: map[string]any{"conversationId": conversationID, "limit": limit, "before": before, "after": after},
+	}
+	return b.result, b.err
+}
+
 func (b *actionBackend) ListGroupMessages(_ context.Context, sessionID, groupID string, limit int, before, after string) (any, error) {
 	b.call = actionCall{
 		method: "ListGroupMessages", sessionID: sessionID, groupID: groupID,
@@ -430,6 +443,19 @@ func TestActionToolCalls(t *testing.T) {
 			want: actionCall{
 				method: "ListGroupMessages", groupID: "group-1",
 				data: map[string]any{"limit": 7, "before": "", "after": "cursor"},
+			},
+		},
+		{
+			name: "list_conversations",
+			args: map[string]any{"query": "Ana", "limit": json.Number("7"), "cursor": "cursor"},
+			want: actionCall{method: "ListConversations", data: map[string]any{"query": "Ana", "limit": 7, "cursor": "cursor"}},
+		},
+		{
+			name: "list_messages",
+			args: map[string]any{"conversationId": "chat-1", "limit": json.Number("7"), "before": "cursor"},
+			want: actionCall{
+				method: "ListMessages",
+				data:   map[string]any{"conversationId": "chat-1", "limit": 7, "before": "cursor", "after": ""},
 			},
 		},
 		{

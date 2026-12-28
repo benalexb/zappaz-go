@@ -21,6 +21,8 @@ func init() {
 
 	actionTools["delete_message"] = deleteMessage
 	actionTools["edit_message"] = editMessage
+	actionTools["list_conversations"] = listConversations
+	actionTools["list_messages"] = listMessages
 	actionTools["list_groups"] = listGroups
 	actionTools["get_group_participants"] = getGroupParticipants
 	actionTools["list_group_messages"] = listGroupMessages
@@ -112,22 +114,56 @@ func listGroupMessages(ctx context.Context, b Backend, sessionID string, args ma
 	if err != nil {
 		return nil, err
 	}
+	limit, before, after, err := historyArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.ListGroupMessages(ctx, sessionID, groupID, limit, before, after)
+}
+
+func listConversations(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	query, err := optionalStringArg(args, "query")
+	if err != nil {
+		return nil, err
+	}
 	limit, err := intArg(args, "limit")
 	if err != nil {
 		return nil, err
 	}
-	before, err := optionalStringArg(args, "before")
+	cursor, err := optionalStringArg(args, "cursor")
 	if err != nil {
 		return nil, err
 	}
-	after, err := optionalStringArg(args, "after")
+	return b.ListConversations(ctx, sessionID, query, limit, cursor)
+}
+
+func listMessages(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, err := stringArg(args, "conversationId")
 	if err != nil {
 		return nil, err
+	}
+	limit, before, after, err := historyArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.ListMessages(ctx, sessionID, conversationID, limit, before, after)
+}
+
+// historyArgs reads the paging arguments of the tools that list messages.
+func historyArgs(args map[string]any) (limit int, before, after string, err error) {
+	if limit, err = intArg(args, "limit"); err != nil {
+		return 0, "", "", err
+	}
+	if before, err = optionalStringArg(args, "before"); err != nil {
+		return 0, "", "", err
+	}
+	if after, err = optionalStringArg(args, "after"); err != nil {
+		return 0, "", "", err
 	}
 	if before != "" && after != "" {
-		return nil, apperr.BadRequest("before and after are mutually exclusive")
+		return 0, "", "", apperr.BadRequest("before and after are mutually exclusive")
 	}
-	return b.ListGroupMessages(ctx, sessionID, groupID, limit, before, after)
+	return limit, before, after, nil
 }
 
 func createGroup(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

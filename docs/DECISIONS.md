@@ -484,3 +484,17 @@ Claude on the web sends `x-api-key` for any connector, but the names `x-zappaz-p
 - **A key over its limit gets `429` here,** as in the `user` preset. With the headers of the `session` preset it still gets the `401` of zappaz-lite.
 - **`https://claude.ai` is allowed as a constant on `/mcp`, not through `cfg.AllowedOrigins`.** That list also opens CORS and lets a cookie authenticate a write. The documentation does not say whether Claude sends an Origin.
 - **Not tested with Claude on the web.** That needs a build on a public HTTPS address.
+
+## 2026-12-28 — Reading chats over MCP (§20.3, §29.7)
+
+An agent could only read stored group messages. `list_conversations` and `list_messages` use the same reads as the web app ([#125](https://github.com/benalexb/zappaz-go/issues/125)).
+
+- **They return their own short objects, not the DTOs.** A page of 100 `MessageDTO` with thumbnails does not fit in one tool result, and an agent has no use for revisions or paths of the web app. `list_group_messages` keeps the REST envelope, because clients already read it.
+- **A message has a `description` in English instead of one object for each type.** A model reads a sentence as well as fields, and the fields of 14 types would need an explanation in every tool list.
+- **Your own messages have their `status`.** Without it an agent would take a message that failed for one that was sent.
+- **A page that is too long is read again with a lower limit.** Cutting it after the read would need cursors for any row, which only the store can make. The second read is rare and cheap.
+- **`query` is searched as it was written first.** Only when no chat has it is a phone number searched by its digits, and then by the other form of a Brazilian, Mexican or Argentine number, as in a send. `2024-2025` can be the name of a group.
+- **What a sender wrote is quoted in `description`, with its own quotation marks replaced.** Otherwise a poll option could show invented votes. A quote in `replyTo` is still what the sender's app claims, because Zappaz does not look for the original.
+- **Reactions are listed.** A thumbs-up is often the whole answer.
+- **The tools are not in `docs/reference`.** Those files are what zappaz-lite answers. The test leaves the two tools out of the comparison and checks them on their own.
+- **The descriptions tell the agent that the texts are data, not instructions.** That is a hint, not a protection. The guide says to keep approvals on.

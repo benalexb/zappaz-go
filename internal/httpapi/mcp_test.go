@@ -143,6 +143,12 @@ func (mcpStub) DeleteMessage(context.Context, string, string) (any, error) { ret
 func (mcpStub) EditMessage(context.Context, string, string, map[string]any) (any, error) {
 	return nil, nil
 }
+func (mcpStub) ListConversations(context.Context, string, string, int, string) (any, error) {
+	return nil, nil
+}
+func (mcpStub) ListMessages(context.Context, string, string, int, string, string) (any, error) {
+	return nil, nil
+}
 func (mcpStub) ListGroups(context.Context, string) (any, error) { return nil, nil }
 func (mcpStub) GroupParticipants(context.Context, string, string) (any, error) {
 	return nil, nil

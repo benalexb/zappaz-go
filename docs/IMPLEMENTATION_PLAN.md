@@ -3160,7 +3160,7 @@ The handler takes the preset from what is stored: a session → `session`, a use
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English and `mentions` added to `edit_message` (§29.7, entry 79). Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and `list_conversations` and `list_messages` added (§29.7, entry 90). Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3174,7 +3174,7 @@ Then:
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`). Rewrite every whole number in plain digits (`50.0` and `5e1` become `50`, `-0` becomes `0`): JavaScript has one number type, so TS accepts every form, and later code parses the digits or passes them on as text.
 2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character). Without a usable one the call ends here, with the problems of step 5 for all the arguments. Only then are the arguments validated before steps 3 and 4.
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
-4. `connected` tools (all except the session operations of the user preset, the webhook tools and `list_group_messages`): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages` and `list_group_messages`): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
 6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`).
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`.
@@ -3199,6 +3199,8 @@ Then:
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
 | `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
 | `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
+| `list_conversations` | §14.7 conversation list `{query, limit, cursor}` | offline, read-only | `query` = `q`. Without a chat for it, a phone number is searched by its digits, then by its other form (§12.14). A cursor goes on with the form that found the page. Short result, below |
+| `list_messages` | §14.7 message list `{conversationId, limit, before, after}` | offline, read-only | only a listed chat (§14.2), else "Conversation not found". Short result, below |
 | `list_groups` | groups list | connected, read-only | strip `participants` from each group |
 | `get_group_participants` | groups list, find `id == groupId` | connected, read-only | missing → "Group not found"; result = participants |
 | `list_group_messages` | §14.7 group messages `{groupId, limit, before, after}` | offline, read-only | `limit` is a number, 1..100, default 50; result = the REST envelope |
@@ -3214,17 +3216,26 @@ Then:
 | `create_webhook`, `update_webhook` | §17.5 | offline | |
 | `retry_webhook_log`, `delete_webhook` | §17.5 | offline, destructive | |
 
-The session preset has the 35 tools from `send_text_message` onwards; the user preset has all 42. There are no privacy tools, and no chat tools other than `list_group_messages` (TS parity).
+**Short results of the chat tools** (`internal/app/mcp_chats.go`). `MessageDTO` has 33 fields, most of them for the web app, and claude.ai cuts a result at about 150,000 characters. So these two tools return `{data, page, boundaries}` (no `boundaries` for conversations) with their own objects, whose fields are in `docs/mcp.md`:
+- `messageId` is the WhatsApp ID, and `time` is `orderAt`. An empty field is left out.
+- `description` says in English what a message has besides its text. The text that the server made up for `album`, `system` and `unavailable` is left out, because the description says it from the fields. What the sender wrote is in quotation marks there, with those inside it replaced by `'`.
+- The sender of a reply writes its quote, and nothing checks it. `replyTo` is left out when its ID or sender is over 128 characters.
+- Control characters other than tab and line breaks become spaces: each takes six characters in JSON.
+- Limits, in UTF-16 units: 65,536 for a text, 200 for the text of a last message or a quote, 1,000 for a description, 100 for a name; and 50 reactions.
+- When the messages of a page are over 100,000 characters as JSON, the page is read again with the number that fits, counted from where the page starts, and at least one. The store then makes the cursors.
+
+The session preset has the 37 tools from `send_text_message` onwards; the user preset has all 44. There are no privacy tools (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
 ### 20.4 Tests
 
-- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English, and the members that the test lists as added.
+- `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English, and the members and tools that the test lists as added.
 - `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger. A key alone, also on the real route and database: a session key, a global one, an expired one, one of a deleted session, of a blocked user and of another user's session, and that a request counts once.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
+- The chat tools on a real database: a private chat, a group, a hidden group, search by name, number and JID, paging both ways, an unknown chat, a chat of another session, an empty page, a page that ends early, every message type in short form, and the walk from finding a chat to answering with a quote.
 - Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
@@ -4245,6 +4256,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 87 | A logout deleted the messages, and the history import of the next login gave them new record and media IDs, so links that another app had saved stopped working | they get their old IDs back | Fix | §14.3, §22.2 |
 | 88 | Messages from before the history that WhatsApp sends at the login could not be had, and an attachment without a download path failed without asking the phone | the phone is asked for older messages, 50 at a time, and for a new path | Product | §12.10, §12.13 |
 | 89 | `/mcp` always needed `x-zappaz-preset`, which Claude on the web can only send with Anthropic's approval, and refused the Origin `https://claude.ai` | an API key restricted to one session is enough by itself, and that exact Origin is accepted on `/mcp` ([#124](https://github.com/benalexb/zappaz-go/issues/124)) | Product | §20.1, §20.2 |
+| 90 | MCP read only stored group messages | `list_conversations` and `list_messages` read every chat that the web app lists, in a short form ([#125](https://github.com/benalexb/zappaz-go/issues/125)) | Product | §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

@@ -27,8 +27,65 @@ import (
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
 	// zappaz-lite cannot edit the mentions of a message (§29.7, entry 79).
 	const editMentions = "/inputSchema/properties/data/properties/mentions"
-	assertCatalog(t, userToolsJSON, "mcp-tools-user.json", "/15"+editMentions)
-	assertCatalog(t, sessionToolsJSON, "mcp-tools-session.json", "/8"+editMentions)
+	added := map[string]bool{"list_conversations": true, "list_messages": true} // §29.7, entry 90
+	assertCatalog(t, withoutTools(t, userToolsJSON, added), "mcp-tools-user.json", "/15"+editMentions)
+	assertCatalog(t, withoutTools(t, sessionToolsJSON, added), "mcp-tools-session.json", "/8"+editMentions)
+}
+
+// withoutTools leaves out the tools that zappaz-lite does not have.
+func withoutTools(t *testing.T, catalog []byte, names map[string]bool) []byte {
+	t.Helper()
+	var tools []json.RawMessage
+	if err := json.Unmarshal(catalog, &tools); err != nil {
+		t.Fatal(err)
+	}
+	kept := []json.RawMessage{}
+	for _, tool := range tools {
+		var named struct{ Name string }
+		if err := json.Unmarshal(tool, &named); err != nil {
+			t.Fatal(err)
+		}
+		if !names[named.Name] {
+			kept = append(kept, tool)
+		}
+	}
+	if len(tools)-len(kept) != len(names) {
+		t.Fatalf("%d of the added tools %v are in the catalog", len(tools)-len(kept), names)
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The reference has no tools to compare these with, so this checks what the comparison does for the others.
+func TestAddedToolsAreReadOnlyInBothPresets(t *testing.T) {
+	if got := capture.Portuguese(userToolsJSON) + capture.Portuguese(sessionToolsJSON); got != "" {
+		t.Error(got)
+	}
+	find := func(catalog []catalogTool, name string) catalogTool {
+		for _, tool := range catalog {
+			if tool.Name == name {
+				return tool
+			}
+		}
+		t.Fatalf("no %s", name)
+		return catalogTool{}
+	}
+	for _, name := range []string{"list_conversations", "list_messages"} {
+		user, session := find(userCatalog, name), find(sessionCatalog, name)
+		if !session.Annotations.ReadOnlyHint || user.Description != session.Description || cmp.Diff(user.Annotations, session.Annotations) != "" {
+			t.Errorf("%s: %#v %#v", name, user, session)
+		}
+		want, got := schemaMap(t, session.InputSchema), schemaMap(t, user.InputSchema)
+		required, _ := want["required"].([]any)
+		want["required"] = append(required, "sessionId")
+		want["properties"].(map[string]any)["sessionId"] = map[string]any{"type": "string", "minLength": json.Number("1"), "description": "WhatsApp session ID."}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: %s", name, diff)
+		}
+	}
 }
 
 // The comparison with the reference does not look into the members that it lists as added.
@@ -77,8 +134,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 42)
-	assertPresetList(t, session, sessionToolsJSON, 35)
+	assertPresetList(t, user, userToolsJSON, 44)
+	assertPresetList(t, session, sessionToolsJSON, 37)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -392,71 +449,123 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
-	t.Run("group messages offline", func(t *testing.T) {
-		cases := []struct {
-			name string
+	for _, history := range []struct{ tool, method, id string }{
+		{"list_group_messages", "ListGroupMessages", "groupId"},
+		{"list_messages", "ListMessages", "conversationId"},
+	} {
+		t.Run(history.tool+" offline", func(t *testing.T) {
+			cases := []struct {
+				name string
+				args map[string]any
+				want map[string]any
+			}{
+				{"defaults", nil, map[string]any{"limit": 50, "before": "", "after": ""}},
+				{"before", map[string]any{"limit": 100, "before": "c1"}, map[string]any{"limit": 100, "before": "c1", "after": ""}},
+				{"after", map[string]any{"limit": 1, "after": "c2"}, map[string]any{"limit": 1, "before": "", "after": "c2"}},
+				{"empty before", map[string]any{"before": "", "after": "c2"}, map[string]any{"limit": 50, "before": "", "after": "c2"}},
+			}
+			for _, tc := range cases {
+				b.reset()
+				b.gateEnabled = false
+				b.gateConnected = false
+				b.result = map[string]any{"status": "success"}
+				args := map[string]any{"sessionId": "sess-1", history.id: "1@g.us"}
+				maps.Copy(args, tc.args)
+				text, isErr := callNamed(t, cs, history.tool, args)
+				if isErr || text != `{"status":"success"}` {
+					t.Fatalf("%s: text %q err %v", tc.name, text, isErr)
+				}
+				call := b.last(history.method)
+				if call.sessionID != "sess-1" || len(call.ids) != 1 || call.ids[0] != "1@g.us" {
+					t.Fatalf("%s: call %#v", tc.name, call)
+				}
+				if diff := cmp.Diff(tc.want, call.args); diff != "" {
+					t.Fatalf("%s: %s", tc.name, diff)
+				}
+				if !b.has("Allow") || b.has("Gate") {
+					t.Fatalf("%s: calls %#v", tc.name, b.snapshot())
+				}
+			}
+		})
+
+		t.Run(history.tool+" rejects", func(t *testing.T) {
+			long := strings.Repeat("a", 4097)
+			cases := []struct {
+				args map[string]any
+				want string
+			}{
+				{map[string]any{history.id: "1@g.us", "before": "a", "after": "b"}, "before and after are mutually exclusive"},
+				{map[string]any{history.id: "1@g.us", "limit": 101}, argError(history.tool, "limit: Too big: expected number to be <=100")},
+				{map[string]any{history.id: "1@g.us", "limit": 0}, argError(history.tool, "limit: Too small: expected number to be >=1")},
+				{map[string]any{history.id: "1@g.us", "limit": "5"}, argError(history.tool, "limit: Invalid input: expected number, received string")},
+				{map[string]any{history.id: "1@g.us", "before": long}, argError(history.tool, "before: Too big: expected string to have <=4096 characters")},
+				{map[string]any{history.id: "1@g.us", "after": long}, argError(history.tool, "after: Too big: expected string to have <=4096 characters")},
+				{map[string]any{history.id: ""}, argError(history.tool, history.id+": Too small: expected string to have >=1 characters")},
+				{map[string]any{}, argError(history.tool, history.id+": Invalid input: expected string, received undefined")},
+			}
+			for _, tc := range cases {
+				b.reset()
+				tc.args["sessionId"] = "sess-1"
+				text, isErr := callNamed(t, cs, history.tool, tc.args)
+				if !isErr || text != tc.want {
+					t.Errorf("%v: text %q err %v", tc.args["limit"], text, isErr)
+				}
+				if b.has(history.method) {
+					t.Errorf("%s: backend called", tc.want)
+				}
+			}
+			b.reset()
+			b.allowErr = errors.New("Access denied")
+			text, isErr := callNamed(t, cs, history.tool, map[string]any{"sessionId": "sess-1", history.id: "1@g.us"})
+			if !isErr || text != "Access denied" || b.has(history.method) {
+				t.Fatalf("stranger: text %q err %v", text, isErr)
+			}
+		})
+	}
+
+	t.Run("conversations offline", func(t *testing.T) {
+		for _, tc := range []struct {
 			args map[string]any
 			want map[string]any
 		}{
-			{"defaults", nil, map[string]any{"limit": 50, "before": "", "after": ""}},
-			{"before", map[string]any{"limit": 100, "before": "c1"}, map[string]any{"limit": 100, "before": "c1", "after": ""}},
-			{"after", map[string]any{"limit": 1, "after": "c2"}, map[string]any{"limit": 1, "before": "", "after": "c2"}},
-			{"empty before", map[string]any{"before": "", "after": "c2"}, map[string]any{"limit": 50, "before": "", "after": "c2"}},
-		}
-		for _, tc := range cases {
+			{map[string]any{}, map[string]any{"query": "", "limit": 50, "cursor": ""}},
+			{map[string]any{"query": "Ana", "limit": 5, "cursor": "c1"}, map[string]any{"query": "Ana", "limit": 5, "cursor": "c1"}},
+		} {
 			b.reset()
-			b.gateEnabled = false
-			b.gateConnected = false
-			b.result = map[string]any{"status": "success"}
-			args := map[string]any{"sessionId": "sess-1", "groupId": "1@g.us"}
-			maps.Copy(args, tc.args)
-			text, isErr := callNamed(t, cs, "list_group_messages", args)
-			if isErr || text != `{"status":"success"}` {
-				t.Fatalf("%s: text %q err %v", tc.name, text, isErr)
+			b.gateEnabled, b.gateConnected = false, false
+			tc.args["sessionId"] = "sess-1"
+			if text, isErr := callNamed(t, cs, "list_conversations", tc.args); isErr {
+				t.Fatal(text)
 			}
-			call := b.last("ListGroupMessages")
-			if call.sessionID != "sess-1" || len(call.ids) != 1 || call.ids[0] != "1@g.us" {
-				t.Fatalf("%s: call %#v", tc.name, call)
-			}
-			if diff := cmp.Diff(tc.want, call.args); diff != "" {
-				t.Fatalf("%s: %s", tc.name, diff)
-			}
-			if !b.has("Allow") || b.has("Gate") {
-				t.Fatalf("%s: calls %#v", tc.name, b.snapshot())
+			call := b.last("ListConversations")
+			if diff := cmp.Diff(tc.want, call.args); diff != "" || call.sessionID != "sess-1" || !b.has("Allow") || b.has("Gate") {
+				t.Fatalf("%s %#v", diff, b.snapshot())
 			}
 		}
 	})
 
-	t.Run("group messages rejects", func(t *testing.T) {
-		long := strings.Repeat("a", 4097)
-		cases := []struct {
+	t.Run("conversations rejects", func(t *testing.T) {
+		for _, tc := range []struct {
 			args map[string]any
 			want string
 		}{
-			{map[string]any{"groupId": "1@g.us", "before": "a", "after": "b"}, "before and after are mutually exclusive"},
-			{map[string]any{"groupId": "1@g.us", "limit": 101}, argError("list_group_messages", "limit: Too big: expected number to be <=100")},
-			{map[string]any{"groupId": "1@g.us", "limit": 0}, argError("list_group_messages", "limit: Too small: expected number to be >=1")},
-			{map[string]any{"groupId": "1@g.us", "limit": "5"}, argError("list_group_messages", "limit: Invalid input: expected number, received string")},
-			{map[string]any{"groupId": "1@g.us", "before": long}, argError("list_group_messages", "before: Too big: expected string to have <=4096 characters")},
-			{map[string]any{"groupId": "1@g.us", "after": long}, argError("list_group_messages", "after: Too big: expected string to have <=4096 characters")},
-			{map[string]any{"groupId": ""}, argError("list_group_messages", "groupId: Too small: expected string to have >=1 characters")},
-			{map[string]any{}, argError("list_group_messages", "groupId: Invalid input: expected string, received undefined")},
-		}
-		for _, tc := range cases {
+			{map[string]any{"query": strings.Repeat("a", 201)}, "query: Too big: expected string to have <=200 characters"},
+			{map[string]any{"query": 5}, "query: Invalid input: expected string, received number"},
+			{map[string]any{"limit": 101}, "limit: Too big: expected number to be <=100"},
+			{map[string]any{"cursor": strings.Repeat("a", 4097)}, "cursor: Too big: expected string to have <=4096 characters"},
+			{map[string]any{"q": "Ana"}, `Unrecognized key: "q"`},
+		} {
 			b.reset()
 			tc.args["sessionId"] = "sess-1"
-			text, isErr := callNamed(t, cs, "list_group_messages", tc.args)
-			if !isErr || text != tc.want {
-				t.Errorf("%v: text %q err %v", tc.args["limit"], text, isErr)
-			}
-			if b.has("ListGroupMessages") {
-				t.Errorf("%s: backend called", tc.want)
+			text, isErr := callNamed(t, cs, "list_conversations", tc.args)
+			if !isErr || text != argError("list_conversations", tc.want) || b.has("ListConversations") {
+				t.Errorf("%q want %q", text, tc.want)
 			}
 		}
 		b.reset()
 		b.allowErr = errors.New("Access denied")
-		text, isErr := callNamed(t, cs, "list_group_messages", map[string]any{"sessionId": "sess-1", "groupId": "1@g.us"})
-		if !isErr || text != "Access denied" || b.has("ListGroupMessages") {
+		text, isErr := callNamed(t, cs, "list_conversations", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "Access denied" || b.has("ListConversations") {
 			t.Fatalf("stranger: text %q err %v", text, isErr)
 		}
 	})
@@ -1008,6 +1117,20 @@ func (f *fakeBackend) DeleteMessage(_ context.Context, sessionID, messageID stri
 
 func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string, data map[string]any) (any, error) {
 	f.note(recordedCall{method: "EditMessage", sessionID: sessionID, ids: []string{messageID}, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListConversations(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
+	f.note(recordedCall{method: "ListConversations", sessionID: sessionID, args: map[string]any{
+		"query": query, "limit": limit, "cursor": cursor,
+	}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) ListMessages(_ context.Context, sessionID, conversationID string, limit int, before, after string) (any, error) {
+	f.note(recordedCall{method: "ListMessages", sessionID: sessionID, ids: []string{conversationID}, args: map[string]any{
+		"limit": limit, "before": before, "after": after,
+	}})
 	return f.outcome()
 }
 

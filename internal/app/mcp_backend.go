@@ -23,7 +23,7 @@ type mcpBackend struct {
 	engine   *wa.Engine
 	actions  httpapi.WhatsAppActions
 	messages waapi.Handler
-	groups   *chat.Store
+	chats    *chat.Store
 	secret   string // signs the history cursors
 }
 
@@ -33,8 +33,8 @@ type webhookRetry interface {
 }
 
 // NewMCPBackend wires session, webhook and WhatsApp calls for the MCP server.
-func NewMCPBackend(sessionsSvc *sessions.Service, hooks *webhooks.Service, retry webhookRetry, engine *wa.Engine, actions httpapi.WhatsAppActions, messages waapi.Handler, groups *chat.Store, secret string) mcpserver.Backend {
-	return &mcpBackend{sessions: sessionsSvc, hooks: hooks, retry: retry, engine: engine, actions: actions, messages: messages, groups: groups, secret: secret}
+func NewMCPBackend(sessionsSvc *sessions.Service, hooks *webhooks.Service, retry webhookRetry, engine *wa.Engine, actions httpapi.WhatsAppActions, messages waapi.Handler, chats *chat.Store, secret string) mcpserver.Backend {
+	return &mcpBackend{sessions: sessionsSvc, hooks: hooks, retry: retry, engine: engine, actions: actions, messages: messages, chats: chats, secret: secret}
 }
 
 // Action methods use pointer receivers, so only *mcpBackend implements the interface.
