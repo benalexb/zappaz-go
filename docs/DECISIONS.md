@@ -465,3 +465,11 @@ The history that WhatsApp sends at a login ends at some date, and a session with
 - **Without a stored message there is nothing to ask for.** WhatsApp needs a message to start from.
 - **An attachment without a download path is asked for once,** like one whose path has expired. For our own attachment in a group, that request names our own number as the sender. whatsmeow would send an empty one.
 - **Not tested with a real phone.** The tests use a client that answers as the protocol of whatsmeow describes it.
+
+## 2026-12-28 — History-sync toast accepted without a look (§28, §11.7, §12.10)
+
+The last item of §28 asked for one look at the chat during a real history sync ([#6](https://github.com/benalexb/zappaz-go/issues/6)): "Syncing history…" with the message count, then "The history provided by WhatsApp is synced".
+
+- **The sync works.** The owner linked a production session again with history sync on, and the apps that use the API could then fetch the old messages and attachments.
+- **The toasts are not confirmed.** The owner does not remember whether the chat showed them. `web/test/chat/status-toasts-browser.test.ts` covers them in Chrome with fake state.
+- **The owner accepted the item on this evidence.** If the toasts are missing during a later sync, open a bug.
