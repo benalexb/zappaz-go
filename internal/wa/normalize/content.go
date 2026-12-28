@@ -46,8 +46,9 @@ func unwrapOnce(msg *waE2E.Message) *waE2E.Message {
 	}
 }
 
-// OnlySenderKey reports a message that brings the key of its sender for the group and no content. The first group message
-// of a device has one next to the content, and whatsmeow sends an event for each of the two, both with the ID of the message.
+// OnlySenderKey reports a message that brings the key of its sender for the group and no content. A group
+// message can have one next to the content: the first of a device always does, and some apps send it each time. whatsmeow
+// sends an event for each of the two, both with the ID of the message.
 // A field that whatsmeow does not know can be content.
 func OnlySenderKey(msg *waE2E.Message) bool {
 	if msg.GetSenderKeyDistributionMessage() == nil && msg.GetFastRatchetKeySenderKeyDistributionMessage() == nil {

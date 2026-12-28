@@ -2,13 +2,17 @@ package wa
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/logging"
 	"go.mau.fi/libsignal/groups"
 	"go.mau.fi/libsignal/protocol"
 	waBinary "go.mau.fi/whatsmeow/binary"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -45,6 +49,7 @@ func TestGroupMessageWithSenderKey(t *testing.T) {
 	broken.Content = append([]byte{}, broken.Content.([]byte)...)
 	broken.Content.([]byte)[len(broken.Content.([]byte))-1] ^= 1 // the signature
 
+	logs := logging.Capture(t)
 	sink, fwd := &memSink{}, &nameForward{}
 	_, cli := testIngest(t, Config{}, sink, fwd)
 	seen := map[string]int{}
@@ -84,5 +89,40 @@ func TestGroupMessageWithSenderKey(t *testing.T) {
 	}
 	if names := fwd.names(); len(names) != 3 {
 		t.Fatalf("webhooks %v", names)
+	}
+	const warning = "could not decrypt a WhatsApp message"
+	if out := logs.String(); strings.Count(out, warning) != 1 || !strings.Contains(out, `"messageId":"G3"`) {
+		t.Fatalf("logs %s", out)
+	}
+	for _, evt := range []*events.UndecryptableMessage{
+		{IsUnavailable: true, UnavailableType: events.UnavailableTypeViewOnce},
+		{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID, IsGroup: true}}},
+	} {
+		cli.emit(evt)
+	}
+	if strings.Count(logs.String(), warning) != 1 {
+		t.Fatal("warned about a message that is not missing")
+	}
+}
+
+// The phone can answer our request without the content. The sender can still send the message again.
+func TestEmptyAnswerFromPhone(t *testing.T) {
+	sink := &memSink{}
+	_, cli := testIngest(t, Config{}, sink, nil)
+	chat := types.NewJID("5511888000001", types.DefaultUserServer)
+	for name, stub := range map[string]*waWeb.WebMessageInfo_StubType{"nothing": nil, "a stub": waWeb.WebMessageInfo_CIPHERTEXT.Enum()} {
+		evt := textEvent(chat, "m1", "", false)
+		evt.Message, evt.RawMessage, evt.UnavailableRequestID = nil, nil, "request"
+		evt.SourceWebMsg = &waWeb.WebMessageInfo{
+			Key: &waCommon.MessageKey{RemoteJID: proto.String(chat.String()), ID: proto.String("m1")}, MessageStubType: stub,
+		}
+		if !cli.emit(evt) || len(sink.stored()) != 0 {
+			t.Fatalf("%s: stored %v", name, sink.stored())
+		}
+	}
+	found := textEvent(chat, "m1", "oi", false)
+	found.RawMessage, found.UnavailableRequestID = found.Message, "request"
+	if !cli.emit(found) || len(sink.stored()) != 1 {
+		t.Fatalf("the copy of the phone was not stored: %v", sink.stored())
 	}
 }

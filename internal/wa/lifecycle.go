@@ -103,9 +103,7 @@ func (rt *Runtime) dispatch(ctx context.Context, gen uint64, evt any) bool {
 	case *events.MediaRetry:
 		return rt.onMediaRetry(ctx, evt)
 	case *events.UndecryptableMessage:
-		// whatsmeow asks the sender or the phone for the message again. Nothing is stored until it comes.
-		slog.Warn("could not decrypt a WhatsApp message", "sessionId", rt.id, "messageId", evt.Info.ID,
-			"group", evt.Info.IsGroup, "unavailable", evt.IsUnavailable, "type", string(evt.UnavailableType))
+		rt.onUndecryptable(evt)
 	case *events.KeepAliveTimeout, *events.KeepAliveRestored, *events.StreamError, *events.OfflineSyncPreview, *events.OfflineSyncCompleted:
 		slog.Debug("whatsapp event", "sessionId", rt.id, "type", eventType(evt))
 	default:

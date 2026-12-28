@@ -423,8 +423,8 @@ After a redeploy, a session that was connected showed as disconnected. The new s
 
 ## 2026-12-28 — The two parts of the first group message (§12.9)
 
-Group messages of other members were stored as `unknown` without content. The first message that a device sends to a group, and the first one after WhatsApp renews its key, has two encrypted parts: the key and the content. Baileys joins them. whatsmeow sends an event for each, both with the ID of the message. The first event was stored, and the content was then skipped as a message that is already there.
+Group messages of other members were stored as `unknown` without content. A group message can have two encrypted parts: the key of the sender and the content. The first message of a device always does, also after WhatsApp renews the key, and some apps send the key each time. Baileys joins them. whatsmeow sends an event for each, both with the ID of the message. The first event was stored, and the content was then skipped as a message that is already there.
 
-- **The event that has only the key is skipped, and the content is not merged into a stored row.** Nothing else produces such a row, and a message that cannot be decrypted then leaves no row that hides the copy that WhatsApp sends later.
-- **The rows that are already stored stay `unknown`.** Their content was never saved. Webhooks got it, as a second event.
-- **A message that cannot be decrypted is logged as a warning.** Production drops whatsmeow's own warnings, so there was no trace of one.
+- **The event that has only the key is skipped, and the content is not merged into a stored row.** An answer of the phone without content is skipped too. A message that cannot be decrypted then leaves no row that hides the copy that comes later.
+- **The rows that are already stored stay `unknown`.** Their content was never saved. Webhooks got it, as a second event. A new link with history sync turned on can bring it back, because the logout before it deletes the rows.
+- **A failed decryption is logged as a warning.** Production drops whatsmeow's own warnings, so there was no trace of one. A part that whatsmeow skips without an event, such as one of an unknown type, still leaves none.
