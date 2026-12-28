@@ -68,7 +68,7 @@ Ephemeral messages, view-once messages and documents with captions are unwrapped
 
 ### Click-to-WhatsApp ads
 
-When a customer taps a Meta ad that opens WhatsApp and writes, WhatsApp adds the details of the ad to that message. They are in `ad`, whatever the `type` of the message:
+When a customer taps a Meta ad that opens WhatsApp and writes, WhatsApp adds the details of the ad to that message. They are in `ad`, for every `type` of message except `unknown`, whose content the server does not read:
 
 ```json
 {
@@ -87,7 +87,7 @@ When a customer taps a Meta ad that opens WhatsApp and writes, WhatsApp adds the
 ```
 
 - `ad` is present only when WhatsApp marks the source as an ad (`sourceType` is `ad`) or sends a click ID (`ctwaClid`). Previews that are not ads are left out.
-- All seven fields are always there, each a string or `null`.
+- All seven fields are always there, each a string or `null`. `sourceId` is the ID of the ad, or of the post when `sourceType` is `post`.
 - `title` and `body` are cut at 1,024 characters. The other values are `null` when they are too long (2,048 characters for `sourceUrl`, 1,024 for the rest), because a part of an ID or of a link is wrong.
 - The values come with the message and the server does not check them with Meta. A modified app can send any of them, so validate `sourceUrl` before you create links.
 - The image of the ad is not included.

@@ -436,5 +436,6 @@ WhatsApp puts the details of a click-to-WhatsApp ad in the first message of the 
 - **`ad` is left out when there is none, also in the `MessageDTO`,** where the other objects are `null`. The issue defines it so, and a reader needs one rule for the webhooks and the API.
 - **An ID, a click ID or a link over the limit is `null`, not cut.** A part of it names something else, or nothing. Only the title and the body are cut.
 - **An edit keeps the ad.** The edited message does not repeat it, and the conversation still came from there.
+- **A message of type `unknown`, such as a video note, does not get it.** The normalizer does not read the context of those kinds, which also holds the quote and the mentions.
 - **Messages that are already stored do not get it.** Their `raw_content` has the ad, but nothing reads that again.
-- **The fixture `ctwa-ad` is not a recorded message.** Its fields are those of whatsmeow's protobuf, and its `.ts.json` was written by hand, because the TypeScript normalizer has no such field. A real ad still has to be checked once (`docs/PROGRESS.md`).
+- **The fixture `ctwa-ad` is not a recorded message.** Its fields are those of whatsmeow's protobuf. Its `.ts.json` was written by hand, without a run of `make golden-ts`. A real ad still has to be checked once (`docs/PROGRESS.md`).

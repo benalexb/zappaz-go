@@ -62,14 +62,15 @@ func TestNormalizeAd(t *testing.T) {
 }
 
 func TestAdLimits(t *testing.T) {
+	// An emoji is two UTF-16 code units, and the limits count those.
+	text, link := strings.Repeat("😀", 512), strings.Repeat("😀", 1024)
 	info := func(extra string) *waE2E.ContextInfo_ExternalAdReplyInfo {
-		value := func(limit int) *string { return proto.String(strings.Repeat("é", limit) + extra) }
 		return &waE2E.ContextInfo_ExternalAdReplyInfo{
-			SourceType: proto.String("ad"), SourceID: value(maxAdText), SourceURL: value(maxAdURL), SourceApp: value(maxAdText),
-			Title: value(maxAdText), Body: value(maxAdText), CtwaClid: value(maxAdText),
+			SourceType: proto.String("ad"), SourceID: proto.String(text + extra), SourceURL: proto.String(link + extra),
+			SourceApp: proto.String(text + extra), Title: proto.String(text + extra), Body: proto.String(text + extra),
+			CtwaClid: proto.String(text + extra),
 		}
 	}
-	text, link := strings.Repeat("é", maxAdText), strings.Repeat("é", maxAdURL)
 	atLimit := &Ad{SourceType: proto.String("ad"), SourceID: &text, SourceURL: &link, SourceApp: &text, Title: &text, Body: &text, CtwaClid: &text}
 	if diff := cmp.Diff(atLimit, adOf(adContext(info("")))); diff != "" {
 		t.Fatal(diff)

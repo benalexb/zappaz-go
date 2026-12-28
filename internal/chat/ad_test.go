@@ -62,6 +62,16 @@ func TestStoreMessageAd(t *testing.T) {
 		t.Fatalf("after an edit: %s", diff)
 	}
 
+	update(MessageUpdate{Message: &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String("And this one?"),
+		ContextInfo: &waE2E.ContextInfo{ExternalAdReply: &waE2E.ContextInfo_ExternalAdReplyInfo{
+			SourceType: proto.String("ad"), SourceID: proto.String("1203"),
+		}},
+	}}})
+	if diff := cmp.Diff(&normalize.Ad{SourceType: proto.String("ad"), SourceID: proto.String("1203")}, read("ad").Ad); diff != "" {
+		t.Fatalf("after an edit with its own ad: %s", diff)
+	}
+
 	update(MessageUpdate{Deleted: true})
 	if deleted := read("ad"); deleted.DeletedAt == nil || deleted.Ad != nil {
 		t.Fatalf("after a deletion: %+v", deleted.Ad)
