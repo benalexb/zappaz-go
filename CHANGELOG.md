@@ -8,10 +8,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 - An API key restricted to one session works on `/mcp` by itself, without the `x-zappaz-*` headers. Claude on the web can connect with it. See [the steps](docs/mcp.md#claude-web-and-desktop-with-a-remote-connector). (#130)
 - MCP tools `list_conversations` and `list_messages`: an agent can find a chat, one-to-one or group, and read it. See [reading chats](docs/mcp.md#reading-chats). (#131)
-- MCP tool `search_messages`: finds a text in all chats or in one, without looking at case or accents. See [searching messages](docs/mcp.md#searching-messages). (#PR1)
-- MCP tool `get_message_media`: shows the photo or sticker of a message, and returns the content of a text file. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#PR1)
-- MCP tools `fetch_older_messages`, `mark_conversation`, `list_labels`, `set_conversation_labels`, `list_contacts` and `save_contact`, and the filter `labelId` in `list_conversations`. See [read state, labels and contacts](docs/mcp.md#read-state-labels-and-contacts). (#PR1)
-- Emoji reactions: `PUT /api/v1/session/{sessionId}/message/{messageId}/reaction` and the MCP tool `send_reaction`. See [reacting to a message](docs/api.md#reacting-to-a-message). (#PR1)
+- MCP tool `search_messages`: finds a text in all chats or in one, without looking at case or accents. See [searching messages](docs/mcp.md#searching-messages). (#132)
+- MCP tool `get_message_media`: shows the photo or sticker of a message, and returns the content of a text file. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#132)
+- MCP tools `fetch_older_messages`, `mark_conversation`, `list_labels`, `set_conversation_labels`, `list_contacts` and `save_contact`, and the filter `labelId` in `list_conversations`. See [read state, labels and contacts](docs/mcp.md#read-state-labels-and-contacts). (#132)
+- Emoji reactions: `PUT /api/v1/session/{sessionId}/message/{messageId}/reaction` and the MCP tool `send_reaction`. See [reacting to a message](docs/api.md#reacting-to-a-message). (#132)
 
 ## v0.2.0 (2026-12-28)
 
