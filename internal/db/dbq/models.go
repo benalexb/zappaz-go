@@ -150,6 +150,7 @@ type WaHistoryBatch struct {
 	Attempts     int32
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	OnDemand     bool
 }
 
 type WaMessage struct {

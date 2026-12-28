@@ -124,14 +124,14 @@ func (s *dbStore) PrivateConversation(ctx context.Context, sessionID, jid string
 	return id, true, nil
 }
 
-func (s *dbStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error {
+func (s *dbStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte, onDemand bool) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return fmt.Errorf("create history batch id: %w", err)
 	}
 	err = s.q().InsertHistoryBatch(ctx, dbq.InsertHistoryBatchParams{
 		ID: id.String(), SessionID: sessionID, DeviceJid: deviceJID, MessageID: messageID,
-		Notification: notification, Now: clock.Now(),
+		Notification: notification, OnDemand: onDemand, Now: clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("insert history batch: %w", err)
@@ -139,8 +139,8 @@ func (s *dbStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, mes
 	return nil
 }
 
-func (s *dbStore) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error) {
-	row, err := s.q().NextHistoryBatch(ctx, dbq.NextHistoryBatchParams{SessionID: sessionID, DeviceJid: deviceJID})
+func (s *dbStore) NextHistoryBatch(ctx context.Context, sessionID, deviceJID string, onDemand bool) (*HistoryBatch, error) {
+	row, err := s.q().NextHistoryBatch(ctx, dbq.NextHistoryBatchParams{SessionID: sessionID, DeviceJid: deviceJID, OnDemand: onDemand})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

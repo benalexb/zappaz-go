@@ -155,6 +155,7 @@ var routeGuards = map[string]guardStack{
 	"PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/read-state":                  stackChat,
 	"GET /api/v1/session/{sessionId}/conversations/{conversationId}/messages":                      stackChat,
 	"POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/text":                stackChat,
+	"POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/older":               stackChat,
 	"POST /api/v1/session/{sessionId}/conversations/{conversationId}/messages/media":               stackChat,
 	"GET /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}":    stackChat,
 	"PATCH /api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}":  stackChat,

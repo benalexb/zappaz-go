@@ -98,9 +98,10 @@ type Store interface {
 	PrivateConversation(ctx context.Context, sessionID, jid string) (conversationID string, ok bool, err error)
 	// AddHistoryBatch stores the notification of the message messageID for the login deviceJID. A message that is
 	// already there changes nothing, even when its batch is finished. Persist with another device deletes the batches.
-	AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error
-	// NextHistoryBatch returns the oldest batch of that login that is not finished, or nil.
-	NextHistoryBatch(ctx context.Context, sessionID, deviceJID string) (*HistoryBatch, error)
+	// onDemand puts it in the queue of the messages that somebody asked for.
+	AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte, onDemand bool) error
+	// NextHistoryBatch returns the oldest batch in one queue of that login that is not finished, or nil.
+	NextHistoryBatch(ctx context.Context, sessionID, deviceJID string, onDemand bool) (*HistoryBatch, error)
 	// StartHistoryBatch counts an attempt and returns how many there are now.
 	StartHistoryBatch(ctx context.Context, id string) (attempts int, err error)
 	FinishHistoryBatch(ctx context.Context, id string) error

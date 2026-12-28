@@ -34,6 +34,17 @@ export async function getChatConversations(
     ),
   )
 }
+const olderMessagesSchema = successSchema(
+  z.object({ imported: z.number().int().nonnegative(), hasMore: z.boolean() }),
+)
+/** Asks the phone for the messages before the oldest stored one. It can take 30 seconds. */
+export async function fetchOlderChatMessages(sessionId: string, conversationId: string) {
+  return olderMessagesSchema.parse(
+    await request<unknown>(`${conversationPath(sessionId, conversationId)}/messages/older`, {
+      method: 'POST',
+    }),
+  ).data
+}
 export async function getChatContacts(
   sessionId: string,
   params: { q?: string; cursor?: string; limit?: number } = {},

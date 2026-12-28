@@ -42,7 +42,11 @@ const (
 	historyMaxDelay = 5 * time.Minute
 	// historyDownloadTimeout ends a download that hangs. The HTTP client for media has no limit of its own.
 	historyDownloadTimeout = 10 * time.Minute
-	historyDeleteTimeout   = 30 * time.Second
+	// askedAttempts and askedDownloadTimeout are the limits for the messages that somebody asked for. They can be asked
+	// for again, and the next ones wait behind them.
+	askedAttempts        = 2
+	askedDownloadTimeout = 20 * time.Second
+	historyDeleteTimeout = 30 * time.Second
 	// historyAddTimeout limits the attempts to store a notification. It is shorter than the wait of Engine.Stop.
 	historyAddTimeout = 5 * time.Second
 	historyAddDelay   = 500 * time.Millisecond
@@ -54,23 +58,50 @@ type historyDownloader interface {
 	DeleteHistorySync(ctx context.Context, notif *waE2E.HistorySyncNotification) error
 }
 
-// historySync imports the history batches of one login, one after another. The batches wait in the store, because
-// WhatsApp does not send one again once it is acknowledged. ctx ends with the login, not with the connection, so a
-// reconnect does not interrupt anything. The mutex covers the fields below it.
+// historySync imports the history batches of one login. Each queue has a worker that takes one after another. The
+// batches wait in the store, because WhatsApp does not send one again once it is acknowledged. ctx ends with the login,
+// not with the connection, so a reconnect does not interrupt anything. The mutex covers the fields below it.
 // Publish runs only after the mutex is released.
 type historySync struct {
-	rt        *Runtime
-	device    string // the login: the device that the batches are stored for
-	ctx       context.Context
-	cancel    context.CancelFunc
+	rt       *Runtime
+	device   string // the login: the device that the batches are stored for
+	ctx      context.Context
+	cancel   context.CancelFunc
+	login    *historyQueue // what WhatsApp sends after a login
+	asked    *historyQueue // what somebody asked for, see OlderMessages
+	mu       sync.Mutex
+	busy     bool // a batch is waiting or being imported
+	failed   bool
+	complete bool
+	notified bool
+	progress *historyProgress
+	older    map[string]*olderRequest // the running requests to the phone, by chat and message
+	resume   map[string]olderPoint    // where the next request of a chat goes on
+}
+
+// historyQueue is one queue of batches with its worker.
+type historyQueue struct {
+	onDemand  bool
+	attempts  int           // how often one batch is tried
+	timeout   time.Duration // for one download
 	wake      chan struct{} // holds one value after a batch was stored or the configuration changed
 	announced string        // the batch whose webhook event was sent. Only the worker uses it
-	mu        sync.Mutex
-	busy      bool // a batch is waiting or being imported
-	failed    bool
-	complete  bool
-	notified  bool
-	progress  *historyProgress
+}
+
+func newHistoryQueue(onDemand bool) *historyQueue {
+	q := &historyQueue{onDemand: onDemand, attempts: historyAttempts, timeout: historyDownloadTimeout, wake: make(chan struct{}, 1)}
+	if onDemand {
+		q.attempts, q.timeout = askedAttempts, askedDownloadTimeout
+	}
+	return q
+}
+
+// check makes the worker look at the queue.
+func (q *historyQueue) check() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
 }
 
 var (
@@ -135,10 +166,11 @@ func (rt *Runtime) ensureHistory(gen uint64) *historySync {
 func (rt *Runtime) historyLocked() *historySync {
 	if rt.history == nil {
 		ctx, cancel := context.WithCancel(rt.parent)
-		h := &historySync{rt: rt, device: rt.deviceJID, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
+		h := &historySync{rt: rt, device: rt.deviceJID, ctx: ctx, cancel: cancel, login: newHistoryQueue(false), asked: newHistoryQueue(true)}
 		rt.history = h
-		// A logout waits for the batch that is being stored before it clears the data.
-		rt.pending.Go(h.loop)
+		// A logout waits for the batches that are being stored before it clears the data.
+		rt.pending.Go(func() { h.loop(h.login) })
+		rt.pending.Go(func() { h.loop(h.asked) })
 	}
 	return rt.history
 }
@@ -173,23 +205,27 @@ func (rt *Runtime) onHistoryNotification(gen uint64, messageID string, notif *wa
 	}
 	raw, err := proto.Marshal(notif)
 	if err == nil {
-		err = h.add(messageID, raw)
+		err = h.add(messageID, raw, onDemand(notif))
 	}
 	if err != nil {
 		slog.Error("store history notification", "sessionId", rt.id, "err", err)
 		return false
 	}
-	h.added()
+	if onDemand(notif) {
+		h.asked.check()
+	} else {
+		h.added()
+	}
 	return true
 }
 
 // add stores a notification. whatsmeow has already sent a receipt for the message, so WhatsApp may not send it again:
 // neither a new client nor a stop cuts the write off, and a database that is away for a moment gets a few more tries.
-func (h *historySync) add(messageID string, raw []byte) error {
+func (h *historySync) add(messageID string, raw []byte, onDemand bool) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(h.ctx), historyAddTimeout)
 	defer cancel()
 	for {
-		err := h.rt.engine.store.AddHistoryBatch(ctx, h.rt.id, h.device, messageID, raw)
+		err := h.rt.engine.store.AddHistoryBatch(ctx, h.rt.id, h.device, messageID, raw, onDemand)
 		if err == nil || !transient(err) || ctx.Err() != nil || h.ctx.Err() != nil {
 			return err
 		}
@@ -203,18 +239,10 @@ func (h *historySync) added() {
 	if full {
 		h.savingLocked()
 	}
-	h.check()
+	h.login.check()
 	h.mu.Unlock()
 	if full {
 		h.rt.publishState()
-	}
-}
-
-// check makes the worker look at the queue and update the progress.
-func (h *historySync) check() {
-	select {
-	case h.wake <- struct{}{}:
-	default:
 	}
 }
 
@@ -226,19 +254,21 @@ func (h *historySync) savingLocked() {
 	h.progress.Phase = "saving"
 }
 
-func (h *historySync) loop() {
+func (h *historySync) loop(q *historyQueue) {
 	for h.ctx.Err() == nil {
-		batch, err := h.rt.engine.store.NextHistoryBatch(h.ctx, h.rt.id, h.device)
+		batch, err := h.rt.engine.store.NextHistoryBatch(h.ctx, h.rt.id, h.device, q.onDemand)
 		switch {
 		case err != nil:
 			h.storeFailed(err)
 		case batch != nil:
-			h.process(batch)
+			h.process(q, batch)
 		default:
-			h.settle()
+			if !q.onDemand {
+				h.settle()
+			}
 			select {
 			case <-h.ctx.Done():
-			case <-h.wake:
+			case <-q.wake:
 			}
 		}
 	}
@@ -266,7 +296,7 @@ func (h *historySync) pause(d time.Duration) {
 func (h *historySync) settle() {
 	full := h.rt.config().SyncFullHistory
 	h.mu.Lock()
-	if len(h.wake) > 0 {
+	if len(h.login.wake) > 0 {
 		h.mu.Unlock()
 		return
 	}
@@ -290,8 +320,9 @@ func (h *historySync) settle() {
 }
 
 // process makes one attempt at a batch. A batch that is not finished comes back from the store. That is harmless after
-// it was imported: the chat store ignores a message that it has.
-func (h *historySync) process(batch *HistoryBatch) {
+// it was imported: the chat store ignores a message that it has. The messages that somebody asked for do not change the
+// progress of the sync after a login.
+func (h *historySync) process(q *historyQueue, batch *HistoryBatch) {
 	// The query for the media servers needs an open connection.
 	cli, err := h.rt.awaitOpen(h.ctx)
 	if err != nil {
@@ -302,25 +333,30 @@ func (h *historySync) process(batch *HistoryBatch) {
 		h.storeFailed(err)
 		return
 	}
-	full := h.rt.config().SyncFullHistory
+	notif := &waE2E.HistorySyncNotification{}
+	decodeErr := proto.Unmarshal(batch.Notification, notif)
+	full := h.rt.config().SyncFullHistory && !q.onDemand
 	if full {
 		h.mu.Lock()
 		h.savingLocked()
 		h.mu.Unlock()
 		h.rt.publishState()
 	}
-	complete, clean := false, func() error { return nil }
+	var data *waHistorySync.HistorySync
+	clean := func() error { return nil }
 	err = errHistoryAttempts
-	if attempts <= historyAttempts {
+	if decodeErr != nil {
+		err = fmt.Errorf("decode history notification: %w", decodeErr)
+	} else if attempts <= q.attempts {
 		err = h.guard(func() (err error) {
-			complete, clean, err = h.run(cli, batch, attempts == historyAttempts)
+			data, clean, err = h.run(cli, q, batch.ID, notif, attempts == q.attempts)
 			return err
 		})
 	}
 	if h.ctx.Err() != nil {
 		return // the server stops, and the batch stays for the next start; or the login ended, and it goes
 	}
-	if passing := (passingError{}); errors.As(err, &passing) && attempts < historyAttempts {
+	if passing := (passingError{}); errors.As(err, &passing) && attempts < q.attempts {
 		slog.Warn("history sync batch failed; trying again", "sessionId", h.rt.id, "attempt", attempts, "err", err)
 		h.pause(min(historyDelay<<(attempts-1), historyMaxDelay))
 		return
@@ -335,13 +371,20 @@ func (h *historySync) process(batch *HistoryBatch) {
 			h.markFailed()
 		}
 		if lost := (*lostItems)(nil); !errors.As(err, &lost) {
+			if q.onDemand {
+				h.answerOlder(notif.GetPeerDataRequestSessionID(), nil, err)
+			}
 			return
 		}
 	}
-	h.mu.Lock()
-	h.complete = h.complete || complete
-	h.mu.Unlock()
-	h.rt.publishState()
+	if q.onDemand {
+		h.answerOlder(notif.GetPeerDataRequestSessionID(), data, nil)
+	} else {
+		h.mu.Lock()
+		h.complete = h.complete || data.GetSyncType() == waHistorySync.HistorySync_FULL && data.GetProgress() == 100
+		h.mu.Unlock()
+		h.rt.publishState()
+	}
 	if err := h.guard(clean); err != nil && h.ctx.Err() == nil {
 		slog.Warn("delete history batch from the media server", "sessionId", h.rt.id, "err", err)
 	}
@@ -358,23 +401,19 @@ func (h *historySync) guard(work func() error) (err error) {
 	return work()
 }
 
-// run downloads and imports one batch. complete is true for the last one of a full history. clean deletes the batch from
-// the media server. With a lostItems error the batch is imported, and complete and clean are set. The last attempt also
-// imports a batch when whatsmeow could not store its part of it.
-func (h *historySync) run(cli Client, batch *HistoryBatch, last bool) (complete bool, clean func() error, err error) {
+// run downloads and imports one batch. data is the batch, or nil when it was not imported because full sync is off.
+// clean deletes the batch from the media server. With a lostItems error the batch is imported, and data and clean are
+// set. The last attempt also imports a batch when whatsmeow could not store its part of it.
+func (h *historySync) run(cli Client, q *historyQueue, id string, notif *waE2E.HistorySyncNotification, last bool) (data *waHistorySync.HistorySync, clean func() error, err error) {
 	down, ok := cli.(historyDownloader)
 	if !ok {
-		return false, nil, errors.New("client cannot download history")
-	}
-	notif := &waE2E.HistorySyncNotification{}
-	if err := proto.Unmarshal(batch.Notification, notif); err != nil {
-		return false, nil, fmt.Errorf("decode history notification: %w", err)
+		return nil, nil, errors.New("client cannot download history")
 	}
 	if notif.InitialHistBootstrapInlinePayload == nil && !validDirectPath(notif.GetDirectPath()) {
-		return false, nil, errHistoryPath
+		return nil, nil, errHistoryPath
 	}
-	ctx, cancel := context.WithTimeout(h.ctx, historyDownloadTimeout)
-	data, err := down.DownloadHistorySync(ctx, notif)
+	ctx, cancel := context.WithTimeout(h.ctx, q.timeout)
+	data, err = down.DownloadHistorySync(ctx, notif)
 	cancel()
 	if last && err != nil && data != nil {
 		slog.Error("history sync batch goes on without whatsmeow's part", "sessionId", h.rt.id, "err", err)
@@ -385,25 +424,29 @@ func (h *historySync) run(cli Client, batch *HistoryBatch, last bool) (complete 
 		if !finalDownload(err) {
 			err = passingError{err}
 		}
-		return false, nil, err
+		return nil, nil, err
 	}
 	clean = func() error {
 		ctx, cancel := context.WithTimeout(h.ctx, historyDeleteTimeout)
 		defer cancel()
 		return down.DeleteHistorySync(ctx, notif)
 	}
-	if !h.rt.config().SyncFullHistory {
-		return false, clean, nil // whatsmeow has stored what it needs from the batch
+	if !q.onDemand && !h.rt.config().SyncFullHistory {
+		return nil, clean, nil // whatsmeow has stored what it needs from the batch
 	}
-	if h.announced != batch.ID {
-		h.announced = batch.ID
+	if q.announced != id {
+		q.announced = id
 		h.rt.forward("messaging-history.set", historyForward(data))
 	}
-	err = h.rt.importHistory(h.ctx, h, data)
-	if transient(err) {
-		return false, nil, passingError{err}
+	progress := h
+	if q.onDemand {
+		progress = nil
 	}
-	return data.GetSyncType() == waHistorySync.HistorySync_FULL && data.GetProgress() == 100, clean, err
+	err = h.rt.importHistory(h.ctx, progress, data)
+	if transient(err) {
+		return nil, nil, passingError{err}
+	}
+	return data, clean, err
 }
 
 // finalDownload reports that another attempt cannot download the batch: it is gone or damaged. Everything else counts as
@@ -475,9 +518,11 @@ func (h *historySync) markFailed() {
 	h.rt.publishState()
 }
 
-func (h *historySync) failIdentity() {
-	slog.Warn("WhatsApp batch processed with identity conflicts", "sessionId", h.rt.id)
-	h.markFailed()
+func (rt *Runtime) failIdentity(h *historySync) {
+	slog.Warn("WhatsApp batch processed with identity conflicts", "sessionId", rt.id)
+	if h != nil {
+		h.markFailed()
+	}
 }
 
 func (h *historySync) acknowledge(errorID string) {
@@ -498,7 +543,7 @@ func (h *historySync) acknowledge(errorID string) {
 }
 
 func (h *historySync) advance(kind string, n int) {
-	if n == 0 {
+	if h == nil || n == 0 {
 		return
 	}
 	h.mu.Lock()
@@ -577,7 +622,7 @@ func syncTypeName(data *waHistorySync.HistorySync) string {
 	return name
 }
 
-// importHistory stores a batch. Its error is a transient one, which stops the import, or lostItems.
+// importHistory stores a batch. h shows the progress, and is nil for a batch without one. Its error is a transient one, which stops the import, or lostItems.
 func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHistorySync.HistorySync) error {
 	sink := rt.sink()
 	if sink == nil || data == nil {
@@ -623,7 +668,7 @@ func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHi
 	}
 	h.advance("contacts", saved.Processed)
 	if saved.Conflicts > 0 {
-		h.failIdentity()
+		rt.failIdentity(h)
 	}
 	for _, summary := range historySummaries(data) {
 		counts, err := sink.StoreChatSummaries(ctx, rt.id, []ChatSummary{summary})
@@ -634,7 +679,7 @@ func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHi
 	}
 	h.advance("conversations", chats.Processed)
 	if chats.Conflicts > 0 {
-		h.failIdentity()
+		rt.failIdentity(h)
 	}
 	own := rt.ownJID()
 	for _, conv := range data.GetConversations() {
@@ -643,7 +688,7 @@ func (rt *Runtime) importHistory(ctx context.Context, h *historySync, data *waHi
 			rt.fillAlt(ctx, env, lookup)
 			_, err := sink.StoreMessage(ctx, rt.id, env, appev.SourceHistory, own, "")
 			if identityConflict(err) {
-				h.failIdentity()
+				rt.failIdentity(h)
 				continue
 			}
 			if err != nil {

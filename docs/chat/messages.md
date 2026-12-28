@@ -16,6 +16,18 @@
 
 Cursors are opaque and signed: keep the session, conversation, direction and filters, URL-encode them, and do not build them yourself. The empty example shows only the envelope. The interface schemas are in `web/src/lib/chat`, and the HTTP contract is in `/openapi.json`.
 
+## Older messages from the phone
+
+`POST /api/v1/session/:sessionId/conversations/:conversationId/messages/older` asks WhatsApp on the phone for up to 50 messages before the oldest stored one. It takes no body, works with `syncFullHistory` on or off, and answers when the messages are stored:
+
+```json
+{"status":"success","data":{"imported":50,"hasMore":true}}
+```
+
+Then read your oldest page again and go on with its `nextCursor`, and repeat the call while `hasMore` is `true`. `imported` can be 0 while `hasMore` is `true`: the phone also counts messages that are not stored, such as notices in a group, and the next call goes on after them. The phone must be online. If it does not answer within 30 seconds, the response is a 504 `PHONE_NOT_RESPONDING`; messages that come later are still stored. A conversation without stored messages returns `imported: 0`, because WhatsApp needs a message to start from. So does one that was deleted in Zappaz when the older messages are from before the deletion.
+
+In the chat, **Get earlier messages from the phone** appears above the first message once all the stored ones are loaded. The messages have `source: "history"`, so they are not unread and send no `inbound-message.upsert` or `outbound-message.upsert` webhook. The webhook `messaging-history.set` announces them with the `syncType` `ON_DEMAND`. `MESSAGE_RETENTION_DAYS` counts from the import. Their attachments are downloaded [as usual](media.md#persistence-thumbnails-and-downloads).
+
 ## Normalized content
 
 The DTO accepts `poll`, `album`, `group_invite`, `system` and `unavailable`, and always includes the nullable fields `poll`, `album`, `groupInvite`, `system`, `unavailable`, `selection` and `interactive`. The formats follow the [normalization shared with webhooks](../webhook-payloads.md#polls-albums-invites-and-notices). Data is normalized when it arrives. The server does not normalize `raw_content` again, support old DTOs or convert old `unknown` messages.

@@ -286,7 +286,7 @@ func TestHistoryDownloadAttemptsAreLimited(t *testing.T) {
 
 		// The server went down in each attempt at this one.
 		h.emit(h.cli, "a3", false)
-		if err := h.store.AddHistoryBatch(t.Context(), "s", "device", "crash", nil); err != nil {
+		if err := h.store.AddHistoryBatch(t.Context(), "s", "device", "crash", nil, false); err != nil {
 			t.Fatal(err)
 		}
 		crash := h.store.batches[len(h.store.batches)-1]
@@ -611,12 +611,12 @@ func TestHistoryNotificationSurvivesInterruption(t *testing.T) {
 // slowStore needs a moment for each write of a notification.
 type slowStore struct{ Store }
 
-func (s slowStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte) error {
+func (s slowStore) AddHistoryBatch(ctx context.Context, sessionID, deviceJID, messageID string, notification []byte, onDemand bool) error {
 	select {
 	case <-ctx.Done():
 	case <-time.After(100 * time.Millisecond):
 	}
-	return s.Store.AddHistoryBatch(ctx, sessionID, deviceJID, messageID, notification)
+	return s.Store.AddHistoryBatch(ctx, sessionID, deviceJID, messageID, notification, onDemand)
 }
 
 // An archive that gives up while it waits for a dial keeps the login. A notification that comes meanwhile must not be
@@ -716,7 +716,7 @@ func (s *slowLIDs) PutManyLIDMappings(ctx context.Context, _ []store.LIDMapping)
 	return ctx.Err()
 }
 
-// While the database is away, the worker asks for the next batch only now and then.
+// While the database is away, the worker of each queue asks for the next batch only now and then.
 func TestHistoryQueueErrorPauses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHistory(t)
@@ -725,8 +725,8 @@ func TestHistoryQueueErrorPauses(t *testing.T) {
 		h.eng.store = queue
 		h.connect(t, h.cli)
 		time.Sleep(time.Minute)
-		if n := queue.calls.Load(); n < 5 || n > 20 {
-			t.Errorf("%d queries in a minute", n)
+		if n := queue.calls.Load(); n < 10 || n > 40 {
+			t.Errorf("%d queries in a minute for two queues", n)
 		}
 	})
 }
@@ -736,7 +736,7 @@ type brokenQueue struct {
 	calls atomic.Int32
 }
 
-func (q *brokenQueue) NextHistoryBatch(context.Context, string, string) (*HistoryBatch, error) {
+func (q *brokenQueue) NextHistoryBatch(context.Context, string, string, bool) (*HistoryBatch, error) {
 	q.calls.Add(1)
 	return nil, errStore
 }

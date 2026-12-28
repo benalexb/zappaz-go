@@ -10484,6 +10484,86 @@
         }
       }
     },
+    "/api/v1/session/{sessionId}/conversations/{conversationId}/messages/older": {
+      "post": {
+        "operationId": "postApiV1SessionBySessionIdConversationsByConversationIdMessagesOlder",
+        "summary": "Get older messages from the phone",
+        "tags": [
+          "Messages"
+        ],
+        "description": "Asks WhatsApp on the phone for up to 50 messages before the oldest stored one, and stores them.\n\nIntegration authentication: send the `x-api-key: YOUR_API_KEY` header with a key restricted to the session in the path or an authorized global key. No login or cookies are needed; do not use `Authorization: Bearer`. Access follows the owner's current permissions.\n\nTakes no body. Works also while Sync history is off. Requires an enabled, connected session, and a phone that is online. The answer can take 30 seconds. Response: {\"status\":\"success\",\"data\":{\"imported\":50,\"hasMore\":true}}. Then read your oldest page again with GET and go on with its nextCursor. Repeat the call while hasMore is true, also when imported is 0: the phone counts messages that are not stored, such as notices in a group. A conversation without stored messages gets none. 404: conversation not found; 409: session disabled or disconnected; 504 PHONE_NOT_RESPONDING: the phone did not answer in time. Messages that come later are still stored.\n\n### Pagination\nThis operation is not paginated.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "description": "WhatsApp session identifier.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "description": "Internal UUID of the conversation, which belongs to the session.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "security": [
+          {
+            "userApiKey": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation completed successfully."
+          },
+          "default": {
+            "description": "API error. The possible codes depend on the operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/{sessionId}/conversations/{conversationId}/messages/text": {
       "post": {
         "operationId": "postApiV1SessionBySessionIdConversationsByConversationIdMessagesText",

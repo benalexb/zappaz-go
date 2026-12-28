@@ -20,6 +20,7 @@ const (
 	CodeRateLimited               Code = "RATE_LIMITED"
 	CodeRouteNotFound             Code = "ROUTE_NOT_FOUND"
 	CodeMediaUnavailable          Code = "MEDIA_UNAVAILABLE"
+	CodePhoneNotResponding        Code = "PHONE_NOT_RESPONDING"
 	CodeProfilePictureUnavailable Code = "PROFILE_PICTURE_UNAVAILABLE"
 	CodeSessionNotConnected       Code = "SESSION_NOT_CONNECTED"
 	CodeSessionNotEnabled         Code = "SESSION_NOT_ENABLED"

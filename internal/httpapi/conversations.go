@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, groups chat.GroupDirectory, secret string, storage config.MediaStorage) {
-	h := conversationAPI{chat: store, groups: groups, secret: secret, media: storage}
+func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *chat.Store, groups chat.GroupDirectory, older chat.OlderSource, secret string, storage config.MediaStorage) {
+	h := conversationAPI{chat: store, groups: groups, older: older, secret: secret, media: storage}
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations", h.list)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Post("/api/v1/session/{sessionId}/conversations", h.create)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}", h.one)
@@ -18,6 +18,7 @@ func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Post("/api/v1/session/{sessionId}/conversations/{conversationId}/read", h.read)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Patch("/api/v1/session/{sessionId}/conversations/{conversationId}/read-state", h.readState)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages", h.messages)
+	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Post("/api/v1/session/{sessionId}/conversations/{conversationId}/messages/older", h.olderMessages)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/messages/{messageRecordId}", h.message)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/media", h.mediaList)
 	r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth).Get("/api/v1/session/{sessionId}/conversations/{conversationId}/members", h.members)
@@ -26,6 +27,7 @@ func mountConversations(r chi.Router, accounts *auth.Auth, lim *limiter, store *
 type conversationAPI struct {
 	chat   *chat.Store
 	groups chat.GroupDirectory
+	older  chat.OlderSource
 	secret string
 	media  config.MediaStorage
 }
@@ -209,4 +211,13 @@ func (h conversationAPI) messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, body.Envelope())
+}
+
+func (h conversationAPI) olderMessages(w http.ResponseWriter, r *http.Request) {
+	body, err := h.chat.FetchOlderMessages(r.Context(), chi.URLParam(r, "sessionId"), chi.URLParam(r, "conversationId"), h.older)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": body})
 }

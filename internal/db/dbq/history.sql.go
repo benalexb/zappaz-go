@@ -37,10 +37,10 @@ func (q *Queries) FinishHistoryBatch(ctx context.Context, arg FinishHistoryBatch
 }
 
 const insertHistoryBatch = `-- name: InsertHistoryBatch :exec
-INSERT INTO wa_history_batches (id, session_id, device_jid, message_id, notification, created_at, updated_at)
+INSERT INTO wa_history_batches (id, session_id, device_jid, message_id, notification, on_demand, created_at, updated_at)
 VALUES (
   $1, $2, $3, $4,
-  $5, $6, $6
+  $5, $6, $7, $7
 )
 ON CONFLICT (session_id, device_jid, message_id) DO NOTHING
 `
@@ -51,6 +51,7 @@ type InsertHistoryBatchParams struct {
 	DeviceJid    string
 	MessageID    string
 	Notification []byte
+	OnDemand     bool
 	Now          time.Time
 }
 
@@ -61,6 +62,7 @@ func (q *Queries) InsertHistoryBatch(ctx context.Context, arg InsertHistoryBatch
 		arg.DeviceJid,
 		arg.MessageID,
 		arg.Notification,
+		arg.OnDemand,
 		arg.Now,
 	)
 	return err
@@ -71,6 +73,7 @@ SELECT id, notification
 FROM wa_history_batches
 WHERE session_id = $1
   AND device_jid = $2
+  AND on_demand = $3
   AND notification IS NOT NULL
 ORDER BY id
 LIMIT 1
@@ -79,6 +82,7 @@ LIMIT 1
 type NextHistoryBatchParams struct {
 	SessionID string
 	DeviceJid string
+	OnDemand  bool
 }
 
 type NextHistoryBatchRow struct {
@@ -87,7 +91,7 @@ type NextHistoryBatchRow struct {
 }
 
 func (q *Queries) NextHistoryBatch(ctx context.Context, arg NextHistoryBatchParams) (NextHistoryBatchRow, error) {
-	row := q.db.QueryRow(ctx, nextHistoryBatch, arg.SessionID, arg.DeviceJid)
+	row := q.db.QueryRow(ctx, nextHistoryBatch, arg.SessionID, arg.DeviceJid, arg.OnDemand)
 	var i NextHistoryBatchRow
 	err := row.Scan(&i.ID, &i.Notification)
 	return i, err
