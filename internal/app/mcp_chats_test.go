@@ -29,6 +29,7 @@ type chatTools struct {
 	client  *mcp.ClientSession
 	session string
 	sender  *mcpSender
+	backend *mcpBackend
 	minute  int
 }
 
@@ -42,8 +43,8 @@ func newChatTools(t *testing.T) *chatTools {
 		Sender: c.sender, Limits: mcpMediaLimits(),
 		Signatures: func(context.Context, string) (chat.SignatureConfig, error) { return chat.SignatureConfig{}, nil },
 	}
-	backend := connectedBackend{NewMCPBackend(sessionsService(t, pool), nil, nil, nil, nil, messages, chat.New(pool), "test-secret")}
-	c.client = mcpClient(t, backend, mcpGate{session: auth.WASession{ID: session.ID, Enabled: true}}, map[string]string{
+	c.backend = &mcpBackend{sessions: sessionsService(t, pool), messages: messages, chats: chat.New(pool), secret: "test-secret"}
+	c.client = mcpClient(t, connectedBackend{c.backend}, mcpGate{session: auth.WASession{ID: session.ID, Enabled: true}}, map[string]string{
 		"X-Zappaz-Preset": "session", "X-Zappaz-Session-Id": session.ID, "X-Api-Key": "key",
 	})
 	return c
@@ -148,7 +149,11 @@ func TestMCPListConversations(t *testing.T) {
 	c.addMessage(t, c.session, team, "T1", "bom dia")
 
 	_, text := readPage[mcpConversation](t, c, "list_conversations", map[string]any{"query": "ana"})
-	want := `{"data":[{"conversationId":"` + ana + `","name":"Ana Souza","phoneNumber":"5511988887777","jid":"77@lid","isGroup":false,"unreadCount":2,` +
+	var contact string
+	if err := c.pool.QueryRow(t.Context(), `SELECT contact_id FROM wa_conversations WHERE id = $1`, ana).Scan(&contact); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"data":[{"conversationId":"` + ana + `","contactId":"` + contact + `","name":"Ana Souza","phoneNumber":"5511988887777","jid":"77@lid","isGroup":false,"unreadCount":2,` +
 		`"lastActivityAt":"2026-12-28T10:02:00.000Z","lastMessage":{"messageId":"A1","time":"2026-12-28T10:02:00.000Z","fromMe":false,"senderName":"Ana",` +
 		`"senderJid":"1@lid","type":"text","text":"` + strings.Repeat("a", maxShortText) + `…"}}],"page":{"hasMore":false,"nextCursor":null}}`
 	if diff := cmp.Diff(want, text); diff != "" {

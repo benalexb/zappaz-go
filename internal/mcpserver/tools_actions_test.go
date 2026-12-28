@@ -111,8 +111,38 @@ func (b *actionBackend) GroupParticipants(_ context.Context, sessionID, groupID 
 	return b.result, b.err
 }
 
-func (b *actionBackend) ListConversations(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
-	b.call = actionCall{method: "ListConversations", sessionID: sessionID, data: map[string]any{"query": query, "limit": limit, "cursor": cursor}}
+func (b *actionBackend) FetchOlderMessages(_ context.Context, sessionID, conversationID string) (any, error) {
+	b.call = actionCall{method: "FetchOlderMessages", sessionID: sessionID, identifier: conversationID}
+	return b.result, b.err
+}
+
+func (b *actionBackend) MarkConversation(_ context.Context, sessionID, conversationID string, read bool) (any, error) {
+	b.call = actionCall{method: "MarkConversation", sessionID: sessionID, identifier: conversationID, data: map[string]any{"read": read}}
+	return b.result, b.err
+}
+
+func (b *actionBackend) ListLabels(_ context.Context, sessionID string) (any, error) {
+	b.call = actionCall{method: "ListLabels", sessionID: sessionID}
+	return b.result, b.err
+}
+
+func (b *actionBackend) SetConversationLabels(_ context.Context, sessionID, conversationID string, labelIDs []string) (any, error) {
+	b.call = actionCall{method: "SetConversationLabels", sessionID: sessionID, identifier: conversationID, data: map[string]any{"labelIds": labelIDs}}
+	return b.result, b.err
+}
+
+func (b *actionBackend) ListContacts(_ context.Context, sessionID, query string, limit int, cursor string) (any, error) {
+	b.call = actionCall{method: "ListContacts", sessionID: sessionID, data: map[string]any{"query": query, "limit": limit, "cursor": cursor}}
+	return b.result, b.err
+}
+
+func (b *actionBackend) SaveContact(_ context.Context, sessionID string, data map[string]any) (any, error) {
+	b.call = actionCall{method: "SaveContact", sessionID: sessionID, data: data}
+	return b.result, b.err
+}
+
+func (b *actionBackend) ListConversations(_ context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error) {
+	b.call = actionCall{method: "ListConversations", sessionID: sessionID, data: map[string]any{"query": query, "labelId": labelID, "limit": limit, "cursor": cursor}}
 	return b.result, b.err
 }
 
@@ -447,8 +477,34 @@ func TestActionToolCalls(t *testing.T) {
 		},
 		{
 			name: "list_conversations",
+			args: map[string]any{"query": "Ana", "labelId": "label-1", "limit": json.Number("7"), "cursor": "cursor"},
+			want: actionCall{method: "ListConversations", data: map[string]any{"query": "Ana", "labelId": "label-1", "limit": 7, "cursor": "cursor"}},
+		},
+		{
+			name: "fetch_older_messages",
+			args: map[string]any{"conversationId": "chat-1"},
+			want: actionCall{method: "FetchOlderMessages", identifier: "chat-1"},
+		},
+		{
+			name: "mark_conversation",
+			args: map[string]any{"conversationId": "chat-1", "read": true},
+			want: actionCall{method: "MarkConversation", identifier: "chat-1", data: map[string]any{"read": true}},
+		},
+		{name: "list_labels", want: actionCall{method: "ListLabels"}},
+		{
+			name: "set_conversation_labels",
+			args: map[string]any{"conversationId": "chat-1", "labelIds": []any{"a", "b"}},
+			want: actionCall{method: "SetConversationLabels", identifier: "chat-1", data: map[string]any{"labelIds": []string{"a", "b"}}},
+		},
+		{
+			name: "list_contacts",
 			args: map[string]any{"query": "Ana", "limit": json.Number("7"), "cursor": "cursor"},
-			want: actionCall{method: "ListConversations", data: map[string]any{"query": "Ana", "limit": 7, "cursor": "cursor"}},
+			want: actionCall{method: "ListContacts", data: map[string]any{"query": "Ana", "limit": 7, "cursor": "cursor"}},
+		},
+		{
+			name: "save_contact",
+			args: map[string]any{"phoneNumber": "5511", "name": "Ana"},
+			want: actionCall{method: "SaveContact", data: map[string]any{"phoneNumber": "5511", "name": "Ana"}},
 		},
 		{
 			name: "list_messages",

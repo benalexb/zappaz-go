@@ -24,17 +24,13 @@ type mcpBackend struct {
 	actions  httpapi.WhatsAppActions
 	messages waapi.Handler
 	chats    *chat.Store
+	older    chat.OlderSource
 	secret   string // signs the history cursors
 }
 
 // webhookRetry replays one stored delivery. *webhooks.Dispatcher implements it.
 type webhookRetry interface {
 	Retry(ctx context.Context, sessionID, webhookID, logID string) (webhooks.LogDTO, error)
-}
-
-// NewMCPBackend wires session, webhook and WhatsApp calls for the MCP server.
-func NewMCPBackend(sessionsSvc *sessions.Service, hooks *webhooks.Service, retry webhookRetry, engine *wa.Engine, actions httpapi.WhatsAppActions, messages waapi.Handler, chats *chat.Store, secret string) mcpserver.Backend {
-	return &mcpBackend{sessions: sessionsSvc, hooks: hooks, retry: retry, engine: engine, actions: actions, messages: messages, chats: chats, secret: secret}
 }
 
 // Action methods use pointer receivers, so only *mcpBackend implements the interface.
