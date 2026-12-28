@@ -435,5 +435,6 @@ Apps save `messageRecordId` and media links. A logout deletes the messages, and 
 
 - **The old IDs are kept, not derived from WhatsApp's ID.** The ID also decides the order of messages of the same second, and a derived one would mix them. WhatsApp's ID cannot be the record ID itself, because it is unique only in its chat. It stays available as `messageId`.
 - **The revision goes on from the old one.** The web app keeps the copy with the highest revision, so a message that starts at 1 again would be ignored by an open tab.
+- **Only the history import gets old IDs.** The sender of a live message chooses its WhatsApp ID. With an old one, a saved link would show a new message of someone else.
 - **Only IDs are kept.** The content, the media and the thumbnails still go. The rows are deleted when they are used, with the conversation, and by the message retention, which counts from the logout.
 - **IDs from before this change cannot come back** when the logout was before it.

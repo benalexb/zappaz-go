@@ -174,7 +174,7 @@ func (s *Store) StoreMessage(ctx context.Context, sessionID string, env *normali
 			return nil
 		}
 		hasLink := preview != nil || (normalized.Text != nil && normalize.HasWhatsAppLink(*normalized.Text))
-		saved, ids, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, hasLink, env.Info.Status)
+		saved, ids, err := insertMessage(ctx, tx, sessionID, conversation, key, normalized, body, raw, clientRequestID, hasLink, env.Info.Status, source)
 		if err != nil {
 			return err
 		}
@@ -374,7 +374,7 @@ type messageIDs struct {
 
 // takeMessageIDs returns the ids that the message had before a logout deleted it, or new ones. The revisions go on from
 // the old ones, because a client keeps the copy with the highest revision.
-func takeMessageIDs(ctx context.Context, tx pgx.Tx, sessionID, conversationID, waID string) (messageIDs, error) {
+func takeMessageIDs(ctx context.Context, tx pgx.Tx, sessionID, conversationID, waID string, source events.Source) (messageIDs, error) {
 	message, err := newID()
 	if err != nil {
 		return messageIDs{}, err
@@ -384,6 +384,10 @@ func takeMessageIDs(ctx context.Context, tx pgx.Tx, sessionID, conversationID, w
 		return messageIDs{}, err
 	}
 	ids := messageIDs{message: message, revision: 1, media: media, mediaRevision: 1}
+	// The sender chooses the WhatsApp id, so a live message can repeat an old one.
+	if source != events.SourceHistory {
+		return ids, nil
+	}
 	err = tx.QueryRow(ctx, `
 		DELETE FROM wa_message_ids
 		WHERE session_id = $1 AND conversation_id = $2 AND message_id = $3
@@ -395,8 +399,8 @@ func takeMessageIDs(ctx context.Context, tx pgx.Tx, sessionID, conversationID, w
 	return ids, nil
 }
 
-func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, hasLink bool, status *waWeb.WebMessageInfo_Status) (storedMessage, messageIDs, error) {
-	ids, err := takeMessageIDs(ctx, tx, sessionID, conversation.ID, key.ID)
+func insertMessage(ctx context.Context, tx pgx.Tx, sessionID string, conversation conversationRow, key normalize.Key, message *normalize.NormalizedMessage, body, raw json.RawMessage, clientRequestID string, hasLink bool, status *waWeb.WebMessageInfo_Status, source events.Source) (storedMessage, messageIDs, error) {
+	ids, err := takeMessageIDs(ctx, tx, sessionID, conversation.ID, key.ID, source)
 	if err != nil {
 		return storedMessage{}, messageIDs{}, err
 	}

@@ -9,8 +9,10 @@ import (
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/events"
 	"github.com/benalexb/zappaz-go/internal/sessions"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -86,4 +88,76 @@ func TestMessageIDsGoWithRetention(t *testing.T) {
 			t.Errorf("%+v: %d ids left", step, len(left))
 		}
 	}
+}
+
+// WhatsApp's id is unique only in its chat. The ids of one chat or session never reach another, a live message cannot
+// take the id of an old one, because its sender chooses WhatsApp's id, and they go with the chat and the session.
+func TestMessageIDsStayInTheirChat(t *testing.T) {
+	cli, engine, pool := storingEngine(t)
+	sink := engineSink{chat: chat.New(pool)}
+	other := fixtures.Session(t, pool, fixtures.SessionOpts{})
+	data := chatHistory(1)
+	bob := chatHistory(1).Conversations[0]
+	bob.ID = proto.String(bobJID)
+	bob.Messages[0].Message.Key.RemoteJID = proto.String(bobJID)
+	data.Conversations = append(data.Conversations, bob)
+	if state := cli.importBatch(t, engine, data); state != "complete" {
+		t.Fatalf("import %s", state)
+	}
+	store := func(session string, conv *waHistorySync.Conversation, source events.Source) string {
+		t.Helper()
+		ref, err := sink.StoreMessage(t.Context(), session, normalize.FromHistory(conv.Messages[0].GetMessage(), conv), source, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref.ID
+	}
+	id := func(jid string) string {
+		t.Helper()
+		var id string
+		if err := pool.QueryRow(t.Context(), `
+			SELECT m.id FROM wa_messages m JOIN wa_conversations c ON c.id = m.conversation_id
+			WHERE c.session_id = $1 AND c.jid = $2`, cli.session, jid).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ada, second := data.Conversations[0], store(other.ID, data.Conversations[0], events.SourceHistory)
+	oldAda, oldBob := id(adaJID), id(bobJID)
+	clean := sessions.NewCleaner(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()})
+	if err := clean.ClearSessionMessages(t.Context(), cli.session); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, pool, `SELECT id FROM wa_message_ids ORDER BY id`); len(got) != 2 || slices.Contains(got, second) {
+		t.Errorf("a logout of one session kept %v", got)
+	}
+	if got := store(cli.session, bob, events.SourceHistory); got != oldBob {
+		t.Errorf("Bob's message is %s, not %s", got, oldBob)
+	}
+	if got := store(cli.session, ada, events.SourceLive); got == oldAda {
+		t.Error("a live message took the id of an old one")
+	}
+
+	if err := clean.ClearSessionMessages(t.Context(), cli.session); err != nil {
+		t.Fatal(err)
+	}
+	if err := clean.ClearSessionMessages(t.Context(), other.ID); err != nil {
+		t.Fatal(err)
+	}
+	left := func(want int, after string) {
+		t.Helper()
+		if got := list(t, pool, `SELECT id FROM wa_message_ids`); len(got) != want {
+			t.Errorf("%d ids left after %s, want %d", len(got), after, want)
+		}
+	}
+	left(3, "the logouts")
+	chatID := list(t, pool, `SELECT id FROM wa_conversations WHERE jid = '`+bobJID+`'`)[0]
+	if _, err := chat.New(pool).DeleteConversation(t.Context(), cli.session, chatID, config.MediaStorage{Driver: "fs", Path: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	left(2, "the deletion of a chat")
+	if err := clean.DeleteSessionData(t.Context(), cli.session); err != nil {
+		t.Fatal(err)
+	}
+	left(1, "the deletion of a session")
 }
