@@ -40,6 +40,7 @@ type webhookMessage struct {
 	Status    string            `json:"status,omitempty"`
 	ReplyTo   *replyTo          `json:"replyTo,omitempty"`
 	Mentions  []string          `json:"mentions,omitempty"`
+	Ad        *messageAd        `json:"ad,omitempty"`
 	Reactions []historyReaction `json:"reactions,omitempty"`
 	Receipts  []receiptItem     `json:"receipts,omitempty"`
 	content
@@ -64,6 +65,16 @@ type replyTo struct {
 	ID       string  `json:"id"`
 	SenderID *string `json:"senderId,omitempty"`
 	content
+}
+
+type messageAd struct {
+	SourceType *string `json:"sourceType"`
+	SourceID   *string `json:"sourceId"`
+	SourceURL  *string `json:"sourceUrl"`
+	SourceApp  *string `json:"sourceApp"`
+	Title      *string `json:"title"`
+	Body       *string `json:"body"`
+	CtwaClid   *string `json:"ctwaClid"`
 }
 
 type content struct {

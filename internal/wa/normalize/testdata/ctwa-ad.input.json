@@ -1,0 +1,41 @@
+{
+  "sessionId": "s",
+  "ownJid": null,
+  "info": {
+    "key": {
+      "remoteJid": "5511888000001@s.whatsapp.net",
+      "id": "ad",
+      "fromMe": false
+    },
+    "messageTimestamp": 1700000000,
+    "message": {
+      "extendedTextMessage": {
+        "text": "Hello! Can I get more info on this?",
+        "contextInfo": {
+          "conversionSource": "FB_Ads",
+          "entryPointConversionSource": "ctwa_ad",
+          "externalAdReply": {
+            "title": "Two-bedroom apartment",
+            "body": "Near the park. Write to us!",
+            "mediaType": "IMAGE",
+            "thumbnailUrl": "https://example.com/thumbnail.jpg",
+            "thumbnail": "/9j/4AAQ",
+            "sourceType": "ad",
+            "sourceId": "120210000000000000",
+            "sourceUrl": "https://fb.me/example",
+            "containsAutoReply": false,
+            "showAdAttribution": true,
+            "ctwaClid": "example-click-id",
+            "sourceApp": "facebook"
+          }
+        }
+      }
+    },
+    "pushName": "Ada"
+  },
+  "webhook": {
+    "id": "row-1",
+    "conversationId": "conv-1",
+    "messageId": "ad"
+  }
+}

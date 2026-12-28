@@ -1,6 +1,19 @@
 {
   "album": { "/text": { "ts": "Álbum de mídia", "go": "Media album" } },
   "block": { "/text": { "ts": "Contato bloqueado", "go": "Contact blocked" } },
+  "ctwa-ad": {
+    "/ad": {
+      "go": {
+        "sourceType": "ad",
+        "sourceId": "120210000000000000",
+        "sourceUrl": "https://fb.me/example",
+        "sourceApp": "facebook",
+        "title": "Two-bedroom apartment",
+        "body": "Near the park. Write to us!",
+        "ctwaClid": "example-click-id"
+      }
+    }
+  },
   "disappearing-off": { "/text": { "ts": "Mensagens temporárias desativadas", "go": "Disappearing messages turned off" } },
   "disappearing-on": { "/text": { "ts": "Configuração de mensagens temporárias alterada", "go": "Disappearing messages setting changed" } },
   "final-live-location": {

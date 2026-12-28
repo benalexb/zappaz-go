@@ -204,6 +204,9 @@ func editedContent(message *normalize.NormalizedMessage, protoMsg *waE2E.Message
 	if message.ReplyTo == nil {
 		doc["replyTo"] = previous["replyTo"]
 	}
+	if ad, ok := previous["ad"]; ok && message.Ad == nil {
+		doc["ad"] = ad // the edit does not repeat it
+	}
 	assignLocation(doc, message, protoMsg)
 	doc["linkPreview"] = previewValue(preview)
 	doc["reactions"] = orEmpty(previous["reactions"], []any{})

@@ -46,6 +46,7 @@ type NormalizedMessage struct {
 	Status    string     `json:"status,omitempty"`
 	ReplyTo   *ReplyTo   `json:"replyTo,omitempty"`
 	Mentions  []string   `json:"mentions,omitempty"`
+	Ad        *Ad        `json:"ad,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
 	Receipts  []Receipt  `json:"receipts,omitempty"`
 	Content
@@ -56,6 +57,18 @@ type ReplyTo struct {
 	ID       string  `json:"id"`
 	SenderID *string `json:"senderId,omitempty"`
 	Content
+}
+
+// Ad is the click-to-WhatsApp ad that the customer tapped before writing.
+// Its strings come with the message, so nobody has checked them.
+type Ad struct {
+	SourceType *string `json:"sourceType"`
+	SourceID   *string `json:"sourceId"`
+	SourceURL  *string `json:"sourceUrl"`
+	SourceApp  *string `json:"sourceApp"`
+	Title      *string `json:"title"`
+	Body       *string `json:"body"`
+	CtwaClid   *string `json:"ctwaClid"`
 }
 
 // TemplateReply is a template button selection.

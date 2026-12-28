@@ -135,6 +135,7 @@ type MessageDTO struct {
 	Location        *LocationDTO              `json:"location"`
 	Contacts        []normalize.SharedContact `json:"contacts"`
 	Mentions        []string                  `json:"mentions"`
+	Ad              *normalize.Ad             `json:"ad,omitempty"`
 	Reactions       []normalize.Reaction      `json:"reactions"`
 }
 
@@ -186,6 +187,7 @@ type contentDoc struct {
 	Location    *locationDoc              `json:"location"`
 	Contacts    []normalize.SharedContact `json:"contacts"`
 	Mentions    []string                  `json:"mentions"`
+	Ad          *normalize.Ad             `json:"ad"`
 	Reactions   []normalize.Reaction      `json:"reactions"`
 }
 
@@ -274,6 +276,7 @@ func MessageDTOOf(row dbq.WaMessage, media *dbq.WaMessageMedium) MessageDTO {
 		out.Contacts = orContacts(doc.Contacts)
 	}
 	out.Mentions = orStrings(doc.Mentions)
+	out.Ad = doc.Ad
 	out.Reactions = orReactions(doc.Reactions)
 	return out
 }
