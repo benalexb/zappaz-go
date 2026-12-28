@@ -30,7 +30,7 @@ zappaz-go/
 
 ## Local setup
 
-Prerequisites: Go 1.27, Bun 1.4.x, Docker, and gcc or clang.
+Prerequisites: Go 1.27, Bun 1.5.x, Docker, and gcc or clang.
 
 ```bash
 git clone https://github.com/benalexb/zappaz-go.git
@@ -82,7 +82,7 @@ The WhatsApp test is skipped when either variable is missing. Use test accounts 
 ## Tools
 
 - Go `1.27.5` (`go 1.26.0` in `go.mod`, toolchain `go1.27.5`)
-- Bun 1.4.x
+- Bun 1.5.x
 - Docker, for PostgreSQL 17 and the production image
 - `ffmpeg` and `ffprobe`
 - gcc or clang, for `go test -race`
