@@ -53,15 +53,17 @@ const (
 	CodeWebhookLogNotFound      Code = "WEBHOOK_LOG_NOT_FOUND"
 	CodeWebhookLimitReached     Code = "WEBHOOK_LIMIT_REACHED"
 
-	CodeLastAdmin              Code = "LAST_ADMIN"
-	CodeSelfDelete             Code = "SELF_DELETE"
-	CodeUserNotFound           Code = "USER_NOT_FOUND"
-	CodeUserAlreadyExists      Code = "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
-	CodeInvalidEmail           Code = "INVALID_EMAIL"
-	CodeInvalidEmailOrPassword Code = "INVALID_EMAIL_OR_PASSWORD"
-	CodeInvalidPassword        Code = "INVALID_PASSWORD"
-	CodeBannedUser             Code = "BANNED_USER"
-	CodeKeyNotFound            Code = "KEY_NOT_FOUND"
+	CodeLastAdmin               Code = "LAST_ADMIN"
+	CodeSelfDelete              Code = "SELF_DELETE"
+	CodeUserNotFound            Code = "USER_NOT_FOUND"
+	CodeUserAlreadyExists       Code = "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+	CodeInvalidEmail            Code = "INVALID_EMAIL"
+	CodeInvalidEmailOrPassword  Code = "INVALID_EMAIL_OR_PASSWORD"
+	CodeInvalidPassword         Code = "INVALID_PASSWORD"
+	CodeBannedUser              Code = "BANNED_USER"
+	CodeKeyNotFound             Code = "KEY_NOT_FOUND"
+	CodeOAuthAppUnknown         Code = "OAUTH_APP_UNKNOWN"
+	CodeOAuthConnectionNotFound Code = "OAUTH_CONNECTION_NOT_FOUND"
 )
 
 // Issue is one zod-shaped validation problem.

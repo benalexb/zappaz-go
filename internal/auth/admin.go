@@ -273,7 +273,10 @@ func (a *Auth) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeleteUserAuthSessions(r.Context(), userID); err != nil {
 			return err
 		}
-		return q.DeleteUserAPIKeys(r.Context(), userID)
+		if err := q.DeleteUserAPIKeys(r.Context(), userID); err != nil {
+			return err
+		}
+		return revokeOAuth(r.Context(), q, userID)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeMsg(w, http.StatusNotFound, apperr.CodeUserNotFound, "User not found")
@@ -364,6 +367,9 @@ func (a *Auth) blockUser(ctx context.Context, actorID, userID string) ([]string,
 			return err
 		}
 		if err := q.DeleteUserAuthSessions(ctx, user.ID); err != nil {
+			return err
+		}
+		if err := revokeOAuth(ctx, q, user.ID); err != nil {
 			return err
 		}
 		sessionIDs, err = q.ListUserWASessionIDs(ctx, &user.ID)

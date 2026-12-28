@@ -48,6 +48,36 @@ type GlobalWebhook struct {
 	CreatedAt time.Time
 }
 
+type OauthCode struct {
+	CodeHash      []byte
+	UserID        string
+	SessionID     string
+	ClientID      string
+	RedirectUri   string
+	CodeChallenge string
+	Resource      string
+	ExpiresAt     time.Time
+	ConnectionID  *string
+}
+
+type OauthConnection struct {
+	ID         string
+	UserID     string
+	SessionID  string
+	ClientID   string
+	Resource   string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+}
+
+type OauthToken struct {
+	TokenHash    []byte
+	ConnectionID string
+	Kind         string
+	ExpiresAt    time.Time
+	ReplacedAt   *time.Time
+}
+
 type User struct {
 	ID           string
 	Email        string

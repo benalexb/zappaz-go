@@ -74,6 +74,9 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) erro
 		if err := q.DeleteUserAPIKeys(ctx, user.ID); err != nil {
 			return err
 		}
+		if err := revokeOAuth(ctx, q, user.ID); err != nil {
+			return err
+		}
 		outcome = "reset"
 		return nil
 	})

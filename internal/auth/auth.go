@@ -147,6 +147,14 @@ func (a *Auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.listAPIKeys(w, r)
 	case "POST /api-key/delete":
 		a.deleteAPIKey(w, r)
+	case "GET /oauth/request":
+		a.oauthRequest(w, r)
+	case "POST /oauth/authorize":
+		a.oauthAuthorize(w, r)
+	case "GET /oauth/list":
+		a.listOAuth(w, r)
+	case "POST /oauth/delete":
+		a.deleteOAuth(w, r)
 	case "GET /admin/list-users":
 		a.listUsers(w, r)
 	case "POST /admin/create-user":
@@ -168,6 +176,10 @@ var authRoutes = map[string]struct{}{
 	"GET /get-session":              {},
 	"GET /admin/list-users":         {},
 	"GET /api-key/list":             {},
+	"GET /oauth/list":               {},
+	"GET /oauth/request":            {},
+	"POST /oauth/authorize":         {},
+	"POST /oauth/delete":            {},
 	"POST /sign-in/email":           {},
 	"POST /sign-out":                {},
 	"POST /update-user":             {},
@@ -255,12 +267,16 @@ func (a *Auth) resolveUser(r *http.Request, charge bool) (*Principal, error) {
 }
 
 func (a *Auth) cookieUser(r *http.Request) (dbq.User, bool, error) {
+	return a.cookieUserIn(a.q(), r)
+}
+
+func (a *Auth) cookieUserIn(q *dbq.Queries, r *http.Request) (dbq.User, bool, error) {
 	token := a.tokenFromCookie(r)
 	if token == "" {
 		return dbq.User{}, false, nil
 	}
 	sum := sha256.Sum256([]byte(token))
-	session, err := a.q().GetAuthSessionByHash(r.Context(), sum[:])
+	session, err := q.GetAuthSessionByHash(r.Context(), sum[:])
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dbq.User{}, false, nil
 	}
@@ -270,7 +286,7 @@ func (a *Auth) cookieUser(r *http.Request) (dbq.User, bool, error) {
 	if !session.ExpiresAt.After(clock.Now()) {
 		return dbq.User{}, false, nil
 	}
-	user, err := a.q().GetUserByID(r.Context(), session.UserID)
+	user, err := q.GetUserByID(r.Context(), session.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dbq.User{}, false, nil
 	}

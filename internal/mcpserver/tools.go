@@ -154,12 +154,16 @@ func schemaKey(preset, name string) string {
 	return preset + "\x00" + name
 }
 
-func registerTools(server *mcp.Server, backend Backend, preset string) {
+// registerTools adds the tools of a preset. Without webhooks, a call of one of those tools by name fails too.
+func registerTools(server *mcp.Server, backend Backend, preset string, webhooks bool) {
 	catalog := userCatalog
 	if preset == presetSession {
 		catalog = sessionCatalog
 	}
 	for _, tool := range catalog {
+		if !webhooks && strings.Contains(tool.Name, "webhook") {
+			continue
+		}
 		// Pretty schemas contain newlines. SSE writes one data line, so a newline would split the event.
 		// Compact keeps every key and token; only insignificant whitespace changes.
 		schema := advertisedSchema(tool)

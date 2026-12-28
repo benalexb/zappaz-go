@@ -191,6 +191,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		hourly.Add(jobs.RemoveWebhookLogs(pool, *cfg.WebhookLogRetentionDays))
 	}
 	hourly.Add(jobs.UpdateProfilePicture(pool, engine))
+	hourly.Add(jobs.RemoveOAuth(pool))
 	hourly.Add(jobs.DeleteExpiredAuthSessions(pool))
 	hourly.Add(jobs.RepairSessionStatus(lock.Held, engine.RepairStatus))
 	hourly.Start(context.Background())

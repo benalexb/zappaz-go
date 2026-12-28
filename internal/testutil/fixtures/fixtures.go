@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
@@ -217,4 +218,23 @@ func plaintextKey() (string, error) {
 		i++
 	}
 	return "zappaz_" + string(body), nil
+}
+
+// OAuthToken inserts a connected app and returns its access token.
+func OAuthToken(t testing.TB, pool *pgxpool.Pool, userID, sessionID, resource string) string {
+	t.Helper()
+	token, id := "zappaz_"+newID(t), newID(t)
+	sum := sha256.Sum256([]byte(token))
+	q := dbq.New(pool)
+	if err := q.InsertOAuthConnection(t.Context(), dbq.InsertOAuthConnectionParams{
+		ID: id, UserID: userID, SessionID: sessionID, ClientID: "https://chatgpt.com/oauth/client.json", Resource: resource, Now: clock.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.InsertOAuthToken(t.Context(), dbq.InsertOAuthTokenParams{
+		TokenHash: sum[:], ConnectionID: id, Kind: "access", ExpiresAt: clock.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return token
 }

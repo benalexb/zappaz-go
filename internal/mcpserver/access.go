@@ -21,6 +21,7 @@ const (
 // Gate is the auth work RequireMcpAccess needs.
 // RequestUser and AuthorizeSession match auth.Auth, so API-key hashing stays there.
 // Both count one request against the rate limit of an API key, so a request calls only one of them.
+// OAuthSession returns the session of an access token, and false for a token that gives no access.
 // LoadSession reports found=false when the WhatsApp session id does not exist.
 // SessionAllowed applies the rules of AuthorizeSession to a caller that RequestUser returned.
 type Gate interface {
@@ -28,12 +29,15 @@ type Gate interface {
 	LoadSession(ctx context.Context, id string) (auth.WASession, bool, error)
 	AuthorizeSession(r *http.Request, session auth.WASession) (bool, error)
 	SessionAllowed(p *auth.Principal, session auth.WASession) bool
+	OAuthSession(ctx context.Context, accessToken string) (auth.WASession, bool, error)
 }
 
 // accessState holds the user of the user preset or the session of the session preset, never both.
+// oauth marks a caller that signed in through OAuth. It gets the session preset without the webhook tools.
 type accessState struct {
 	user    *auth.Principal
 	session *auth.WASession
+	oauth   bool
 }
 
 // preset is "" when no guard stored a caller. The header does not tell: a session key needs none.
@@ -61,11 +65,17 @@ func accessFrom(ctx context.Context) *accessState {
 	return state
 }
 
-// RequireMcpAccess is the x-zappaz-preset guard. It stores the user or the WhatsApp session for the handler.
+// RequireMcpAccess is the guard of /mcp. It stores the user or the WhatsApp session for the handler.
+// A request with an API key or one of the two x-zappaz headers comes from a client that is set up by hand.
+// Every other one, also with a cookie that a proxy may add, needs a bearer token.
 // Without the x-zappaz headers, an API key restricted to one session selects the session preset by itself.
 func RequireMcpAccess(cfg *config.Config, gate Gate) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !hasHeader(r, "X-Api-Key") && !hasHeader(r, "X-Zappaz-Preset") && !hasHeader(r, "X-Zappaz-Session-Id") {
+				allowBearer(cfg, gate, w, r, next)
+				return
+			}
 			preset := r.Header.Get("X-Zappaz-Preset")
 			keyAlone := hasHeader(r, "X-Api-Key") && !hasHeader(r, "X-Zappaz-Preset") && !hasHeader(r, "X-Zappaz-Session-Id")
 			if !keyAlone && preset != presetUser && preset != presetSession {
@@ -180,6 +190,32 @@ func allowSessionKey(gate Gate, w http.ResponseWriter, r *http.Request, next htt
 		return
 	}
 	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))
+}
+
+// allowBearer serves the apps that sign in through OAuth. The answer without a valid token tells them where to do that.
+func allowBearer(cfg *config.Config, gate Gate, w http.ResponseWriter, r *http.Request, next http.Handler) {
+	challenge := `Bearer resource_metadata="` + cfg.AppURL + `/.well-known/oauth-protected-resource/mcp"`
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		writeChallenge(w, r, challenge)
+		return
+	}
+	session, ok, err := gate.OAuthSession(r.Context(), strings.TrimSpace(token))
+	if err != nil {
+		// Not a 401, which would make the app ask the person to sign in again.
+		writeAppError(w, r, err)
+		return
+	}
+	if !ok {
+		writeChallenge(w, r, challenge+`, error="invalid_token"`)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session, oauth: true})))
+}
+
+func writeChallenge(w http.ResponseWriter, r *http.Request, challenge string) {
+	w.Header().Set("WWW-Authenticate", challenge)
+	writeAppError(w, r, apperr.Unauthorized("Access denied"))
 }
 
 // cookieOriginOK applies requireTrustedOrigin when a browser cookie is present.

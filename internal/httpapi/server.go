@@ -156,6 +156,8 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	})
 	r.Get("/api/ws", hub.ServeHTTP)
 	r.Handle("/api/auth/*", accounts)
+	r.With(lim.middleware).Post("/api/oauth/token", accounts.OAuthToken)
+	mountDiscovery(r, cfg.AppURL)
 	api := r.With(decodeParams)
 	if opt.sessions != nil {
 		mountSessions(api, accounts, lim, opt.sessions)

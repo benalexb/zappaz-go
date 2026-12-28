@@ -25,7 +25,8 @@ type guardStack int
 const (
 	// stackOwn routes run their own checks and have their own tests:
 	// /health is public, /api/auth/* is §9.4 (TestAuthHTTP), /api/ws is §11.2
-	// (TestRealtimeRejections) and /mcp is §20.2 (TestRequireMcpAccessRejects).
+	// (TestRealtimeRejections), /mcp is §20.2 (TestRequireMcpAccessRejects), /api/oauth/token is §9.5
+	// (TestOAuthToken) and the /.well-known documents are public.
 	stackOwn guardStack = iota
 	// stackAuthAny is Auth > Role(u,a), with no session in the route.
 	stackAuthAny
@@ -49,10 +50,14 @@ func (s guardStack) sessionFirst() bool {
 // mounts a route that is missing here, so a new route has to choose its guards.
 var routeGuards = map[string]guardStack{
 	// §19.1
-	"GET /health":              stackOwn,
-	"* /api/auth/*":            stackOwn,
-	"GET /api/ws":              stackOwn,
-	"* /mcp":                   stackOwn,
+	"GET /health":           stackOwn,
+	"* /api/auth/*":         stackOwn,
+	"GET /api/ws":           stackOwn,
+	"* /mcp":                stackOwn,
+	"POST /api/oauth/token": stackOwn,
+	"GET /.well-known/oauth-protected-resource":     stackOwn,
+	"GET /.well-known/oauth-protected-resource/mcp": stackOwn,
+	"GET /.well-known/oauth-authorization-server":   stackOwn,
 	"GET /docs":                stackAuthAny,
 	"GET /openapi.json":        stackAuthAny,
 	"GET /api/v1/media/limits": stackAuthAny,
