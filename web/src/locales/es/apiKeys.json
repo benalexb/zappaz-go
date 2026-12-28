@@ -83,5 +83,24 @@
     "description": "Esta es la única vez que se mostrará el secreto. Cópialo y guárdalo en un lugar seguro antes de cerrar.",
     "label": "Clave de API creada",
     "close": "Ya guardé la clave"
+  },
+  "connected": {
+    "title": "Aplicaciones conectadas",
+    "description": "Aplicaciones como ChatGPT y Claude a las que permitiste usar una de tus sesiones de WhatsApp. Para conectar una, agrega esta dirección en la aplicación:",
+    "loading": "Cargando aplicaciones conectadas",
+    "loadFailed": "No se pudieron cargar las aplicaciones conectadas.",
+    "empty": "Ninguna aplicación conectada",
+    "app": "Aplicación",
+    "session": "Sesión de WhatsApp",
+    "created": "Conectada",
+    "lastUsed": "Último uso",
+    "actions": "Acciones",
+    "disconnect": "Desconectar",
+    "disconnectFor": "Desconectar {{app}} de {{session}}",
+    "confirmTitle": "¿Desconectar la aplicación?",
+    "confirm": "{{app}} perderá el acceso a la sesión “{{session}}” de inmediato. Puedes conectarla de nuevo después.",
+    "busy": "Desconectando…",
+    "done": "Aplicación desconectada.",
+    "failed": "No se pudo desconectar la aplicación."
   }
 }

@@ -18,15 +18,17 @@ import (
 
 // oauthApp is an app that can be connected. Its client ID is the address of a document that says the redirect URI.
 type oauthApp struct {
-	name, host, clientID, redirectURI string
+	name, host, company, clientID, redirectURI string
 }
 
 // oauthApps are compared as whole strings, and their documents are never read. So nobody can make the server call an
 // address, or have a code sent to one that is not here.
 var oauthApps = []oauthApp{
-	{"Claude", "claude.ai", "https://claude.ai/oauth/mcp-oauth-client-metadata", "https://claude.ai/api/mcp/auth_callback"},
-	{"ChatGPT", "chatgpt.com", "https://chatgpt.com/oauth/client.json", "https://chatgpt.com/connector_platform_oauth_redirect"},
+	{"Claude", "claude.ai", "Anthropic", "https://claude.ai/oauth/mcp-oauth-client-metadata", "https://claude.ai/api/mcp/auth_callback"},
+	{"ChatGPT", "chatgpt.com", "OpenAI", "https://chatgpt.com/oauth/client.json", "https://chatgpt.com/connector_platform_oauth_redirect"},
 }
+
+func (app oauthApp) body() oauthAppBody { return oauthAppBody{app.name, app.host, app.company} }
 
 var challengeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
@@ -92,6 +94,8 @@ type redirectBody struct {
 type oauthAppBody struct {
 	Name string `json:"name"`
 	Host string `json:"host"`
+	// Company is who receives what the app reads.
+	Company string `json:"company"`
 }
 
 type oauthSessionBody struct {
@@ -117,7 +121,7 @@ func (a *Auth) oauthRequest(w http.ResponseWriter, r *http.Request) {
 		App      oauthAppBody       `json:"app"`
 		User     *userJSON          `json:"user"`
 		Sessions []oauthSessionBody `json:"sessions"`
-	}{App: oauthAppBody{req.app.name, req.app.host}, Sessions: []oauthSessionBody{}}
+	}{App: req.app.body(), Sessions: []oauthSessionBody{}}
 	user, ok, err := a.cookieUser(r)
 	if err != nil {
 		a.writeErr(w, r, err)
@@ -271,10 +275,10 @@ func (a *Auth) listOAuth(w http.ResponseWriter, r *http.Request) {
 func appOf(clientID string) oauthAppBody {
 	for _, app := range oauthApps {
 		if app.clientID == clientID {
-			return oauthAppBody{app.name, app.host}
+			return app.body()
 		}
 	}
-	return oauthAppBody{clientID, clientID}
+	return oauthAppBody{Name: clientID}
 }
 
 func (a *Auth) deleteOAuth(w http.ResponseWriter, r *http.Request) {

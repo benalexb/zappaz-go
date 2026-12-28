@@ -30,6 +30,7 @@ const page = <T>(data: T[], total = data.length) => ({ status: 'success', data, 
 const replies: Record<string, unknown> = {
   'GET /api/auth/get-session': { session: {}, user: appUser },
   'GET /api/auth/api-key/list': { apiKeys: [key, { ...key, id: 'k2', name: 'Old', expiresAt: createdAt }], total: 2 },
+  'GET /api/auth/oauth/list': { connections: [{ id: 'c1', app: { name: 'ChatGPT', host: 'chatgpt.com', company: 'OpenAI' }, sessionId: 's1', displayName: 'Store', jid: null, createdAt, lastUsedAt: createdAt }] },
   'GET /api/auth/admin/list-users': { users: [appUser, { ...appUser, id: 'u2', name: 'Ana', role: 'USER' }], total: 1234 },
   'GET /api/v1/session': page([session, { ...session, id: 's2', displayName: 'Support', status: 'close' }]),
   'GET /api/v1/session/s1': session,

@@ -78,16 +78,16 @@ export const changePasswordAtom = atomWithMutation(() => ({
 
 export const logoutAtom = atomWithMutation((get) => ({
   mutationKey: ['logout'],
-  mutationFn: async () => {
+  mutationFn: async (_nextPage: string) => {
     await logout()
   },
-  onSuccess: () => {
+  onSuccess: (_data, nextPage) => {
     const queryClient = get(queryClientAtom)
     // Clear all queries on logout to ensure no sensitive data is kept in cache
     queryClient.clear()
     chatDraftStorage.removeItem(chatDraftStorageKey)
     chatDraftMentionStorage.removeItem(chatDraftMentionStorageKey)
-    window.location.href = '/sign-in' // Redirect to login page after logout
+    window.location.href = nextPage
   },
   onError: (error: Error) => {
     toast.error(errorText(error, t('auth:signOut.failed')))

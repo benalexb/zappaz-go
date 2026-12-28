@@ -28,6 +28,34 @@ interface APIKey {
   permissions?: { global?: string[]; sessions?: string[] } | null
 }
 
+interface OAuthApp {
+  name: string
+  host: string
+  company: string
+}
+
+interface OAuthSession {
+  id: string
+  displayName: string | null
+  jid: string | null
+  profilePictureUrl: string | null
+}
+
+/** What to ask the person, or where to go back to when the app's request is refused. */
+export type OAuthRequest =
+  | { redirectTo: string }
+  | { redirectTo?: undefined; app: OAuthApp; user: UserJSON | null; sessions: OAuthSession[] }
+
+export interface OAuthConnection {
+  id: string
+  app: OAuthApp
+  sessionId: string
+  displayName: string | null
+  jid: string | null
+  createdAt: string
+  lastUsedAt: string
+}
+
 async function call<T>(
   method: 'GET' | 'POST',
   path: string,
@@ -91,6 +119,18 @@ export const authClient = {
     create: (b: unknown) => call<APIKey & { key: string }>('POST', '/api-key/create', { body: b }),
     delete: (b: { keyId: string }) =>
       call<{ success: boolean }>('POST', '/api-key/delete', { body: b }),
+  },
+  oauth: {
+    request: (o: { search: string; fetchOptions?: { signal?: AbortSignal } }) =>
+      call<OAuthRequest>('GET', `/oauth/request${o.search}`, { signal: o.fetchOptions?.signal }),
+    authorize: (b: { query: string; sessionId: string; allow: boolean }) =>
+      call<{ redirectTo: string }>('POST', '/oauth/authorize', { body: b }),
+    list: (o?: FetchOptions) =>
+      call<{ connections: OAuthConnection[] }>('GET', '/oauth/list', {
+        signal: o?.fetchOptions?.signal,
+      }),
+    delete: (b: { connectionId: string }) =>
+      call<{ success: boolean }>('POST', '/oauth/delete', { body: b }),
   },
   admin: {
     listUsers: (o: { query?: Query; fetchOptions?: { signal?: AbortSignal } }) =>

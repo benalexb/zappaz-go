@@ -30,7 +30,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // What the page shows besides the interface text: data from support/app.ts, brand and protocol names.
 const data = new Set([
-  'zappaz', 'Zappaz', 'MCP', 'Webhooks', 'Store', 'Support', 'SStore', 'SSupport', 'ST', 'SU', 'S', 'CRM', 'Integra', 'Old', 'Maria', 'Maria:', 'Ana', 'Silva', 'Ana Silva',
+  'zappaz', 'Zappaz', 'MCP', 'Webhooks', 'Store', 'Support', 'SStore', 'SSupport', 'ST', 'SU', 'S', 'CRM', 'ChatGPT', 'Integra', 'Old', 'Maria', 'Maria:', 'Ana', 'Silva', 'Ana Silva',
   'Maria Silva', 'maria@example.com', 'messages.update', 'Call', 'https://example.com/hook', 'https://example.com/webhook', 'zappaz_AbC…',
   'BR', 'w1', 'x-api-key', 'list', 'one', 'a', 'status', 'data', 'ok', 'headers',
   // @base-ui/react gives its hidden close button this label and has no option to change it.
@@ -149,7 +149,8 @@ function wording({ message, caption, source, fileName, contact, location }: Reco
 test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is only in %s', async (locale) => {
   const want = expected[locale]
   const { sessions, webhooks, apiKeys, users, common, logs } = bundles[locale].catalog
-  const explained = explains(locale)
+  const catalog = explains(locale)
+  const explained = (text: string) => catalog(text) || text === `${app.origin}/mcp`
   const page = await openBrowser()
   const sees = async (list: string[]) => { for (const text of list) await page.until(visible(text)) }
   const onlyActive = async () => expect((await page.evaluate<string[]>(readable)).filter((text) => !explained(text))).toEqual([])
@@ -268,6 +269,10 @@ test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is on
     await page.until(`!!document.querySelector('[role="menuitem"]')`)
     await page.evaluate(`(document.querySelector('[role="menuitem"]').click(), true)`)
     await sees([apiKeys.revoke.confirm.replace('{{name}}', 'Integra')])
+    await onlyActive()
+    await closeDialog()
+    await press(apiKeys.connected.disconnectFor.replace('{{app}}', 'ChatGPT').replace('{{session}}', 'Store'))
+    await sees([apiKeys.connected.confirmTitle, apiKeys.connected.description])
     await onlyActive()
 
     await goto('/users')

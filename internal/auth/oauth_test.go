@@ -382,8 +382,9 @@ func TestOAuthRevocation(t *testing.T) {
 
 type oauthPage struct {
 	App struct {
-		Name string `json:"name"`
-		Host string `json:"host"`
+		Name    string `json:"name"`
+		Host    string `json:"host"`
+		Company string `json:"company"`
 	} `json:"app"`
 	User *struct {
 		Email string `json:"email"`
@@ -411,11 +412,11 @@ func TestOAuthRequest(t *testing.T) {
 		return rec.Code, body
 	}
 	status, body := page(authorizeQuery(), nil)
-	if status != http.StatusOK || body.App.Name != "Claude" || body.App.Host != "claude.ai" || body.User != nil || body.Sessions == nil || len(body.Sessions) != 0 {
+	if status != http.StatusOK || body.App.Name != "Claude" || body.App.Host != "claude.ai" || body.App.Company != "Anthropic" || body.User != nil || body.Sessions == nil || len(body.Sessions) != 0 {
 		t.Fatalf("signed out: %d %+v", status, body)
 	}
 	status, body = page(authorizeQuery("client_id", chatGPTID, "redirect_uri", "https://chatgpt.com/connector_platform_oauth_redirect"), o.cookie)
-	if status != http.StatusOK || body.App.Name != "ChatGPT" || body.User == nil || body.User.Email != "ada@example.com" ||
+	if status != http.StatusOK || body.App.Name != "ChatGPT" || body.App.Company != "OpenAI" || body.User == nil || body.User.Email != "ada@example.com" ||
 		len(body.Sessions) != 1 || body.Sessions[0].ID != o.sessionID || *body.Sessions[0].DisplayName != "Shop" {
 		t.Fatalf("signed in: %d %+v", status, body)
 	}
