@@ -402,3 +402,14 @@ A logout from the phone sent no `connection.update`, so an app that relies on we
 
 - **A logout, disable, archive or deletion that is requested here sends none.** Whoever asks for it gets the answer of the call. A disable, an archive and a deletion also stop the webhooks of the session right after, and the event could be lost. This holds too when WhatsApp reports a logout while one of them runs. Baileys reports its own logout as a close with 401, so zappaz-lite may have sent one here. That was not checked.
 - **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. It then gets no QR code after 30 seconds and has to repeat the call.
+
+## 2026-12-28 — One server at a time runs the WhatsApp sessions (§12.16, §22.2, §29.7)
+
+After a redeploy, sessions that were connected showed as disconnected. With two servers on one database, a test shows how: the new server connects, WhatsApp sends the old one a 440, and the old one stores `close` over the `open` of the new one. zappaz-lite hid this, because it reconnects after a 440 until one server is gone.
+
+- **The new server waits, instead of reconnecting after a 440.** Two servers that take the connection from each other also share the encryption state of the device, and each side sends `close` webhooks. Entry 19 of §29 stays as it is.
+- **The new server does not ask the old one to stop.** If its deployment fails, the platform removes it, and the old one still has its sessions.
+- **It listens while it waits.** Docker Swarm stops the old container only when the new one is healthy.
+- **A PostgreSQL session lock, not a row with a time limit.** It ends with the process, however that ends, and needs no clock. It does need a connection that is not shared by a pooler in transaction mode.
+- **The status in the row is checked every minute.** The lock cannot stop a server of v0.1.0, which does not know it, and a write of the status that fails was never repeated. The chat already asks the connection itself, so before this the chat and the session list could disagree.
+- **A reconnect during the handling of a drop** could leave a connected session as `connecting` for good. The drop now changes the status only while the session is still closed.

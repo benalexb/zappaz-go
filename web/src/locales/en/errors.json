@@ -18,6 +18,7 @@
     "UNSUPPORTED_MEDIA_TYPE": "This file is empty or its format is not supported.",
     "RANGE_NOT_SATISFIABLE": "The requested part of the file does not exist.",
     "STORAGE_UNAVAILABLE": "Media storage is unavailable. Try again later.",
+    "SERVER_STARTING": "The server is still starting. Try again in a moment.",
     "MEDIA_UNAVAILABLE": "This media is no longer available.",
     "PROFILE_PICTURE_UNAVAILABLE": "Could not update the profile picture.",
     "SESSION_NOT_FOUND": "This session was not found.",

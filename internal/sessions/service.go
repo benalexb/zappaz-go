@@ -31,6 +31,8 @@ type Service struct {
 	clean        *Cleaner
 	locks        sessionLocks
 	serving      context.Context // see StopWith
+	started      <-chan struct{} // see WaitFor
+	startWait    time.Duration
 	storeWait    time.Duration
 	graceWait    time.Duration
 }
@@ -42,7 +44,7 @@ func New(pool *pgxpool.Pool, store config.MediaStorage, quotaPerUser int64, engi
 	}
 	return &Service{
 		pool: pool, quotaPerUser: quotaPerUser, engine: engine, clean: clean,
-		serving: context.Background(), storeWait: storeWait, graceWait: graceWait,
+		serving: context.Background(), startWait: startWait, storeWait: storeWait, graceWait: graceWait,
 	}
 }
 
@@ -50,6 +52,31 @@ func New(pool *pgxpool.Pool, store config.MediaStorage, quotaPerUser int64, engi
 // shutdown.
 // Call it before the first request.
 func (s *Service) StopWith(serving context.Context) { s.serving = serving }
+
+// WaitFor holds every change of a session until started is closed, because the engine has not loaded the sessions
+// before that. Without it, nothing waits. Call it before the first request.
+func (s *Service) WaitFor(started <-chan struct{}) { s.started = started }
+
+// awaitStart comes before the first read of the row: until the start, another server can still change it.
+func (s *Service) awaitStart(ctx context.Context) error {
+	if s.started == nil {
+		return nil
+	}
+	select {
+	case <-s.started:
+		return nil
+	default:
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.startWait)
+	defer cancel()
+	select {
+	case <-s.started:
+		return nil
+	case <-s.serving.Done():
+	case <-ctx.Done():
+	}
+	return apperr.New(http.StatusServiceUnavailable, apperr.CodeServerStarting, "The server is still starting. Try again in a moment.")
+}
 
 func (s *Service) q() *dbq.Queries { return dbq.New(s.pool) }
 
@@ -131,6 +158,9 @@ func (s *Service) Create(ctx context.Context, caller Caller, body map[string]any
 	if caller.Role != "ADMIN" && !in.Enabled {
 		return detailDTO{}, apperr.Forbidden("Only administrators can disable sessions")
 	}
+	if err := s.awaitStart(ctx); err != nil {
+		return detailDTO{}, err
+	}
 	id := uuid.NewString()
 	var stored dbq.GetPublicSessionRow
 	err = db.InTx(ctx, s.pool, func(q *dbq.Queries, tx pgx.Tx) error {
@@ -210,6 +240,9 @@ func (s *Service) Update(ctx context.Context, caller Caller, id string, body map
 	}
 	if caller.Role != "ADMIN" && in.HasEnabled {
 		return detailDTO{}, apperr.Forbidden("Only administrators can enable or disable sessions")
+	}
+	if err := s.awaitStart(ctx); err != nil {
+		return detailDTO{}, err
 	}
 	row, loaded, err := s.change(ctx, id, in)
 	if errors.Is(err, db.ErrCommit) {
@@ -304,6 +337,9 @@ func (s *Service) Connect(ctx context.Context, id string) (any, error) {
 	if s.engine == nil {
 		return nil, apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
+	if err := s.awaitStart(ctx); err != nil {
+		return nil, err
+	}
 	err := s.engine.Connect(ctx, id)
 	// An update meanwhile can have missed the runtime that the connect added, or the connect can have given it the
 	// settings from before the update.
@@ -319,12 +355,18 @@ func (s *Service) Logout(ctx context.Context, id string) error {
 	if s.engine == nil {
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
 	}
+	if err := s.awaitStart(ctx); err != nil {
+		return err
+	}
 	return s.engine.Logout(ctx, id)
 }
 
 // Archive logs the session out, deletes its messages and media, and marks the row archived.
 // When the engine could not clear everything, the row stays unarchived and the call can be repeated.
 func (s *Service) Archive(ctx context.Context, id string) error {
+	if err := s.awaitStart(ctx); err != nil {
+		return err
+	}
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")
@@ -380,6 +422,9 @@ func (s *Service) Unarchive(ctx context.Context, id string) error {
 
 // Remove disables the session, unloads the socket, deletes the data and tells other tabs the session is gone.
 func (s *Service) Remove(ctx context.Context, id string) error {
+	if err := s.awaitStart(ctx); err != nil {
+		return err
+	}
 	row, err := s.q().GetPublicSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotFound, "Session not found")

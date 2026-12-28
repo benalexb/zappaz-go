@@ -28,3 +28,6 @@ func AdminSetupLockKey() string { return "zappaz:admin-setup" }
 
 // LastAdminLockKey is the key the last-admin trigger takes.
 func LastAdminLockKey() string { return "zappaz:last-admin" }
+
+// WhatsAppLockKey is held by the one process that runs the WhatsApp sessions, see InstanceLock.
+func WhatsAppLockKey() string { return "zappaz:whatsapp" }

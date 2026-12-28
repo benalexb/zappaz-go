@@ -296,6 +296,22 @@ func TestJobConversationMediaCleanup(t *testing.T) {
 	}
 }
 
+func TestJobRepairSessionStatus(t *testing.T) {
+	active, runs := false, 0
+	failed := errors.New("database down")
+	job := RepairSessionStatus(func() bool { return active }, func(context.Context) error { runs++; return failed })
+	if job.Name != "repair-session-status" || job.RunAtStart || job.Timeout != 55*time.Second || job.Schedule != Every(time.Minute) {
+		t.Fatalf("name %s timeout %s start %v", job.Name, job.Timeout, job.RunAtStart)
+	}
+	if err := job.Run(t.Context()); err != nil || runs != 0 {
+		t.Fatalf("a server without the sessions: %v, %d runs", err, runs)
+	}
+	active = true
+	if err := job.Run(t.Context()); !errors.Is(err, failed) || runs != 1 {
+		t.Fatalf("%v, %d runs", err, runs)
+	}
+}
+
 type fakePictures struct {
 	fail string
 	ids  []string

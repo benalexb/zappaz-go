@@ -24,6 +24,7 @@ const (
 	CodeSessionNotConnected       Code = "SESSION_NOT_CONNECTED"
 	CodeSessionNotEnabled         Code = "SESSION_NOT_ENABLED"
 	CodeStorageUnavailable        Code = "STORAGE_UNAVAILABLE"
+	CodeServerStarting            Code = "SERVER_STARTING"
 	CodePayloadTooLarge           Code = "PAYLOAD_TOO_LARGE"
 	CodeRequestTimeout            Code = "REQUEST_TIMEOUT"
 	CodeUnsupportedMediaType      Code = "UNSUPPORTED_MEDIA_TYPE"

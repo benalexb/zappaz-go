@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -79,6 +80,9 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return err
 	}
 
+	// Released after the engine has stopped, also when a step below fails.
+	lock := db.NewInstanceLock(pool)
+	defer lock.Release()
 	clean := sessions.NewCleaner(pool, cfg.MediaStorage)
 	store := chat.New(pool)
 	engine := open(sqlDB, wa.NewStore(pool), engineSink{chat: store, clear: clean})
@@ -114,14 +118,15 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	minute.Add(jobs.ConversationMediaCleanup(pool, cfg.MediaStorage))
 	minute.Start(context.Background())
 	defer stopScheduler(minute)
-	// The sessions connect in the background, so that WhatsApp cannot delay the listener.
-	err = engine.Start(startCtx, ctx)
+	loader, err := startEngine(startCtx, ctx, lock, engine)
 	startCancel()
 	if err != nil {
-		return fmt.Errorf("start whatsapp: %w", err)
+		return err
 	}
+	defer loader.stop()
 	svc := sessions.New(pool, cfg.MediaStorage, cfg.SessionQuotaPerUser, engine, clean)
 	svc.StopWith(ctx)
+	svc.WaitFor(loader.started)
 	mediaSvc := &media.Service{
 		Pool:     pool,
 		Store:    media.Active(cfg.MediaStorage),
@@ -179,12 +184,15 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	}
 	hourly.Add(jobs.UpdateProfilePicture(pool, engine))
 	hourly.Add(jobs.DeleteExpiredAuthSessions(pool))
+	hourly.Add(jobs.RepairSessionStatus(lock.Held, engine.RepairStatus))
 	hourly.Start(context.Background())
 	defer stopScheduler(hourly)
 	slog.Info("Running scheduled tasks")
 
 	select {
 	case err := <-errCh:
+		return err
+	case err := <-loader.failed:
 		return err
 	case <-ctx.Done():
 	}
@@ -203,9 +211,62 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	slog.Info("Scheduled tasks stopped")
 	stopWebhooks(disp)
 	slog.Info("Webhook deliveries drained")
+	loader.stop()
 	stopEngine(engine)
 	slog.Info("WhatsApp sessions disconnected")
 	return nil
+}
+
+// engineLoader starts the engine, now or once the server that runs the sessions has stopped.
+type engineLoader struct {
+	started chan struct{} // closed when the sessions are loaded
+	failed  chan error
+	cancel  context.CancelFunc
+	waiting sync.WaitGroup
+}
+
+// startEngine loads the sessions, which then connect in the background, so that WhatsApp cannot delay the listener.
+// During a deployment, the old server can still run them. Then it returns at once and loads them after that server has
+// stopped: some platforms stop the old server only when the new one is healthy.
+func startEngine(ctx, serving context.Context, lock *db.InstanceLock, engine *wa.Engine) (*engineLoader, error) {
+	waitCtx, cancel := context.WithCancel(serving)
+	l := &engineLoader{started: make(chan struct{}), failed: make(chan error, 1), cancel: cancel}
+	load := func(ctx context.Context) error {
+		if err := engine.Start(ctx, serving); err != nil {
+			return fmt.Errorf("start whatsapp: %w", err)
+		}
+		close(l.started)
+		return nil
+	}
+	free, err := lock.TryAcquire(ctx)
+	if err == nil && free {
+		err = load(ctx)
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if free {
+		return l, nil
+	}
+	l.waiting.Go(func() {
+		if lock.Acquire(waitCtx) != nil {
+			return // the server stops
+		}
+		slog.Info("The other server has stopped; loading the WhatsApp sessions")
+		loadCtx, loadCancel := context.WithTimeout(waitCtx, 2*time.Minute)
+		defer loadCancel()
+		if err := load(loadCtx); err != nil && waitCtx.Err() == nil {
+			l.failed <- err
+		}
+	})
+	return l, nil
+}
+
+// stop ends the wait. The engine must not start while it stops, so call this before stopEngine.
+func (l *engineLoader) stop() {
+	l.cancel()
+	l.waiting.Wait()
 }
 
 func stopScheduler(s *jobs.Scheduler) {

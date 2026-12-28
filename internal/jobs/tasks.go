@@ -163,6 +163,22 @@ func listPictureSessions(ctx context.Context, pool *pgxpool.Pool) ([]pictureSess
 	return sessions, nil
 }
 
+// RepairSessionStatus builds the every-minute check that the stored status of each session is the one of its connection.
+// A server that does not run the sessions must not correct them, so run is skipped unless active.
+func RepairSessionStatus(active func() bool, repair func(context.Context) error) Job {
+	return Job{
+		Name:     "repair-session-status",
+		Schedule: Every(time.Minute),
+		Timeout:  55 * time.Second,
+		Run: func(ctx context.Context) error {
+			if !active() {
+				return nil
+			}
+			return repair(ctx)
+		},
+	}
+}
+
 // DeleteExpiredAuthSessions builds the hourly auth-session purge.
 // The statement deletes by expiry. It does not read tokens, and the log does not contain them.
 func DeleteExpiredAuthSessions(pool *pgxpool.Pool) Job {

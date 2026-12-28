@@ -100,6 +100,34 @@ func (e *Engine) Start(ctx, serving context.Context) error {
 	return nil
 }
 
+// RepairStatus stores the state of each session whose row says another status than its runtime. That happens when a
+// write failed, or when an older server that did not wait its turn wrote last. Nothing else would correct the row until
+// the next change of the connection, and the session list shows the row.
+func (e *Engine) RepairStatus(ctx context.Context) error {
+	rows, err := e.store.Active(ctx)
+	if err != nil {
+		return fmt.Errorf("list sessions: %w", err)
+	}
+	var failed error
+	for _, row := range rows {
+		rt := e.runtime(row.ID)
+		if rt == nil {
+			continue
+		}
+		status := rt.statusNow()
+		if status == row.Status {
+			continue
+		}
+		// It can also have changed just now. Then this stores the new state once more.
+		if err := rt.save(ctx); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("repair session %s: %w", row.ID, err))
+			continue
+		}
+		slog.Info("Corrected the stored session status", "sessionId", row.ID, "from", row.Status, "to", status)
+	}
+	return failed
+}
+
 // Stop disconnects every client and waits up to 10s for running connects and handler work. It never logs a
 // device out. A second call does nothing.
 func (e *Engine) Stop(ctx context.Context) {

@@ -179,7 +179,8 @@ func (rt *Runtime) onDisconnected(ctx context.Context, gen uint64) {
 	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: "connection_closed", Date: iso(now)})
 	rt.publishState()
 	rt.mu.Lock()
-	if rt.gen != gen || rt.marked || rt.logout != nil {
+	// whatsmeow reconnects at the same time. When the session is open again by now, no event would correct connecting.
+	if rt.gen != gen || rt.marked || rt.logout != nil || rt.status != "close" {
 		rt.mu.Unlock()
 		return
 	}
