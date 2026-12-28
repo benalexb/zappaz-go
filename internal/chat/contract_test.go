@@ -152,12 +152,19 @@ func TestContract(t *testing.T) {
 	unavailable := MessageDTOOf(contractMessage(32, "unavailable", false, str("Message unavailable on this linked device"), nil, contractJSON(t, map[string]any{
 		"unavailable": normalize.Unavailable{Reason: "linked_device"},
 	})), nil)
+	ad := MessageDTOOf(contractMessage(34, "text", false, str("Is it available?"), i32(3), contractJSON(t, map[string]any{
+		"ad": normalize.Ad{
+			SourceType: str("ad"), SourceID: str("120210000000000000"), SourceURL: str("https://fb.me/example"),
+			SourceApp: str("facebook"), Title: str("Two-bedroom apartment"),
+		},
+	})), nil)
 	unknown := MessageDTOOf(contractMessage(33, "unknown", false, nil, nil, contractJSON(t, map[string]any{})), nil)
 	checkContract(t, "message-album.json", album)
 	checkContract(t, "message-group-invite.json", invite)
 	checkContract(t, "message-system.json", system)
 	checkContract(t, "message-unavailable.json", unavailable)
 	checkContract(t, "message-unknown.json", unknown)
+	checkContract(t, "message-ad.json", ad)
 
 	fullRow := dbq.WaConversation{
 		ID: conversationID, SessionID: sessionID, ContactID: str(contact.ID), Jid: contactRow.Jid,

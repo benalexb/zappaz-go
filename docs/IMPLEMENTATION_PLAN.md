@@ -1803,6 +1803,7 @@ type NormalizedMessage struct {
     Status    string     `json:"status,omitempty"`    // error|pending|sent|delivered|read|played
     ReplyTo   *ReplyTo   `json:"replyTo,omitempty"`   // {id, senderId?, …Content} (no downloadPath, no nested replyTo)
     Mentions  []string   `json:"mentions,omitempty"`
+    Ad        *Ad        `json:"ad,omitempty"`        // not in TS (§29.6); {sourceType, sourceId, sourceUrl, sourceApp, title, body, ctwaClid}, each nullable
     Reactions []Reaction `json:"reactions,omitempty"` // {senderJid, fromMe, emoji, timestamp}
     Receipts  []Receipt  `json:"receipts,omitempty"`
     Content                                          // embedded, below
@@ -1854,6 +1855,7 @@ Port `normalizeWhatsappMessage` in this order:
 12. `UserReceipt` (history) → `receipts` via §13.11.
 13. Reply: `ctx := MessageContext(content)`; when `ctx.StanzaID` is non-empty: `replyTo = {id: StanzaID, senderId: Participant (omitted when empty), …ContentFields(NormalizeContent(QuotedMessage), messageID = "")}` (no `downloadPath` for quotes).
 14. `mentions` = `ctx.MentionedJID` when non-empty.
+15. `ad` (not in TS, §29.6) from `ctx.ExternalAdReply`, only when its `SourceType` is `ad` or its `CtwaClid` is not empty. Empty strings become null. `title` and `body` are cut at 1,024 UTF-16 code units; the other values are null over the limit (2,048 for `sourceUrl`, 1,024 for the rest).
 
 `NormalizeWithThumbnails(…)` (TS `normalizeWhatsappMessageWithThumbnails`, used **only for webhook payloads**) additionally sets, when the thumbnail validates (§13.10): `media.thumbnail` from `InteractiveContent(content)`, `replyTo.media.thumbnail` from the quoted message, and `groupInvite.thumbnail` from the invite's `JPEGThumbnail`.
 
@@ -2046,7 +2048,7 @@ Port `lib/chat-dto.ts` against `lib/chat-contract.ts`. Rules:
 - Go structs with fields in the zod schema order (makes golden files readable; order is still not contractual). Nullable fields are pointers **without** `omitempty`; optional fields use `omitempty`.
 - `ContactDTO`: row fields plus `displayName = localName || name || pushName || phoneNumber || jid` (first non-empty) and ISO timestamps.
 - `MediaDTO`: `messageRecordId` = the row's `message_id`; `thumbnail` only when `thumbnail_base64` is set and the MIME is `image/jpeg`; `contentPath = /api/v1/session/<encodeURIComponent(sessionId)>/conversations/<conversationId>/media/<mediaId>/content`. That route does not serve the groups of a session that ignores them, so group history (§14.7) points `contentPath` to `/api/v1/session/<sessionId>/message/<messageId>/media/binary` instead, with both ids URL-encoded.
-- `MessageDTO`: deleted messages expose `text: null`, `hasLink: false`, `media: null`, `replyTo: null`, `location: null`, every content object `null`, and empty `contacts`, `mentions`, `reactions`. Otherwise the content objects come from `content` (§13.12) with `?? null` defaults; `sender = {jid: sender_jid, name: sender_name}`; `status` from the integer via §13.4's table or null; `replyTo = {messageRecordId: null, messageId: reply.id, senderJid: reply.senderId ?? null, fromMe: reply.fromMe ?? null, type (reaction → unknown, missing → unknown), text ?? null, contacts (only for contact replies, else []), media: {mimeType, fileName, thumbnail} or null}`; `contacts` only for `type == contact`.
+- `MessageDTO`: deleted messages expose `text: null`, `hasLink: false`, `media: null`, `replyTo: null`, `location: null`, every content object `null`, no `ad`, and empty `contacts`, `mentions`, `reactions`. `ad` is left out when there is none, and an edit without one keeps it. Otherwise the content objects come from `content` (§13.12) with `?? null` defaults; `sender = {jid: sender_jid, name: sender_name}`; `status` from the integer via §13.4's table or null; `replyTo = {messageRecordId: null, messageId: reply.id, senderJid: reply.senderId ?? null, fromMe: reply.fromMe ?? null, type (reaction → unknown, missing → unknown), text ?? null, contacts (only for contact replies, else []), media: {mimeType, fileName, thumbnail} or null}`; `contacts` only for `type == contact`.
 - A **listed chat** (`db.ListedChat`) is one that the web app shows: a private conversation, or a `@g.us` group while the session's `ignore_groups` is off (§29.7, entry 81). Broadcast lists and newsletters also have `is_group = true` and are never listed.
 - `ConversationDTO` (listed chats only): `labelIds` (label links), contact DTO or null, `displayName = contact.displayName ?? group name ?? jid`, `avatarUrl = contact.avatarUrl ?? null`, `isGroup`, `lastMessage` (the row `last_message_id` with its media, unless the caller asks for no last message), `lastReadMessageRecordId = last_read_message_id`.
 - `LibraryEntryDTO`: `{message, conversation:{id, sessionId, displayName, avatarUrl}}`.
@@ -4185,6 +4187,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 47 | Webhook log and send-history date defaults computed once at process start | computed per request | Fix | §14.10, §17.5, §20.3, §21.3 |
 | 48 | `chats.upsert`, `chats.phoneNumberShare`, `group.join-request` emitted by Baileys | never emitted (no whatsmeow equivalent); still accepted in configuration | Platform | §17.6 |
 | 49 | Webhook payload docs said shapes "vary with WhatsApp and Baileys" | stable documented shapes (§17.6 table in the docs) | Product | §17.6, §21.2 |
+| 86 | The details of the click-to-WhatsApp ad that a customer tapped were dropped, so no reader could tell which ad a conversation came from | `ad` on the message in webhooks, stored content and `MessageDTO`, left out without an ad | Product | §13.4, §14.5 |
 
 ### 29.7 Product surface
 

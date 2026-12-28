@@ -20,6 +20,8 @@ Cursors are opaque and signed: keep the session, conversation, direction and fil
 
 The DTO accepts `poll`, `album`, `group_invite`, `system` and `unavailable`, and always includes the nullable fields `poll`, `album`, `groupInvite`, `system`, `unavailable`, `selection` and `interactive`. The formats follow the [normalization shared with webhooks](../webhook-payloads.md#polls-albums-invites-and-notices). Data is normalized when it arrives. The server does not normalize `raw_content` again, support old DTOs or convert old `unknown` messages.
 
+A message that came from a click-to-WhatsApp ad has `ad` ([contract](../webhook-payloads.md#click-to-whatsapp-ads)). Unlike the fields above, it is left out when there is no ad. The interface does not show it.
+
 Hydrated and interactive templates keep their text, title, footer and buttons in `interactive`. The main type stays `text`, `image`, `video` or `document`. Video headers with a `staticUrl` use whatsmeow's download and decryption. The interface reuses the text and media cards, and URLs open only over HTTP/HTTPS. Quick replies send text with a quote through the normal flow, not a native selection payload. Unsupported actions are disabled.
 
 Native `review_and_pay` charges with `pix_dynamic_code` use `interactive.payment` ([contract](../webhook-payloads.md#pix-charges)). The card shows the charge number, the items and quantities, Pix as the method, the total computed as `value / offset`, the body, the footer and the time and status. **Copy Pix code** copies the full code and reports success or failure; it starts no payment and shows no key or CPF. Invalid data and other payment methods remain unsupported actions. This applies to messages normalized on arrival; existing history is not reprocessed.

@@ -428,3 +428,13 @@ Group messages of other members were stored as `unknown` without content. A grou
 - **The event that has only the key is skipped, and the content is not merged into a stored row.** An answer of the phone without content is skipped too. A message that cannot be decrypted then leaves no row that hides the copy that comes later.
 - **The rows that are already stored stay `unknown`.** Their content was never saved. Webhooks got it, as a second event. A new link with history sync turned on can bring it back, because the logout before it deletes the rows.
 - **A failed decryption is logged as a warning.** Production drops whatsmeow's own warnings, so there was no trace of one. A part that whatsmeow skips without an event, such as one of an unknown type, still leaves none.
+
+## 2026-12-28 — The ad that a message came from (§13.4, §29.6)
+
+WhatsApp puts the details of a click-to-WhatsApp ad in the first message of the customer, and the normalizer dropped them. A CRM needs them to know what a lead is asking about ([#108](https://github.com/benalexb/zappaz-go/issues/108)).
+
+- **`ad` is left out when there is none, also in the `MessageDTO`,** where the other objects are `null`. The issue defines it so, and a reader needs one rule for the webhooks and the API.
+- **An ID, a click ID or a link over the limit is `null`, not cut.** A part of it names something else, or nothing. Only the title and the body are cut.
+- **An edit keeps the ad.** The edited message does not repeat it, and the conversation still came from there.
+- **Messages that are already stored do not get it.** Their `raw_content` has the ad, but nothing reads that again.
+- **The fixture `ctwa-ad` is not a recorded message.** Its fields are those of whatsmeow's protobuf, and its `.ts.json` was written by hand, because the TypeScript normalizer has no such field. A real ad still has to be checked once (`docs/PROGRESS.md`).
