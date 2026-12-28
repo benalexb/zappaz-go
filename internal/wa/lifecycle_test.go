@@ -73,7 +73,7 @@ func TestLifecycle(t *testing.T) {
 	t.Run("remote logout clears messages", func(t *testing.T) {
 		t.Parallel()
 		cli := newFake(true)
-		eng, fwd := testEngine(t, cli)
+		eng, _ := testEngine(t, cli)
 		sink := eng.sink.(*recSink)
 		if err := eng.Connect(ctx, "s"); err != nil {
 			t.Fatal(err)
@@ -93,7 +93,6 @@ func TestLifecycle(t *testing.T) {
 		if sink.count() != 1 {
 			t.Fatalf("cleared again %d", sink.count())
 		}
-		_ = fwd
 	})
 
 	t.Run("locked keeps messages", func(t *testing.T) {
@@ -177,6 +176,102 @@ func TestLifecycle(t *testing.T) {
 			t.Fatal("qr still set")
 		}
 	})
+}
+
+// An app that only has webhooks learns from the close that the phone removed the device.
+func TestRemoteLogoutForwardsClose(t *testing.T) {
+	t.Parallel()
+	for name, evt := range map[string]*events.LoggedOut{
+		"removed on the phone": {Reason: events.ConnectFailureLoggedOut},
+		"refused on connect":   {OnConnect: true, Reason: events.ConnectFailureLoggedOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newArchive(t)
+			a.connect(t)
+			fwd := a.eng.forward.(*recForward)
+			before := len(fwd.closes())
+			// A receiver sees the session closed, in the webhook body and in the API.
+			fwd.on = func() {
+				if status, jid := a.eng.Snapshot("s"); status != "close" || jid != nil {
+					t.Errorf("session in the webhook: status %s jid %v", status, jid)
+				}
+				a.wantClosedRow(t, "")
+			}
+			// The close must not wait for the cleanup, which can take long or fail.
+			atCleanup := -1
+			a.sink.clear = func() error {
+				atCleanup = len(fwd.closes()) - before
+				return errors.New("storage down")
+			}
+			a.cli.emit(evt)
+			a.cli.emit(evt)
+			got := fwd.closes()[before:]
+			if atCleanup != 1 || len(got) != 1 {
+				t.Fatalf("closes at the cleanup %d, in total %v", atCleanup, got)
+			}
+			rt := a.eng.runtime("s")
+			last := got[0].LastDisconnect
+			if got[0].QR != nil || got[0].IsNewLogin || last == nil || last.StatusCode == nil || *last.StatusCode != 401 ||
+				last.Reason != "logged_out" || last.Date != iso(*rt.disconnected) {
+				t.Fatalf("payload %+v lastDisconnect %+v", got[0], last)
+			}
+		})
+	}
+}
+
+// An event that was still being handled must not reach the app after the close, or it would show a number that is
+// logged out as connecting. A row that could not be stored does not hold the close back.
+func TestRemoteLogoutCloseComesLast(t *testing.T) {
+	t.Parallel()
+	a := newArchive(t)
+	a.connect(t)
+	a.store.fail(errors.New("database down"))
+	fwd := a.eng.forward.(*recForward)
+	before := len(fwd.reasons())
+	rt := a.eng.runtime("s")
+	rt.mu.Lock()
+	rt.pending.Add(1) // as in handle, for a Disconnected
+	rt.mu.Unlock()
+	handled := make(chan error, 1)
+	go func() {
+		a.cli.emit(&events.LoggedOut{Reason: events.ConnectFailureLoggedOut})
+		handled <- nil
+	}()
+	wantBlocked(t, "logout", handled)
+	rt.forwardConnection("connecting", nil, false, nil)
+	rt.pending.Done()
+	_ = wantEnd(t, "logout", handled)
+	if got := fwd.reasons()[before:]; !slices.Equal(got, []string{"", "logged_out"}) {
+		t.Fatalf("forwarded %q", got)
+	}
+}
+
+// Whoever asks for a logout, a disable, an archive or a delete knows about it. That also holds when WhatsApp reports the
+// logout while it runs.
+func TestRequestedLogoutForwardsNothing(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"logout", "disable", "archive", "delete"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newArchive(t)
+			a.connect(t)
+			fwd := a.eng.forward.(*recForward)
+			before := len(fwd.reasons())
+			started, release := a.cli.holdLogout()
+			done := make(chan error, 1)
+			go func() { done <- sessionEnds[name](a) }()
+			<-started
+			a.cli.emit(&events.LoggedOut{Reason: events.ConnectFailureLoggedOut})
+			release()
+			if err := wantEnd(t, name, done); err != nil {
+				t.Fatal(err)
+			}
+			if got := fwd.reasons()[before:]; len(got) != 0 {
+				t.Fatalf("forwarded %q", got)
+			}
+		})
+	}
 }
 
 func TestOpenRowWithoutClientConnects(t *testing.T) {
@@ -753,6 +848,8 @@ func (s *recSink) count() int {
 type recForward struct {
 	mu    sync.Mutex
 	items []connectionUpdate
+	// on runs after each event, without the lock. Set it before the events start.
+	on func()
 }
 
 func (f *recForward) Forward(_ string, _ string, payload any) {
@@ -763,6 +860,21 @@ func (f *recForward) Forward(_ string, _ string, payload any) {
 	f.mu.Lock()
 	f.items = append(f.items, body)
 	f.mu.Unlock()
+	if f.on != nil {
+		f.on()
+	}
+}
+
+func (f *recForward) closes() []connectionUpdate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []connectionUpdate
+	for _, item := range f.items {
+		if item.Connection == "close" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func (f *recForward) reasons() []string {

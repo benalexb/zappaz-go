@@ -395,3 +395,10 @@ Some Brazilian, Mexican and Argentine mobile numbers are written with and withou
 - **The chat takes the number that WhatsApp knows.** Answers arrive under it. With the old number they would open a second chat.
 - **Two chats are not merged,** as everywhere else (§14.1). The message goes to the chat that gets the answers.
 - **Only the first send asks.** whatsmeow keeps every account that it learned, also from an incoming message. When it knows only the other form of the number, the server uses that one at once.
+
+## 2026-12-27 — The webhook of a logout from the phone (§12.7)
+
+A logout from the phone sent no `connection.update`, so an app that relies on webhooks did not notice that the number was offline ([#99](https://github.com/benalexb/zappaz-go/issues/99)).
+
+- **A logout, disable, archive or deletion that is requested here sends none.** Whoever asks for it gets the answer of the call. A disable, an archive and a deletion also stop the webhooks of the session right after, and the event could be lost. This holds too when WhatsApp reports a logout while one of them runs. Baileys reports its own logout as a close with 401, so zappaz-lite may have sent one here. That was not checked.
+- **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. It then gets no QR code after 30 seconds and has to repeat the call.

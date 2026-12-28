@@ -272,6 +272,8 @@ These events are forwarded outside the normalized message contract, in the stabl
 | `labels.edit` | `{id, name, color, deleted, predefinedId}` | WhatsApp label |
 | `labels.association` | `{association, type}` | label link |
 
+In `connection.update`, `lastDisconnect` is `{statusCode, reason, date}` when `connection` is `close`, and `null` otherwise. `statusCode` can be `null`. When the device is removed on the phone, `statusCode` is `401` and `reason` is `logged_out`. The server then still deletes the messages and media of the session. A connect request during that time does nothing: it answers 200 with `"qrCodeBase64": null` after 30 seconds, and has to be repeated. A logout, disable, archive or deletion that is requested through the app or the API sends no `connection.update`.
+
 In `messages.media-update`, `media` is `{directPath}` and `error` is `{code, message}`; one of the two is `null`.
 
 The `chats.upsert`, `chats.phoneNumberShare` and `group.join-request` events are accepted in the configuration but are never emitted.
