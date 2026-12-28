@@ -8,7 +8,7 @@ test.skipIf(!chrome)('quick message composer and manager browser interactions', 
   if (!chrome) throw new Error('Chrome required')
   const dir = await mkdtemp(join(tmpdir(), 'quick-messages-'))
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/quick-messages-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/quick-messages-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

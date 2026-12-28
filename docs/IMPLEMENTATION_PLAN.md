@@ -261,20 +261,20 @@ Rules:
 | SQL codegen | `sqlc` (dev tool, `pgx/v5` driver) | `v1.31.1` | Type-safe queries, no ORM |
 | Migrations | `github.com/pressly/goose/v3` (Provider API, embedded FS) | `v3.30.2` | Small; SQL files; programmatic `Up` at startup |
 | Router | `github.com/go-chi/chi/v5` | `v5.5.0` | Per-route middleware stacks, custom JSON 404/405 |
-| WebSocket | `github.com/coder/websocket` (+ `wsjson`) | `v1.8.15` | Already a whatsmeow dependency; context-native |
-| MCP | `github.com/modelcontextprotocol/go-sdk/mcp` | `v1.9.0` | Official SDK; Streamable HTTP with `Stateless: true` |
+| WebSocket | `github.com/coder/websocket` (+ `wsjson`) | `v1.8.17` | Already a whatsmeow dependency; context-native |
+| MCP | `github.com/modelcontextprotocol/go-sdk/mcp` | `v1.9.1` | Official SDK; Streamable HTTP with `Stateless: true` |
 | S3 | `github.com/minio/minio-go/v7` | `v7.4.1` | One module, S3-compatible, path-style support |
 | MIME sniffing | `github.com/gabriel-vasile/mimetype` | `v1.4.16` | Pure Go, wide coverage, like TS `file-type` |
 | QR codes | `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | Bitmap access for exact margin and scale |
-| Images | stdlib `image/{jpeg,png,gif}` + `golang.org/x/image` (`draw`, `webp`) | `v0.48.0` | Thumbnails without cgo |
+| Images | stdlib `image/{jpeg,png,gif}` + `golang.org/x/image` (`draw`, `webp`) | `v0.49.0` | Thumbnails without cgo |
 | HTML parsing | `golang.org/x/net/html` | already transitive (`v0.62.0+`) | Link previews |
-| Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.59.0`) | argon2id |
+| Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.62.0`) | argon2id |
 | UUIDs | `github.com/google/uuid` | already transitive (`v1.6.0`) | |
 | Protobuf | `google.golang.org/protobuf` | already transitive (`v1.36.12`) | `proto`, `protojson` |
 | Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated media downloads and avatar refreshes; parallel upload + metadata |
 | Logging | stdlib `log/slog` | n/a | JSON handler + redaction |
 | Tests | stdlib `testing`, `net/http/httptest`, `github.com/google/go-cmp` | `v0.7.0` | No assertion frameworks |
-| Frontend | unchanged toolchain: Bun 1.4.x, Vite 8, React 19 | as in TS `package.json` | §24 |
+| Frontend | unchanged toolchain: Bun 1.5.x, Vite 8, React 19 | as in TS `package.json` | §24 |
 | UI translation | `i18next` + `react-i18next` | `v27.2.16` + `v18.0.4` | Three UI languages (§29.7 entry 56); plain function calls, so no build step in tests, and no `eval` under the CSP |
 | Media tools | `ffmpeg` and `ffprobe` binaries at runtime | distro package | Voice conversion, durations, video thumbnails |
 
@@ -3475,7 +3475,7 @@ Remove the one server import in the frontend: `src/lib/auth-client.ts` imported 
 
 ### 24.2 `web/package.json`
 
-- `"name": "zappaz-web"`, keep `"private": true`, `"type": "module"`, `packageManager: "bun@1.4.5"` (CI reads it, so it must match the Dockerfile), and the version.
+- `"name": "zappaz-web"`, keep `"private": true`, `"type": "module"`, `packageManager: "bun@1.5.0"` (CI reads it, so it must match the Dockerfile), and the version.
 - **Scripts**: keep `dev` → `vite`, `build` → `tsc -b && vite build`, `preview`, `test` → `bun test ./test`, `lint` → `biome lint src shared vite.config.ts`, `format` → `biome format --write src shared vite.config.ts`, `check` → `biome check --write src shared vite.config.ts && tsc -b`. Delete every `dev:backend`, `build:backend`, `start`, `db:*`, `docker:*` and `check:backend` script: the Makefile owns those now (§25.2).
 - **Remove these dependencies** (server-only in TS; none is imported by `src/` or `shared/`): `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@better-auth/api-key`, `@better-auth/prisma-adapter`, `@hapi/boom`, `@hono/node-server`, `@isaacs/ttlcache`, `@modelcontextprotocol/hono`, `@modelcontextprotocol/server`, `@prisma/adapter-pg`, `@prisma/client`, `@scalar/hono-api-reference`, `@socket.io/bun-engine`, `baileys`, `better-auth`, `dotenv`, `file-type`, `flydrive`, `hono`, `hono-openapi`, `hono-rate-limiter`, `jsonwebtoken`, `link-preview-js`, `lodash`, `mime`, `pg`, `pino`, `qrcode`, `sharp`, `socket.io`, `socket.io-client`, `uuid`, `validator`; and the dev dependencies `@faker-js/faker`, `@types/cli-progress`, `@types/jsonwebtoken`, `@types/lodash`, `@types/pg`, `@types/qrcode`, `@types/uuid`, `@types/validator`, `ansi-colors`, `cli-progress`, `pino-pretty`, `prisma`.
 - Keep everything else, including `axios` and `luxon` (used by `src/`), `@types/luxon`, `@types/node` (Vite config), `@types/bun` (tests), and the CSS-only packages (`tailwindcss`, `tw-animate-css`, `@fontsource-variable/geist`, `@tailwindcss/typography`).
@@ -3693,7 +3693,7 @@ Targets (each a few lines; `.PHONY` all of them):
 - `sqlc` v1.31.1: `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1` (needs a C compiler for its PostgreSQL parser) or the `sqlc/sqlc:1.31.1` Docker image. Do **not** add sqlc to `go.mod` as a tool dependency: it would pull its whole dependency tree into the module graph.
 - `golangci-lint` v2.15.0 (the official install script or `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`).
 - `govulncheck` from `golang.org/x/vuln` v1.10.0 (`go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`).
-- Bun 1.4.x for the frontend (the lockfile was written by 1.4.3; 1.4.5 is current).
+- Bun 1.5.x for the frontend (the lockfile was written by 1.4.3; 1.5.0 is current).
 
 ### 25.3 Docker image (`docker/Dockerfile`)
 
@@ -3701,7 +3701,7 @@ Three stages. Pin every base image by tag (add digests when you first build it):
 
 ```dockerfile
 # syntax=docker/dockerfile:1.7
-FROM oven/bun:1.4.5-alpine AS web
+FROM oven/bun:1.5.0-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -3722,7 +3722,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags "-s -w -X github.com/benalexb/zappaz-go/internal/buildinfo.Version=${VERSION} -X github.com/benalexb/zappaz-go/internal/buildinfo.Commit=${COMMIT}" \
     -o /out/zappaz ./cmd/zappaz
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ffmpeg ca-certificates tzdata \
  && addgroup -S zappaz && adduser -S -G zappaz -u 10001 zappaz \
  && mkdir -p /app/storage/media && chown -R zappaz:zappaz /app
@@ -3754,8 +3754,8 @@ Trigger on `push` to `main` and on `pull_request`. Use the current major version
 | Job | Steps |
 |---|---|
 | `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
-| `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.4.5). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
-| `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
+| `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.5.0). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
+| `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then the voice and media tests of `internal/media` and `internal/wa` inside the image, because its `ffmpeg` is not the one of the `go` job, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
 
 The `go` job must not depend on the frontend build: `internal/web/dist/.gitkeep` keeps the embed valid, and the SPA handler test (§8.10) builds its own fake `dist` in a temp dir.
 

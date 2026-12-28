@@ -81,6 +81,20 @@ jobs:
         run: docker build -f docker/Dockerfile -t zappaz:ci .
       - name: version
         run: docker run --rm zappaz:ci version
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+      - name: ffmpeg in the image
+        run: |
+          # The go job uses the runner's ffmpeg. The image has the one of
+          # Alpine, and a new base image can bring a new major version.
+          # These tests skip without ffmpeg, so the version calls come first.
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/media-tests/" ./internal/media ./internal/wa
+          docker run --rm -v "$RUNNER_TEMP/media-tests":/tests:ro --entrypoint sh zappaz:ci -ec '
+            ffmpeg -version
+            ffprobe -version
+            /tests/media.test -test.v -test.run "^TestEncodeVoice"
+            /tests/wa.test -test.v -test.run "^TestBuildMedia"'
       - name: binary size
         run: |
           # §1.3: the stripped binary stays under 40 MB, the limit make size uses.

@@ -12,6 +12,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('tooltip-browser')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/frontend/tooltip-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

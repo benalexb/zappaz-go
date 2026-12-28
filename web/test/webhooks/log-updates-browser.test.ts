@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('log-updates')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/webhooks/log-updates-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

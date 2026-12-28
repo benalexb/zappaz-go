@@ -16,6 +16,7 @@ test.skipIf(!chrome).each([
     const directory = await tempDir('library-media-loading')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: [`./test/chat/${fixture}.tsx`],
         target: 'browser',
         outdir: directory,

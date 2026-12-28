@@ -12,6 +12,7 @@ test.skipIf(!chrome)(
     const dir = await mkdtemp(join(tmpdir(), 'emoji-picker-'))
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/chat/emoji-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

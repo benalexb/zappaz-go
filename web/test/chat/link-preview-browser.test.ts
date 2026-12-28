@@ -34,6 +34,7 @@ beforeAll(async () => {
   if (!cssName) throw new Error('Application stylesheet missing')
   const css = await readFile(join(outDir, 'assets', cssName), 'utf8')
   const fixture = await Bun.build({
+    development: true,
     entrypoints: ['./test/chat/link-preview-browser-fixture.tsx'],
     target: 'browser',
     outdir: directory,
