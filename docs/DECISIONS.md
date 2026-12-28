@@ -407,3 +407,16 @@ A logout from the phone sent no `connection.update`, so an app that relies on we
 
 - **The browser tests bundle with `development: true`.** From 1.5, `Bun.build` makes a production build by default. React's production build has no `act`, so 28 tests failed. The fixtures that do not use `act` get the option too, so that all of them test the same React build as before.
 - **CI tests the `ffmpeg` of the image.** Alpine 3.25 replaces `ffmpeg` 8.1.4 with 9.1. The `go` job uses the one of the runner, so a break in the image would have passed.
+
+## 2026-12-28 — One server at a time runs the WhatsApp sessions (§12.16, §22.2, §29.7)
+
+After a redeploy, a session that was connected showed as disconnected. The new server connects, WhatsApp sends the old one a 440, and the old one stores `close` over the `open` of the new one. On the server where it happened, both containers ran for 9.4 seconds. Minutes later, the new one refused a connect because the session was open in memory, and refused a media download because the row was not `open`. It had logged no failed write, so the other server wrote last. The row itself and the old server's log were not available. zappaz-lite hid this, because it reconnects after a 440 until one server is gone.
+
+- **The new server waits, instead of reconnecting after a 440.** Two servers that take the connection from each other also share the encryption state of the device, and each side sends `close` webhooks. Entry 19 of §29 stays as it is.
+- **The new server does not ask the old one to stop.** If its deployment fails, the platform removes it, and the old one still has its sessions.
+- **It listens while it waits.** Docker Swarm stops the old container only when the new one is healthy.
+- **A PostgreSQL session lock, not a row with a time limit.** It ends with the process, however that ends, and needs no clock. It needs a connection that is not shared by a pooler in transaction mode.
+- **The status in the row is checked every minute.** The lock cannot stop a server of v0.1.0, which does not know it, and a write of the status that fails was never repeated. The chat already asks the connection itself, so before this the chat and the session list could disagree.
+- **WhatsApp is disconnected before the webhook drain.** The drain can take 10 seconds, and the new server waited for it. An event that arrived during the drain was stored but never delivered.
+- **A server that lost the lock to a waiting one stops.** It can lose it when the database restarts. Going on would mean two servers again.
+- **A reconnect during the handling of a drop** could leave a connected session as `connecting` for good. The drop now changes the status only while the session is still closed. A final close (440, a refused connection, an outdated client) that came during a drop had the same effect and is also handled.

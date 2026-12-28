@@ -171,15 +171,22 @@ func (rt *Runtime) onDisconnected(ctx context.Context, gen uint64) {
 		return // Stop closed the connection
 	}
 	now := clock.Now()
-	if !rt.setClosed(gen, now, false) {
+	rt.mu.Lock()
+	if rt.staleLocked(gen) {
+		rt.mu.Unlock()
 		return
 	}
+	rt.status = "close"
+	rt.disconnected = &now
+	rt.changedLocked()
+	rt.mu.Unlock()
 	rt.persist(ctx)
 	code := 428
 	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: "connection_closed", Date: iso(now)})
 	rt.publishState()
 	rt.mu.Lock()
-	if rt.gen != gen || rt.marked || rt.logout != nil {
+	// whatsmeow reconnects at the same time. When the session is open again by now, no event would correct connecting.
+	if rt.gen != gen || rt.marked || rt.logout != nil || rt.status != "close" {
 		rt.mu.Unlock()
 		return
 	}
@@ -208,25 +215,8 @@ func (rt *Runtime) onPaired(ctx context.Context, gen uint64, evt *events.PairSuc
 }
 
 func (rt *Runtime) onStreamReplaced(ctx context.Context, gen uint64) {
-	now := clock.Now()
-	rt.mu.Lock()
-	cli := rt.client
-	if rt.gen != gen || rt.marked || rt.logout != nil {
-		rt.mu.Unlock()
-		return
-	}
-	rt.status = "close"
-	rt.disconnected = &now
-	rt.changedLocked()
-	rt.mu.Unlock()
-	if cli != nil {
-		cli.SetAutoReconnect(false)
-		cli.Disconnect()
-	}
-	rt.persist(ctx)
-	code := 440
-	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: "replaced", Date: iso(now)})
-	rt.publishState()
+	slog.Warn("another WhatsApp connection of this device replaced the one here", "sessionId", rt.id)
+	rt.finalClose(ctx, gen, 440, "replaced")
 }
 
 func (rt *Runtime) onLoggedOut(ctx context.Context, gen uint64, evt *events.LoggedOut) {
@@ -254,27 +244,37 @@ func (rt *Runtime) onTemporaryBan(ctx context.Context, gen uint64, evt *events.T
 
 func (rt *Runtime) onClientOutdated(ctx context.Context, gen uint64) {
 	slog.Error("WhatsApp rejected the client version; update whatsmeow", "sessionId", rt.id)
-	now := clock.Now()
-	if !rt.setClosed(gen, now, false) {
-		return
-	}
-	rt.stopReconnect(gen)
-	rt.persist(ctx)
-	code := 405
-	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: "client_outdated", Date: iso(now)})
-	rt.publishState()
+	rt.finalClose(ctx, gen, 405, "client_outdated")
 }
 
 func (rt *Runtime) onConnectFailure(ctx context.Context, gen uint64, evt *events.ConnectFailure) {
 	slog.Warn("whatsapp connect failure", "sessionId", rt.id, "code", int(evt.Reason))
+	rt.finalClose(ctx, gen, int(evt.Reason), "connect_failure")
+}
+
+// finalClose ends a connection that whatsmeow must not open again. gen changes with the status. Otherwise a drop that is
+// being handled at the same time could set the status to connecting, although nothing connects.
+func (rt *Runtime) finalClose(ctx context.Context, gen uint64, code int, reason string) {
 	now := clock.Now()
-	if !rt.setClosed(gen, now, false) {
+	rt.mu.Lock()
+	if rt.staleLocked(gen) {
+		rt.mu.Unlock()
 		return
 	}
-	rt.stopReconnect(gen)
+	cli := rt.client
+	rt.gen++
+	rt.status = "close"
+	rt.qrCode = ""
+	rt.qrB64 = nil
+	rt.disconnected = &now
+	rt.changedLocked()
+	rt.mu.Unlock()
+	if cli != nil {
+		cli.SetAutoReconnect(false)
+		cli.Disconnect()
+	}
 	rt.persist(ctx)
-	code := int(evt.Reason)
-	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: "connect_failure", Date: iso(now)})
+	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: reason, Date: iso(now)})
 	rt.publishState()
 }
 
@@ -309,35 +309,6 @@ func (rt *Runtime) keepMessagesClose(ctx context.Context, gen uint64, code int, 
 	rt.forwardConnection("close", nil, false, &lastDisconnect{StatusCode: &code, Reason: reason, Date: iso(now)})
 	rt.publishState()
 	return cli, device
-}
-
-func (rt *Runtime) setClosed(gen uint64, now time.Time, dropIdentity bool) bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if rt.gen != gen || rt.marked || rt.logout != nil {
-		return false
-	}
-	rt.status = "close"
-	rt.disconnected = &now
-	if dropIdentity {
-		rt.jid = ""
-		rt.deviceJID = ""
-		rt.connected = nil
-	}
-	rt.changedLocked()
-	return true
-}
-
-func (rt *Runtime) stopReconnect(gen uint64) {
-	rt.mu.Lock()
-	cli := rt.client
-	current := rt.gen == gen
-	rt.mu.Unlock()
-	if !current || cli == nil {
-		return
-	}
-	cli.SetAutoReconnect(false)
-	cli.Disconnect()
 }
 
 func (rt *Runtime) forwardConnection(connection string, qr *string, isNew bool, last *lastDisconnect) {

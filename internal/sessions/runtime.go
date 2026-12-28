@@ -18,6 +18,10 @@ import (
 // storeWait limits a database step that goes on after the request has ended.
 const storeWait = 30 * time.Second
 
+// startWait is how long a change of a session waits until the sessions are loaded. That takes longer than a moment only
+// while an old server still runs them.
+const startWait = 30 * time.Second
+
 // graceWait is how long a step that goes on after its request can still take once the server stops. A disable also
 // stops trying to unlink the device that long after its request has ended. The shutdown waits 20 s for the requests,
 // and Docker kills a container after 10 s.

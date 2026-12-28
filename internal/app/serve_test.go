@@ -122,8 +122,8 @@ func TestServeStartAndShutdownOrder(t *testing.T) {
 		"HTTP server stopped",
 		"Realtime sockets closed",
 		"Scheduled tasks stopped",
-		"Webhook deliveries drained",
 		"WhatsApp sessions disconnected",
+		"Webhook deliveries drained",
 	}
 	var seen []string
 	for _, line := range strings.Split(logs.String(), "\n") {

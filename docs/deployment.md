@@ -54,6 +54,14 @@ VERSION=v0.1.0 COMMIT=$(git rev-parse --short HEAD) \
   docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
 ```
 
+### Redeploying
+
+The WhatsApp sessions reconnect by themselves after a restart or a new version. If WhatsApp refuses the first attempt, the session stays disconnected until someone connects it again; the log then has `whatsapp connect failure` or `connect session`. The platform may start the new container before it stops the old one, as a Dokploy application does by default: the new server waits until the old one has let go of the sessions. Do not run two installations on the same database for longer than a deployment, because the second one never gets the sessions. A copy of the database is not protected: both servers then use the same WhatsApp devices and disconnect each other.
+
+Versions up to v0.1.0 do not take part in this. Stop the running container before you deploy the first later version, and also before you go back to v0.1.0. If both ran at the same time, restart the server once after the old one has stopped: otherwise some sessions can stay disconnected.
+
+`DATABASE_URL` needs a direct connection or a pooler in session mode, because the server reserves the sessions with a PostgreSQL session lock.
+
 ### Docker without Compose (external database)
 
 Outside Compose, set `DATABASE_URL` to the full URL of a PostgreSQL server the container can reach. `localhost` inside the container is the container itself.

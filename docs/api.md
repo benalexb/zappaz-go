@@ -305,6 +305,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `MESSAGE_NOT_FOUND`, `AMBIGUOUS_MESSAGE_ID`, `MESSAGE_NOT_EDITABLE`, `MESSAGE_EDIT_FAILED`, `SIGNATURE_NAME_REQUIRED` | Messages |
 | `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp returned no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
+| `SERVER_STARTING` | During a deployment, the old server still runs the sessions. Creating, changing, connecting, logging out, archiving or deleting a session waits up to 30 seconds for it to stop, then answers 503. Repeat the call |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
 | `INTERNAL_SERVER_ERROR` | The server failed |

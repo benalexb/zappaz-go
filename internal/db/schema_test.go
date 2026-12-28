@@ -253,6 +253,7 @@ func TestAdvisoryLockKeys(t *testing.T) {
 		{"global-webhook", db.GlobalWebhookQuotaLockKey(), 8962191926295110329},
 		{"admin-setup", db.AdminSetupLockKey(), 6969016455412293981},
 		{"last-admin", db.LastAdminLockKey(), -6570615438537411933},
+		{"whatsapp", db.WhatsAppLockKey(), -3224191591698314393},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
