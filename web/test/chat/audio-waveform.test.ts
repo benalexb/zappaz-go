@@ -9,7 +9,7 @@ test.skipIf(!chrome)('waveform decodes a local WAV, resets on replacement and ha
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('audio-waveform')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/audio-waveform-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/audio-waveform-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

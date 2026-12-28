@@ -7,7 +7,7 @@ import { tempDir } from '../support/tmp'
 test.skipIf(!chrome)('PIX copy succeeds, fails visibly and is blocked when disabled in the browser', async () => {
   const dir = await tempDir('payment-browser')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/payment-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/payment-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const vite = Bun.spawn([process.execPath, 'run', 'vite', 'build', '--outDir', join(dir, 'dist')], { stdout: 'pipe', stderr: 'pipe' })

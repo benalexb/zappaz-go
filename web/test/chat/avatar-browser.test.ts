@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('avatar-browser')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/chat/avatar-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

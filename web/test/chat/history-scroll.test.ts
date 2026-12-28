@@ -8,7 +8,7 @@ test.skipIf(!chrome).each(['history-scroll-fixture', 'conversation-scroll-fixtur
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('history-scroll')
   try {
-    const build = await Bun.build({ entrypoints: [`./test/chat/${fixture}.tsx`], target: 'browser', outdir: dir, naming: '[name].[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: [`./test/chat/${fixture}.tsx`], target: 'browser', outdir: dir, naming: '[name].[ext]' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, `${fixture}.js`), 'utf8')
     const html = join(dir, 'fixture.html')

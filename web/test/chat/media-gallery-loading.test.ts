@@ -8,7 +8,7 @@ test.skipIf(!chrome)('real gallery loads immediately without intersection, defau
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('media-gallery-loading')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/media-gallery-loading-fixture.tsx'], target: 'browser', outdir: dir, naming: '[name]-[hash].[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/media-gallery-loading-fixture.tsx'], target: 'browser', outdir: dir, naming: '[name]-[hash].[ext]' })
     expect(build.success).toBe(true)
     const entry = build.outputs.find(output => output.kind === 'entry-point' && output.path.endsWith('.js'))
     if (!entry) throw new Error('Fixture JavaScript entry missing')

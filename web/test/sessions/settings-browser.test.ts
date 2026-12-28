@@ -15,6 +15,7 @@ for (const [viewport, size] of [
       const dir = await tempDir('session-settings')
       try {
         const build = await Bun.build({
+          development: true,
           entrypoints: ['./test/sessions/settings-browser-fixture.tsx'],
           target: 'browser',
           outdir: dir,

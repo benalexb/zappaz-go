@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('delete-dialog')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/chat/frontend-delete-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

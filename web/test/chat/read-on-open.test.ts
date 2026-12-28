@@ -10,7 +10,7 @@ test.skipIf(!chrome)('ConversationPanel marks read on opening and on new message
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('read-on-open')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/read-on-open-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/read-on-open-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

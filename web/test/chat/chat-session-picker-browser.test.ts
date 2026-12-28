@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('chat-session-picker')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/chat/chat-session-picker-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

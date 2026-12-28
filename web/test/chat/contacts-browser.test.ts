@@ -8,7 +8,7 @@ for (const [viewport, size] of [['desktop', '1280,900'], ['mobile', '390,844']] 
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('delete-dialog')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/contacts-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/contacts-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

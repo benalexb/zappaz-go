@@ -9,7 +9,7 @@ test.skipIf(!chrome)('voice recorder browser lifecycle', async () => {
   if (!chrome) throw new Error('google-chrome required')
   const dir = await tempDir('voice')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/voice-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/voice-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.[ext]' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

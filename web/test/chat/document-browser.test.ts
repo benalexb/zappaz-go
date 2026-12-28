@@ -7,7 +7,7 @@ import { tempDir } from '../support/tmp'
 test.skipIf(!chrome)('document actions load lazily, download once and retry errors', async () => {
   const dir = await tempDir('document')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/document-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/document-browser-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

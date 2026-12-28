@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('webhook-secret')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/webhooks/secret-modal-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

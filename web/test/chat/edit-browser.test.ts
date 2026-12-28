@@ -11,6 +11,7 @@ test.skipIf(!chrome)(
     const dir = await tempDir('edit-dialog')
     try {
       const build = await Bun.build({
+        development: true,
         entrypoints: ['./test/chat/edit-browser-fixture.tsx'],
         target: 'browser',
         outdir: dir,

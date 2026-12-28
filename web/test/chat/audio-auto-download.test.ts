@@ -9,7 +9,7 @@ test.skipIf(!chrome)('conversation audio downloads on visibility, never autoplay
   if (!chrome) throw new Error('Chrome required')
   const dir = await mkdtemp(join(tmpdir(), 'audio-auto-download-'))
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/audio-auto-download-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/audio-auto-download-fixture.tsx'], target: 'browser', outdir: dir, naming: 'fixture.js' })
     expect(build.success).toBe(true)
     const script = await readFile(join(dir, 'fixture.js'), 'utf8')
     const html = join(dir, 'fixture.html')

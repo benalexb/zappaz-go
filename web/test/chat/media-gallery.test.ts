@@ -8,7 +8,7 @@ test.skipIf(!chrome)('gallery navigation, selection, focus and safe previews in 
   if (!chrome) throw new Error('google-chrome is required')
   const dir = await tempDir('media-gallery')
   try {
-    const build = await Bun.build({ entrypoints: ['./test/chat/media-gallery-fixture.tsx'], target: 'browser', outdir: dir, naming: '[name]-[hash].[ext]' })
+    const build = await Bun.build({ development: true, entrypoints: ['./test/chat/media-gallery-fixture.tsx'], target: 'browser', outdir: dir, naming: '[name]-[hash].[ext]' })
     expect(build.success).toBe(true)
     const script = await readFile(build.outputs.find(output => output.path.endsWith('.js'))!.path, 'utf8')
     const html = join(dir, 'fixture.html')

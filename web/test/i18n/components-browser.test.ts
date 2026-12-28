@@ -23,7 +23,7 @@ test.skipIf(!chrome).each([
   ['copying a message without text copies what the screen shows', 'copy-message-fixture.tsx'],
   ['a form marks the fields that the server rejected', 'server-issues-fixture.tsx'],
 ])('%s', async (_, fixture) => {
-  const build = await Bun.build({ entrypoints: [`./test/i18n/${fixture}`], target: 'browser', plugins: [serviceWorker] })
+  const build = await Bun.build({ development: true, entrypoints: [`./test/i18n/${fixture}`], target: 'browser', plugins: [serviceWorker] })
   expect(build.success).toBe(true)
   const script = (await build.outputs[0].text()).replaceAll('</script', '<\\/script')
   const page = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${script}</script></body></html>`
