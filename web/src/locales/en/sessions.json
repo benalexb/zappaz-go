@@ -25,7 +25,7 @@
     "name": "Session name",
     "namePlaceholder": "Session name",
     "sync": "Sync WhatsApp history",
-    "syncDescription": "Imports the history that WhatsApp provides, in the background, after connecting. Does not add people to the contact list automatically.",
+    "syncDescription": "Imports the history that WhatsApp provides, in the background, after connecting. Does not add people to the contact list automatically. Choose it now: WhatsApp sends the history only when the device is linked.",
     "submit": "Create session",
     "created": "Session created",
     "failed": "Could not create the session"
@@ -84,7 +84,7 @@
       "title": "Connection and receiving",
       "description": "Presence and sync preferences for the session.",
       "sync": "Sync history",
-      "syncDescription": "Imports the available history on the next connection, without saving contacts to the contact list.",
+      "syncDescription": "Imports earlier messages when the device is linked, without saving contacts to the contact list. If the session is already linked, turn this on, then disconnect it and link it again. Disconnecting deletes the messages stored in Zappaz.",
       "groups": "Ignore groups",
       "groupsDescription": "Does not process events received from groups.",
       "online": "Show as online",
