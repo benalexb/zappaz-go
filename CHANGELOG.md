@@ -7,7 +7,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 ### Added
 
 - An API key restricted to one session works on `/mcp` by itself, without the `x-zappaz-*` headers. Claude on the web can connect with it. See [the steps](docs/mcp.md#claude-web-and-desktop-with-a-remote-connector). (#130)
-- MCP tools `list_conversations` and `list_messages`: an agent can find a chat, one-to-one or group, and read it. See [reading chats](docs/mcp.md#reading-chats). (#PR2)
+- MCP tools `list_conversations` and `list_messages`: an agent can find a chat, one-to-one or group, and read it. See [reading chats](docs/mcp.md#reading-chats). (#131)
 
 ## v0.2.0 (2026-12-28)
 
