@@ -97,6 +97,7 @@ Use test accounts only. The agent does not send from the connected session.
 - Edit a message on the phone and one from the chat UI. Each should set `edited_at`, change the stored text and forward one `messages.update`. If not, open a bug with the raw envelope (`FindRawMessage`).
 - Issue #84: in a group, send a message that mentions a member (`@number` in the text and `mentions`), and a reply that does the same. Edit both through the API without `mentions`. On another member's phone, the mention must still be a link, and the reply must still show its quote.
 - Issue #108: tap a click-to-WhatsApp ad that points at a linked test number, and write to it. The `inbound-message.upsert` webhook must have `ad.sourceId` equal to the ID of the ad in Ads Manager, and `GET …/messages` must return the same `ad`.
+- Issue #124: add a connector in Claude on the web with only an `x-api-key` restricted to one session, against a build on a public HTTPS address. Claude must list the tools and run one.
 - Issue #3: trigger a 440 on a test session. Copy the database, run a second `zappaz serve` against the copy (it holds the same device keys), wait for the first instance to show the session closed, then stop the second one. Press "Connect" in the first instance's UI. The session must go to `connecting` and back to `open` without a QR. `TestConnectAfterTerminalClose` covers the same path with fakes.
 
 Record each result in `docs/DECISIONS.md`.

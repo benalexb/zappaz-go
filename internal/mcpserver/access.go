@@ -20,16 +20,34 @@ const (
 
 // Gate is the auth work RequireMcpAccess needs.
 // RequestUser and AuthorizeSession match auth.Auth, so API-key hashing stays there.
+// Both count one request against the rate limit of an API key, so a request calls only one of them.
 // LoadSession reports found=false when the WhatsApp session id does not exist.
+// SessionAllowed applies the rules of AuthorizeSession to a caller that RequestUser returned.
 type Gate interface {
 	RequestUser(r *http.Request) (*auth.Principal, error)
 	LoadSession(ctx context.Context, id string) (auth.WASession, bool, error)
 	AuthorizeSession(r *http.Request, session auth.WASession) (bool, error)
+	SessionAllowed(p *auth.Principal, session auth.WASession) bool
 }
 
+// accessState holds the user of the user preset or the session of the session preset, never both.
 type accessState struct {
 	user    *auth.Principal
 	session *auth.WASession
+}
+
+// preset is "" when no guard stored a caller. The header does not tell: a session key needs none.
+func (s *accessState) preset() string {
+	switch {
+	case s == nil:
+		return ""
+	case s.session != nil:
+		return presetSession
+	case s.user != nil:
+		return presetUser
+	default:
+		return ""
+	}
 }
 
 type accessCtxKey struct{}
@@ -44,16 +62,22 @@ func accessFrom(ctx context.Context) *accessState {
 }
 
 // RequireMcpAccess is the x-zappaz-preset guard. It stores the user or the WhatsApp session for the handler.
+// Without the x-zappaz headers, an API key restricted to one session selects the session preset by itself.
 func RequireMcpAccess(cfg *config.Config, gate Gate) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			preset := r.Header.Get("X-Zappaz-Preset")
-			if preset != presetUser && preset != presetSession {
+			keyAlone := hasHeader(r, "X-Api-Key") && !hasHeader(r, "X-Zappaz-Preset") && !hasHeader(r, "X-Zappaz-Session-Id")
+			if !keyAlone && preset != presetUser && preset != presetSession {
 				writeAppError(w, r, apperr.BadRequest("Invalid MCP preset"))
 				return
 			}
 			if r.URL.Query().Get("sessionId") != "" {
 				writeAppError(w, r, apperr.BadRequest("Use x-zappaz-session-id instead"))
+				return
+			}
+			if keyAlone {
+				allowSessionKey(gate, w, r, next)
 				return
 			}
 			sessionID := strings.TrimSpace(r.Header.Get("X-Zappaz-Session-Id"))
@@ -124,6 +148,35 @@ func allowSession(cfg *config.Config, gate Gate, sessionID string, w http.Respon
 	}
 	if !cookieOriginOK(cfg, r) {
 		writeAppError(w, r, apperr.New(http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin"))
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))
+}
+
+// allowSessionKey serves clients that can send x-api-key but no header of their own choice, such as
+// Claude on the web. The key names its session. A browser cookie in the request has no effect,
+// because the key is the credential.
+func allowSessionKey(gate Gate, w http.ResponseWriter, r *http.Request, next http.Handler) {
+	user, err := gate.RequestUser(r)
+	if err != nil {
+		writeAppError(w, r, err)
+		return
+	}
+	if user == nil {
+		writeAppError(w, r, apperr.Unauthorized("Access denied"))
+		return
+	}
+	if user.Scope == nil || user.Scope.Kind != "session" {
+		writeAppError(w, r, apperr.BadRequest("Send x-zappaz-preset, or use an API key restricted to one session"))
+		return
+	}
+	session, found, err := gate.LoadSession(r.Context(), user.Scope.SessionID)
+	if err != nil {
+		writeAppError(w, r, fmt.Errorf("load MCP session: %w", err))
+		return
+	}
+	if !found || !gate.SessionAllowed(user, session) {
+		writeAppError(w, r, apperr.Unauthorized("Access denied"))
 		return
 	}
 	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))

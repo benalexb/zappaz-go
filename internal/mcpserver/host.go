@@ -12,6 +12,10 @@ import (
 // jsonRPCServerError is the code the TS host and origin middleware return (-32000).
 const jsonRPCServerError = -32000
 
+// claudeOrigin is Claude on the web, whose connectors call /mcp for a person. It is not in
+// cfg.AllowedOrigins, which also gives CORS access and lets a cookie authenticate a write.
+const claudeOrigin = "https://claude.ai"
+
 type jsonRPCError struct {
 	JSONRPC string       `json:"jsonrpc"`
 	Error   jsonRPCInner `json:"error"`
@@ -42,12 +46,13 @@ func CheckHost(cfg *config.Config) func(http.Handler) http.Handler {
 
 // CheckOrigin allows a missing or empty Origin. Non-browser MCP clients omit it.
 // A value that does not parse, or whose hostname is empty (including the literal "null"), is rejected.
-// The scheme://* allow-list is not honored.
+// The scheme://* allow-list is not honored. claudeOrigin is allowed as an exact value.
 func CheckOrigin(cfg *config.Config) func(http.Handler) http.Handler {
 	allowed := allowedHostnames(cfg)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if msg := originError(r.Header.Get("Origin"), allowed); msg != "" {
+			origin := r.Header.Get("Origin")
+			if msg := originError(origin, allowed); msg != "" && origin != claudeOrigin {
 				writeJSONRPC(w, msg)
 				return
 			}

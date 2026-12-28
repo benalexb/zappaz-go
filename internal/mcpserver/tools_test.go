@@ -77,8 +77,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, presetUser, user, userToolsJSON, 42)
-	assertPresetList(t, presetSession, session, sessionToolsJSON, 35)
+	assertPresetList(t, user, userToolsJSON, 42)
+	assertPresetList(t, session, sessionToolsJSON, 35)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -87,7 +87,7 @@ func TestToolCalls(t *testing.T) {
 	})
 	b := newFake()
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
-	cs := openMCP(t, b, presetUser, user, nil)
+	cs := openMCP(t, b, user, nil)
 
 	t.Run("list defaults", func(t *testing.T) {
 		b.reset()
@@ -589,7 +589,7 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
-	sessionClient := openMCP(t, b, presetSession, stored, nil)
+	sessionClient := openMCP(t, b, stored, nil)
 	t.Run("session preset id", func(t *testing.T) {
 		b.reset()
 		b.gateEnabled = false
@@ -631,10 +631,11 @@ func assertCatalog(t *testing.T, catalog []byte, name string, added ...string) {
 	}
 }
 
-func assertPresetList(t *testing.T, preset string, state *accessState, catalog []byte, count int) {
+func assertPresetList(t *testing.T, state *accessState, catalog []byte, count int) {
 	t.Helper()
+	preset := state.preset()
 	log := &bodyLog{}
-	cs := openMCP(t, newFake(), preset, state, log)
+	cs := openMCP(t, newFake(), state, log)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	listed, err := cs.ListTools(ctx, nil)
@@ -1152,11 +1153,10 @@ func (w *teeWriter) Flush() {
 
 func (w *teeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func openMCP(t *testing.T, backend Backend, preset string, state *accessState, log *bodyLog) *mcp.ClientSession {
+func openMCP(t *testing.T, backend Backend, state *accessState, log *bodyLog) *mcp.ClientSession {
 	t.Helper()
 	handler := Handler(1<<20, backend)
 	var httpHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Zappaz-Preset", preset)
 		r = r.WithContext(withAccess(r.Context(), state))
 		handler.ServeHTTP(w, r)
 	})

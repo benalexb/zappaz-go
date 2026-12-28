@@ -4,6 +4,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+### Added
+
+- An API key restricted to one session works on `/mcp` by itself, without the `x-zappaz-*` headers. Claude on the web can connect with it. See [the steps](docs/mcp.md#claude-web-and-desktop-with-a-remote-connector). (#130)
+
 ## v0.2.0 (2026-12-28)
 
 ### Upgrading

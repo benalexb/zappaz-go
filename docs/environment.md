@@ -118,7 +118,7 @@ The other limits do not grow with this one. A user can have 100 webhooks in tota
 
 ### HTTP, MCP and WebSocket origins
 
-In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. This built-in configuration does not allow browser MCP clients on another origin.
+In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. The only other origin that `/mcp` accepts is `https://claude.ai`, for [Claude on the web](mcp.md#claude-web-and-desktop-with-a-remote-connector). It has no access through CORS or a cookie.
 
 In development, the localhost and 127.0.0.1 origins on ports 3001 and 5173 are accepted too, and MCP accepts the local hosts, including `[::1]`. No extra allowlists are needed. See [built-in MCP](mcp.md).
 

@@ -24,9 +24,11 @@ type fakeGate struct {
 	authErr      error
 	loadedID     string
 	authorizedID string
+	charged      int
 }
 
 func (f *fakeGate) RequestUser(*http.Request) (*auth.Principal, error) {
+	f.charged++
 	return f.user, f.userErr
 }
 
@@ -36,8 +38,14 @@ func (f *fakeGate) LoadSession(_ context.Context, id string) (auth.WASession, bo
 }
 
 func (f *fakeGate) AuthorizeSession(_ *http.Request, session auth.WASession) (bool, error) {
+	f.charged++
 	f.authorizedID = session.ID
 	return f.allowed, f.authErr
+}
+
+func (f *fakeGate) SessionAllowed(_ *auth.Principal, session auth.WASession) bool {
+	f.authorizedID = session.ID
+	return f.allowed
 }
 
 func TestRequireMcpAccessRejects(t *testing.T) {
@@ -130,6 +138,51 @@ func TestRequireMcpAccessRejects(t *testing.T) {
 			status: http.StatusForbidden, code: "UNTRUSTED_ORIGIN", message: "Untrusted request origin",
 		},
 	}
+	keyAlone := func(name string, gate *fakeGate, status int, code, message string) rejectCase {
+		return rejectCase{name: "key alone: " + name, skipPreset: true, setAPIKey: true, apiKey: "k", gate: gate, status: status, code: code, message: message}
+	}
+	scoped := func(change func(*fakeGate)) *fakeGate {
+		gate := user("USER", sessionScope)
+		gate.session, gate.found, gate.allowed = auth.WASession{ID: "sess-1", Enabled: true}, true, true
+		change(gate)
+		return gate
+	}
+	const headerHint = "Send x-zappaz-preset, or use an API key restricted to one session"
+	tests = append(tests,
+		keyAlone("global key", user("ADMIN", &auth.APIKeyScope{Kind: "global"}), http.StatusBadRequest, "BAD_REQUEST", headerHint),
+		keyAlone("no scope", user("USER", nil), http.StatusBadRequest, "BAD_REQUEST", headerHint),
+		keyAlone("no user", &fakeGate{}, http.StatusUnauthorized, "UNAUTHORIZED", "Access denied"),
+		keyAlone("invalid key", &fakeGate{userErr: apperr.Unauthorized("Invalid or expired API key")}, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or expired API key"),
+		keyAlone("rate limit", &fakeGate{userErr: apperr.RateLimited("API key rate limit exceeded")}, http.StatusTooManyRequests, "RATE_LIMITED", "API key rate limit exceeded"),
+		keyAlone("deleted session", scoped(func(g *fakeGate) { g.found = false }), http.StatusUnauthorized, "UNAUTHORIZED", "Access denied"),
+		keyAlone("session of another user", scoped(func(g *fakeGate) { g.allowed = false }), http.StatusUnauthorized, "UNAUTHORIZED", "Access denied"),
+		keyAlone("load error", scoped(func(g *fakeGate) { g.loadErr = errors.New("db down") }), http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "Internal server error"),
+		rejectCase{
+			name: "key alone: session in the query", skipPreset: true, setAPIKey: true, apiKey: "k", query: "sessionId=sess-1", gate: scoped(func(*fakeGate) {}),
+			status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Use x-zappaz-session-id instead",
+		},
+		// One of the headers is enough to follow the rules of the presets.
+		rejectCase{
+			name: "session key with an empty preset", preset: "", setAPIKey: true, apiKey: "k", gate: scoped(func(*fakeGate) {}),
+			status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset",
+		},
+		rejectCase{
+			name: "session key with only the session header", skipPreset: true, setSession: true, sessionHdr: "sess-1", setAPIKey: true, apiKey: "k", gate: scoped(func(*fakeGate) {}),
+			status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset",
+		},
+		rejectCase{
+			name: "session key with only the preset", preset: "session", setAPIKey: true, apiKey: "k", gate: scoped(func(*fakeGate) {}),
+			status: http.StatusBadRequest, code: "BAD_REQUEST", message: "x-zappaz-session-id is required",
+		},
+		rejectCase{
+			name: "cookie alone", skipPreset: true, setCookie: true, cookie: "zappaz.session_token=abc", setOrigin: true, origin: "http://localhost:3001",
+			gate: user("USER", nil), status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset",
+		},
+		rejectCase{
+			name: "cookie from Claude's origin", preset: "user", setCookie: true, cookie: "zappaz.session_token=abc", setOrigin: true, origin: claudeOrigin,
+			gate: user("USER", nil), status: http.StatusForbidden, code: "UNTRUSTED_ORIGIN", message: "Untrusted request origin",
+		},
+	)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.gate == nil {
@@ -259,6 +312,29 @@ func TestRequireMcpAccessAllows(t *testing.T) {
 		requireNext(t, rec)
 		if got == nil || got.ID != "sess-1" || !got.Enabled {
 			t.Fatalf("session %#v", got)
+		}
+	})
+	t.Run("session key alone", func(t *testing.T) {
+		gate := &fakeGate{
+			user:  &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}, Scope: &auth.APIKeyScope{Kind: "session", SessionID: "sess-1"}},
+			found: true, allowed: true, session: auth.WASession{ID: "sess-1"},
+		}
+		var got *accessState
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = accessFrom(r.Context())
+			w.WriteHeader(http.StatusNoContent)
+		})
+		// The cookie of a browser would need a trusted origin. Here the key is the credential.
+		req := accessRequest(rejectCase{
+			skipPreset: true, setAPIKey: true, apiKey: "k", setOrigin: true, origin: claudeOrigin,
+			setCookie: true, cookie: "zappaz.session_token=abc",
+		})
+		requireNext(t, serve(RequireMcpAccess(cfg, gate)(next), req))
+		if got.preset() != presetSession || got.user != nil || got.session.ID != "sess-1" {
+			t.Fatalf("state %#v", got)
+		}
+		if gate.charged != 1 || gate.loadedID != "sess-1" || gate.authorizedID != "sess-1" {
+			t.Fatalf("charged %d loaded %q authorized %q", gate.charged, gate.loadedID, gate.authorizedID)
 		}
 	})
 	t.Run("empty cookie counts as a credential", func(t *testing.T) {

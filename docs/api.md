@@ -58,7 +58,7 @@ The webhook payloads section shows the `event/payload/session` envelope, `replyT
 
 ### Session webhooks through MCP
 
-MCP offers `get_webhooks`, `create_webhook`, `update_webhook` and `delete_webhook` for session webhooks, even while WhatsApp is disconnected. Authenticate with `x-api-key: YOUR_API_KEY`: the `user` preset requires a global key and takes `sessionId` in the tools. In the `session` preset, the session comes from `x-zappaz-session-id`; use a key restricted to the session or an authorized global key. Neither preset gives access to global webhooks. See [MCP presets and examples](mcp.md#webhooks-by-preset).
+MCP offers `get_webhooks`, `create_webhook`, `update_webhook` and `delete_webhook` for session webhooks, even while WhatsApp is disconnected. Authenticate with `x-api-key: YOUR_API_KEY`: the `user` preset requires a global key and takes `sessionId` in the tools. In the `session` preset, a key restricted to the session is enough; an authorized global key also sends `x-zappaz-session-id`. Neither preset gives access to global webhooks. See [MCP presets and examples](mcp.md#webhooks-by-preset).
 
 ### Global webhooks (administrator)
 
@@ -175,7 +175,7 @@ These endpoints require the login cookie and check ownership. The other account,
 
 On the application routes, send `x-api-key: YOUR_API_KEY`. Global keys reach every session their owner may access, including future ones, without raising the owner's role. Restricted keys reach only the selected session, cannot create sessions, cannot use global or admin operations, and require the MCP `session` preset. Listings and totals are filtered by scope. The server validates the selection and stores the key's permissions (`{global:["sessions"]}` or `{sessions:["ID"]}`); missing or invalid permissions authorize nothing. Role, blocking and ownership are checked again on each use. The database stores only the hash of the secret.
 
-Each key is limited to **120 checks per minute**, on top of the general limits per IP. Each HTTP or MCP request and each WebSocket connection counts as one; an open WebSocket does not count again. Three routes check the key twice and count as two: `PUT /api/v1/session/{sessionId}`, `DELETE /api/v1/session/{sessionId}/remove` and `GET /api/v1/session/{sessionId}/send-message-history`. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 in the MCP `session` preset). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
+Each key is limited to **120 checks per minute**, on top of the general limits per IP. Each HTTP or MCP request and each WebSocket connection counts as one; an open WebSocket does not count again. Three routes check the key twice and count as two: `PUT /api/v1/session/{sessionId}`, `DELETE /api/v1/session/{sessionId}/remove` and `GET /api/v1/session/{sessionId}/send-message-history`. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 on `/mcp` when the headers of the `session` preset are sent). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
 
 ## Webhook secret and headers
 

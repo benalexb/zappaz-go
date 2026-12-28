@@ -26,7 +26,8 @@ func Handler(bodyLimit int64, backend Backend) http.Handler {
 		DisableLocalhostProtection: true,
 	})
 	return rejectBatch(bodyLimit, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowPreset(w, r) {
+		if accessFrom(r.Context()).preset() == "" {
+			writeAppError(w, r, apperr.Unauthorized("Access denied"))
 			return
 		}
 		stream.ServeHTTP(w, r)
@@ -35,34 +36,9 @@ func Handler(bodyLimit int64, backend Backend) http.Handler {
 
 // newMCPServer builds the per-request server. The name and version differ from TS on purpose (§29).
 func newMCPServer(r *http.Request, backend Backend) *mcp.Server {
-	if accessFrom(r.Context()) == nil {
-		return nil
-	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "zappaz", Version: buildinfo.Version}, nil)
-	registerTools(server, backend, r.Header.Get("X-Zappaz-Preset"))
+	registerTools(server, backend, accessFrom(r.Context()).preset())
 	return server
-}
-
-// allowPreset repeats the TS handler parse. A missing stored user or session is 401, not an SDK error.
-func allowPreset(w http.ResponseWriter, r *http.Request) bool {
-	preset := r.Header.Get("X-Zappaz-Preset")
-	if preset != presetUser && preset != presetSession {
-		writeAppError(w, r, apperr.BadRequest("Invalid MCP preset"))
-		return false
-	}
-	state := accessFrom(r.Context())
-	if preset == presetSession {
-		if state == nil || state.session == nil {
-			writeAppError(w, r, apperr.Unauthorized("Access denied"))
-			return false
-		}
-		return true
-	}
-	if state == nil || state.user == nil {
-		writeAppError(w, r, apperr.Unauthorized("Access denied"))
-		return false
-	}
-	return true
 }
 
 // rejectBatch refuses a JSON-RPC batch before the SDK, which would accept one.

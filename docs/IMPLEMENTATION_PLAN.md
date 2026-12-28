@@ -3127,13 +3127,19 @@ References: TS `modules/mcp/{route,controller,schema,service}.ts`, `middleware/a
 - Missing or empty `Origin` → allowed (non-browser clients).
 - Does not parse, or has an empty hostname (including the literal `null`) → `Invalid Origin header: <value>`.
 - Hostname not allowed → `Invalid Origin: <hostname>`. The `scheme://*` allow-list feature is not used.
+- The exact value `https://claude.ai` → allowed, for the connectors of Claude on the web (§29.7, entry 89). It is not in `cfg.AllowedOrigins`, so CORS and `requireTrustedOrigin` still refuse it.
 
 Both checks answer **403** with a JSON-RPC body, not the app error format: `{"jsonrpc":"2.0","error":{"code":-32000,"message":"…"},"id":null}`.
 
 ### 20.2 `RequireMcpAccess`
 
-Exact port of TS `requireMcpAccess`:
+Port of TS `requireMcpAccess`, with step 0 added (§29.7, entry 89):
 
+0. An `X-Api-Key` header with neither `x-zappaz-preset` nor `x-zappaz-session-id` (**key alone**). A `sessionId` query parameter is refused as in step 2. Then:
+   - `RequestUser`, which counts the one request; its errors are answered as they are (401, or 429 for a rate-limited key), and nil → 401 "Access denied";
+   - a key that is not restricted to a session → 400 "Send x-zappaz-preset, or use an API key restricted to one session";
+   - load the session of the key; missing (a key outlives its session), or not allowed by `canAccessSession` (§9.5) → 401 "Access denied".
+   Store the session, as in step 4. No origin check follows, because the key is the credential even when the request has a cookie.
 1. `preset := header("x-zappaz-preset")`; not `user` or `session` → 400 "Invalid MCP preset".
 2. A `sessionId` query parameter → 400 "Use x-zappaz-session-id instead".
 3. **user** preset:
@@ -3150,7 +3156,7 @@ Exact port of TS `requireMcpAccess`:
    - `Cookie` present → `requireTrustedOrigin`.
    Store the session.
 
-The handler re-parses the preset (TS `McpPresetSchema.parse`). In the session preset, a missing stored session → 401 "Access denied"; in the user preset, a missing user → the same.
+The handler takes the preset from what is stored: a session → `session`, a user → `user`, neither → 401 "Access denied". It does not read the header again, as TS did, because a key alone has none.
 
 ### 20.3 Tools
 
@@ -3215,7 +3221,7 @@ The session preset has the 35 tools from `send_text_message` onwards; the user p
 ### 20.4 Tests
 
 - `tools/list` for both presets equals the embedded catalogs after normalizing the two `get_webhook_logs` date defaults, **and** the embedded catalogs equal `docs/reference/*` in everything but `description` text, which must be English, and the members that the test lists as added.
-- `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger.
+- `RequireMcpAccess` table: every branch and message above, using cookie and API key callers, scoped keys, admin vs owner vs stranger. A key alone, also on the real route and database: a session key, a global one, an expired one, one of a deleted session, of a blocked user and of another user's session, and that a request counts once.
 - Host and origin checks: allowed host with a port, `[::1]` outside production only, missing host, invalid origin, `null` origin, a disallowed origin hostname; 403 JSON-RPC body.
 - Batch POST → 400. GET → 405.
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
@@ -4238,6 +4244,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 85 | Two servers on one database, as during a deployment that starts the new one first, both connected the sessions and took them from each other until the old one had stopped. Go did not reconnect after the 440 (entry 19), but the old server stored `close` for sessions that were connected | the new server connects them only after the old one has stopped. A change of a session waits for that, up to 30 s, then 503 `SERVER_STARTING`. The stored status is compared with the connection every minute | Fix | §12.16, §22.2 |
 | 87 | A logout deleted the messages, and the history import of the next login gave them new record and media IDs, so links that another app had saved stopped working | they get their old IDs back | Fix | §14.3, §22.2 |
 | 88 | Messages from before the history that WhatsApp sends at the login could not be had, and an attachment without a download path failed without asking the phone | the phone is asked for older messages, 50 at a time, and for a new path | Product | §12.10, §12.13 |
+| 89 | `/mcp` always needed `x-zappaz-preset`, which Claude on the web can only send with Anthropic's approval, and refused the Origin `https://claude.ai` | an API key restricted to one session is enough by itself, and that exact Origin is accepted on `/mcp` ([#124](https://github.com/benalexb/zappaz-go/issues/124)) | Product | §20.1, §20.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4388,7 +4395,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | Code | Status | Typical messages | Defined in |
 |---|---|---|---|
 | `VALIDATION_ERROR` | 400 | `Invalid request data` (with `issues`), `Invalid JSON in request body`, `Invalid data` (default), `Start and end date must be valid ISO 8601 dates`, `Failed to create group`, `Failed to send group invite`, `Failed to retrieve group invite code` | §8.4, §12.15, §14.10, §17.5 |
-| `BAD_REQUEST` | 400 | `Invalid request` (default), `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, MCP header errors (`Invalid MCP preset`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
+| `BAD_REQUEST` | 400 | `Invalid request` (default), `Start date must be before end date`, `Invalid pagination cursor`, `Outbound destination is not permitted`, `Invalid outbound URL`, MCP header errors (`Invalid MCP preset`, `Send x-zappaz-preset, or use an API key restricted to one session`, `x-zappaz-session-id is required`, `Use x-zappaz-session-id instead`, `Session header is not allowed for user preset`, `MCP batches are not supported`), contact errors (`Contact must have a phone-number WhatsApp JID`, `Contact URL must not contain line breaks`), access-denied display picture text | §9.6, §12.7, §12.15, §14.6, §15, §18, §20 |
 | `UNAUTHORIZED` | 401 | `Unauthorized` (default), `Access denied`, `Invalid user`, `Invalid or expired API key`, `Invalid API key`, `Invalid API key scope` | §9.3, §9.6, §20.2 |
 | `FORBIDDEN` | 403 | `Forbidden` (default), `Access denied`, `Scoped API keys cannot create sessions`, `API key is restricted to one session`, `Use the session MCP preset`, `Only administrators can enable or disable sessions`, `Only administrators can disable sessions`, `Only your own messages can be edited`, `Only your own messages can be deleted for everyone` | §9.6, §14.10, §15.6, §20.2 |
 | `NOT_FOUND` | 404 | `Resource not found` (default; also unhandled `pgx.ErrNoRows`), `Media not found`, `Media unavailable or expired`, `Group not found`, `Display picture not found` | §14, §16, §12.15 |
