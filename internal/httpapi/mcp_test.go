@@ -60,6 +60,7 @@ func TestMCPSessionKeyAlone(t *testing.T) {
 	owner := fixtures.User(t, pool, fixtures.UserOpts{})
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner.ID})
 	key := fixtures.APIKey(t, pool, owner.ID)
+	refused("", http.StatusUnauthorized, "Invalid API key")
 	refused(key.Plaintext, http.StatusBadRequest, "Send x-zappaz-preset, or use an API key restricted to one session")
 
 	exec("UPDATE api_keys SET scope = 'session', scope_session_id = $2, request_count = 0, last_request = NULL WHERE id = $1", key.ID, session.ID)

@@ -187,7 +187,7 @@ Approve the project trust and the MCP configuration when asked. Check with `clau
 
 ### Claude web and Desktop with a remote connector
 
-This flow is different from Claude Code and from Desktop's local stdio configuration. It works on every Claude plan. On Team and Enterprise, only an Owner can add the connector.
+This flow is different from Claude Code and from Desktop's local stdio configuration. It works on every Claude plan. On Team and Enterprise, an Owner adds the connector for the organization (on Enterprise, also a member whose role manages its libraries).
 
 1. Create an API key **restricted to one session**. Claude sends `x-api-key` for any connector, but the `x-zappaz-*` names only with Anthropic's approval, so a global key does not work here.
 2. In Claude, open **Customize → Connectors → Add custom connector** (or **Organization settings → Connectors** on Team and Enterprise) and enter your public HTTPS URL, for example `https://zappaz.example.com/mcp`.

@@ -324,7 +324,11 @@ func TestRequireMcpAccessAllows(t *testing.T) {
 			got = accessFrom(r.Context())
 			w.WriteHeader(http.StatusNoContent)
 		})
-		req := accessRequest(rejectCase{skipPreset: true, setAPIKey: true, apiKey: "k", setOrigin: true, origin: claudeOrigin})
+		// The cookie of a browser would need a trusted origin. Here the key is the credential.
+		req := accessRequest(rejectCase{
+			skipPreset: true, setAPIKey: true, apiKey: "k", setOrigin: true, origin: claudeOrigin,
+			setCookie: true, cookie: "zappaz.session_token=abc",
+		})
 		requireNext(t, serve(RequireMcpAccess(cfg, gate)(next), req))
 		if got.preset() != presetSession || got.user != nil || got.session.ID != "sess-1" {
 			t.Fatalf("state %#v", got)
