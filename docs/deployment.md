@@ -48,9 +48,9 @@ There is no published image: Compose builds it from the checked out tag. In Dokp
 Outside Dokploy, first copy `docker/.env.compose.example` to `.env` in the repository root and fill it in. The file publishes no host port, so the HTTPS proxy must be on the network `dokploy-network`.
 
 ```bash
-git checkout v0.1.0
+git checkout v0.2.0
 docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
-VERSION=v0.1.0 COMMIT=$(git rev-parse --short HEAD) \
+VERSION=v0.2.0 COMMIT=$(git rev-parse --short HEAD) \
   docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
 ```
 
@@ -58,7 +58,7 @@ VERSION=v0.1.0 COMMIT=$(git rev-parse --short HEAD) \
 
 The WhatsApp sessions reconnect by themselves after a restart or a new version. If WhatsApp refuses the first attempt, the session stays disconnected until someone connects it again; the log then has `whatsapp connect failure` or `connect session`. The platform may start the new container before it stops the old one, as a Dokploy application does by default: the new server waits until the old one has let go of the sessions. Do not run two installations on the same database for longer than a deployment, because the second one never gets the sessions. A copy of the database is not protected: both servers then use the same WhatsApp devices and disconnect each other.
 
-Versions up to v0.1.0 do not take part in this. Stop the running container before you deploy the first later version, and also before you go back to v0.1.0. If both ran at the same time, restart the server once after the old one has stopped: otherwise some sessions can stay disconnected.
+Versions up to v0.1.0 do not take part in this. Stop the running container before you replace one of them with v0.2.0 or later, and also before you go back to v0.1.0. If both ran at the same time, restart the server once after the old one has stopped: otherwise some sessions can stay disconnected.
 
 `DATABASE_URL` needs a direct connection or a pooler in session mode, because the server reserves the sessions with a PostgreSQL session lock.
 
