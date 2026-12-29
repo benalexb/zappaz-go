@@ -404,9 +404,9 @@ func TestLogoutAfterStreamReplacedDeletesDevice(t *testing.T) {
 	}
 }
 
-// Connect pressed while a logout of a replaced session is running must not dial. The logout would
-// otherwise drop the new client without disconnecting it and delete the device under it.
-func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
+// Connect pressed while a logout of a replaced session is running must not dial yet. The logout would otherwise drop the
+// new client without disconnecting it and delete the device under it.
+func TestConnectDuringLogoutWaits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	cli := newFake(true)
@@ -418,23 +418,26 @@ func TestConnectDuringLogoutDoesNotDial(t *testing.T) {
 	cli.emit(&events.Connected{})
 	cli.emit(&events.StreamReplaced{})
 	started, release := cli.holdLogout()
-	done := make(chan error, 1)
-	go func() { done <- eng.Logout(ctx, "s") }()
+	loggedOut, connected := make(chan error, 1), make(chan error, 1)
+	go func() { loggedOut <- eng.Logout(ctx, "s") }()
 	<-started
 	fresh := newFake(true)
 	opener.queue(fresh)
-	if err := eng.Connect(ctx, "s"); err != nil {
-		t.Fatal(err)
+	go func() { connected <- eng.Connect(ctx, "s") }()
+	wantBlocked(t, "connect", connected)
+	if opener.count() != 1 {
+		t.Fatalf("dialed during the logout: %d clients", opener.count())
 	}
 	release()
-	if err := <-done; err != nil {
+	if err := wantEnd(t, "logout", loggedOut); err != nil {
 		t.Fatal(err)
 	}
-	if opener.count() != 1 || fresh.didOpen() {
-		t.Fatalf("dialed during logout: opens %d fresh opened %v", opener.count(), fresh.didOpen())
+	if err := wantEnd(t, "connect", connected); err != nil {
+		t.Fatal(err)
 	}
-	if status, _ := eng.Status("s"); status != "close" || !cli.deleted() {
-		t.Fatalf("status %s deleted %v", status, cli.deleted())
+	if opener.count() != 2 || !fresh.didOpen() || fresh.disconnects() != 0 || fresh.deleted() || !cli.deleted() {
+		t.Fatalf("%d clients, new one opened %v disconnects %d deleted %v, old one deleted %v",
+			opener.count(), fresh.didOpen(), fresh.disconnects(), fresh.deleted(), cli.deleted())
 	}
 }
 

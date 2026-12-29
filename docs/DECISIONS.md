@@ -401,7 +401,7 @@ Some Brazilian, Mexican and Argentine mobile numbers are written with and withou
 A logout from the phone sent no `connection.update`, so an app that relies on webhooks did not notice that the number was offline ([#99](https://github.com/benalexb/zappaz-go/issues/99)).
 
 - **A logout, disable, archive or deletion that is requested here sends none.** Whoever asks for it gets the answer of the call. A disable, an archive and a deletion also stop the webhooks of the session right after, and the event could be lost. This holds too when WhatsApp reports a logout while one of them runs. Baileys reports its own logout as a close with 401, so zappaz-lite may have sent one here. That was not checked.
-- **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. It then gets no QR code after 30 seconds and has to repeat the call.
+- **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. Its request then waits, see the entry of 2026-12-29 about it.
 
 ## 2026-12-28 — Bun 1.5 and Alpine 3.25 (§25.3, §25.5)
 
@@ -593,3 +593,13 @@ An agent had to write the base64 of a local file as an argument ([#142](https://
 - **The limits are 10 open uploads for a session and the space of 20 of the largest files for all.** An agent in a loop must not fill the disk of the server.
 - **Only the four send tools take it.** The pictures of a profile or a group are small, and an HTTP client can already send the bytes.
 - **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP. `net/http` also waited without end for the rest of a body that was refused early, so that gets a read deadline too.
+
+## 2026-12-29 — A connect during a logout (§12.7)
+
+An app that asked for a new QR code as soon as it got the 401 webhook met the cleanup of the logout. The connect did nothing and answered 200 without a code after 30 seconds ([#113](https://github.com/benalexb/zappaz-go/issues/113)).
+
+- **The connect waits for the logout and then dials.** The new client must not start earlier, because the cleanup would delete the messages of the new login too.
+- **It waits 30 seconds at most, and then answers 503 `SESSION_LOGGING_OUT`.** The wait for the QR code comes after that, with its own 30 seconds. A shorter total would answer without a code although one is on its way.
+- **The row is read again after the wait.** A disable, an archive or a delete leaves a disabled row, so the connect answers `SESSION_NOT_ENABLED`, and does so at once when the row is disabled already.
+- **It also waits for a logout that was requested here.** The status is still `open` while WhatsApp unlinks the device, and the connect answered `SESSION_ALREADY_CONNECTED` for a session that was about to close.
+- **A cleanup that fails does not stop the connect.** The session is logged out, and a second call connected it before too.

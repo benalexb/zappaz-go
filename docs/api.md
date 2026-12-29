@@ -339,6 +339,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `RECIPIENT_NOT_ON_WHATSAPP` | WhatsApp returned no account for this phone number, so nothing was sent. Also for a group invite, a block and an unblock |
 | `PHONE_NOT_RESPONDING` | The phone did not answer a request for [older messages](chat/messages.md#older-messages-from-the-phone) in 30 seconds (504) |
 | `MEDIA_UNAVAILABLE`, `PROFILE_PICTURE_UNAVAILABLE`, `STORAGE_UNAVAILABLE` | Media and storage |
+| `SESSION_LOGGING_OUT` | A connect came while the session was being logged out, and its messages and media were not deleted within 30 seconds. It answers 503. Repeat the call |
 | `SERVER_STARTING` | During a deployment, the old server still runs the sessions. Creating, changing, connecting, logging out, archiving or deleting a session waits up to 30 seconds for it to stop, then answers 503. Repeat the call |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
