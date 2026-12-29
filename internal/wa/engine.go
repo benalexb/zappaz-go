@@ -635,12 +635,8 @@ func (e *Engine) add(row Row) *Runtime {
 		rt.enabled = row.Enabled
 		rt.displayName = row.DisplayName
 		rt.cfg = row.Config
-		if row.JID != "" {
-			rt.jid = row.JID
-		}
-		if row.DeviceJID != "" {
-			rt.deviceJID = row.DeviceJID
-		}
+		// Not the numbers and the device. Only the runtime writes those columns, so the row can still name a login that
+		// has ended, and a connect would open that one again.
 		rt.userID = row.UserID
 		rt.mu.Unlock()
 		return rt

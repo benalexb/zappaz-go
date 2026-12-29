@@ -200,3 +200,98 @@ func TestConnectDuringDisableDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// deviceOpener reports a device as found until it is deleted, as the production opener does, and records what it is
+// asked for.
+type deviceOpener struct {
+	*fakeOpener
+	first *fakeClient
+	asked []string
+}
+
+func (o *deviceOpener) Open(ctx context.Context, id, device string, payload func() (string, bool), reconnect func(error) bool) (Client, string, error) {
+	o.asked = append(o.asked, device)
+	cli, _, err := o.fakeOpener.Open(ctx, id, device, payload, reconnect)
+	if o.first.deleted() {
+		device = ""
+	}
+	return cli, device, err
+}
+
+// The row can still name the login that ended: the logout could not save it, or it started after the connect had read
+// the row. The connect must not give that login back to the session.
+func TestConnectDoesNotBringLoginBack(t *testing.T) {
+	t.Parallel()
+	for name, logout := range map[string]func(t *testing.T, a *archiveCase){
+		"the database was down": func(_ *testing.T, a *archiveCase) {
+			down := errors.New("database down")
+			a.store.fail(down)
+			a.cli.mu.Lock()
+			a.cli.deleteErr = down
+			a.cli.mu.Unlock()
+			a.cli.emit(&events.LoggedOut{Reason: events.ConnectFailureLoggedOut})
+			a.store.fail(nil)
+		},
+		"the row was read before": func(t *testing.T, a *archiveCase) {
+			a.cli.emit(&events.StreamReplaced{})
+			a.store.onGet = func() {
+				a.store.onGet = nil
+				if err := a.eng.Logout(context.Background(), "s"); err != nil {
+					t.Error(err)
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newArchive(t)
+			opener := &deviceOpener{fakeOpener: a.opener, first: a.cli}
+			a.eng = NewWith(Deps{Store: a.store, Devices: a.devices, Opener: opener, Sink: a.sink, Forward: &recForward{}})
+			t.Cleanup(func() { a.eng.Stop(context.Background()) })
+			a.cli.user = "1555@s.whatsapp.net"
+			a.connect(t)
+			logout(t, a)
+			fresh := newFake(false)
+			fresh.qr <- QRItem{Event: "code", Code: "new-login"}
+			a.opener.queue(fresh)
+			if err := a.eng.Connect(t.Context(), "s"); err != nil {
+				t.Fatal(err)
+			}
+			if a.eng.WaitForQR(t.Context(), "s", 5*time.Second) == nil {
+				t.Fatal("no QR code")
+			}
+			row, err := a.store.Get(t.Context(), "s")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, jid := a.eng.Snapshot("s"); jid != nil || row.JID != "" || opener.asked[1] != "" {
+				t.Fatalf("the runtime names %v, the row %q, devices asked for %q", jid, row.JID, opener.asked)
+			}
+		})
+	}
+}
+
+// An enable that meets a running archive is not an error. The archive decides what becomes of the session.
+func TestLoadDuringArchiveIsNoError(t *testing.T) {
+	t.Parallel()
+	a := newArchive(t)
+	a.connect(t)
+	clearing, release := a.holdClear()
+	archived := make(chan error, 1)
+	go func() { archived <- a.archive(context.Background()) }()
+	<-clearing
+	row, err := a.store.Get(t.Context(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.eng.Load(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := wantEnd(t, "archive", archived); err != nil {
+		t.Fatal(err)
+	}
+	if a.opener.count() != 1 || a.eng.Loaded("s") {
+		t.Fatalf("%d clients, loaded %v", a.opener.count(), a.eng.Loaded("s"))
+	}
+}

@@ -29,7 +29,7 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
 	// later logout or delete can still remove the device. Connecting again replaces that client, but not
 	// while a logout holds it: the logout would drop the new client and delete the device under it.
-	if rt.logout != nil && !rt.stopping && !rt.marked {
+	if rt.logout != nil {
 		op := rt.logout
 		rt.mu.Unlock()
 		return &loggingOutError{op: op}
@@ -295,8 +295,9 @@ func errLoggingOut() error {
 
 // connect is one attempt of Connect. It returns a *loggingOutError while a logout runs.
 func (e *Engine) connect(ctx context.Context, id string) error {
-	var out *loggingOutError
 	if rt := e.runtime(id); rt != nil {
+		// During a logout, the row comes first: a session that is already disabled needs no wait.
+		var out *loggingOutError
 		if dial, err := rt.needsDial(); !dial && !errors.As(err, &out) {
 			return err
 		}
@@ -311,11 +312,6 @@ func (e *Engine) connect(ctx context.Context, id string) error {
 	if !row.Enabled {
 		// Adding this row would disable the runtime that the disable or the archive still has to log out.
 		return apperr.New(http.StatusBadRequest, apperr.CodeSessionNotEnabled, "Session not enabled")
-	}
-	if out != nil {
-		// Not earlier: a session that is being disabled, archived or deleted needs no wait. Not later: this row can
-		// still name the login that ends, and adding it would give that back to the runtime.
-		return out
 	}
 	rt, err := e.addCurrent(ctx, row)
 	if err != nil {
