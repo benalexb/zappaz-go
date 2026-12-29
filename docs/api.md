@@ -164,11 +164,11 @@ In MCP, the same operation is [`send_reaction`](mcp.md#reactions).
 - The server exposes `/api/auth/*` with the app's authentication contract.
 - `POST /api/auth/sign-in/email` and `/sign-out`: login with `{email,password}`, and logout that revokes the login in the database. The cookie is HttpOnly, and Secure in production. A login session lasts 24 hours from sign-in; using it does not extend it. There is no cookie cache.
 - `GET /api/auth/get-session`: `{session,user}`. `POST /api/auth/update-user` accepts only `name`, `lastName` and `phone`; `POST /api/auth/change-email` takes `{newEmail}`. Names have 1–100 characters; phone numbers have 7–15 digits without `+`. First and last name are separate fields.
-- `POST /api/auth/change-password`: `{currentPassword,newPassword,revokeOtherSessions:true}`. The current password is required and the new one has 8–128 characters. The server always revokes the other logins and all of the user's API keys. The hash is argon2id, with no extra hashing in the browser.
-- Administration: GET `/api/auth/admin/list-users`; POST `/create-user`, `/update-user`, `/set-role`, `/set-user-password` and `/remove-user` under `/api/auth/admin`. The roles are `ADMIN` and `USER`. An administrator's password reset revokes the target's logins and API keys.
+- `POST /api/auth/change-password`: `{currentPassword,newPassword,revokeOtherSessions:true}`. The current password is required and the new one has 8–128 characters. The server always revokes the other logins, all of the user's API keys and all [connected apps](#connected-apps). The hash is argon2id, with no extra hashing in the browser.
+- Administration: GET `/api/auth/admin/list-users`; POST `/create-user`, `/update-user`, `/set-role`, `/set-user-password` and `/remove-user` under `/api/auth/admin`. The roles are `ADMIN` and `USER`. An administrator's password reset revokes the target's logins, API keys and connected apps.
 - The listing uses `limit`, `offset` and role filters. Create takes `{email,password,name,role,data:{lastName,phone}}`; edit takes `{userId,data:{name,lastName,email,phone}}`; role takes `{userId,role}`; password takes `{userId,newPassword}`; removal takes `{userId}`.
 - `phone` is optional and accepts `null` when an administrator creates or edits a user; when set, it needs 7–15 digits. Omitting it on an edit keeps the value; `null` removes it. The forms can be saved without a phone number.
-- Removal first blocks the user, which stops their logins and API keys from the next request and closes an open WebSocket within 15 seconds. It then disconnects WhatsApp, clears media and whatsmeow state, and deletes the user. If it fails after the block, the user stays blocked and the listing shows them with `banned: true`. Sessions already removed stay removed. The one that failed is already disconnected and disabled, and the ones after it stay as they are, connected or not. Repeat the call to finish. If the same session keeps failing, `DELETE /admin/session/:sessionId/remove` removes the others one by one. No route unblocks a user. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
+- Removal first blocks the user, which stops their logins, API keys and connected apps from the next request and closes an open WebSocket within 15 seconds. It then disconnects WhatsApp, clears media and whatsmeow state, and deletes the user. If it fails after the block, the user stays blocked and the listing shows them with `banned: true`. Sessions already removed stay removed. The one that failed is already disconnected and disabled, and the ones after it stay as they are, connected or not. Repeat the call to finish. If the same session keeps failing, `DELETE /admin/session/:sessionId/remove` removes the others one by one. No route unblocks a user. The database prevents removing, blocking or demoting the last administrator, even with concurrent requests.
 - Recovery uses `ADMIN_RESET_PASSWORD=true`, as described in [deployment](deployment.md#administrator-recovery); there is no temporary token endpoint.
 - Only these authentication endpoints are exposed. Public sign-up, manual bans, impersonation, password recovery and separate management of login sessions are disabled.
 
@@ -181,7 +181,7 @@ curl -c cookies.txt -X POST 'http://localhost:3001/api/auth/sign-in/email' \
   -d '{"email":"admin@example.com","password":"REPLACE_THE_PASSWORD"}'
 ```
 
-The cookie authenticates the user and admin APIs; send a trusted `Origin` on writes. Native authentication writes, including a login without a cookie, reject an explicit `Origin` outside the allowlist. Non-browser clients can log in without `Origin` and without a cookie; that does not lift the origin requirement on writes that carry a cookie. API keys authenticate integrations through `x-api-key` and need no `Origin`. Logging out keeps the API keys; changing or resetting the password revokes all of the user's keys. The WebSocket checks access again while it is connected. `X-Realtime-Socket-Id` avoids redundant invalidation at the origin and grants no authorization.
+The cookie authenticates the user and admin APIs; send a trusted `Origin` on writes. Native authentication writes, including a login without a cookie, reject an explicit `Origin` outside the allowlist. Non-browser clients can log in without `Origin` and without a cookie; that does not lift the origin requirement on writes that carry a cookie. API keys authenticate integrations through `x-api-key` and need no `Origin`. Logging out keeps the API keys; changing or resetting the password revokes all of the user's keys and connected apps. The WebSocket checks access again while it is connected. `X-Realtime-Socket-Id` avoids redundant invalidation at the origin and grants no authorization.
 
 ### User API keys
 
@@ -198,6 +198,15 @@ These endpoints require the login cookie and check ownership. The other account,
 On the application routes, send `x-api-key: YOUR_API_KEY`. Global keys reach every session their owner may access, including future ones, without raising the owner's role. Restricted keys reach only the selected session, cannot create sessions, cannot use global or admin operations, and require the MCP `session` preset. Listings and totals are filtered by scope. The server validates the selection and stores the key's permissions (`{global:["sessions"]}` or `{sessions:["ID"]}`); missing or invalid permissions authorize nothing. Role, blocking and ownership are checked again on each use. The database stores only the hash of the secret.
 
 Each key is limited to **120 checks per minute**, on top of the general limits per IP. Each HTTP or MCP request and each WebSocket connection counts as one; an open WebSocket does not count again. Three routes check the key twice and count as two: `PUT /api/v1/session/{sessionId}`, `DELETE /api/v1/session/{sessionId}/remove` and `GET /api/v1/session/{sessionId}/send-message-history`. An invalid, disabled, expired or revoked key does not authenticate; going over the limit returns 429 (401 on `/mcp` when the headers of the `session` preset are sent). When `x-api-key` is sent and fails, there is no fallback to the cookie. Do not send credentials in the URL.
+
+### Connected apps
+
+ChatGPT and Claude on the web can connect to `/mcp` with a sign-in in place of an API key. See [the steps](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). The person signs in to Zappaz, chooses one of their own WhatsApp sessions and allows the app. The **API keys** page lists the connected apps, with the session, the date and the last use, and disconnects one. This takes effect on the next request of the app.
+
+- The app gets an access token for one hour and a refresh token for 30 days, which it replaces by itself. An app that is not used for 30 days has to be connected again.
+- The token works only on `/mcp`, for that session, without the webhook tools. The REST API and the WebSocket refuse it.
+- Changing or resetting the password, blocking or removing the user and deleting the session end the connection. Signing out does not.
+- `GET /api/auth/oauth/list` and `POST /api/auth/oauth/delete` with `{connectionId}` need the login cookie, like the API key endpoints. `GET /api/auth/oauth/request`, `POST /api/auth/oauth/authorize` and `POST /api/oauth/token` belong to the sign-in. Other clients cannot use it: the server knows only these two apps.
 
 ## Webhook secret and headers
 
@@ -331,6 +340,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `SERVER_STARTING` | During a deployment, the old server still runs the sessions. Creating, changing, connecting, logging out, archiving or deleting a session waits up to 30 seconds for it to stop, then answers 503. Repeat the call |
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
+| `OAUTH_APP_UNKNOWN`, `OAUTH_CONNECTION_NOT_FOUND` | [Connected apps](#connected-apps), in `/api/auth/oauth/*` |
 | `INTERNAL_SERVER_ERROR` | The server failed |
 
 `SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same, unless it was a 500.
@@ -376,4 +386,4 @@ The global protection does not buffer the body before the route authenticates: i
 
 HTTP and MCP session responses use an explicit public projection, without tokens, secrets or whatsmeow credentials.
 
-Integrations authenticate only with API keys. Create and revoke keys on the API keys page. HTTP and MCP check a key again on the next request; the WebSocket checks it again within 15 seconds. Changing or resetting the password revokes the keys, blocking a user stops authorization, and removing the account removes its keys. Keys without an explicit scope must be recreated; they do not get global access by default.
+Integrations authenticate with API keys. Only ChatGPT and Claude on the web can also [sign in](#connected-apps), and only to `/mcp`. Create and revoke keys on the API keys page. HTTP and MCP check a key again on the next request; the WebSocket checks it again within 15 seconds. Changing or resetting the password revokes the keys, blocking a user stops authorization, and removing the account removes its keys. Keys without an explicit scope must be recreated; they do not get global access by default.

@@ -12,6 +12,11 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - MCP tool `get_message_media`: shows the photo or sticker of a message, and returns the content of a text file. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#132)
 - MCP tools `fetch_older_messages`, `mark_conversation`, `list_labels`, `set_conversation_labels`, `list_contacts` and `save_contact`, and the filter `labelId` in `list_conversations`. See [read state, labels and contacts](docs/mcp.md#read-state-labels-and-contacts). (#132)
 - Emoji reactions: `PUT /api/v1/session/{sessionId}/message/{messageId}/reaction` and the MCP tool `send_reaction`. See [reacting to a message](docs/api.md#reacting-to-a-message). (#132)
+- ChatGPT and Claude on the web can connect to `/mcp` with a sign-in, for one WhatsApp session and without an API key. The API keys page lists the connected apps and disconnects them. See [the steps](docs/mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). (#PRNUM)
+
+### Changed
+
+- `/mcp` answers 401 instead of 400 to a request without any credentials or `x-zappaz-*` header, also when it has a cookie. Requests with an API key get the same answers as before. (#PRNUM)
 
 ## v0.2.0 (2026-12-28)
 

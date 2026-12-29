@@ -24,7 +24,7 @@ In the `user` preset, send `x-zappaz-preset: user` and either a global key in `x
 
 Send one MCP message per POST. JSON-RPC batches (arrays) return `400` before any tool runs, which avoids multiplying operations under a single HTTP admission. The endpoint accepts only POST; GET and DELETE on `/mcp` return 405, because the server keeps no sessions and has no separate SSE stream. The limits on body size, concurrent reads and read time are shared with HTTP; see the [API protections and limits](api.md#external-url-safety).
 
-The syntax varies by client. Use the examples below, which are also in Scalar at `/docs`. In production, use HTTPS and store the key as a client secret. There is no OAuth discovery or dynamic client registration: configure `x-api-key` explicitly.
+The syntax varies by client. Use the examples below, which are also in Scalar at `/docs`. In production, use HTTPS and store the key as a client secret. Configure `x-api-key` explicitly: the OAuth sign-in is only for [ChatGPT and Claude on the web](#chatgpt-and-claude-on-the-web-with-a-sign-in), and there is no dynamic client registration.
 
 For the `user` preset, set the headers `x-zappaz-preset: user` and `x-api-key: YOUR_API_KEY`, without the session header. For example, in OpenCode v2:
 
@@ -56,7 +56,8 @@ The examples below contain placeholders, never real credentials. Do not commit c
 - [Antigravity](#antigravity)
 - [VS Code](#vs-code)
 - [Claude Code](#claude-code)
-- [Claude web and Desktop with a remote connector](#claude-web-and-desktop-with-a-remote-connector)
+- [ChatGPT and Claude on the web, with a sign-in](#chatgpt-and-claude-on-the-web-with-a-sign-in)
+- [Claude web and Desktop with an API key](#claude-web-and-desktop-with-a-remote-connector)
 - [Claude Desktop and stdio clients](#claude-desktop-and-stdio-clients)
 - [Windsurf](#windsurf)
 
@@ -83,7 +84,7 @@ Add this to `opencode.json` or `opencode.jsonc` and keep your other settings. De
 }
 ```
 
-For personal use in every project, the global file is `~/.config/opencode/opencode.json(c)`. Check with `opencode mcp list` or `/mcps`. OpenCode reloads the configuration when you save it, without a restart; `/reload` forces a full reload. The example uses the **v2** format (`mcp.servers`), not server names directly under `mcp`; `oauth: false` avoids an OAuth login attempt, which this server does not have. `protocol: "auto"` negotiates the revision supported by the v2 SDK and allows fallback to the earlier handshake. Variables use `{env:NAME}`, not `$NAME` or `${NAME}`.
+For personal use in every project, the global file is `~/.config/opencode/opencode.json(c)`. Check with `opencode mcp list` or `/mcps`. OpenCode reloads the configuration when you save it, without a restart; `/reload` forces a full reload. The example uses the **v2** format (`mcp.servers`), not server names directly under `mcp`; `oauth: false` avoids an OAuth login attempt, which this server refuses for OpenCode. `protocol: "auto"` negotiates the revision supported by the v2 SDK and allows fallback to the earlier handshake. Variables use `{env:NAME}`, not `$NAME` or `${NAME}`.
 
 ### Codex CLI and IDE extension
 
@@ -185,9 +186,42 @@ The command saves the user configuration, available in every project (`--scope l
 
 Approve the project trust and the MCP configuration when asked. Check with `claude mcp list`, `claude mcp get zappaz` or `/mcp`. `type: "http"` is required. Claude Code expands `${ZAPPAZ_API_KEY}`. Choose either the user command or the project file, to avoid competing definitions.
 
+### ChatGPT and Claude on the web, with a sign-in
+
+The app opens a page of your Zappaz, where you sign in, choose **one** WhatsApp session and allow the app. No API key is needed. The address must be public and use HTTPS, and it is `APP_URL` followed by `/mcp`, for example `https://zappaz.example.com/mcp`. The **API keys** page shows it under **Connected apps**.
+
+**Claude** (every plan; one custom connector on the Free plan)
+
+1. Open **Customize → Connectors → Add custom connector**. On Team and Enterprise, an Owner adds it under **Organization settings → Connectors → Add → Custom**, and each member then connects with their own Zappaz account.
+2. Enter the address. If the dialog asks for the authentication, choose **Sign in now** and, for the OAuth client, **Use Claude's published identity**. Leave a client ID and secret empty.
+3. Select **Add**, then **Connect**. Sign in to Zappaz, choose the session and select **Allow**.
+4. Turn the connector on in a chat, with the **+** button.
+
+**ChatGPT** (Business, Enterprise and Edu; see the limits below)
+
+1. Open **Plugins**, select the plus button and then **Add custom MCP server**.
+2. Enter a name and the address, and choose **OAuth** as the authentication. If it asks for the kind of client registration, choose the client metadata document (CIMD), not dynamic registration.
+3. Accept the warning and select **Create as a plugin**. Sign in to Zappaz, choose the session and select **Allow**.
+
+Then ask: **"Use Zappaz to list my last five chats, without sending messages."**
+
+| | With a sign-in | With an API key |
+| --- | --- | --- |
+| Works in | ChatGPT and Claude, on the web and in their apps | Every other client, and Claude |
+| Sessions | The one you choose | One, or all of yours with a global key and its headers |
+| Webhook tools | No | Yes |
+| Ends | When you disconnect it, change your password, or do not use it for 30 days | When you revoke the key, change your password, or it expires |
+
+- **Limits of the plans.** OpenAI's help page says that only the administrators and owners of a Business, Enterprise or Edu workspace can create such a plugin, and that Pro can only use tools that read. It does not name Plus.
+- **Messages can carry instructions.** Anybody who writes to your number can try to make the AI send, delete or reveal something, and Zappaz cannot tell such a message apart. Keep the approval of actions turned on, and do not choose **Always allow** for tools that send or delete.
+- **What the AI reads leaves your server.** It goes to OpenAI or Anthropic.
+- **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say. To choose another session, disconnect the app and connect it again.
+- **Two connections of the same app** are two rows: two ChatGPT or Claude accounts can use one session.
+- **Only these two apps can sign in.** Claude Code and the other clients show "This app cannot connect with a sign-in": give them an API key.
+
 ### Claude web and Desktop with a remote connector
 
-This flow is different from Claude Code and from Desktop's local stdio configuration. It works on every Claude plan. On Team and Enterprise, an Owner adds the connector for the organization (on Enterprise, also a member whose role manages its libraries).
+This is the way with an API key, which also has the webhook tools. This flow is different from Claude Code and from Desktop's local stdio configuration. It works on every Claude plan. On Team and Enterprise, an Owner adds the connector for the organization (on Enterprise, also a member whose role manages its libraries).
 
 1. Create an API key **restricted to one session**. Claude sends `x-api-key` for any connector, but the `x-zappaz-*` names only with Anthropic's approval, so a global key does not work here.
 2. In Claude, open **Customize → Connectors → Add custom connector** (or **Organization settings → Connectors** on Team and Enterprise) and enter your public HTTPS URL, for example `https://zappaz.example.com/mcp`.
@@ -261,18 +295,20 @@ The SDK handles protocol negotiation, JSON-RPC and the HTTP/SSE responses. This 
 | --- | --- |
 | `400` / invalid preset or session | Use a key restricted to one session and no `x-zappaz-*` header. With a global key, send `x-zappaz-preset` and, in the `session` preset, `x-zappaz-session-id` on every request. Do not send the session header in the `user` preset, or `sessionId` in the URL. |
 | `401` / access denied | Check the ID, the key and the `x-api-key` header. The scope and the owner's current permissions must authorize the session. |
-| `403` | Check that `APP_URL` matches the installation's HTTPS domain. The client's Host and Origin must use that domain, except for the Origin of Claude on the web; clients without an Origin still need a valid Host and authentication. A key restricted to a session also gets `403` in the `user` preset. |
+| `403` | Check that `APP_URL` matches the installation's HTTPS domain. The client's Host and Origin must use that domain, except for the Origins of Claude and ChatGPT on the web; clients without an Origin still need a valid Host and authentication. A key restricted to a session also gets `403` in the `user` preset. |
 | `Session not enabled` / `Session not connected` | Enable and connect the WhatsApp session in the app. MCP can list tools even while WhatsApp is offline. |
-| The client tries to open an OAuth login | Configure header authentication; in OpenCode, use `oauth: false`. |
+| The client tries to open an OAuth login, or Zappaz says that the app cannot connect with a sign-in | Only ChatGPT and Claude on the web can sign in. Configure the `x-api-key` header; in OpenCode, use `oauth: false`. |
+| ChatGPT or Claude does not offer the sign-in | Check that the address is `APP_URL` followed by `/mcp`, and that `https://YOUR_DOMAIN/.well-known/oauth-protected-resource/mcp` answers with JSON that has the same address in `resource`. A proxy can hide it. Claude keeps this document for five minutes. |
+| The app asks to sign in again | It was disconnected, or the password, `APP_URL` or the session changed. Connect it again. |
 | Connection refused | Check that the API is running and the port is reachable. In cloud or container clients, `localhost` points to the client itself, not to your machine. |
 | HTML response or `404` | Use the API origin and the `/mcp` path, without adding `/sse` or `/messages`. Check the proxy's routing. |
 | The bridge does not start | Check `bunx` in the application's PATH and the runtime requirements of `mcp-remote`. |
 
-The Codex and OpenCode V2 instructions were checked against the official sources on **November 2, 2026**, and those for Claude on the web on **December 28, 2026**. The examples are configuration templates, not proof of a real connection in every version of these clients. References: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuration](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude custom connectors and request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [Claude network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [mcp-remote](https://github.com/geelen/mcp-remote).
+The Codex and OpenCode V2 instructions were checked against the official sources on **November 2, 2026**, and those for ChatGPT and Claude on the web on **December 28, 2026**, without a real connection of the sign-in yet. The examples are configuration templates, not proof of a real connection in every version of these clients. References: [OpenCode V2 MCP](https://opencode.ai/v2/docs/mcp-servers), [OpenCode V2 configuration](https://opencode.ai/v2/docs/config), [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Claude custom connectors and request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers), [ChatGPT custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), [Claude network requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [mcp-remote](https://github.com/geelen/mcp-remote).
 
 ## Tools
 
-The `session` preset exposes 46 WhatsApp and webhook tools. The `user` preset adds seven session management tools, 53 in total; see `tools/list` for the input schemas.
+The `session` preset exposes 46 WhatsApp and webhook tools, and 39 for an app that signed in, without the webhook tools. The `user` preset adds seven session management tools, 53 in total; see `tools/list` for the input schemas.
 
 | Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |

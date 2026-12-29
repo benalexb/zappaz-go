@@ -25,7 +25,7 @@ type guardStack int
 const (
 	// stackOwn routes run their own checks and have their own tests:
 	// /health is public, /api/auth/* is §9.4 (TestAuthHTTP), /api/ws is §11.2
-	// (TestRealtimeRejections), /mcp is §20.2 (TestRequireMcpAccessRejects), /api/oauth/token is §9.5
+	// (TestRealtimeRejections), /mcp is §20.2 (TestRequireMcpAccessRejects), /api/oauth/token is §9.8
 	// (TestOAuthToken) and the /.well-known documents are public.
 	stackOwn guardStack = iota
 	// stackAuthAny is Auth > Role(u,a), with no session in the route.

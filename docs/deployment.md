@@ -17,7 +17,7 @@ Before `make dev`, fill in `.env` as described in the [README setup](../README.m
 
 `make dev-db` starts PostgreSQL 17 on `127.0.0.1:5432` with user, password and database `postgres`. There is no database gateway. `make dev-db-down` stops the service and keeps the volume.
 
-`make dev` starts the API at `http://localhost:3001` and Vite at `http://localhost:5173`. The Vite proxy forwards `/api`, `/admin`, `/mcp`, `/health`, `/docs` and `/openapi.json`.
+`make dev` starts the API at `http://localhost:3001` and Vite at `http://localhost:5173`. The Vite proxy forwards `/api`, `/admin`, `/mcp`, `/.well-known`, `/health`, `/docs` and `/openapi.json`.
 
 The first startup with an empty database creates the administrator from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Change the password in the interface afterwards. To recover access, set the new password, turn on `ADMIN_RESET_PASSWORD=true` and restart; then remove the flag. There is no destructive seed.
 
@@ -37,7 +37,9 @@ The runtime image includes `ffmpeg` and `ffprobe` because the server converts vo
 
 ## Production
 
-Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins.
+Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins. API keys and connected apps keep working.
+
+The proxy must pass every path to the server unchanged, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` included, and must keep the `WWW-Authenticate` header of the answers. ChatGPT and Claude on the web need them for [the sign-in](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). Changing `APP_URL` ends every connected app, because its tokens are for the old address: connect it again with the new one.
 
 The production Compose file uses PostgreSQL 17, the internal network `backend`, the external network `dokploy-network`, a volume for media and the `zappaz healthcheck` health check with a 30-second `start_period`. `APP_ENV` is `production`. `DATABASE_URL` is built from `POSTGRES_PASSWORD`.
 
@@ -70,6 +72,6 @@ Session cookies in production use `HttpOnly` and `Secure`. The server itself sen
 
 ## Administrator recovery
 
-`ADMIN_RESET_PASSWORD=true` with the `ADMIN_EMAIL` of an existing administrator and a new `ADMIN_PASSWORD` resets only that password. It revokes that account's logins and API keys and keeps the WhatsApp sessions. It does not unblock an administrator whose removal failed: use another administrator's email. Remove the flag afterwards. While it is on, every restart repeats the reset.
+`ADMIN_RESET_PASSWORD=true` with the `ADMIN_EMAIL` of an existing administrator and a new `ADMIN_PASSWORD` resets only that password. It revokes that account's logins, API keys and connected apps and keeps the WhatsApp sessions. It does not unblock an administrator whose removal failed: use another administrator's email. Remove the flag afterwards. While it is on, every restart repeats the reset.
 
 `zappaz create-admin` creates an additional administrator and rejects an email that already exists.

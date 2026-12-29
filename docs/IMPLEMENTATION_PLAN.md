@@ -885,6 +885,7 @@ Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), us
 
 - `<ws-origin>`: in production, `APP_URL` with `https→wss` / `http→ws`. In development, the request's own origin (scheme from TLS state, host from `r.Host`) converted the same way.
 - No `Strict-Transport-Security` (TLS terminates at a proxy).
+- **`/oauth/authorize` only:** `Cross-Origin-Opener-Policy: unsafe-none`. A website that opened the page as a popup would otherwise see it as closed while the person is still signing in (§9.8).
 - **`/docs` only:** `script-src` becomes `'self' 'wasm-unsafe-eval' 'nonce-<nonce>' https://cdn.jsdelivr.net`. The nonce is 16 random bytes, standard base64 (with padding), new per request, stored in the request context for the docs template (§21).
 
 ### 8.8 CORS
@@ -1002,15 +1003,19 @@ Error bodies on this router are Better Auth style, **not** the app's `{ok:false}
 | `POST /sign-out` | cookie optional | — | `{"success":true}`; deletes the session if the cookie is valid and always clears the cookie | — |
 | `POST /update-user` | cookie | strict `{name?, lastName?, phone?}`: name/lastName trimmed 1–100, phone `^\d{7,15}$`, at least one key | `{"status":true}` | 400 `{"message":"Invalid profile input","code":"VALIDATION_ERROR"}`; 401 |
 | `POST /change-email` | cookie | `{newEmail, callbackURL?}` | `{"status":true}`. If another user already has the email, **still** answer `{"status":true}` and change nothing (anti-enumeration, captured) | 400 `{"message":"[body.newEmail] Invalid email address","code":"VALIDATION_ERROR"}`; 400 `{"message":"Email is the same","code":"BAD_REQUEST"}` |
-| `POST /change-password` | cookie | strict `{currentPassword (min 1), newPassword (8–128), revokeOtherSessions?}` | Update the hash; delete **all** of the user's auth sessions; create a new session and set its cookie; delete **all** the user's API keys. Response `{"user":User}` | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 400 `{"message":"Invalid password","code":"INVALID_PASSWORD"}` |
+| `POST /change-password` | cookie | strict `{currentPassword (min 1), newPassword (8–128), revokeOtherSessions?}` | Update the hash; delete **all** of the user's auth sessions; create a new session and set its cookie; delete **all** the user's API keys and OAuth connections. Response `{"user":User}` | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 400 `{"message":"Invalid password","code":"INVALID_PASSWORD"}` |
 | `POST /api-key/create` | cookie, actor not banned | strict `{name (trim 1–100), metadata: scope, expiresIn?: int 3600–31536000 or null}` | Full key object including `key` (below) | 401 (no session); 403 (banned actor, or a session scope the actor neither owns nor administers, or unknown session); 400 `{"message":"Invalid API key input","code":"VALIDATION_ERROR"}` |
 | `GET /api-key/list` | cookie | `sortBy=createdAt`, `sortDirection=asc\|desc` (default desc; ignore other values) | `{"apiKeys":[key without "key"],"total":N}` (only the caller's keys) | 401 |
 | `POST /api-key/delete` | cookie | strict `{keyId}` | `{"success":true}` | 404 `{"message":"API Key not found","code":"KEY_NOT_FOUND"}` (also for other users' keys) |
+| `GET /oauth/request` | cookie optional | the query with which an app opened `/oauth/authorize` | `{"app":{"name","host","company"},"user":User or null,"sessions":[{"id","displayName","jid","profilePictureUrl"}]}`, with the caller's own sessions that are not archived; or `{"redirectTo"}` with an error for the app (§9.8) | 400 `{"message":"This app cannot connect with a sign-in. Use an API key","code":"OAUTH_APP_UNKNOWN"}` |
+| `POST /oauth/authorize` | cookie | strict `{query, sessionId?, allow}`; `query` is the raw query of the page | `{"redirectTo"}`, with `code` or `error` (§9.8) | 400 as above; 400 `{"message":"Invalid authorization input","code":"VALIDATION_ERROR"}`; 401; 403 when the session is not one of the listed ones, also for an administrator |
+| `GET /oauth/list` | cookie | — | `{"connections":[{"id","app","sessionId","displayName","jid","createdAt","lastUsedAt"}]}`, newest first, only the caller's | 401 |
+| `POST /oauth/delete` | cookie | strict `{connectionId}` | `{"success":true}` | 400 `{"message":"Invalid app connection input","code":"VALIDATION_ERROR"}`; 401; 404 `{"message":"App connection not found","code":"OAUTH_CONNECTION_NOT_FOUND"}` (also for another user's) |
 | `GET /admin/list-users` | admin | `limit`, `offset` (non-negative ints; ignore invalid values), `filterField=role` + `filterValue` + `filterOperator=eq` (ignore other filters) | `{"users":[User],"total":N}` plus `"limit":n` when a valid limit was given and `"offset":n` when a valid offset > 0 was given. Order: `created_at, id` | 401; 403 |
 | `POST /admin/create-user` | admin | strict `{email, password, name, role?, data:{lastName, phone?: string\|null}}` | `{"user":User}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 400 `{"message":"User already exists. Use another email.","code":"USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"}` |
 | `POST /admin/update-user` | admin | strict `{userId, data:{name?, lastName?, email?, phone?: string\|null}}`, `data` non-empty | the **bare** User object (not wrapped) | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 400 duplicate email as above |
 | `POST /admin/set-role` | admin | strict `{userId, role}` | `{"user":User}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 409 `{"message":"The last administrator cannot be removed.","code":"LAST_ADMIN"}` |
-| `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions and API keys | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
+| `POST /admin/set-user-password` | admin | strict `{userId, newPassword}` | `{"status":true}`; then delete all of that user's auth sessions, API keys and OAuth connections | 400 `{"message":"Invalid password input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}` |
 | `POST /admin/remove-user` | admin | strict `{userId}` | `{"success":true}` | 400 `{"message":"Invalid user input","code":"VALIDATION_ERROR"}`; 404 `{"message":"User not found","code":"USER_NOT_FOUND"}`; 409 last admin (checked **before** the self check); 400 `{"message":"You cannot delete your own account.","code":"SELF_DELETE"}` |
 
 "admin" means: valid cookie session (else 401), and the actor exists, is not banned and has role `ADMIN` (else 403). Where the table gives only a status, the body is 401 `{"message":"Unauthorized","code":"UNAUTHORIZED"}` and 403 `{"message":"Forbidden","code":"FORBIDDEN"}`.
@@ -1070,11 +1075,27 @@ At startup, before the HTTP server starts (TS `initializeAdmin`), in one transac
 1. If users exist and `ADMIN_RESET_PASSWORD` is false → done.
 2. Validate `ADMIN_EMAIL`/`ADMIN_PASSWORD`; invalid or missing → **fatal**: `Set a valid ADMIN_EMAIL and ADMIN_PASSWORD (8–128 characters) for initial setup or password reset.`
 3. No users → create `{email, first_name:"Admin", last_name:"Zappaz", role:"ADMIN"}` and log info `Initial administrator created`.
-4. Reset → the user with that email must be an `ADMIN`, else fatal `ADMIN_EMAIL must identify an existing administrator to reset the password.`; set the password, delete its auth sessions and API keys, log warn `Administrator password reset. Remove ADMIN_RESET_PASSWORD before the next restart.`
+4. Reset → the user with that email must be an `ADMIN`, else fatal `ADMIN_EMAIL must identify an existing administrator to reset the password.`; set the password, delete its auth sessions, API keys and OAuth connections, log warn `Administrator password reset. Remove ADMIN_RESET_PASSWORD before the next restart.`
 
 `zappaz create-admin` (TS `db:create-admin`): reads the same two variables, creates the admin, prints `Administrator created`, or exits 1 with `Administrator creation failed. Check ADMIN_EMAIL, ADMIN_PASSWORD, database connectivity and whether the email already exists.` Never print the values.
 
 Expired `auth_sessions` rows are deleted by the hourly job (§22).
+
+### 9.8 OAuth for ChatGPT and Claude (new, §29.7, entries 95 to 97)
+
+ChatGPT cannot send an API key to `/mcp`, so Zappaz is also a small OAuth 2.1 server for the two websites. A **connection** belongs to one user and one WhatsApp session. No SDK package offers the server side, and no dependency was added.
+
+- **Discovery** (`internal/httpapi/discovery.go`), public JSON: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource` (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414). The issuer is `APP_URL` and the resource is `APP_URL/mcp`, both character by character. `offline_access` is only in the second document.
+- **Apps:** the table `oauthApps` in `internal/auth/oauth_authorize.go` has the client ID and the redirect URI of each app. Both are compared as whole strings, and the client metadata documents are never read, so the server makes no request for them.
+- **Request** (`GET /oauth/authorize`, a page of the web app): an unknown client or redirect URI, or a repeated one, stays on the page. Every other error goes back to the app: `unsupported_response_type`, `invalid_request` (no PKCE with S256), `invalid_target` (another resource) and `access_denied`. Every answer has `iss` (RFC 9207), and `state` when the app sent it. The server checks the request again when the person answers.
+- **The page** shows the app and its host, the account, the sessions, what the app can do, and who gets the data. With several sessions none is chosen beforehand. The sign-in form is on the same page, so no address to return to is read from the outside. The answer is JSON with the address, and the page opens it: a form that is answered with a redirect would need the app's address in `form-action`.
+- **Code:** one minute, one use. It is stored in a transaction that holds the user row and checks the login again, so that a password change at the same moment leaves none. A code used twice ends the connection it made.
+- **`POST /api/oauth/token`**, guards `Rate`, body limit 16 KiB, form body, no CORS: `authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier` and `resource`, and `refresh_token` with `client_id` and an optional `resource`. Errors are those of RFC 6749, section 5.2, with 400, and 500 `server_error` for a failure of the server. A wrong request does not use up the code.
+- **Tokens** are opaque, start with `zappaz_` so that the log sanitizer finds them (§23), and only their SHA-256 is stored. An access token lasts one hour. A refresh token lasts 30 days and is replaced on each use. A replaced one still works for a minute, for an answer that got lost or two refreshes at once; after that, its use ends the connection.
+- **Every use is checked in the database:** the token, the resource, the user (not banned) and the session (`canAccessSession`, §9.5). An access token works only on `/mcp`.
+- **A connection ends** when the person disconnects it, changes the password or gets a new one from an administrator, is removed or blocked, or when the session is deleted. A new `APP_URL` makes its tokens useless.
+- **Tables** (`00008_oauth.sql`): `oauth_connections`, `oauth_codes` and `oauth_tokens`, which cascade from the user and the session.
+- **Tests:** `TestOAuthFlow` signs in with the SDK's own client; `TestOAuthToken`, `TestOAuthTokenAtOnce`, `TestOAuthRevocation`, `TestOAuthRequest`, `TestOAuthAuthorize`, `TestOAuthConnections`; `web/test/account/oauth-browser.test.ts`.
 
 ---
 
@@ -2992,6 +3013,8 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 |---|---|---|---|
 | GET | `/health` | none | §8.11 (`{ok:true}`) |
 | ALL | `/api/auth/*` | `Body(16 KiB)` (global rule) | §9.4 |
+| POST | `/api/oauth/token` | `Rate`, `Body(16 KiB)` (global rule) | §9.8 |
+| GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | none | §9.8 |
 | GET | `/api/ws` | its own handshake checks | §11 |
 | GET, POST, DELETE | `/mcp` | MCP host check > MCP origin check > `Rate` > `RequireMcpAccess` | §20 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
@@ -3139,13 +3162,21 @@ References: TS `modules/mcp/{route,controller,schema,service}.ts`, `middleware/a
 - Missing or empty `Origin` → allowed (non-browser clients).
 - Does not parse, or has an empty hostname (including the literal `null`) → `Invalid Origin header: <value>`.
 - Hostname not allowed → `Invalid Origin: <hostname>`. The `scheme://*` allow-list feature is not used.
-- The exact value `https://claude.ai` → allowed, for the connectors of Claude on the web (§29.7, entry 89). It is not in `cfg.AllowedOrigins`, so CORS and `requireTrustedOrigin` still refuse it.
+- The exact values `https://claude.ai` and `https://chatgpt.com` → allowed, for the connectors of the two websites (§29.7, entries 89 and 97). They are not in `cfg.AllowedOrigins`, so CORS and `requireTrustedOrigin` still refuse them.
 
 Both checks answer **403** with a JSON-RPC body, not the app error format: `{"jsonrpc":"2.0","error":{"code":-32000,"message":"…"},"id":null}`.
 
 ### 20.2 `RequireMcpAccess`
 
-Port of TS `requireMcpAccess`, with step 0 added (§29.7, entry 89):
+Port of TS `requireMcpAccess`, with two steps added (§29.7, entries 89 and 97).
+
+**A request without `X-Api-Key`, `x-zappaz-preset` and `x-zappaz-session-id`** needs a bearer token (§9.8), also when it has a cookie, because a proxy can add one:
+- no `Authorization: Bearer` → 401 "Access denied" with `WWW-Authenticate: Bearer resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/mcp"`;
+- a token without access → the same, with `error="invalid_token"`;
+- a database error → 500, because a 401 would make the app start a new sign-in;
+- otherwise store the session, with a mark that takes the seven webhook tools out of the `session` preset. They show the secrets of the webhooks, and a webhook that a misled agent creates would keep sending messages after the app is disconnected.
+
+**Any other request** goes through these steps, and `Authorization` has no meaning there:
 
 0. An `X-Api-Key` header with neither `x-zappaz-preset` nor `x-zappaz-session-id` (**key alone**). A `sessionId` query parameter is refused as in step 2. Then:
    - `RequestUser`, which counts the one request; its errors are answered as they are (401, or 429 for a rate-limited key), and nil → 401 "Access denied";
@@ -3421,6 +3452,7 @@ func (s *Scheduler) Stop()                   // cancel and wait (bounded by the 
 | `remove-webhook-logs` (TS `removeWebhookLogs`) | hourly; **registered only when** `cfg.WebhookLogRetentionDays != nil` | 10 min | `DELETE FROM webhook_logs WHERE created_at <= $cutoff` in batches of 10,000 ids (`WHERE id IN (SELECT id … LIMIT 10000)`) until a batch deletes fewer rows, so a large backlog never holds one huge transaction. Log info `Periodical webhook log clean up removed <n> logs at <ISO now>`. Error → `Unknown error during periodical webhook log clean up`. No realtime event (TS sent none). |
 | `update-profile-picture` (TS `updateProfilePicture`) | hourly | 10 min | Load sessions with `status = 'open' AND archived = false AND enabled = true`. None → info `No sessions require profile picture update at <ISO now>`. For each with a non-null `jid`, sequentially: `engine.RefreshProfilePicture(ctx, id)` (§12.15 "refresh own profile picture"). A missing runtime → error `Session not found`; any error → error log `Error updating profile picture for session <id>` (`sessionId`) and continue. Outer failure → `Error during profile picture update`. |
 | `delete-expired-auth-sessions` (new, §29) | hourly | 1 min | `DELETE FROM auth_sessions WHERE expires_at <= now()`; log debug with the count. Better Auth deleted expired sessions lazily on read; Go does both (reads already ignore expired rows, §9.5). |
+| `remove-oauth` (new, §29.7 entry 95) | hourly | 1 min | Delete the expired codes and tokens, and the connections without a token that were last used more than a minute ago (§9.8). |
 | `repair-session-status` (new, §29) | every 1 min | 55 s | `engine.RepairStatus(ctx)`: store the state of each session whose row has another `status` than its runtime, and publish the change. A write that failed is not repeated otherwise, and a server from before the lock of §12.16 can write last. Does nothing on a server without the lock. Info `Corrected the stored session status` for each one. |
 | `conversation-media-cleanup` (TS `startConversationMediaCleanup`) | every 1 min, `RunAtStart` | 55 s | `media.CleanupPendingReceipts(ctx)`: the 50 oldest receipts with `files_deleted_at IS NULL` (§16.7 retry worker). Errors → `Conversation cleanup worker failed`. TS registered this before loading sessions; Go starts it right after migrations (§22.3). |
 
@@ -4287,6 +4319,9 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 92 | MCP could not open the file of a message | `get_message_media` shows photos and stickers and returns text files ([#127](https://github.com/benalexb/zappaz-go/issues/127)) | Product | §20.3 |
 | 93 | MCP could not ask the phone for older messages, or change the contacts, labels and read state of Zappaz | `fetch_older_messages`, `mark_conversation`, `list_labels`, `set_conversation_labels`, `list_contacts` and `save_contact`, and `list_conversations` filters by label ([#128](https://github.com/benalexb/zappaz-go/issues/128)) | Product | §20.3 |
 | 94 | Neither the API nor MCP could send a reaction | `PUT …/message/{messageId}/reaction` and `send_reaction`. The webhooks get it as `messages.reaction` ([#129](https://github.com/benalexb/zappaz-go/issues/129)) | Product | §15.6, §20.3 |
+| 95 | Only API keys and the login cookie authenticated a request | OAuth connections for ChatGPT and Claude, each for one user and one session, with codes, access tokens and refresh tokens ([#119](https://github.com/benalexb/zappaz-go/issues/119)) | Product | §9.8 |
+| 96 | — | The page `/oauth/authorize`, where a person allows an app, and **Connected apps** on the API keys page ([#120](https://github.com/benalexb/zappaz-go/issues/120), [#122](https://github.com/benalexb/zappaz-go/issues/122)) | Product | §9.4, §9.8 |
+| 97 | `/mcp` answered 400 "Invalid MCP preset" to a request without credentials | 401 that leads to the sign-in. A bearer token gets the `session` preset without the webhook tools, and `https://chatgpt.com` is an allowed Origin ([#121](https://github.com/benalexb/zappaz-go/issues/121)) | Product | §9.8, §20.1, §20.2 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4485,6 +4520,8 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `INVALID_PASSWORD` | 400 | `Invalid password` | §9.4 |
 | `BANNED_USER` | 403 | `You have been banned from this application. …` | §9.4 |
 | `KEY_NOT_FOUND` | 404 | `API Key not found` | §9.4 |
+| `OAUTH_APP_UNKNOWN` | 400 | `This app cannot connect with a sign-in. Use an API key` | §9.4 |
+| `OAUTH_CONNECTION_NOT_FOUND` | 404 | `App connection not found` | §9.4 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
 The `/api/auth/*` router puts `code` and `message` at the top of the body for its own errors, without the envelope (§9.4).

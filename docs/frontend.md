@@ -60,7 +60,9 @@ The `minimatch` and `glob` overrides in `web/package.json` also feed the glob Wo
 
 The account page (`/account`) has independent forms for personal data and password. A password change asks for the current password, a new one with at least 8 characters, and its confirmation.
 
-The **API keys** page (`/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`).
+The **API keys** page (`/api-keys`) has its own menu item, a table with search by name, and creation in a modal. A key can last from 1 hour to 1 year, or never expire; the form's default is 90 days. Each key is revoked on its own, after a confirmation. The secret is shown only at creation and stays out of the query cache. The page's components are in `web/src/pages/api-keys/components/`, and `web/src/atoms/api-keys.ts` uses the services and the in-house auth client (`@/lib/auth-client`). Below the table, **Connected apps** lists the apps that signed in, with `web/src/atoms/oauth.ts`.
+
+`/oauth/authorize` is the page that ChatGPT or Claude opens to ask for access to a WhatsApp session. It works without a login: the sign-in form is on the page itself, and **Use another account** signs out and opens the same address again. The server checks the request; the page only shows it and opens the address in the answer.
 
 The **Users** page (`/users`) holds user administration. Its menu item and route guard are for `ADMIN` only, and the server checks authorization on its own.
 
