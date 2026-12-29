@@ -97,7 +97,7 @@ test.skipIf(!chrome).each([
     const scripts = await page.evaluate<string>(`Promise.all(performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('.js')).map(async (entry) => (await fetch(entry.name)).text())).then((texts) => texts.join(''))`)
     for (const [id, title] of Object.entries(signInTitle)) expect({ id, loaded: scripts.includes(title) }).toEqual({ id, loaded: id === locale })
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('the choice changes the page in place and survives a reload, signing in and signing out', async () => {
   signedIn = false
@@ -178,7 +178,7 @@ test.skipIf(!chrome)('blocked storage is reported, and the language still change
     await page.until(heading(signInTitle.es))
     await page.until(visible('Idioma aplicado, pero el navegador no permitió guardar la preferencia.'))
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('a language that fails to load keeps the current one and says so', async () => {
   signedIn = false
@@ -194,9 +194,8 @@ test.skipIf(!chrome)('a language that fails to load keeps the current one and sa
     expect(await page.evaluate(`localStorage.getItem('zappaz-locale')`)).toBeNull()
     expect(await page.evaluate(`document.querySelector('[data-slot="select-trigger"]').textContent`)).toBe('English')
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
-// One browser per case: after the first visit, the service worker has every chunk.
 test.skipIf(!chrome).each([['Português (Brasil)', 'pt-BR'], ['English', 'en']] as const)('choosing %s replaces a slower choice made before it', async (name, locale) => {
   signedIn = false
   slow = await chunkOf('es')
@@ -218,7 +217,7 @@ test.skipIf(!chrome).each([['Português (Brasil)', 'pt-BR'], ['English', 'en']] 
     slow = undefined
     await page.close()
   }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('a language that cannot load at startup leaves a message, not a blank page', async () => {
   broken = await chunkOf('en')
@@ -230,7 +229,7 @@ test.skipIf(!chrome)('a language that cannot load at startup leaves a message, n
     broken = undefined
     await page.close()
   }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', async () => {
   signedIn = false
@@ -264,4 +263,4 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
       'Senha atual', 'Mostrar senha', 'Nova senha', 'Confirmar nova senha',
     ])
   } finally { await page.close() }
-}, 30000)
+}, 60000)

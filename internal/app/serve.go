@@ -55,10 +55,17 @@ func Run() error {
 
 // Serve migrates, bootstraps the administrator and serves until ctx ends, then shuts down
 // in the §8.12 order: HTTP, realtime sockets (1001), jobs, WhatsApp, the webhook drain.
-func Serve(ctx context.Context, cfg *config.Config) error { return serve(ctx, cfg, wa.Open) }
+func Serve(ctx context.Context, cfg *config.Config) error { return serve(ctx, cfg, wa.Open, listen) }
 
-// serve takes the engine's constructor, so that tests can replace the WhatsApp client.
-func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store, wa.MessageSink) *wa.Engine) error {
+func listen(port int) (net.Listener, error) {
+	// The listener outlives the context of serve: a signal during startup still goes through the ordered shutdown.
+	var lc net.ListenConfig
+	return lc.Listen(context.Background(), "tcp", fmt.Sprintf(":%d", port))
+}
+
+// serve takes the engine's constructor and the listen call, so that tests can replace the WhatsApp client and choose
+// when listening fails.
+func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store, wa.MessageSink) *wa.Engine, listen func(port int) (net.Listener, error)) error {
 	openCtx, openCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	pool, sqlDB, err := db.Open(openCtx, cfg.DatabaseURL)
 	openCancel()
@@ -173,10 +180,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		IdleTimeout:       90 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
-	// The listener outlives ctx: a signal during startup still goes through the
-	// ordered shutdown below.
-	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", fmt.Sprintf(":%d", cfg.Port))
+	ln, err := listen(cfg.Port)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
