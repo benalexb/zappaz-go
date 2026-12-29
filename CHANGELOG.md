@@ -4,6 +4,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+## v0.3.0 (2026-12-29)
+
+### Upgrading
+
+- For the sign-in of ChatGPT and Claude, a proxy in front of the server must pass the paths under `/.well-known/` unchanged and keep the `WWW-Authenticate` header. See [production](docs/deployment.md#production). (#133)
+
 ### Added
 
 - An API key restricted to one session works on `/mcp` by itself, without the `x-zappaz-*` headers. Claude on the web can connect with it. See [the steps](docs/mcp.md#claude-web-and-desktop-with-a-remote-connector). (#130)
