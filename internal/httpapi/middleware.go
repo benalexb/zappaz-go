@@ -86,7 +86,7 @@ func securityHeaders(cfg *config.Config) func(http.Handler) http.Handler {
 			h := w.Header()
 			h.Set("Content-Security-Policy", csp(r, cfg, nonce))
 			h.Set("Cross-Origin-Resource-Policy", "same-origin")
-			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			h.Set("Cross-Origin-Opener-Policy", openerPolicy(r.URL.Path))
 			h.Set("Origin-Agent-Cluster", "?1")
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			h.Set("X-Content-Type-Options", "nosniff")
@@ -99,6 +99,15 @@ func securityHeaders(cfg *config.Config) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// openerPolicy keeps other websites away from the window of the app. The page on which a person allows an app is an
+// exception: ChatGPT or Claude can open it as a popup, and would see that popup as closed while it is still in use.
+func openerPolicy(path string) string {
+	if strings.TrimSuffix(path, "/") == "/oauth/authorize" {
+		return "unsafe-none"
+	}
+	return "same-origin"
 }
 
 func csp(r *http.Request, cfg *config.Config, nonce string) string {
@@ -187,7 +196,7 @@ func requestLimits(cfg *config.Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			maxSize := cfg.MediaRequestBodyBytes
-			if strings.HasPrefix(r.URL.Path, "/api/auth/") {
+			if strings.HasPrefix(r.URL.Path, "/api/auth/") || r.URL.Path == "/api/oauth/token" {
 				maxSize = 16 * 1024
 			}
 			if r.ContentLength > maxSize {

@@ -52,6 +52,8 @@
     "INVALID_EMAIL_OR_PASSWORD": "Correo electrónico o contraseña incorrectos.",
     "INVALID_PASSWORD": "La contraseña actual es incorrecta.",
     "BANNED_USER": "Esta cuenta está bloqueada. Contacta al administrador.",
-    "KEY_NOT_FOUND": "No se encontró esta clave de API."
+    "KEY_NOT_FOUND": "No se encontró esta clave de API.",
+    "OAUTH_APP_UNKNOWN": "Esta aplicación no puede conectarse con un inicio de sesión. Usa una clave de API o empieza de nuevo en ChatGPT o Claude.",
+    "OAUTH_CONNECTION_NOT_FOUND": "Esta aplicación ya no está conectada."
   }
 }

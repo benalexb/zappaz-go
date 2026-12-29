@@ -234,6 +234,34 @@ func TestProfilePictureJob(t *testing.T) {
 	}
 }
 
+func TestJobRemoveOAuth(t *testing.T) {
+	pool := testdb.New(t)
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	// The connection has no refresh token, so nothing can use it for longer than its access token.
+	fixtures.OAuthToken(t, pool, user.ID, session.ID, "http://localhost:3001/mcp")
+	job := RemoveOAuth(pool)
+	if job.Name != "remove-oauth" || job.Timeout != 10*time.Minute || job.Schedule != Hourly() || job.RunAtStart {
+		t.Fatalf("name %s timeout %s", job.Name, job.Timeout)
+	}
+	buf := logging.Capture(t)
+	if err := job.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, pool, `SELECT count(*) FROM oauth_connections`) != 0 || !strings.Contains(buf.String(), "Periodical app connection clean up removed 1 connections at ") {
+		t.Fatal(buf.String())
+	}
+	buf.Reset()
+	if err := job.Run(t.Context()); err != nil || strings.Contains(buf.String(), "clean up") {
+		t.Fatalf("nothing to remove: %v %s", err, buf)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := job.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestJobDeleteExpiredAuthSessions(t *testing.T) {
 	pool := testdb.New(t)
 	user := fixtures.User(t, pool, fixtures.UserOpts{})

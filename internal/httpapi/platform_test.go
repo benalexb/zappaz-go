@@ -29,6 +29,22 @@ var securityHeaderSet = map[string]string{
 	"Permissions-Policy":                "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
 }
 
+// Only the page on which a person allows an app keeps the window that opened it.
+func TestOpenerPolicy(t *testing.T) {
+	srv := New(platformConfig(true), nil)
+	t.Cleanup(srv.Close)
+	for path, want := range map[string]string{
+		"/oauth/authorize?client_id=x": "unsafe-none", "/oauth/authorize/": "unsafe-none",
+		"/oauth/authorize/x": "same-origin", "/sign-in": "same-origin", "/api/auth/oauth/request": "same-origin",
+	} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if got := rec.Header().Get("Cross-Origin-Opener-Policy"); got != want {
+			t.Errorf("%s: %q", path, got)
+		}
+	}
+}
+
 const cspBase = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; " +
 	"script-src 'self' 'wasm-unsafe-eval'%s; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
 	"media-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; " +

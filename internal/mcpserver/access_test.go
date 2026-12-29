@@ -25,6 +25,7 @@ type fakeGate struct {
 	loadedID     string
 	authorizedID string
 	charged      int
+	oauthErr     error
 }
 
 func (f *fakeGate) RequestUser(*http.Request) (*auth.Principal, error) {
@@ -48,6 +49,14 @@ func (f *fakeGate) SessionAllowed(_ *auth.Principal, session auth.WASession) boo
 	return f.allowed
 }
 
+// OAuthSession knows one token.
+func (f *fakeGate) OAuthSession(_ context.Context, accessToken string) (auth.WASession, bool, error) {
+	if f.oauthErr != nil || accessToken != "good" {
+		return auth.WASession{}, false, f.oauthErr
+	}
+	return f.session, true, nil
+}
+
 func TestRequireMcpAccessRejects(t *testing.T) {
 	user := func(role string, scope *auth.APIKeyScope) *fakeGate {
 		return &fakeGate{user: &auth.Principal{User: auth.User{ID: "user-1", Role: role}, Scope: scope}}
@@ -57,7 +66,8 @@ func TestRequireMcpAccessRejects(t *testing.T) {
 	}
 	sessionScope := &auth.APIKeyScope{Kind: "session", SessionID: "sess-1"}
 	tests := []rejectCase{
-		{name: "missing preset", skipPreset: true, status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset"},
+		{name: "no credentials", skipPreset: true, status: http.StatusUnauthorized, code: "UNAUTHORIZED", message: "Access denied"},
+		{name: "empty preset", preset: "", status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset"},
 		{name: "preset case", preset: "User", status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset"},
 		{name: "preset before query", preset: "admin", query: "sessionId=1", status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset"},
 		{name: "query on user", preset: "user", query: "sessionId=1", gate: user("USER", nil), status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Use x-zappaz-session-id instead"},
@@ -176,7 +186,7 @@ func TestRequireMcpAccessRejects(t *testing.T) {
 		},
 		rejectCase{
 			name: "cookie alone", skipPreset: true, setCookie: true, cookie: "zappaz.session_token=abc", setOrigin: true, origin: "http://localhost:3001",
-			gate: user("USER", nil), status: http.StatusBadRequest, code: "BAD_REQUEST", message: "Invalid MCP preset",
+			gate: user("USER", nil), status: http.StatusUnauthorized, code: "UNAUTHORIZED", message: "Access denied",
 		},
 		rejectCase{
 			name: "cookie from Claude's origin", preset: "user", setCookie: true, cookie: "zappaz.session_token=abc", setOrigin: true, origin: claudeOrigin,
@@ -406,4 +416,53 @@ func noContent() http.Handler {
 
 func containsLeak(body string) bool {
 	return strings.Contains(body, "db down") || strings.Contains(body, "auth store down")
+}
+
+func TestRequireMcpAccessBearer(t *testing.T) {
+	const metadata = `Bearer resource_metadata="https://zappaz.example.com/.well-known/oauth-protected-resource/mcp"`
+	cfg := mcpConfig(true)
+	cfg.AppURL = "https://zappaz.example.com"
+	for _, tc := range []struct {
+		name      string
+		headers   map[string]string
+		oauthErr  error
+		status    int
+		challenge string
+	}{
+		{name: "no credentials", status: 401, challenge: metadata},
+		{name: "only a cookie", headers: map[string]string{"Cookie": "zappaz.session_token=abc"}, status: 401, challenge: metadata},
+		{name: "basic", headers: map[string]string{"Authorization": "Basic good"}, status: 401, challenge: metadata},
+		{name: "empty token", headers: map[string]string{"Authorization": "Bearer "}, status: 401, challenge: metadata + `, error="invalid_token"`},
+		{name: "refused token", headers: map[string]string{"Authorization": "Bearer bad"}, status: 401, challenge: metadata + `, error="invalid_token"`},
+		{name: "database error", headers: map[string]string{"Authorization": "Bearer good"}, oauthErr: errors.New("db down"), status: 500},
+		{name: "good", headers: map[string]string{"Authorization": "Bearer good"}, status: 204},
+		{name: "scheme in lower case", headers: map[string]string{"Authorization": "bearer good"}, status: 204},
+		{name: "good next to a cookie", headers: map[string]string{"Authorization": "Bearer good", "Cookie": "a=b", "Origin": "https://claude.ai"}, status: 204},
+		// These take the way of an API key, where Authorization means nothing.
+		{name: "session header", headers: map[string]string{"Authorization": "Bearer good", "X-Zappaz-Session-Id": "sess-1"}, status: 400},
+		{name: "preset header", headers: map[string]string{"Authorization": "Bearer good", "X-Zappaz-Preset": "user"}, status: 401},
+		// The server itself adds this one to every request.
+		{name: "client address", headers: map[string]string{"Authorization": "Bearer good", "X-Zappaz-Client-Ip": "192.0.2.1"}, status: 204},
+		{name: "API key", headers: map[string]string{"Authorization": "Bearer good", "X-Api-Key": "bad"}, status: 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := &fakeGate{session: auth.WASession{ID: "sess-1", Enabled: true}, oauthErr: tc.oauthErr}
+			var got *accessState
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = accessFrom(r.Context())
+				w.WriteHeader(http.StatusNoContent)
+			})
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+			for name, value := range tc.headers {
+				req.Header.Set(name, value)
+			}
+			rec := serve(RequireMcpAccess(cfg, gate)(next), req)
+			if rec.Code != tc.status || rec.Header().Get("WWW-Authenticate") != tc.challenge {
+				t.Fatalf("status %d challenge %q body %s", rec.Code, rec.Header().Get("WWW-Authenticate"), rec.Body)
+			}
+			if tc.status == http.StatusNoContent && (got.preset() != presetSession || !got.oauth || got.session.ID != "sess-1") {
+				t.Fatalf("state %+v", got)
+			}
+		})
+	}
 }

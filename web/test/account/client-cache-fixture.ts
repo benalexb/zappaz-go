@@ -118,7 +118,7 @@ describe('account client and cache', () => {
       activeFetch = (async () => Response.json({ success: true })) as typeof fetch
       const store = createStore()
       store.set(queryClientAtom, new QueryClient())
-      await store.get(logoutAtom).mutateAsync()
+      await store.get(logoutAtom).mutateAsync('/sign-in')
       expect([...stored.keys()]).toEqual(['other'])
       expect(window.location.href).toBe('/sign-in')
     } finally {

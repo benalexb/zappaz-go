@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
@@ -70,6 +71,25 @@ func RemoveWebhookLogs(pool *pgxpool.Pool, days int) Job {
 				return finish(ctx, err, "Unknown error during periodical webhook log clean up", "source", "removeWebhookLogs")
 			}
 			slog.Info(fmt.Sprintf("Periodical webhook log clean up removed %d logs at %s", n, isoNow()))
+			return nil
+		},
+	}
+}
+
+// RemoveOAuth builds the hourly remove-oauth job. It deletes the app connections that ended by themselves.
+func RemoveOAuth(pool *pgxpool.Pool) Job {
+	return Job{
+		Name:     "remove-oauth",
+		Schedule: Hourly(),
+		Timeout:  10 * time.Minute,
+		Run: func(ctx context.Context) error {
+			n, err := auth.PruneOAuth(ctx, pool)
+			if err != nil {
+				return finish(ctx, err, "Unknown error during periodical app connection clean up", "source", "removeOAuth")
+			}
+			if n > 0 {
+				slog.Info(fmt.Sprintf("Periodical app connection clean up removed %d connections at %s", n, isoNow()))
+			}
 			return nil
 		},
 	}

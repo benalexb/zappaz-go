@@ -15,6 +15,7 @@ export default defineConfig({
       '^/api(?:/|$)': { target: 'http://localhost:3001', ws: true },
       '/admin': { target: 'http://localhost:3001' },
       '/mcp': { target: 'http://localhost:3001' },
+      '/.well-known': { target: 'http://localhost:3001' },
       '/health': { target: 'http://localhost:3001' },
       '/docs': { target: 'http://localhost:3001' },
       '/openapi.json': { target: 'http://localhost:3001' },

@@ -284,7 +284,7 @@ func (a *Auth) changePassword(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeleteUserAPIKeys(r.Context(), user.ID); err != nil {
 			return err
 		}
-		return nil
+		return revokeOAuth(r.Context(), q, user.ID)
 	})
 	if err != nil {
 		a.writeErr(w, r, err)

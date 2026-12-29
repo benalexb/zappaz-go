@@ -536,3 +536,20 @@ An agent could only read stored group messages. `list_conversations` and `list_m
 - **It is not counted as a sent message.** Edits and deletes are not either (§15.1).
 - **The chat of the web app has no button for it yet.** It shows the reactions, also those sent this way.
 - **Not tested with a real WhatsApp account.**
+
+## 2026-12-28 — Sign-in for ChatGPT and Claude (§9.8, §20.2, §29.7)
+
+ChatGPT cannot send an API key, so `/mcp` also takes OAuth tokens ([#118](https://github.com/benalexb/zappaz-go/issues/118)).
+
+- **Zappaz is its own OAuth server.** The accounts are here, and an identity provider would be one more service to run.
+- **Two apps, compared as whole strings.** Anthropic and OpenAI publish one client ID and one redirect URI for every customer. Reading the client document of an app would let anybody make the server request an address, and an open list would let anybody ask our users for access.
+- **ChatGPT's addresses with a `callback_id` are not accepted.** It uses them only for servers that do not answer with `iss`, and we do. If that turns out wrong in the live check, this is the place to change.
+- **One session for each connection, and only one's own, also for administrators.** An administrator who shares a customer's chats with an AI by mistake cannot take that back.
+- **No webhook tools.** They show the secrets of the webhooks, and a webhook that a misled agent creates keeps sending messages after the app is disconnected.
+- **Opaque tokens in the database,** so that a disconnect takes effect on the next request. That costs three indexed lookups for each request.
+- **A replaced refresh token works for one more minute.** Without it, an answer that gets lost ends the connection. The access token of the first refresh keeps working until it expires.
+- **The sign-in form is on the approval page.** A redirect to `/sign-in` and back would need an address to return to, which is a classic way to send people to another website.
+- **`Cross-Origin-Opener-Policy: unsafe-none` on `/oauth/authorize`,** from the start and not only after a failure, because each try on the real websites needs a release. In Chromium, a page that opened it as a popup still sees it open during the sign-in. The page that opened it can only close it or send it to another address, and `frame-ancestors 'none'` still keeps it out of frames.
+- **Allow waits until the window has had the focus for a second.** A website can open the page under a small window of its own, and close that window between the two clicks of a double click, so that the second click lands on Allow. Frames are already refused, but that does not help against windows.
+- **`offline_access` is the only scope.** It makes the apps ask for a refresh token. There is no scope for reading only: both apps can ask before a tool that changes something.
+- **Not tested with the real ChatGPT and Claude websites.** The SDK's own client goes through the whole flow in `TestOAuthFlow`, and the built program was tried in a browser with the addresses of Claude. The live check is in [#123](https://github.com/benalexb/zappaz-go/issues/123).

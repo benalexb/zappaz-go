@@ -9,7 +9,7 @@ export default function LogoutButton() {
   const [{ mutate: logOutUser }] = useAtom(logoutAtom)
 
   function handleLogOutuser() {
-    logOutUser()
+    logOutUser('/sign-in')
   }
 
   return (

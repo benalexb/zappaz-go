@@ -69,7 +69,7 @@ ADMIN_PASSWORD=change-me-to-a-strong-password
 
 - `VERSION` and `COMMIT`: build arguments, not settings of the server. `VERSION` is the tag that you deploy; without it the server calls itself `dev`. `COMMIT` is optional. See [building a release](deployment.md#building-a-release).
 - `APP_URL`: the installation's public HTTPS origin, with no path, query, credentials or fragment. A trailing slash is normalized. Required in production; the development default is `http://localhost:5173`. In production, the CSP derives the explicit WSS target of `connect-src` from this origin, including a non-default port, even when the proxy delivers HTTP to the server. The Host and `Forwarded`/`X-Forwarded-*` headers do not change that target. In development and test, the CSP uses the request's origin, to keep dynamic local ports working.
-- `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. Integrations use API keys with an explicit scope.
+- `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. API keys and connected apps do not depend on it.
 - `POSTGRES_PASSWORD`: generate another value with `openssl rand -hex 32`. Use only URL-safe characters (hexadecimal is recommended), because Compose puts it in the PostgreSQL connection string. Changing the variable does not change the password of an initialized database; rotate it in the database at the same time.
 
 `APP_ENV` accepts `development`, `test` or `production` (default: `development`; the image sets `production`). `PORT` accepts an integer from 1 to 65535 and defaults to 3001. Empty or invalid values are rejected, with no silent fallback. In Compose, the port is fixed at 3001 and the media path at `/app/storage/media`.
@@ -86,7 +86,7 @@ On the first startup with no users in the database, `ADMIN_EMAIL` and `ADMIN_PAS
 
 Missing or empty credentials count as not configured. If you set them, they must be valid even on normal restarts. The initial creation and the admin commands require both. The reset requires both as early as environment validation.
 
-`ADMIN_RESET_PASSWORD` defaults to `false`. To recover access, set it to `true`, give the current email of an existing administrator and a new password, and redeploy. This revokes that account's logins and API keys, so its integrations need new keys. It keeps the data and the WhatsApp sessions. Then remove or disable the flag and remove the password from the environment; while the flag is on, every restart repeats the reset. See [deployment](deployment.md#administrator-recovery).
+`ADMIN_RESET_PASSWORD` defaults to `false`. To recover access, set it to `true`, give the current email of an existing administrator and a new password, and redeploy. This revokes that account's logins, API keys and connected apps, so its integrations need new keys and a new sign-in. It keeps the data and the WhatsApp sessions. Then remove or disable the flag and remove the password from the environment; while the flag is on, every restart repeats the reset. See [deployment](deployment.md#administrator-recovery).
 
 **Note:** there is no destructive seed. The first startup creates the administrator only when the database has no users. `ADMIN_RESET_PASSWORD` resets that administrator's password and deletes no users or WhatsApp sessions. `zappaz serve` applies the migrations before it accepts traffic.
 
@@ -118,7 +118,7 @@ The other limits do not grow with this one. A user can have 100 webhooks in tota
 
 ### HTTP, MCP and WebSocket origins
 
-In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. The only other origin that `/mcp` accepts is `https://claude.ai`, for [Claude on the web](mcp.md#claude-web-and-desktop-with-a-remote-connector). It has no access through CORS or a cookie.
+In production, CORS and the WebSocket allow only the origin of `APP_URL`. The MCP Host and Origin checks use that URL's hostname, which keeps the protection against DNS rebinding. MCP clients that send no `Origin` still go through authentication and the Host check. The only other origins that `/mcp` accepts are `https://claude.ai` and `https://chatgpt.com`, for [the two websites](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). They have no access through CORS or a cookie. `APP_URL` is also the address of [the sign-in](deployment.md) for them: changing it ends every connected app.
 
 In development, the localhost and 127.0.0.1 origins on ports 3001 and 5173 are accepted too, and MCP accepts the local hosts, including `[::1]`. No extra allowlists are needed. See [built-in MCP](mcp.md).
 

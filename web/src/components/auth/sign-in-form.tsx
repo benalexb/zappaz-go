@@ -3,7 +3,6 @@ import { useAtom } from 'jotai'
 import { Loader2Icon } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
 import { z } from 'zod'
 import { loginAtom } from '@/atoms/auth'
 import { Button } from '@/components/ui/button'
@@ -27,10 +26,13 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>
 
-export default function SignInForm({ className, ...props }: React.ComponentProps<'div'>) {
+export default function SignInForm({
+  className,
+  onSignedIn,
+  ...props
+}: React.ComponentProps<'div'> & { onSignedIn: () => void }) {
   const { t } = useTranslation('auth')
   const [{ mutateAsync, isPending }] = useAtom(loginAtom)
-  const navigate = useNavigate()
 
   const form = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -46,7 +48,7 @@ export default function SignInForm({ className, ...props }: React.ComponentProps
         email: data.email,
         password: data.password,
       })
-      navigate('/sessions')
+      onSignedIn()
     } catch (error) {
       // The atom's onError toast will display the error automatically
       console.error('Sign-in failed:', error)

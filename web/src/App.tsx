@@ -19,6 +19,7 @@ const SessionsPage = lazy(() => import('@/pages/sessions-page'))
 const SettingsPage = lazy(() => import('@/pages/settings-page'))
 const ApiKeysPage = lazy(() => import('@/pages/api-keys-page'))
 const UsersPage = lazy(() => import('@/pages/users-page'))
+const OAuthAuthorizePage = lazy(() => import('@/pages/oauth-authorize-page'))
 const UsePage = lazy(() => import('@/pages/use-page'))
 
 function DashboardPageSuspense({ children }: { children: ReactNode }) {
@@ -42,6 +43,14 @@ export default function App() {
       <Route path="/" element={<Navigate to="/sessions" replace />} />
       <Route element={<AuthLayout />}>
         <Route path="/sign-in" element={<SignInPage />} />
+        <Route
+          path="/oauth/authorize"
+          element={
+            <DashboardPageSuspense>
+              <OAuthAuthorizePage />
+            </DashboardPageSuspense>
+          }
+        />
       </Route>
       <Route
         element={

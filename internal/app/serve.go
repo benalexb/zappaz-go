@@ -29,6 +29,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/benalexb/zappaz-go/internal/waapi"
 	"github.com/benalexb/zappaz-go/internal/webhooks"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Run loads configuration, then serves until SIGINT or SIGTERM. A second signal exits 1.
@@ -186,13 +187,9 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		}
 	}()
 	hourly := jobs.New()
-	hourly.Add(jobs.RemoveMessages(pool, cfg.MessageRetentionDays, mediaSvc.Store))
-	if cfg.WebhookLogRetentionDays != nil {
-		hourly.Add(jobs.RemoveWebhookLogs(pool, *cfg.WebhookLogRetentionDays))
+	for _, job := range serverJobs(cfg, pool, mediaSvc.Store, engine, lock.Held) {
+		hourly.Add(job)
 	}
-	hourly.Add(jobs.UpdateProfilePicture(pool, engine))
-	hourly.Add(jobs.DeleteExpiredAuthSessions(pool))
-	hourly.Add(jobs.RepairSessionStatus(lock.Held, engine.RepairStatus))
 	hourly.Start(context.Background())
 	defer stopScheduler(hourly)
 	slog.Info("Running scheduled tasks")
@@ -283,6 +280,16 @@ func startEngine(ctx, serving context.Context, lock *db.InstanceLock, engine *wa
 func (l *engineLoader) stop() {
 	l.cancel()
 	l.waiting.Wait()
+}
+
+// serverJobs are the periodical jobs of the server. active says whether this server is the one that runs the sessions.
+func serverJobs(cfg *config.Config, pool *pgxpool.Pool, store media.Storage, engine *wa.Engine, active func() bool) []jobs.Job {
+	list := []jobs.Job{jobs.RemoveMessages(pool, cfg.MessageRetentionDays, store)}
+	if cfg.WebhookLogRetentionDays != nil {
+		list = append(list, jobs.RemoveWebhookLogs(pool, *cfg.WebhookLogRetentionDays))
+	}
+	return append(list, jobs.UpdateProfilePicture(pool, engine), jobs.RemoveOAuth(pool), jobs.DeleteExpiredAuthSessions(pool),
+		jobs.RepairSessionStatus(active, engine.RepairStatus))
 }
 
 func stopScheduler(s *jobs.Scheduler) {

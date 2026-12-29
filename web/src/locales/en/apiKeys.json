@@ -83,5 +83,24 @@
     "description": "This is the only time the secret is shown. Copy it and keep it in a safe place before you close this window.",
     "label": "Created API key",
     "close": "I saved the key"
+  },
+  "connected": {
+    "title": "Connected apps",
+    "description": "Apps such as ChatGPT and Claude that you allowed to use one of your WhatsApp sessions. To connect one, add this address in the app:",
+    "loading": "Loading connected apps",
+    "loadFailed": "Could not load the connected apps.",
+    "empty": "No connected apps yet",
+    "app": "App",
+    "session": "WhatsApp session",
+    "created": "Connected",
+    "lastUsed": "Last used",
+    "actions": "Actions",
+    "disconnect": "Disconnect",
+    "disconnectFor": "Disconnect {{app}} from {{session}}",
+    "confirmTitle": "Disconnect the app?",
+    "confirm": "{{app}} will lose access to the session “{{session}}” immediately. You can connect it again later.",
+    "busy": "Disconnecting…",
+    "done": "App disconnected.",
+    "failed": "Could not disconnect the app."
   }
 }

@@ -23,8 +23,9 @@ func TestMCPRouteMounted(t *testing.T) {
 	if rec.Code == http.StatusNotFound {
 		t.Fatalf("mcp route is not mounted: %d %s", rec.Code, rec.Body)
 	}
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid MCP preset") {
-		t.Fatalf("anon %d %s", rec.Code, rec.Body)
+	want := `Bearer resource_metadata="http://localhost:3001/.well-known/oauth-protected-resource/mcp"`
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != want {
+		t.Fatalf("anon %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
 }
 
@@ -64,7 +65,7 @@ func TestMCPSessionKeyAlone(t *testing.T) {
 	refused(key.Plaintext, http.StatusBadRequest, "Send x-zappaz-preset, or use an API key restricted to one session")
 
 	exec("UPDATE api_keys SET scope = 'session', scope_session_id = $2, request_count = 0, last_request = NULL WHERE id = $1", key.ID, session.ID)
-	for _, origin := range []string{"", "https://claude.ai"} {
+	for _, origin := range []string{"", "https://claude.ai", "https://chatgpt.com"} {
 		rec := list(key.Plaintext, origin)
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK || !strings.Contains(body, `"name":"send_text_message"`) || strings.Contains(body, `"name":"list_sessions"`) {
@@ -75,8 +76,8 @@ func TestMCPSessionKeyAlone(t *testing.T) {
 		}
 	}
 	var count int
-	if err := pool.QueryRow(t.Context(), "SELECT request_count FROM api_keys WHERE id = $1", key.ID).Scan(&count); err != nil || count != 2 {
-		t.Fatalf("2 requests counted %d times: %v", count, err)
+	if err := pool.QueryRow(t.Context(), "SELECT request_count FROM api_keys WHERE id = $1", key.ID).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("3 requests counted %d times: %v", count, err)
 	}
 
 	stranger := fixtures.User(t, pool, fixtures.UserOpts{})

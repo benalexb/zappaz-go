@@ -550,6 +550,10 @@ func (g mcpGate) AuthorizeSession(*http.Request, auth.WASession) (bool, error) {
 
 func (g mcpGate) SessionAllowed(*auth.Principal, auth.WASession) bool { return true }
 
+func (g mcpGate) OAuthSession(context.Context, string) (auth.WASession, bool, error) {
+	return g.session, true, nil
+}
+
 func mcpClient(t *testing.T, backend mcpserver.Backend, gate mcpserver.Gate, headers map[string]string) *mcp.ClientSession {
 	t.Helper()
 	handler := mcpserver.RequireMcpAccess(&config.Config{}, gate)(mcpserver.Handler(1<<20, backend))

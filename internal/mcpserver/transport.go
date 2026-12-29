@@ -37,7 +37,8 @@ func Handler(bodyLimit int64, backend Backend) http.Handler {
 // newMCPServer builds the per-request server. The name and version differ from TS on purpose (§29).
 func newMCPServer(r *http.Request, backend Backend) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "zappaz", Version: buildinfo.Version}, nil)
-	registerTools(server, backend, accessFrom(r.Context()).preset())
+	state := accessFrom(r.Context())
+	registerTools(server, backend, state.preset(), !state.oauth)
 	return server
 }
 

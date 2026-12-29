@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import ApiKeysTable from './api-keys/components/api-keys-table'
+import ConnectedApps from './api-keys/components/connected-apps'
 import CreateKeyDialog from './api-keys/components/create-key-dialog'
 
 export default function ApiKeysPage() {
@@ -25,6 +26,7 @@ export default function ApiKeysPage() {
       <p className="text-xs leading-relaxed text-muted-foreground">
         <Trans t={t} i18nKey="usage" components={{ code: <code className="text-foreground" /> }} />
       </p>
+      <ConnectedApps />
       <CreateKeyDialog open={creating} onOpenChange={setCreating} />
     </div>
   )

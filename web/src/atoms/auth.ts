@@ -16,7 +16,6 @@ import type {
   UpdateProfileRequest,
 } from '@/services/types'
 import { authKeys } from './auth-keys'
-import { sessionKeys } from './session'
 import { userManagementKeys } from './users'
 
 export { authKeys } from './auth-keys'
@@ -41,8 +40,9 @@ export const loginAtom = atomWithMutation((get) => ({
   },
   onSuccess: (data: LoginResponse) => {
     const queryClient = get(queryClientAtom)
+    // A login that ended by itself leaves the data of that user behind, and this can be another one.
+    queryClient.removeQueries({ type: 'inactive' })
     queryClient.setQueryData(authKeys.user(), data.user)
-    queryClient.invalidateQueries({ queryKey: sessionKeys.all })
   },
   onError(error) {
     toast.error(errorText(error, t('auth:signIn.failed')))
@@ -78,16 +78,16 @@ export const changePasswordAtom = atomWithMutation(() => ({
 
 export const logoutAtom = atomWithMutation((get) => ({
   mutationKey: ['logout'],
-  mutationFn: async () => {
+  mutationFn: async (_nextPage: string) => {
     await logout()
   },
-  onSuccess: () => {
+  onSuccess: (_data, nextPage) => {
     const queryClient = get(queryClientAtom)
     // Clear all queries on logout to ensure no sensitive data is kept in cache
     queryClient.clear()
     chatDraftStorage.removeItem(chatDraftStorageKey)
     chatDraftMentionStorage.removeItem(chatDraftMentionStorageKey)
-    window.location.href = '/sign-in' // Redirect to login page after logout
+    window.location.href = nextPage
   },
   onError: (error: Error) => {
     toast.error(errorText(error, t('auth:signOut.failed')))

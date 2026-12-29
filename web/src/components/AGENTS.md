@@ -82,13 +82,13 @@ React components of the SPA, grouped by domain. Generic primitives live in `ui/`
 
 - Sign-in form with `loginAtom`; do not read, write or decode the cookie (HttpOnly cookie + `withCredentials`).
 - Zod validation, a loading state and protection against double submission.
-- After success, go to `/sessions` with `useNavigate` (current pattern).
+- After success, the form calls `onSignedIn`: the sign-in page goes to `/sessions`, and `/oauth/authorize` shows the request it was opened with. That page keeps the form inside itself, so no address to return to is ever read from the outside.
 
 ### `layout/`
 
 - Authenticated shell: sidebar, user, sign-out and theme. A new route needs an item here and a route in `App.tsx`.
 - Use `components/ui/sidebar` and `useIsMobile`; do not reimplement collapsing or responsiveness.
-- Sign-out uses `logoutAtom` and reloads to `/sign-in`; icons need an `aria-label`.
+- Sign-out uses `logoutAtom` and reloads to `/sign-in`, or to the page given to it; icons need an `aria-label`.
 
 ### `sessions/`
 

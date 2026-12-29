@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { tempDir } from './tmp'
 
-export const csp = "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'"
+export const csp = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' blob: data:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src 'self'"
 
 /** Production build in a temporary directory. The React Compiler runs there, and Bun.build skips it. */
 export async function buildApp() {
@@ -30,6 +30,8 @@ const page = <T>(data: T[], total = data.length) => ({ status: 'success', data, 
 const replies: Record<string, unknown> = {
   'GET /api/auth/get-session': { session: {}, user: appUser },
   'GET /api/auth/api-key/list': { apiKeys: [key, { ...key, id: 'k2', name: 'Old', expiresAt: createdAt }], total: 2 },
+  'GET /api/auth/oauth/request': { app: { name: 'ChatGPT', host: 'chatgpt.com', company: 'OpenAI' }, user: appUser, sessions: [{ id: 's1', displayName: 'Store', jid: null }] },
+  'GET /api/auth/oauth/list': { connections: [{ id: 'c1', app: { name: 'ChatGPT', host: 'chatgpt.com', company: 'OpenAI' }, sessionId: 's1', displayName: 'Store', jid: null, createdAt, lastUsedAt: createdAt }] },
   'GET /api/auth/admin/list-users': { users: [appUser, { ...appUser, id: 'u2', name: 'Ana', role: 'USER' }], total: 1234 },
   'GET /api/v1/session': page([session, { ...session, id: 's2', displayName: 'Support', status: 'close' }]),
   'GET /api/v1/session/s1': session,
