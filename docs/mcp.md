@@ -96,7 +96,7 @@ url = "http://localhost:3001/mcp"
 env_http_headers = { "x-api-key" = "ZAPPAZ_API_KEY" }
 ```
 
-`env_http_headers` maps the header to the variable's name. Do not write the key to the file. Headers that are not secret, such as the ones of a preset, go in `http_headers`. Check with `codex mcp list` and `/mcp`. Do not run `codex mcp login zappaz`, because that command is for OAuth.
+`env_http_headers` maps the header to the variable's name. Do not write the key to the file. Headers that are not secret, such as the ones of a preset, go in `http_headers`. Check with `codex mcp list` and `/mcp`. Do not run `codex mcp login zappaz`: only ChatGPT and Claude on the web can sign in to this server with OAuth.
 
 ### Cursor
 
@@ -188,7 +188,7 @@ Approve the project trust and the MCP configuration when asked. Check with `clau
 
 ### ChatGPT and Claude on the web, with a sign-in
 
-The app opens a page of your Zappaz, where you sign in, choose **one** WhatsApp session and allow the app. No API key is needed. The address must be public and use HTTPS, and it is `APP_URL` followed by `/mcp`, for example `https://zappaz.example.com/mcp`. The **API keys** page shows it under **Connected apps**.
+The app opens a page of your Zappaz, where you sign in, choose **one** WhatsApp session and allow the app. No API key is needed. The address must be public, with an IPv4 address and HTTPS on port 443, and it is `APP_URL` followed by `/mcp`, for example `https://zappaz.example.com/mcp`. The **API keys** page shows it under **Connected apps**.
 
 **Claude** (every plan; one custom connector on the Free plan)
 
@@ -212,7 +212,7 @@ Then ask: **"Use Zappaz to list my last five chats, without sending messages."**
 | Webhook tools | No | Yes |
 | Ends | When you disconnect it, change your password, or do not use it for 30 days | When you revoke the key, change your password, or it expires |
 
-- **Limits of the plans.** OpenAI's help page says that only the administrators and owners of a Business, Enterprise or Edu workspace can create such a plugin, and that Pro can only use tools that read. It does not name Plus.
+- **Limits of the plans.** OpenAI's help page says that only the administrators and owners of a Business, Enterprise or Edu workspace can create such a plugin, on Enterprise and Edu also the members they select, and that Pro can only use tools that read. It does not name Plus.
 - **Messages can carry instructions.** Anybody who writes to your number can try to make the AI send, delete or reveal something, and Zappaz cannot tell such a message apart. Keep the approval of actions turned on, and do not choose **Always allow** for tools that send or delete.
 - **What the AI reads leaves your server.** It goes to OpenAI or Anthropic.
 - **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say. To choose another session, disconnect the app and connect it again.
