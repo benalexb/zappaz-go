@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
+import { locales } from '../../src/i18n/locales'
 import en from '../../src/locales/en'
 import es from '../../src/locales/es'
 import pt from '../../src/locales/pt-BR'
@@ -30,8 +31,10 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // What the page shows besides the interface text: data from support/app.ts, brand and protocol names.
 const data = new Set([
-  'zappaz', 'Zappaz', 'MCP', 'Webhooks', 'Store', 'Support', 'SStore', 'SSupport', 'ST', 'SU', 'S', 'CRM', 'ChatGPT', 'Integra', 'Old', 'Maria', 'Maria:', 'Ana', 'Silva', 'Ana Silva',
+  'zappaz', 'Zappaz', 'MCP', 'Webhooks', 'Store', 'Support', 'SStore', 'SSupport', 'ST', 'SU', 'S', 'CRM', 'ChatGPT', 'ChatGPT (', 'chatgpt.com', 'Integra', 'Old', 'Maria', 'Maria:', 'Ana', 'Silva', 'Ana Silva',
   'Maria Silva', 'maria@example.com', 'messages.update', 'Call', 'https://example.com/hook', 'https://example.com/webhook', 'zappaz_AbC…',
+  // The language picker names each language in itself.
+  ...locales.map(({ name }) => name),
   'BR', 'w1', 'x-api-key', 'list', 'one', 'a', 'status', 'data', 'ok', 'headers',
   // @base-ui/react gives its hidden close button this label and has no option to change it.
   'Dismiss',
@@ -148,7 +151,7 @@ function wording({ message, caption, source, fileName, contact, location }: Reco
 
 test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is only in %s', async (locale) => {
   const want = expected[locale]
-  const { sessions, webhooks, apiKeys, users, common, logs } = bundles[locale].catalog
+  const { auth, sessions, webhooks, apiKeys, users, common, logs } = bundles[locale].catalog
   const catalog = explains(locale)
   const explained = (text: string) => catalog(text) || text === `${app.origin}/mcp`
   const page = await openBrowser()
@@ -273,6 +276,11 @@ test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is on
     await closeDialog()
     await press(apiKeys.connected.disconnectFor.replace('{{app}}', 'ChatGPT').replace('{{session}}', 'Store'))
     await sees([apiKeys.connected.confirmTitle, apiKeys.connected.description])
+    await onlyActive()
+
+    const oauth = Object.fromEntries(Object.entries(auth.oauth).map(([name, text]) => [name, text.replaceAll('{{app}}', 'ChatGPT').replaceAll('{{company}}', 'OpenAI')]))
+    await goto('/oauth/authorize')
+    await sees([oauth.title, oauth.can, oauth.read, oauth.send, oauth.manage, oauth.data, oauth.warning, oauth.allow, oauth.deny, oauth.otherAccount])
     await onlyActive()
 
     await goto('/users')

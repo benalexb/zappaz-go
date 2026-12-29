@@ -16,7 +16,6 @@ import type {
   UpdateProfileRequest,
 } from '@/services/types'
 import { authKeys } from './auth-keys'
-import { sessionKeys } from './session'
 import { userManagementKeys } from './users'
 
 export { authKeys } from './auth-keys'
@@ -41,8 +40,9 @@ export const loginAtom = atomWithMutation((get) => ({
   },
   onSuccess: (data: LoginResponse) => {
     const queryClient = get(queryClientAtom)
+    // A login that ended by itself leaves the data of that user behind, and this can be another one.
+    queryClient.removeQueries({ type: 'inactive' })
     queryClient.setQueryData(authKeys.user(), data.user)
-    queryClient.invalidateQueries({ queryKey: sessionKeys.all })
   },
   onError(error) {
     toast.error(errorText(error, t('auth:signIn.failed')))

@@ -22,11 +22,16 @@ export const oauthRequestAtom = atomWithQuery(() => ({
   retry: (count: number, error: Error) => !isRefused(error) && count < 2,
 }))
 
-export const answerOAuthRequestAtom = atomWithMutation(() => ({
+export const answerOAuthRequestAtom = atomWithMutation((get) => ({
   mutationFn: (answer: { sessionId: string; allow: boolean }) =>
     answerOAuthRequest({ query: window.location.search.slice(1), ...answer }),
-  onSuccess: ({ redirectTo }) => window.location.assign(redirectTo),
-  onError: (error: Error) => toast.error(errorText(error, t('auth:oauth.failed'))),
+  // The page takes no place in the history: an answered request cannot be answered again.
+  onSuccess: ({ redirectTo }: { redirectTo: string }) => window.location.replace(redirectTo),
+  onError: (error: Error) => {
+    toast.error(errorText(error, t('auth:oauth.failed')))
+    // The login may have ended or the session may be gone, and then the page has to say so.
+    void get(queryClientAtom).invalidateQueries({ queryKey: oauthKeys.request })
+  },
 }))
 
 export const oauthConnectionsAtom = atomWithQuery(() => ({

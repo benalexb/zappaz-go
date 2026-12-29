@@ -38,7 +38,6 @@ interface OAuthSession {
   id: string
   displayName: string | null
   jid: string | null
-  profilePictureUrl: string | null
 }
 
 /** What to ask the person, or where to go back to when the app's request is refused. */

@@ -98,7 +98,7 @@
     "disconnect": "Desconectar",
     "disconnectFor": "Desconectar {{app}} de {{session}}",
     "confirmTitle": "¿Desconectar la aplicación?",
-    "confirm": "{{app}} perderá el acceso a la sesión “{{session}}” de inmediato. Puedes conectarla de nuevo después.",
+    "confirm": "{{app}} perderá el acceso a la sesión “{{session}}” de inmediato. Puedes conectar la aplicación de nuevo después.",
     "busy": "Desconectando…",
     "done": "Aplicación desconectada.",
     "failed": "No se pudo desconectar la aplicación."

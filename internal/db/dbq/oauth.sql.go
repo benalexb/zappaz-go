@@ -231,9 +231,14 @@ const listOAuthConnections = `-- name: ListOAuthConnections :many
 SELECT c.id, c.user_id, c.session_id, c.client_id, c.resource, c.created_at, c.last_used_at, s.display_name, s.jid
 FROM oauth_connections c
 JOIN wa_sessions s ON s.id = c.session_id
-WHERE c.user_id = $1
+WHERE c.user_id = $1 AND c.resource = $2
 ORDER BY c.created_at DESC, c.id DESC
 `
+
+type ListOAuthConnectionsParams struct {
+	UserID   string
+	Resource string
+}
 
 type ListOAuthConnectionsRow struct {
 	OauthConnection OauthConnection
@@ -241,8 +246,9 @@ type ListOAuthConnectionsRow struct {
 	Jid             *string
 }
 
-func (q *Queries) ListOAuthConnections(ctx context.Context, userID string) ([]ListOAuthConnectionsRow, error) {
-	rows, err := q.db.Query(ctx, listOAuthConnections, userID)
+// The connections of a former APP_URL no longer work.
+func (q *Queries) ListOAuthConnections(ctx context.Context, arg ListOAuthConnectionsParams) ([]ListOAuthConnectionsRow, error) {
+	rows, err := q.db.Query(ctx, listOAuthConnections, arg.UserID, arg.Resource)
 	if err != nil {
 		return nil, err
 	}

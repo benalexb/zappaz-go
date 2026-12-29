@@ -260,7 +260,7 @@ func (a *Auth) listOAuth(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := a.q().ListOAuthConnections(r.Context(), user.ID)
+	rows, err := a.q().ListOAuthConnections(r.Context(), dbq.ListOAuthConnectionsParams{UserID: user.ID, Resource: a.oauthResource()})
 	if err != nil {
 		a.writeErr(w, r, fmt.Errorf("list OAuth connections: %w", err))
 		return

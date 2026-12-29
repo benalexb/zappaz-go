@@ -86,7 +86,7 @@
   },
   "connected": {
     "title": "Aplicativos conectados",
-    "description": "Aplicativos como ChatGPT e Claude que você autorizou a usar uma das suas sessões do WhatsApp. Para conectar um, adicione este endereço no aplicativo:",
+    "description": "Aplicativos como o ChatGPT e o Claude que você autorizou a usar uma das suas sessões do WhatsApp. Para conectar um, adicione este endereço no aplicativo:",
     "loading": "Carregando aplicativos conectados",
     "loadFailed": "Não foi possível carregar os aplicativos conectados.",
     "empty": "Nenhum aplicativo conectado",
@@ -96,9 +96,9 @@
     "lastUsed": "Último uso",
     "actions": "Ações",
     "disconnect": "Desconectar",
-    "disconnectFor": "Desconectar {{app}} de {{session}}",
+    "disconnectFor": "Desconectar o {{app}} de {{session}}",
     "confirmTitle": "Desconectar o aplicativo?",
-    "confirm": "{{app}} perderá o acesso à sessão “{{session}}” imediatamente. Você pode conectar de novo depois.",
+    "confirm": "O {{app}} perderá o acesso à sessão “{{session}}” imediatamente. Você pode conectar o aplicativo de novo depois.",
     "busy": "Desconectando…",
     "done": "Aplicativo desconectado.",
     "failed": "Não foi possível desconectar o aplicativo."

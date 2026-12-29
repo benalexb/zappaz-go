@@ -759,4 +759,8 @@ func TestOAuthConnections(t *testing.T) {
 	if code := remove(got[1].ID, o.cookie); code != http.StatusNotFound {
 		t.Fatalf("delete again: %d", code)
 	}
+	o.exec("UPDATE oauth_connections SET resource = 'https://old.example.com/mcp'")
+	if got := list(o.cookie); len(got) != 0 {
+		t.Fatalf("a connection of a former address is listed: %+v", got)
+	}
 }

@@ -1,7 +1,6 @@
 import { useAtomValue } from 'jotai'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { logoutAtom } from '@/atoms/auth'
 import { answerOAuthRequestAtom, oauthRequestAtom } from '@/atoms/oauth'
 import SignInForm from '@/components/auth/sign-in-form'
@@ -26,6 +25,7 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { useErrorText } from '@/hooks/use-error-text'
+import { useSettledFocus } from '@/hooks/use-settled-focus'
 import { isRefused } from '@/lib/api-error'
 import type { OAuthRequest } from '@/lib/auth-client'
 import { sessionName } from '@/lib/session-name'
@@ -40,12 +40,21 @@ export default function OAuthAuthorizePage() {
   const errorText = useErrorText()
   const request = useAtomValue(oauthRequestAtom)
   const redirectTo = request.data?.redirectTo
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [signedIn, setSignedIn] = useState(false)
+  const email = request.data?.redirectTo === undefined ? request.data?.user?.email : undefined
 
   useEffect(() => {
-    if (redirectTo) window.location.assign(redirectTo)
+    if (redirectTo) window.location.replace(redirectTo)
   }, [redirectTo])
 
-  if (request.isError)
+  // The form with the focus is gone after a sign-in, so a screen reader starts again at the top of the question.
+  useEffect(() => {
+    if (signedIn && email) heading.current?.focus()
+  }, [signedIn, email])
+
+  // With an answer from before, a failed reload leaves the page as it is, unless a sign-in waits for that reload.
+  if (request.isError && (!request.data || (signedIn && !email)))
     return (
       <Frame>
         <div role="alert" className="space-y-4 text-center text-sm">
@@ -71,6 +80,7 @@ export default function OAuthAuthorizePage() {
   const { app, user } = request.data
   return (
     <Frame
+      heading={heading}
       title={t('oauth.title', { app: app.name })}
       description={
         <Trans
@@ -86,7 +96,12 @@ export default function OAuthAuthorizePage() {
       ) : (
         <div className="space-y-6">
           <p className="text-center text-sm">{t('oauth.signIn')}</p>
-          <SignInForm onSignedIn={() => void request.refetch()} />
+          <SignInForm
+            onSignedIn={() => {
+              setSignedIn(true)
+              void request.refetch()
+            }}
+          />
         </div>
       )}
     </Frame>
@@ -94,10 +109,12 @@ export default function OAuthAuthorizePage() {
 }
 
 function Frame({
+  heading,
   title,
   description,
   children,
 }: {
+  heading?: React.Ref<HTMLHeadingElement>
   title?: string
   description?: React.ReactNode
   children: React.ReactNode
@@ -108,7 +125,9 @@ function Frame({
         <Logo className="mb-2 h-8" />
         {title && (
           <CardTitle className="text-center">
-            <h1>{title}</h1>
+            <h1 ref={heading} tabIndex={-1} className="outline-none">
+              {title}
+            </h1>
           </CardTitle>
         )}
         {description && <CardDescription className="text-center">{description}</CardDescription>}
@@ -129,7 +148,9 @@ function Consent({ request, email }: { request: Asked; email: string }) {
   const app = request.app.name
   const [picked, setPicked] = useState('')
   // With several sessions the person has to choose: the wrong one would share the wrong chats.
-  const sessionId = sessions.length === 1 ? sessions[0].id : picked
+  // The picked one can be gone after a reload of the request.
+  const chosen = sessions.length === 1 ? sessions[0] : sessions.find(({ id }) => id === picked)
+  const settled = useSettledFocus()
   // After an answer the browser is on its way to the app.
   const busy = answer.isPending || answer.isSuccess || logout.isPending
 
@@ -156,15 +177,16 @@ function Consent({ request, email }: { request: Asked; email: string }) {
       {sessions.length === 0 ? (
         <div role="alert" className="space-y-2">
           <p>{t('oauth.noSessions')}</p>
-          <Link className="underline underline-offset-4" to="/sessions">
+          {/* A new document: this one may keep a tie to the website that opened it. */}
+          <a className="underline underline-offset-4" href="/sessions">
             {t('oauth.openSessions')}
-          </Link>
+          </a>
         </div>
       ) : (
         <>
           <div className="space-y-2">
             <Label htmlFor="oauth-session">{t('oauth.session')}</Label>
-            <Select value={sessionId} onValueChange={setPicked} disabled={busy}>
+            <Select value={chosen?.id ?? ''} onValueChange={setPicked} disabled={busy}>
               <SelectTrigger
                 id="oauth-session"
                 className="w-full min-w-0 overflow-hidden [&_[data-slot=select-value]]:min-w-0"
@@ -181,7 +203,9 @@ function Consent({ request, email }: { request: Asked; email: string }) {
                     value={session.id}
                     className="[&>span:last-child]:min-w-0"
                   >
-                    <span className="block truncate">{sessionName(session)}</span>
+                    <span className="block truncate" title={sessionName(session)}>
+                      {sessionName(session)}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -204,8 +228,8 @@ function Consent({ request, email }: { request: Asked; email: string }) {
       <div className="flex flex-col gap-2">
         {sessions.length > 0 && (
           <Button
-            disabled={busy || !sessionId}
-            onClick={() => answer.mutate({ sessionId, allow: true })}
+            disabled={busy || !chosen || !settled}
+            onClick={() => chosen && answer.mutate({ sessionId: chosen.id, allow: true })}
           >
             {answer.isSuccess ? t('oauth.leaving', { app }) : t('oauth.allow')}
           </Button>

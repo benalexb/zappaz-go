@@ -5,8 +5,8 @@ import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
 
 const claude = { name: 'Claude', host: 'claude.ai', company: 'Anthropic' }
-const shop = { id: 's1', displayName: 'Shop', jid: null, profilePictureUrl: null }
-const unnamed = { id: 's2', displayName: null, jid: '5511999999999:4@s.whatsapp.net', profilePictureUrl: null }
+const shop = { id: 's1', displayName: 'Shop', jid: '5511888888888@s.whatsapp.net' }
+const unnamed = { id: 's2', displayName: null, jid: '5511999999999:4@s.whatsapp.net' }
 const query = '?client_id=x&state=a%20b%261'
 
 let output = ''
@@ -15,6 +15,7 @@ let signedIn = false
 let sessions = [shop, unnamed]
 let request: (() => Response) | undefined
 let connections: unknown[] = []
+let fails: Record<string, number> = {}
 let calls: { path: string; search?: string; body?: unknown }[] = []
 
 beforeAll(async () => {
@@ -26,6 +27,7 @@ beforeAll(async () => {
     async fetch(req) {
       const { pathname, search } = new URL(req.url)
       if (req.method === 'POST') calls.push({ path: pathname, body: await req.json().catch(() => null) })
+      if (fails[pathname]) return Response.json({ message: 'x', code: fails[pathname] === 401 ? 'UNAUTHORIZED' : 'INTERNAL_ERROR' }, { status: fails[pathname] })
       if (pathname === '/api/auth/oauth/request') {
         calls.push({ path: pathname, search })
         return request?.() ?? Response.json({ app: claude, user: signedIn ? appUser : null, sessions: signedIn ? sessions : [] })
@@ -55,6 +57,7 @@ beforeEach(() => {
   sessions = [shop, unnamed]
   request = undefined
   connections = []
+  fails = {}
   calls = []
 })
 
@@ -73,6 +76,8 @@ async function open(path: string) {
   // The size of a small phone.
   await page.command('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true })
   await page.command('Emulation.setUserAgentOverride', { userAgent: 'zappaz-test Chrome', acceptLanguage: 'en' })
+  // Without a screen, Chrome does not give the window the focus that Allow needs.
+  await page.command('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.command('Page.navigate', { url: `${server.url.origin}${path}` })
   return page
 }
@@ -91,6 +96,7 @@ test.skipIf(!chrome)('a person signs in on the page, chooses a session and goes 
 
     // The same address, so the request of the app is still there.
     await page.until(visible('Signed in as maria@example.com'))
+    expect(await page.evaluate('document.activeElement.textContent')).toBe('Connect Claude to Zappaz')
     expect(await page.evaluate('location.pathname + location.search')).toBe(`/oauth/authorize${query}`)
     expect(new Set(calls.map((call) => call.search).filter(Boolean))).toEqual(new Set([query]))
     await page.until(visible('sent to Anthropic'))
@@ -99,12 +105,15 @@ test.skipIf(!chrome)('a person signs in on the page, chooses a session and goes 
 
     expect(await page.evaluate(`${button('Allow')}.disabled`)).toBe(true)
     await page.evaluate(`(document.querySelector('#oauth-session').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true })), true)`)
-    await page.until(`[...document.querySelectorAll('[role="option"]')].map((item) => item.textContent).join() === 'Shop,+5511999999999'`)
+    await page.until(`[...document.querySelectorAll('[role="option"]')].map((item) => item.textContent).join() === 'Shop · +5511888888888,+5511999999999'`)
     await page.evaluate(`([...document.querySelectorAll('[role="option"]')][1].click(), true)`)
     await page.until(`!${button('Allow')}.disabled`)
     await page.evaluate(click('Allow'))
     await page.until(`location.pathname === '/callback' && location.search === '?code=1'`)
     expect(posted('/api/auth/oauth/authorize')).toEqual([{ query: query.slice(1), sessionId: 's2', allow: true }])
+    // The answered request is not in the history, so the back button does not bring it up again.
+    const history = await page.command('Page.getNavigationHistory') as unknown as { entries: { url: string }[] }
+    expect(history.entries.map(({ url }) => new URL(url).pathname).filter((path) => path !== 'blank')).toEqual(['/callback'])
   } finally { await page.close() }
 }, 30000)
 
@@ -113,7 +122,7 @@ test.skipIf(!chrome)('the only session is chosen, and a person can deny or chang
   sessions = [shop]
   const page = await open(`/oauth/authorize${query}`)
   try {
-    await page.until(`document.querySelector('#oauth-session')?.textContent === 'Shop' && !${button('Allow')}.disabled`)
+    await page.until(`document.querySelector('#oauth-session')?.textContent === 'Shop · +5511888888888' && !${button('Allow')}.disabled`)
     await page.evaluate(click('Use another account'))
     await page.until(`!!document.querySelector('input[name="password"]')`)
     expect(await page.evaluate('location.pathname + location.search')).toBe(`/oauth/authorize${query}`)
@@ -127,12 +136,66 @@ test.skipIf(!chrome)('the only session is chosen, and a person can deny or chang
   } finally { await page.close() }
 }, 30000)
 
+// Another website can close a window over this one between the two clicks of a double click.
+test.skipIf(!chrome)('Allow works only after the window has had the focus for a second', async () => {
+  signedIn = true
+  sessions = [shop]
+  const page = await open(`/oauth/authorize${query}`)
+  try {
+    await page.until(`!!${button('Allow')} && !${button('Allow')}.disabled`)
+    await page.evaluate(`(document.hasFocus = () => false, window.dispatchEvent(new Event('blur')), true)`)
+    await page.until(`${button('Allow')}.disabled`)
+    await Bun.sleep(1200)
+    expect(await page.evaluate(`${button('Allow')}.disabled`)).toBe(true)
+
+    // The page notes the time by itself, because this test can be slow.
+    const waited = await page.evaluate<number>(`new Promise((resolve) => {
+      delete document.hasFocus
+      const start = performance.now()
+      window.dispatchEvent(new Event('focus'));
+      ${button('Allow')}.click();
+      const timer = setInterval(() => { if (!${button('Allow')}.disabled) { clearInterval(timer); resolve(performance.now() - start) } }, 5)
+    })`)
+    expect(waited).toBeGreaterThan(900)
+    expect(posted('/api/auth/oauth/authorize')).toEqual([])
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('a failed answer leaves the page usable, and an ended login asks for the password', async () => {
+  signedIn = true
+  sessions = [shop]
+  const page = await open(`/oauth/authorize${query}`)
+  try {
+    fails = { '/api/auth/oauth/authorize': 500, '/api/auth/oauth/request': 500 }
+    const loads = () => calls.filter((call) => call.search).length
+    await page.until(`!!document.querySelector('[role="alert"] button')`)
+    fails = {}
+    await page.evaluate(click('Try again'))
+    await page.until(`!!${button('Allow')} && !${button('Allow')}.disabled`)
+    fails = { '/api/auth/oauth/authorize': 500 }
+    const before = loads()
+    await page.evaluate(click('Allow'))
+    await page.until(`!!document.querySelector('[data-sonner-toast]')`)
+    await page.until(`!${button('Allow')}.disabled`)
+    for (let wait = 0; loads() === before && wait < 100; wait++) await Bun.sleep(20)
+    expect(loads()).toBeGreaterThan(before)
+
+    // The login ended in another window.
+    signedIn = false
+    fails = { '/api/auth/oauth/authorize': 401 }
+    await page.evaluate(click('Allow'))
+    await page.until(`!!document.querySelector('input[name="password"]')`)
+    expect(await page.evaluate('location.pathname + location.search')).toBe(`/oauth/authorize${query}`)
+  } finally { await page.close() }
+}, 30000)
+
 test.skipIf(!chrome)('without a session, an unknown app and a refused request each say what happened', async () => {
   signedIn = true
   sessions = []
   const page = await open(`/oauth/authorize${query}`)
   try {
     await page.until(visible('You have no WhatsApp session to connect'))
+    await page.until(`document.querySelector('[role="alert"] a').getAttribute('href') === '/sessions'`)
     expect(await page.evaluate(`!!${button('Allow')}`)).toBe(false)
 
     request = () => Response.json({ message: 'x', code: 'OAUTH_APP_UNKNOWN' }, { status: 400 })
@@ -156,8 +219,21 @@ test.skipIf(!chrome)('the API keys page lists the connected apps and disconnects
     await page.until(visible(`${server.url.origin}/mcp`))
     await page.evaluate(`(document.querySelector('button[aria-label^="Disconnect Claude"]').click(), true)`)
     await page.until(visible('Claude will lose access to the session “+5511999999999” immediately.'))
-    await page.evaluate(`(document.querySelector('[role="dialog"] button.bg-destructive, [role="dialog"] [data-variant="destructive"]').click(), true)`)
+    const confirm = `document.querySelector('[role="dialog"] button.bg-destructive, [role="dialog"] [data-variant="destructive"]')`
+    fails = { '/api/auth/oauth/delete': 500 }
+    await page.evaluate(`(${confirm}.click(), true)`)
+    await page.until(`!!document.querySelector('[data-sonner-toast]')`)
+    await page.until(`!!${confirm} && !${confirm}.disabled`)
+    fails = {}
+    await page.evaluate(`(${confirm}.click(), true)`)
     await page.until(visible('No connected apps yet'))
-    expect(posted('/api/auth/oauth/delete')).toEqual([{ connectionId: 'c1' }])
+    expect(posted('/api/auth/oauth/delete')).toEqual([{ connectionId: 'c1' }, { connectionId: 'c1' }])
+
+    fails = { '/api/auth/oauth/list': 500 }
+    await page.command('Page.reload')
+    await page.until(`!!document.querySelector('section[aria-label="Connected apps"] [role="alert"] button')`)
+    fails = {}
+    await page.evaluate(`(document.querySelector('section[aria-label="Connected apps"] [role="alert"] button').click(), true)`)
+    await page.until(visible('No connected apps yet'))
   } finally { await page.close() }
 }, 30000)

@@ -82,7 +82,9 @@ export default function ConnectedApps() {
               {connections.data.map((connection) => (
                 <TableRow key={connection.id}>
                   <TableCell className="py-4 pl-5 font-medium">{connection.app.name}</TableCell>
-                  <TableCell className="max-w-72 truncate">{sessionName(connection)}</TableCell>
+                  <TableCell className="max-w-72 truncate" title={sessionName(connection)}>
+                    {sessionName(connection)}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">
                     {dateLabel(connection.createdAt)}
                   </TableCell>

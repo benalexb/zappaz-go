@@ -96,10 +96,11 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)::text AND archived = fal
 FOR KEY SHARE;
 
 -- name: ListOAuthConnections :many
+-- The connections of a former APP_URL no longer work.
 SELECT sqlc.embed(c), s.display_name, s.jid
 FROM oauth_connections c
 JOIN wa_sessions s ON s.id = c.session_id
-WHERE c.user_id = sqlc.arg(user_id)
+WHERE c.user_id = sqlc.arg(user_id) AND c.resource = sqlc.arg(resource)
 ORDER BY c.created_at DESC, c.id DESC;
 
 -- name: DeleteOAuthConnectionForUser :execrows
