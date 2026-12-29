@@ -50,9 +50,9 @@ There is no published image: Compose builds it from the checked out tag. In Dokp
 Outside Dokploy, first copy `docker/.env.compose.example` to `.env` in the repository root and fill it in. The file publishes no host port, so the HTTPS proxy must be on the network `dokploy-network`.
 
 ```bash
-git checkout v0.2.0
+git checkout v0.3.0
 docker network inspect dokploy-network >/dev/null 2>&1 || docker network create dokploy-network
-VERSION=v0.2.0 COMMIT=$(git rev-parse --short HEAD) \
+VERSION=v0.3.0 COMMIT=$(git rev-parse --short HEAD) \
   docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
 ```
 
