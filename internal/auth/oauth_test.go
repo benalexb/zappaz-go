@@ -187,6 +187,38 @@ func (o *oauthTest) count(table string) (n int) {
 	return n
 }
 
+// hold runs a statement in a transaction that stays open until the returned function commits it.
+func (o *oauthTest) hold(sql string, args ...any) (release func()) {
+	o.t.Helper()
+	tx, err := o.pool.Begin(context.Background())
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	if _, err := tx.Exec(context.Background(), sql, args...); err != nil {
+		o.t.Fatal(err)
+	}
+	return func() {
+		if err := tx.Commit(context.Background()); err != nil {
+			o.t.Error(err)
+		}
+	}
+}
+
+// waiting returns when this many statements wait for a lock.
+func (o *oauthTest) waiting(want int) {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		var n int
+		if err := o.pool.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&n); err != nil {
+			o.t.Error(err)
+			return
+		}
+		if n >= want {
+			return
+		}
+	}
+	o.t.Errorf("never saw %d statements waiting", want)
+}
+
 func TestOAuthToken(t *testing.T) {
 	o := newOAuthTest(t)
 	for _, tc := range []struct {
@@ -274,8 +306,29 @@ func TestOAuthToken(t *testing.T) {
 	if got := o.refresh(last.RefreshToken); got.Error != "invalid_grant" {
 		t.Fatalf("expired refresh token: %+v", got)
 	}
+	// The clean-up leaves another minute to a request that is still at work.
+	o.now.advance(59 * time.Second)
+	if n, err := auth.PruneOAuth(t.Context(), o.pool); err != nil || n != 0 || o.count("oauth_tokens") == 0 {
+		t.Fatalf("pruned too early %d %v", n, err)
+	}
+	o.now.advance(time.Second)
 	if n, err := auth.PruneOAuth(t.Context(), o.pool); err != nil || n != 1 || o.count("oauth_tokens") != 0 || o.count("oauth_codes") != 0 {
 		t.Fatalf("pruned %d %v", n, err)
+	}
+}
+
+// The minute in which a replaced refresh token still works begins once. Else a stolen token could be kept alive.
+func TestOAuthRefreshGrace(t *testing.T) {
+	o := newOAuthTest(t)
+	tokens := o.connect()
+	for range 3 {
+		if got := o.refresh(tokens.RefreshToken); got.Status != http.StatusOK {
+			t.Fatalf("refresh %+v", got)
+		}
+		o.now.advance(25 * time.Second)
+	}
+	if got := o.refresh(tokens.RefreshToken); got.Error != "invalid_grant" || o.count("oauth_connections") != 0 {
+		t.Fatalf("after the minute %+v, %d connections", got, o.count("oauth_connections"))
 	}
 }
 
@@ -308,12 +361,90 @@ func TestOAuthTokenAtOnce(t *testing.T) {
 		return ok
 	}
 	code := o.code()
+	// The first exchange stops at the session row, so the second one meets its code while it is in use.
+	release := o.hold("SELECT 1 FROM wa_sessions WHERE id = $1 FOR UPDATE", o.sessionID)
+	go func() {
+		o.waiting(2)
+		release()
+	}()
 	if ok := twice(func() tokenAnswer { return o.exchange(code) }); ok != 1 || o.count("oauth_connections") != 0 {
 		t.Fatalf("%d exchanges, %d connections", ok, o.count("oauth_connections"))
 	}
 	tokens := o.connect()
 	if ok := twice(func() tokenAnswer { return o.refresh(tokens.RefreshToken) }); ok != 2 {
 		t.Fatalf("%d refreshes", ok)
+	}
+}
+
+// An approval waits for a password change that has begun, and is then refused.
+func TestOAuthApproveDuringPasswordChange(t *testing.T) {
+	o := newOAuthTest(t)
+	release := o.hold("UPDATE users SET password_hash = 'x' WHERE id = $1", o.userID)
+	done := make(chan int, 1)
+	go func() { done <- o.authorize(authorizeQuery(), o.sessionID, true, o.cookie).Code }()
+	o.waiting(1)
+	o.exec("DELETE FROM auth_sessions WHERE user_id = $1", o.userID)
+	release()
+	if code := <-done; code != http.StatusUnauthorized || o.count("oauth_codes") != 0 {
+		t.Fatalf("approval %d, %d codes", code, o.count("oauth_codes"))
+	}
+}
+
+// An approval waits for a deletion of the session that has begun, and is then refused.
+func TestOAuthApproveDuringSessionDeletion(t *testing.T) {
+	o := newOAuthTest(t)
+	release := o.hold("DELETE FROM wa_sessions WHERE id = $1", o.sessionID)
+	done := make(chan int, 1)
+	go func() { done <- o.authorize(authorizeQuery(), o.sessionID, true, o.cookie).Code }()
+	o.waiting(1)
+	release()
+	if code := <-done; code != http.StatusForbidden {
+		t.Fatalf("approval %d", code)
+	}
+}
+
+// A password change ends the connection of an exchange that began before it.
+func TestOAuthPasswordChangeDuringExchange(t *testing.T) {
+	o := newOAuthTest(t)
+	code := o.code()
+	release := o.hold("SELECT 1 FROM wa_sessions WHERE id = $1 FOR UPDATE", o.sessionID)
+	var wg sync.WaitGroup
+	var got tokenAnswer
+	wg.Go(func() { got = o.exchange(code) })
+	o.waiting(1)
+	wg.Go(func() {
+		rec := post(t, o.srv, "/api/auth/change-password", `{"currentPassword":"password1","newPassword":"password2","revokeOtherSessions":true}`, o.cookie)
+		if rec.Code != http.StatusOK {
+			t.Errorf("change %d %s", rec.Code, rec.Body)
+		}
+	})
+	o.waiting(2)
+	release()
+	wg.Wait()
+	if n := o.count("oauth_connections"); got.Status != http.StatusOK || n != 0 || o.works(got.AccessToken) {
+		t.Fatalf("exchange %+v, %d connections left", got, n)
+	}
+}
+
+// A disconnect ends the tokens of a refresh that began before it.
+func TestOAuthDisconnectDuringRefresh(t *testing.T) {
+	o := newOAuthTest(t)
+	tokens := o.connect()
+	release := o.hold("SELECT 1 FROM oauth_tokens FOR UPDATE")
+	var wg sync.WaitGroup
+	var got tokenAnswer
+	wg.Go(func() { got = o.refresh(tokens.RefreshToken) })
+	o.waiting(1)
+	wg.Go(func() {
+		if _, err := o.pool.Exec(context.Background(), "DELETE FROM oauth_connections WHERE user_id = $1", o.userID); err != nil {
+			t.Error(err)
+		}
+	})
+	o.waiting(2)
+	release()
+	wg.Wait()
+	if n := o.count("oauth_connections") + o.count("oauth_tokens"); got.Status != http.StatusOK || n != 0 {
+		t.Fatalf("refresh %+v, %d rows left", got, n)
 	}
 }
 
@@ -336,9 +467,24 @@ func TestOAuthRevocation(t *testing.T) {
 		"password set by an administrator": func(o *oauthTest) {
 			ok(o, post(o.t, o.srv, "/api/auth/admin/set-user-password", fmt.Sprintf(`{"userId":%q,"newPassword":"password2"}`, o.userID), admin(o)))
 		},
-		// This server cannot remove a WhatsApp session, so the user stays, blocked.
+		"password reset at the start of the server": func(o *oauthTest) {
+			o.exec("UPDATE users SET role = 'ADMIN' WHERE id = $1", o.userID)
+			cfg := testConfig(false)
+			cfg.AdminEmail, cfg.AdminPassword, cfg.AdminResetPassword = "ada@example.com", "password2", true
+			if err := auth.Bootstrap(o.t.Context(), o.pool, cfg); err != nil {
+				o.t.Fatal(err)
+			}
+		},
+		// The WhatsApp session cannot be removed, so the user stays, blocked.
 		"user removed by an administrator": func(o *oauthTest) {
-			post(o.t, o.srv, "/api/auth/admin/remove-user", fmt.Sprintf(`{"userId":%q}`, o.userID), admin(o))
+			breakCleanup(o.t, o.pool, o.sessionID)
+			srv, _ := removalServer(o.t, o.pool, nil)
+			if rec := post(o.t, srv, "/api/auth/admin/remove-user", fmt.Sprintf(`{"userId":%q}`, o.userID), admin(o)); rec.Code != http.StatusServiceUnavailable {
+				o.t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if n := o.count("users WHERE banned"); n != 1 {
+				o.t.Fatalf("%d blocked users", n)
+			}
 			if n := o.count("oauth_connections") + o.count("oauth_codes"); n != 0 {
 				o.t.Errorf("%d connections and codes left", n)
 			}
@@ -421,6 +567,18 @@ func TestOAuthRequest(t *testing.T) {
 		t.Fatalf("signed in: %d %+v", status, body)
 	}
 
+	o.exec("UPDATE users SET banned = true WHERE id = $1", o.userID)
+	if status, body := page(authorizeQuery(), o.cookie); status != http.StatusOK || body.User != nil || len(body.Sessions) != 0 {
+		t.Fatalf("blocked user: %d %+v", status, body)
+	}
+	if rec := o.authorize(authorizeQuery(), o.sessionID, true, o.cookie); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("blocked user: %d %s", rec.Code, rec.Body)
+	}
+	o.exec("UPDATE users SET banned = false WHERE id = $1", o.userID)
+	if status, body := page(authorizeQuery()+"&state=%zz", o.cookie); status != http.StatusBadRequest || body.Code != "VALIDATION_ERROR" {
+		t.Fatalf("broken query: %d %+v", status, body)
+	}
+
 	// These stay on the page: the address to go back to is not one of a known app.
 	for name, query := range map[string]string{
 		"empty":                     "",
@@ -441,6 +599,7 @@ func TestOAuthRequest(t *testing.T) {
 	// These go back to the app, before and after the approval.
 	for _, tc := range []struct{ query, want string }{
 		{authorizeQuery("response_type", "token"), "unsupported_response_type"},
+		{authorizeQuery("response_type", ""), "invalid_request"},
 		{authorizeQuery("code_challenge", ""), "invalid_request"},
 		{authorizeQuery("code_challenge", "short"), "invalid_request"},
 		{authorizeQuery("code_challenge_method", "plain"), "invalid_request"},
@@ -564,7 +723,7 @@ func TestOAuthConnections(t *testing.T) {
 	}
 	first := o.connect()
 	o.now.advance(time.Second)
-	o.connect()
+	second := o.connect()
 	// The last use is stored once a minute.
 	o.now.advance(30 * time.Second)
 	o.works(first.AccessToken)
@@ -589,6 +748,10 @@ func TestOAuthConnections(t *testing.T) {
 	}
 	if code := remove("", o.cookie); code != http.StatusBadRequest {
 		t.Fatalf("no id: %d", code)
+	}
+	o.now.advance(time.Second)
+	if o.refresh(second.RefreshToken); list(o.cookie)[0].LastUsedAt != "2026-06-01T12:01:32.000Z" {
+		t.Fatalf("a refresh is a use too: %+v", list(o.cookie)[0])
 	}
 	if code := remove(got[1].ID, o.cookie); code != http.StatusOK || o.works(first.AccessToken) || len(list(o.cookie)) != 1 {
 		t.Fatalf("delete: %d", code)

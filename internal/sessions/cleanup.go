@@ -77,6 +77,10 @@ func (c *Cleaner) cleanup(ctx context.Context, sessionID string, deleteSession b
 			if err := q.DeleteWebhookLogsBySession(ctx, &sessionID); err != nil {
 				return err
 			}
+			// An app that is connecting holds its code and then needs the session row, so the codes go first here too.
+			if err := q.DeleteSessionOAuthCodes(ctx, sessionID); err != nil {
+				return err
+			}
 			if err := q.DeleteWASession(ctx, sessionID); err != nil {
 				return err
 			}

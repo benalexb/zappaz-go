@@ -56,6 +56,8 @@ func (a *Auth) parseAuthorize(query url.Values) (authorizeRequest, bool) {
 	req.state, req.hasState = query.Get("state"), query.Has("state")
 	req.challenge = one(query, "code_challenge")
 	switch {
+	case one(query, "response_type") == "":
+		req.refused = &oauthError{"invalid_request", "response_type is required once"}
 	case one(query, "response_type") != "code":
 		req.refused = &oauthError{"unsupported_response_type", "response_type must be code"}
 	case one(query, "code_challenge_method") != "S256" || !challengeRE.MatchString(req.challenge):
@@ -102,13 +104,17 @@ type oauthSessionBody struct {
 	ID          string  `json:"id"`
 	DisplayName *string `json:"displayName"`
 	JID         *string `json:"jid"`
-	Picture     *string `json:"profilePictureUrl"`
 }
 
 // oauthRequest is GET /oauth/request: what the page shows for the query that it was opened with. It also answers a
 // person who is not signed in, so that a wrong link says so before it asks for a password.
 func (a *Auth) oauthRequest(w http.ResponseWriter, r *http.Request) {
-	req, ok := a.parseAuthorize(r.URL.Query())
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeInvalidAuthorize(w)
+		return
+	}
+	req, ok := a.parseAuthorize(query)
 	if !ok {
 		writeUnknownApp(w)
 		return
@@ -136,7 +142,7 @@ func (a *Auth) oauthRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, row := range rows {
-			body.Sessions = append(body.Sessions, oauthSessionBody{row.ID, row.DisplayName, row.Jid, row.ProfilePictureUrl})
+			body.Sessions = append(body.Sessions, oauthSessionBody{row.ID, row.DisplayName, row.Jid})
 		}
 	}
 	writeJSON(w, http.StatusOK, body)
@@ -158,7 +164,7 @@ func (a *Auth) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 	sessionID, _ := strField(body, "sessionId")
 	query, err := url.ParseQuery(raw)
 	if !strict(body, "query", "allow", "sessionId") || !queryOK || !allowOK || allow && sessionID == "" || err != nil {
-		writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid authorization input")
+		writeInvalidAuthorize(w)
 		return
 	}
 	req, ok := a.parseAuthorize(query)
@@ -214,24 +220,25 @@ func (a *Auth) issueCode(r *http.Request, userID, sessionID string, req authoriz
 			}
 			return errSignedOut
 		}
-		sessions, err := q.ListOAuthSessions(ctx, userID)
+		id, err := q.LockOAuthSession(ctx, dbq.LockOAuthSessionParams{ID: pgtext.Clean(sessionID), UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotOwned
+		}
 		if err != nil {
-			return fmt.Errorf("list sessions for an app: %w", err)
+			return fmt.Errorf("lock session for an app: %w", err)
 		}
-		for _, session := range sessions {
-			if session.ID != sessionID {
-				continue
-			}
-			if err := q.InsertOAuthCode(ctx, dbq.InsertOAuthCodeParams{
-				CodeHash: hash, UserID: userID, SessionID: sessionID, ClientID: req.app.clientID, RedirectUri: req.app.redirectURI,
-				CodeChallenge: req.challenge, Resource: a.oauthResource(), ExpiresAt: clock.Now().Add(codeTTL),
-			}); err != nil {
-				return fmt.Errorf("store OAuth code: %w", err)
-			}
-			return nil
+		if err := q.InsertOAuthCode(ctx, dbq.InsertOAuthCodeParams{
+			CodeHash: hash, UserID: userID, SessionID: id, ClientID: req.app.clientID, RedirectUri: req.app.redirectURI,
+			CodeChallenge: req.challenge, Resource: a.oauthResource(), ExpiresAt: clock.Now().Add(codeTTL),
+		}); err != nil {
+			return fmt.Errorf("store OAuth code: %w", err)
 		}
-		return errNotOwned
+		return nil
 	})
+}
+
+func writeInvalidAuthorize(w http.ResponseWriter) {
+	writeMsg(w, http.StatusBadRequest, apperr.CodeValidationError, "Invalid authorization input")
 }
 
 func writeUnknownApp(w http.ResponseWriter) {

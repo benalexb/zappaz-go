@@ -172,6 +172,26 @@ func TestDiscovery(t *testing.T) {
 }
 
 // An access token opens /mcp and nothing else.
+func TestOAuthTokenRateLimit(t *testing.T) {
+	srv := New(sessionTestConfig(), testdb.New(t))
+	t.Cleanup(srv.Close)
+	call := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:3001/api/oauth/token", strings.NewReader("grant_type=x"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	for i := range 100 {
+		if rec := call(); rec.Code != http.StatusBadRequest {
+			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	if rec := call(); rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestOAuthTokenOnlyOpensMCP(t *testing.T) {
 	pool := testdb.New(t)
 	srv := New(sessionTestConfig(), pool, WithMCP(mcpStub{}))

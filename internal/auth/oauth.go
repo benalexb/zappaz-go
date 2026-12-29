@@ -314,15 +314,15 @@ func revokeOAuth(ctx context.Context, q *dbq.Queries, userID string) error {
 
 // PruneOAuth deletes the codes and tokens that have expired, and the connections that nothing can refresh any more.
 func PruneOAuth(ctx context.Context, pool *pgxpool.Pool) (connections int64, err error) {
-	q, now := dbq.New(pool), clock.Now()
-	if _, err := q.DeleteExpiredOAuthCodes(ctx, now); err != nil {
+	// One minute late: a refresh or an exchange that began in the last moment can still be at work on its row.
+	q, cutoff := dbq.New(pool), clock.Now().Add(-time.Minute)
+	if _, err := q.DeleteExpiredOAuthCodes(ctx, cutoff); err != nil {
 		return 0, fmt.Errorf("delete expired OAuth codes: %w", err)
 	}
-	if _, err := q.DeleteExpiredOAuthTokens(ctx, now); err != nil {
+	if _, err := q.DeleteExpiredOAuthTokens(ctx, cutoff); err != nil {
 		return 0, fmt.Errorf("delete expired OAuth tokens: %w", err)
 	}
-	// One minute late, so that a refresh in the last moment has stored its new token.
-	connections, err = q.DeleteDeadOAuthConnections(ctx, now.Add(-time.Minute))
+	connections, err = q.DeleteDeadOAuthConnections(ctx, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("delete dead OAuth connections: %w", err)
 	}

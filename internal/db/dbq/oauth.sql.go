@@ -19,8 +19,8 @@ WHERE NOT EXISTS (
 `
 
 // Without a refresh token that still works, nothing can use the connection for longer than an access token lives.
-func (q *Queries) DeleteDeadOAuthConnections(ctx context.Context, now time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteDeadOAuthConnections, now)
+func (q *Queries) DeleteDeadOAuthConnections(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDeadOAuthConnections, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -32,8 +32,8 @@ DELETE FROM oauth_codes
 WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredOAuthCodes(ctx context.Context, now time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredOAuthCodes, now)
+func (q *Queries) DeleteExpiredOAuthCodes(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredOAuthCodes, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -45,8 +45,8 @@ DELETE FROM oauth_tokens
 WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredOAuthTokens(ctx context.Context, now time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredOAuthTokens, now)
+func (q *Queries) DeleteExpiredOAuthTokens(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredOAuthTokens, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -79,6 +79,16 @@ func (q *Queries) DeleteOAuthConnectionForUser(ctx context.Context, arg DeleteOA
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSessionOAuthCodes = `-- name: DeleteSessionOAuthCodes :exec
+DELETE FROM oauth_codes
+WHERE session_id = $1
+`
+
+func (q *Queries) DeleteSessionOAuthCodes(ctx context.Context, sessionID string) error {
+	_, err := q.db.Exec(ctx, deleteSessionOAuthCodes, sessionID)
+	return err
 }
 
 const deleteUserOAuthCodes = `-- name: DeleteUserOAuthCodes :exec
@@ -262,17 +272,16 @@ func (q *Queries) ListOAuthConnections(ctx context.Context, userID string) ([]Li
 }
 
 const listOAuthSessions = `-- name: ListOAuthSessions :many
-SELECT id, display_name, jid, profile_picture_url
+SELECT id, display_name, jid
 FROM wa_sessions
 WHERE user_id = $1::text AND archived = false
 ORDER BY display_name NULLS LAST, id
 `
 
 type ListOAuthSessionsRow struct {
-	ID                string
-	DisplayName       *string
-	Jid               *string
-	ProfilePictureUrl *string
+	ID          string
+	DisplayName *string
+	Jid         *string
 }
 
 func (q *Queries) ListOAuthSessions(ctx context.Context, userID string) ([]ListOAuthSessionsRow, error) {
@@ -284,12 +293,7 @@ func (q *Queries) ListOAuthSessions(ctx context.Context, userID string) ([]ListO
 	items := []ListOAuthSessionsRow{}
 	for rows.Next() {
 		var i ListOAuthSessionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.DisplayName,
-			&i.Jid,
-			&i.ProfilePictureUrl,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.DisplayName, &i.Jid); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -356,6 +360,25 @@ func (q *Queries) LockOAuthRefresh(ctx context.Context, tokenHash []byte) (LockO
 		&i.OauthConnection.LastUsedAt,
 	)
 	return i, err
+}
+
+const lockOAuthSession = `-- name: LockOAuthSession :one
+SELECT id FROM wa_sessions
+WHERE id = $1 AND user_id = $2::text AND archived = false
+FOR KEY SHARE
+`
+
+type LockOAuthSessionParams struct {
+	ID     string
+	UserID string
+}
+
+// A session that is being deleted is waited for, and then not found.
+func (q *Queries) LockOAuthSession(ctx context.Context, arg LockOAuthSessionParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockOAuthSession, arg.ID, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockUserShared = `-- name: LockUserShared :one

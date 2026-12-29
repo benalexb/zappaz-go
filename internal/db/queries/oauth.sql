@@ -59,31 +59,41 @@ WHERE id = sqlc.arg(id);
 DELETE FROM oauth_codes
 WHERE user_id = sqlc.arg(user_id);
 
+-- name: DeleteSessionOAuthCodes :exec
+DELETE FROM oauth_codes
+WHERE session_id = sqlc.arg(session_id);
+
 -- name: DeleteUserOAuthConnections :exec
 DELETE FROM oauth_connections
 WHERE user_id = sqlc.arg(user_id);
 
 -- name: DeleteExpiredOAuthCodes :execrows
 DELETE FROM oauth_codes
-WHERE expires_at <= sqlc.arg(now);
+WHERE expires_at <= sqlc.arg(cutoff);
 
 -- name: DeleteExpiredOAuthTokens :execrows
 DELETE FROM oauth_tokens
-WHERE expires_at <= sqlc.arg(now);
+WHERE expires_at <= sqlc.arg(cutoff);
 
 -- name: DeleteDeadOAuthConnections :execrows
 -- Without a refresh token that still works, nothing can use the connection for longer than an access token lives.
 DELETE FROM oauth_connections c
 WHERE NOT EXISTS (
   SELECT 1 FROM oauth_tokens t
-  WHERE t.connection_id = c.id AND t.kind = 'refresh' AND t.expires_at > sqlc.arg(now)
+  WHERE t.connection_id = c.id AND t.kind = 'refresh' AND t.expires_at > sqlc.arg(cutoff)
 );
 
 -- name: ListOAuthSessions :many
-SELECT id, display_name, jid, profile_picture_url
+SELECT id, display_name, jid
 FROM wa_sessions
 WHERE user_id = sqlc.arg(user_id)::text AND archived = false
 ORDER BY display_name NULLS LAST, id;
+
+-- name: LockOAuthSession :one
+-- A session that is being deleted is waited for, and then not found.
+SELECT id FROM wa_sessions
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)::text AND archived = false
+FOR KEY SHARE;
 
 -- name: ListOAuthConnections :many
 SELECT sqlc.embed(c), s.display_name, s.jid

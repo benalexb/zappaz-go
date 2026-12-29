@@ -77,7 +77,7 @@ func RequireMcpAccess(cfg *config.Config, gate Gate) func(http.Handler) http.Han
 				return
 			}
 			preset := r.Header.Get("X-Zappaz-Preset")
-			keyAlone := hasHeader(r, "X-Api-Key") && !hasHeader(r, "X-Zappaz-Preset") && !hasHeader(r, "X-Zappaz-Session-Id")
+			keyAlone := !hasHeader(r, "X-Zappaz-Preset") && !hasHeader(r, "X-Zappaz-Session-Id")
 			if !keyAlone && preset != presetUser && preset != presetSession {
 				writeAppError(w, r, apperr.BadRequest("Invalid MCP preset"))
 				return

@@ -43,6 +43,50 @@ func TestCleanupKeepsRowsWhenStorageIsUnknown(t *testing.T) {
 	}
 }
 
+// An app that connects holds its code and then reads the session row. The deletion must not hold that row while it
+// waits for the code, or the two wait for each other.
+func TestCleanupDuringOAuthExchange(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	user := fixtures.User(t, pool, fixtures.UserOpts{})
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: user.ID})
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO oauth_codes (code_hash, user_id, session_id, client_id, redirect_uri, code_challenge, resource, expires_at)
+		VALUES ('\x01', $1, $2, 'client', 'redirect', 'challenge', 'resource', now())`, user.ID, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	exchange, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exchange.Rollback(context.Background()) }()
+	if _, err := exchange.Exec(ctx, `SELECT 1 FROM oauth_codes FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- NewCleaner(pool, config.MediaStorage{Driver: "fs", Path: t.TempDir()}).DeleteSessionData(ctx, session.ID)
+	}()
+	for waiting := 0; waiting == 0; time.Sleep(5 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := exchange.Exec(ctx, `SELECT 1 FROM wa_sessions FOR KEY SHARE NOWAIT`); err != nil {
+		t.Fatalf("the deletion already holds the session: %v", err)
+	}
+	if err := exchange.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM wa_sessions) + (SELECT count(*) FROM oauth_codes)`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d rows left %v", left, err)
+	}
+}
+
 func TestClearSessionMessagesResetsConversations(t *testing.T) {
 	pool := testdb.New(t)
 	user := fixtures.User(t, pool, fixtures.UserOpts{})
