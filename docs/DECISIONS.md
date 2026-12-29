@@ -553,3 +553,12 @@ ChatGPT cannot send an API key, so `/mcp` also takes OAuth tokens ([#118](https:
 - **Allow waits until the window has had the focus for a second.** A website can open the page under a small window of its own, and close that window between the two clicks of a double click, so that the second click lands on Allow. Frames are already refused, but that does not help against windows.
 - **`offline_access` is the only scope.** It makes the apps ask for a refresh token. There is no scope for reading only: both apps can ask before a tool that changes something.
 - **Not tested with the real ChatGPT and Claude websites.** The SDK's own client goes through the whole flow in `TestOAuthFlow`, and the built program was tried in a browser with the addresses of Claude. The live check is in [#123](https://github.com/benalexb/zappaz-go/issues/123).
+
+## 2026-12-29 — ChatGPT and Claude on the web checked live (§9.8, §20)
+
+The owner went through the script of [#123](https://github.com/benalexb/zappaz-go/issues/123) on production with v0.3.0, ticked every step and reported that everything works as expected. This closes the epic [#118](https://github.com/benalexb/zappaz-go/issues/118), and it is the live check that the entries of 2026-12-28 about MCP still missed.
+
+- **Both websites connect with the sign-in,** still work after more than an hour, and lose access after a disconnect in Zappaz.
+- **The tools work with a real WhatsApp account:** listing, reading and searching chats, the last photo, a message and a reaction, older messages from the phone, read state, labels and contacts.
+- **API keys keep working:** Claude on the web with a key for one session, and another client with the key and its headers.
+- **Not recorded:** the plans of ChatGPT and Claude, and whether ChatGPT showed the photo itself or only its description.

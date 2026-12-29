@@ -401,7 +401,7 @@ A message has only what an agent needs. Fields without a value are left out.
 - **A text file**, such as `.txt`, `.csv` or JSON that was sent as a document, is in `content`, up to 65,536 characters.
 - **Anything else**, such as a PDF, an image over 24 megapixels, a video or a voice message, is only described. `shown` is then `false` and `note` says why.
 
-The first part of the result is always text that describes the file, also for an image. It is all that a client without images shows. OpenAI's forum has reports that ChatGPT did not show the images of a custom connector, and Zappaz was not tested with it.
+The first part of the result is always text that describes the file, also for an image. It is all that a client without images shows. OpenAI's forum has reports that ChatGPT did not show the images of a custom connector.
 
 A file that Zappaz has not stored yet is downloaded from WhatsApp. This needs a connected session, and WhatsApp deletes old files.
 
