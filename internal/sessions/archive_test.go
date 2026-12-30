@@ -25,11 +25,11 @@ import (
 
 const archiveDevice = "5511999999999:7@s.whatsapp.net"
 
-// A session that lost its connection has a runtime in status close and no client. Archiving it still
-// deletes the login, the messages and the media.
-func TestArchiveClosedSession(t *testing.T) {
+// A session whose first connection failed has a runtime and no client while it waits for the next attempt. Archiving it
+// still deletes the login, the messages and the media.
+func TestArchiveRefusedSession(t *testing.T) {
 	a := newArchiveFixture(t)
-	a.loadClosed(t)
+	a.loadRefused(t)
 	if err := a.svc.Archive(t.Context(), a.id); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestArchiveCleanupFailure(t *testing.T) {
 				a.exec(t, `UPDATE wa_sessions SET enabled = false WHERE id = $1`, a.id)
 			}
 			if tc.loaded {
-				a.loadClosed(t)
+				a.loadRefused(t)
 			}
 			// An unknown storage name makes the cleanup fail before it deletes anything.
 			a.exec(t, `INSERT INTO wa_conversation_deletions (conversation_id, session_id, jid, history_before, storages)
@@ -278,7 +278,8 @@ func (a *archiveFixture) restart(t *testing.T) {
 	}
 }
 
-func (a *archiveFixture) loadClosed(t *testing.T) {
+// loadRefused loads the session. Its first connection fails, and the next attempt is a minute away.
+func (a *archiveFixture) loadRefused(t *testing.T) {
 	t.Helper()
 	row, err := wa.NewStore(a.pool).Get(t.Context(), a.id)
 	if err != nil {
@@ -287,7 +288,7 @@ func (a *archiveFixture) loadClosed(t *testing.T) {
 	if err := a.engine.Load(t.Context(), row); !errors.Is(err, errDown) {
 		t.Fatalf("load %v", err)
 	}
-	if status, ok := a.engine.Status(a.id); !ok || status != "close" {
+	if status, ok := a.engine.Status(a.id); !ok || status != "connecting" {
 		t.Fatalf("status %s loaded %v", status, ok)
 	}
 }
@@ -338,7 +339,7 @@ func (a *archiveFixture) wantCleared(t *testing.T) {
 
 var errDown = errors.New("whatsapp is down")
 
-// downOpener leaves a loaded session closed and without a client.
+// downOpener leaves a loaded session without a client.
 type downOpener struct{}
 
 func (downOpener) Open(context.Context, string, string, func() (string, bool), func(error) bool) (wa.Client, string, error) {
