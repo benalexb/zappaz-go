@@ -126,6 +126,11 @@ func (b *actionBackend) GetMessageMedia(_ context.Context, sessionID, conversati
 	return b.result, b.err
 }
 
+func (b *actionBackend) CreateMediaDownload(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	b.call = actionCall{method: "CreateMediaDownload", sessionID: sessionID, identifier: conversationID, messageID: messageID}
+	return b.result, b.err
+}
+
 func (b *actionBackend) SendReaction(_ context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
 	b.call = actionCall{method: "SendReaction", sessionID: sessionID, identifier: conversationID, messageID: messageID, data: map[string]any{"emoji": emoji}}
 	return b.result, b.err
@@ -514,6 +519,11 @@ func TestActionToolCalls(t *testing.T) {
 			name: "get_message_media",
 			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1"},
 			want: actionCall{method: "GetMessageMedia", identifier: "chat-1", messageID: "wa-1"},
+		},
+		{
+			name: "create_media_download",
+			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1"},
+			want: actionCall{method: "CreateMediaDownload", identifier: "chat-1", messageID: "wa-1"},
 		},
 		{
 			name: "send_reaction",

@@ -199,6 +199,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	MountMediaLimits(api, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
 	if opt.media != nil {
 		MountMediaContent(api, accounts, lim, opt.media)
+		mountDownload(r, lim, opt.media)
 		if opt.chat != nil {
 			waapi.MountMedia(api, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
 		}

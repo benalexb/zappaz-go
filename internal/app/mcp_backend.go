@@ -28,7 +28,7 @@ type mcpBackend struct {
 	older    chat.OlderSource
 	files    *media.Service
 	uploads  *media.Uploads
-	appURL   string // the public origin, for the links of uploads
+	appURL   string // where the download and upload links point
 	secret   string // signs the history cursors
 }
 
