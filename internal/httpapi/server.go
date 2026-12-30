@@ -212,7 +212,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		}
 	}
 	if opt.ai != nil {
-		mountAI(api, accounts, lim, opt.ai)
+		mountAI(api, accounts, lim, opt.ai, cfg.AppURL)
 		if opt.chat != nil {
 			mountTranslation(api, accounts, lim, opt.ai, opt.chat)
 		}

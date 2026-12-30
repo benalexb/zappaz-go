@@ -58,7 +58,7 @@
     "OAUTH_CONNECTION_NOT_FOUND": "Este aplicativo não está mais conectado.",
     "AI_CONNECTION_NOT_FOUND": "Este provedor de IA não está mais conectado.",
     "AI_CONNECTION_LIMIT_REACHED": "Você atingiu o limite de 20 provedores de IA. Remova um antes.",
-    "AI_KEY_UNREADABLE": "O servidor não consegue mais ler esta chave, porque o segredo dele mudou. Informe a chave de novo.",
+    "AI_KEY_UNREADABLE": "O servidor não consegue mais ler esta chave, porque o segredo dele mudou. Informe uma chave de novo em Minha conta.",
     "AI_KEY_REFUSED": "O provedor não aceitou a chave. Confira-a ou crie uma nova no provedor.",
     "AI_NO_CREDIT": "Sua conta no provedor está sem crédito ou atingiu o limite de gasto.",
     "AI_MODEL_NOT_FOUND": "O provedor não conhece este modelo. Confira o nome, e o endereço se você informou um.",
@@ -68,6 +68,7 @@
     "AI_BUSY": "Várias das suas solicitações à IA ainda estão em andamento. Aguarde uma delas terminar.",
     "AI_ADDRESS_NOT_PERMITTED": "Este endereço não é público. Um modelo no seu computador ou na rede local não funciona.",
     "AI_NOT_CONNECTED": "Nenhum provedor de IA está escolhido para a tradução. Conecte ou escolha um em Minha conta.",
-    "AI_TEXT_TOO_LONG": "Esta mensagem é longa demais para traduzir."
+    "AI_TEXT_TOO_LONG": "Esta mensagem é longa demais para traduzir.",
+    "AI_SIGN_IN_EXPIRED": "O OpenRouter não aceita mais esta autorização. Clique em “Conectar com o OpenRouter” de novo."
   }
 }

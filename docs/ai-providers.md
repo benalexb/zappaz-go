@@ -6,7 +6,7 @@ A person can connect their own account at an AI provider to Zappaz, in **AI prov
 
 | Provider | What to enter | Suggested model |
 | --- | --- | --- |
-| OpenRouter | an API key | `anthropic/claude-haiku-5.5` |
+| OpenRouter | nothing, with [the button](#openrouter-with-one-button), or an API key | `anthropic/claude-haiku-5.5` |
 | OpenAI | an API key of the API platform | `gpt-6-luna` |
 | Anthropic | an API key of the Claude Console that belongs to one workspace | `claude-haiku-5-5` |
 | Other, compatible with OpenAI | the address of the API, such as `https://api.example.com/v1`, and an API key | none; every service has its own |
@@ -17,6 +17,18 @@ The suggested models are small and cheap, and any other model of the provider ca
 
 A compatible service has to answer `POST {address}/chat/completions` as OpenAI does, without streaming, and take the key as `Authorization: Bearer`. It gets the fields `model` and `messages`.
 
+## OpenRouter with one button
+
+**Connect with OpenRouter** opens OpenRouter in the same tab. There the person signs in, allows Zappaz to have a key, and can give the key a limit. OpenRouter sends the browser back, and the connection is there, with the suggested model. **Edit** changes the model.
+
+- Every installation can use it. OpenRouter needs no registration of the app, and the way back is `APP_URL` with the path `/account/openrouter`. It has to be HTTPS, or `localhost` for development.
+- The person has an hour to come back, and the code of OpenRouter is valid for 10 minutes. A return works once, only for the Zappaz account that started it, and only for its last start. Otherwise the page says `AI_SIGN_IN_EXPIRED`, and the person presses the button again. A restart of the server has the same effect. When the login ended in the meantime, the person signs in and the return goes on.
+- When the person cancels at OpenRouter, nothing is connected.
+- The server gets the key straight from OpenRouter, with the [PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth). The browser never has it. From then on, it is like a key that was entered.
+- Removing the connection deletes the key in Zappaz. It stays valid until the person deletes it at OpenRouter too, where its name is Zappaz unless they changed it.
+
+There is no such button for ChatGPT or Claude: neither lets another app use a subscription for its API.
+
 ## Privacy and cost
 
 - The provider gets the text that it has to work on, under its own terms. [Chat translation](chat/translation.md#what-the-provider-gets) says what that is. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
@@ -26,13 +38,13 @@ A compatible service has to answer `POST {address}/chat/completions` as OpenAI d
 ## The stored key
 
 - The key is encrypted with AES-256-GCM, with a key derived from [`CLIENT_SECRET`](environment.md#client_secret). A copy of the database alone does not reveal it, but whoever has both can read it.
-- After a change of `CLIENT_SECRET`, every key has to be entered again. The page marks these connections, and they answer `AI_KEY_UNREADABLE` until then.
+- After a change of `CLIENT_SECRET`, every key has to be entered again. The page marks these connections, and they answer `AI_KEY_UNREADABLE` until then. For a connection that came from the OpenRouter button, remove it and press the button again. When another connection is left, choose the new one for translation.
 - The key never goes back to the browser. The page shows its last four characters, or nothing for a key with fewer than 12.
 - The address of a connection cannot be changed, because the stored key would then go to another server. Add a new connection instead.
 
 ## Several connections
 
-An account can have up to 20 connections, also several of the same provider, and up to 4 tests running at once. [Translation](chat/translation.md#routes) has 3 requests of its own and waits for its turn. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
+An account can have up to 20 connections, also several of the same provider, and up to 4 tests and sign-ins at OpenRouter running at once. [Translation](chat/translation.md#routes) has 3 requests of its own and waits for its turn. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
 
 ## Routes
 
@@ -45,6 +57,8 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `PATCH /api/ai/connections/{connectionId}` | any of `apiKey`, `model` and `translates: true` | the connection |
 | `DELETE /api/ai/connections/{connectionId}` | | `connectionId` |
 | `POST /api/ai/connections/{connectionId}/test` | | `connectionId`, after the model has answered |
+| `POST /api/ai/openrouter/start` | | `url`: the page of OpenRouter to open |
+| `POST /api/ai/openrouter/finish` | `code` and `state` from the way back, and `model` | 201 with the connection |
 
 ```json
 {
@@ -70,9 +84,10 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
-| `AI_BUSY` | 429 | Four tests of this account are already running. Translation waits instead |
+| `AI_BUSY` | 429 | Four tests or sign-ins of this account are already running. Translation waits instead |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
+| `AI_SIGN_IN_EXPIRED` | 409 | The return from OpenRouter came too late or a second time, or has no matching start |
 | `AI_NOT_CONNECTED` | 409 | No connection is chosen for translation. Only for a message in [chat translation](chat/translation.md#routes) |
 | `AI_TEXT_TOO_LONG` | | The message has more than 12,000 characters. Only for a message in chat translation |
 

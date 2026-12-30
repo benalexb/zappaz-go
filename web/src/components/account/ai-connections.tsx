@@ -1,10 +1,13 @@
 import { useAtomValue } from 'jotai'
 import { PlusIcon } from 'lucide-react'
-import { type MouseEvent, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import {
   aiConnectionsAtom,
   deleteAiConnectionAtom,
+  isFinishingOpenRouterAtom,
+  startOpenRouterAtom,
   testAiConnectionAtom,
   updateAiConnectionAtom,
 } from '@/atoms/ai-connections'
@@ -53,7 +56,11 @@ function AiConnectionRow({
         <p className="text-muted-foreground">
           {keyHint ? t('ai.keyEnding', { hint: keyHint }) : t('ai.keySaved')}
         </p>
-        {connection.needsKey && <p className="text-destructive">{t('ai.needsKey')}</p>}
+        {connection.needsKey && (
+          <p className="text-destructive">
+            {t(connection.provider === 'openrouter' ? 'ai.needsKeyOpenRouter' : 'ai.needsKey')}
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2 sm:max-w-md sm:justify-end">
         {!connection.translates && (
@@ -156,6 +163,18 @@ export default function AiConnections() {
   const { t } = useTranslation(['account', 'common'])
   const errorText = useErrorText()
   const connections = useAtomValue(aiConnectionsAtom)
+  const start = useAtomValue(startOpenRouterAtom)
+  const finishing = useAtomValue(isFinishingOpenRouterAtom)
+  // The browser takes a while to leave after the answer.
+  const leaving = start.isPending || start.isSuccess
+  const returned = useLocation().state?.section === 'ai'
+  const title = useRef<HTMLHeadingElement>(null)
+  // The section is far down the page, and what happens to OpenRouter is shown here.
+  useEffect(() => {
+    if (!returned) return
+    title.current?.scrollIntoView({ block: 'start' })
+    title.current?.focus({ preventScroll: true })
+  }, [returned])
   const [form, setForm] = useState<AiConnection | 'new' | null>(null)
   const [removing, setRemoving] = useState<AiConnection | null>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -178,24 +197,56 @@ export default function AiConnections() {
     >
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 id="ai-title" className="text-lg font-semibold">
+          <h2
+            ref={title}
+            id="ai-title"
+            tabIndex={-1}
+            className="scroll-mt-4 text-lg font-semibold outline-none"
+          >
             {t('ai.title')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">{t('ai.description')}</p>
         </div>
         {connections.data && (
-          <Button
-            ref={addButton}
-            variant="outline"
-            onClick={(event) => {
-              openFrom(event)
-              setForm('new')
-            }}
-          >
-            <PlusIcon aria-hidden="true" />
-            {t('ai.add')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              // A disabled button would lose the focus.
+              aria-disabled={leaving || finishing}
+              aria-describedby="ai-openrouter-notice"
+              onClick={() => {
+                if (!leaving && !finishing) start.mutate()
+              }}
+            >
+              {leaving && <Spinner aria-hidden="true" />}
+              {leaving ? t('ai.openRouterOpening') : t('ai.openRouter')}
+            </Button>
+            <Button
+              ref={addButton}
+              variant="outline"
+              onClick={(event) => {
+                openFrom(event)
+                setForm('new')
+              }}
+            >
+              <PlusIcon aria-hidden="true" />
+              {t('ai.add')}
+            </Button>
+          </div>
         )}
+        {connections.data && (
+          <p id="ai-openrouter-notice" className="w-full text-sm text-muted-foreground">
+            {t('ai.openRouterNotice')}
+          </p>
+        )}
+        <p role="status" className="flex w-full items-center gap-2 text-sm empty:hidden">
+          {finishing && (
+            <>
+              <Spinner aria-hidden="true" />
+              {t('ai.openRouterConnecting')}
+            </>
+          )}
+        </p>
       </div>
       {connections.isPending ? (
         <div role="status" aria-label={t('ai.loading')}>

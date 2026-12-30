@@ -18,6 +18,7 @@ const ChatPage = lazy(() => import('@/pages/chat-page'))
 const SessionDetailPage = lazy(() => import('@/pages/session-detail-page'))
 const SessionsPage = lazy(() => import('@/pages/sessions-page'))
 const SettingsPage = lazy(() => import('@/pages/settings-page'))
+const OpenRouterReturnPage = lazy(() => import('@/pages/openrouter-return-page'))
 const ApiKeysPage = lazy(() => import('@/pages/api-keys-page'))
 const UsersPage = lazy(() => import('@/pages/users-page'))
 const OAuthAuthorizePage = lazy(() => import('@/pages/oauth-authorize-page'))
@@ -107,6 +108,14 @@ export default function App() {
           element={
             <DashboardPageSuspense>
               <SettingsPage />
+            </DashboardPageSuspense>
+          }
+        />
+        <Route
+          path="/account/openrouter"
+          element={
+            <DashboardPageSuspense>
+              <OpenRouterReturnPage />
             </DashboardPageSuspense>
           }
         />

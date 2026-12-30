@@ -1,4 +1,4 @@
-import type { Getter } from 'jotai'
+import { atom, type Getter } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
@@ -7,7 +7,9 @@ import { errorText } from '@/lib/error-text'
 import {
   createAiConnection,
   deleteAiConnection,
+  finishOpenRouter,
   getAiConnections,
+  startOpenRouter,
   testAiConnection,
   updateAiConnection,
 } from '@/services/ai-connections'
@@ -22,8 +24,12 @@ export const aiConnectionsAtom = atomWithQuery(() => ({
 
 // The mutations wait for the new list, so the buttons stay off while the page shows the old one. They also load it after
 // a failure: the connection may be gone.
-const reload = (get: Getter) =>
-  get(queryClientAtom).invalidateQueries({ queryKey: aiConnectionKeys.all })
+const reload = async (get: Getter) => {
+  const client = get(queryClientAtom)
+  // The first load can still be running, with a list from before the change.
+  await client.cancelQueries({ queryKey: aiConnectionKeys.all })
+  await client.invalidateQueries({ queryKey: aiConnectionKeys.all })
+}
 
 // `gcTime: 0` and the `reset` in the dialog keep the key out of the mutation cache.
 export const createAiConnectionAtom = atomWithMutation((get) => ({
@@ -49,6 +55,31 @@ export const deleteAiConnectionAtom = atomWithMutation((get) => ({
   onError: (error: Error) => toast.error(errorText(error, t('account:ai.removeFailed'))),
   onSettled: () => reload(get),
 }))
+
+/** Leaves the page for OpenRouter, which sends the browser back to `/account/openrouter`. */
+export const startOpenRouterAtom = atomWithMutation(() => ({
+  mutationFn: startOpenRouter,
+  onSuccess: (url: string) => window.location.assign(url),
+  onError: (error: Error) => toast.error(errorText(error, t('account:ai.openRouterFailed'))),
+}))
+
+const finishingAtom = atom(false)
+export const isFinishingOpenRouterAtom = atom((get) => get(finishingAtom))
+/** Not a mutation, which would lose its state between the page that starts it and the account page. */
+export const finishOpenRouterAtom = atom(
+  null,
+  async (get, set, input: Parameters<typeof finishOpenRouter>[0]) => {
+    set(finishingAtom, true)
+    try {
+      await finishOpenRouter(input)
+      toast.success(t('account:ai.openRouterAdded'))
+    } catch (error) {
+      toast.error(errorText(error, t('account:ai.openRouterFailed')))
+    }
+    await reload(get)
+    set(finishingAtom, false)
+  },
+)
 
 export const testAiConnectionAtom = atomWithMutation((get) => ({
   mutationFn: async (connection: AiConnection) => {

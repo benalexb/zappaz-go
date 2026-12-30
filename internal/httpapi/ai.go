@@ -10,14 +10,16 @@ import (
 )
 
 // mountAI registers the routes outside /api/v1, because they are for the web interface and take no API key.
-func mountAI(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.Service) {
-	h := aiAPI{ai: svc}
+func mountAI(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.Service, appURL string) {
+	h := aiAPI{ai: svc, appURL: appURL}
 	guard := r.With(lim.middleware, accounts.Authenticate, accounts.RequireRole("USER", "ADMIN"), accounts.RequireLogin)
 	guard.Get("/api/ai/connections", h.list)
 	guard.Post("/api/ai/connections", h.create)
 	guard.Patch("/api/ai/connections/{connectionId}", h.update)
 	guard.Delete("/api/ai/connections/{connectionId}", h.remove)
 	guard.Post("/api/ai/connections/{connectionId}/test", h.test)
+	guard.Post("/api/ai/openrouter/start", h.startSignIn)
+	guard.Post("/api/ai/openrouter/finish", h.finishSignIn)
 }
 
 // mountTranslation registers what a user does with their AI provider in one chat.
@@ -29,7 +31,10 @@ func mountTranslation(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.S
 	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/translations", h.translate)
 }
 
-type aiAPI struct{ ai *ai.Service }
+type aiAPI struct {
+	ai     *ai.Service
+	appURL string
+}
 
 type translationAPI struct {
 	ai   *ai.Service
@@ -107,6 +112,34 @@ func (h aiAPI) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]string{"connectionId": id}})
+}
+
+// startSignIn has the page of the web interface that calls finishSignIn as the way back.
+func (h aiAPI) startSignIn(w http.ResponseWriter, r *http.Request) {
+	address, err := h.ai.StartSignIn(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, h.appURL+"/account/openrouter")
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]string{"url": address}})
+}
+
+func (h aiAPI) finishSignIn(w http.ResponseWriter, r *http.Request) {
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	input, err := ai.ParseSignIn(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	saved, err := h.ai.FinishSignIn(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, input)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"status": "success", "data": saved})
 }
 
 func (h translationAPI) settings(w http.ResponseWriter, r *http.Request) {

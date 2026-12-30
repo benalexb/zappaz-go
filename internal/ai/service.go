@@ -20,7 +20,7 @@ import (
 
 const (
 	maxConnections = 20
-	// maxAtOnce is for the tests of connections. Together with maxTranslationsAtOnce, it keeps one user from taking all
+	// maxAtOnce is for the tests of connections and the sign-ins at OpenRouter. Together with maxTranslationsAtOnce, it keeps one user from taking all
 	// the slots of limits.AcquireAI with a provider that does not answer.
 	maxAtOnce = 4
 
@@ -50,10 +50,11 @@ type Service struct {
 
 	serving context.Context // see StopWith
 	mu      sync.Mutex
-	running map[string]int // tests of connections for each user
+	running map[string]int // tests and sign-ins of each user
 
 	turns   turns
 	flights flights
+	signIns signIns
 }
 
 // New takes CLIENT_SECRET, from which the key for the stored keys is derived.
@@ -65,6 +66,7 @@ func New(pool *pgxpool.Pool, secret string, doer Doer) (*Service, error) {
 	return &Service{
 		pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{},
 		turns: turns{users: map[string]*turn{}}, flights: flights{open: map[flightKey]*flight{}},
+		signIns: signIns{users: map[string]signIn{}},
 	}, nil
 }
 
@@ -86,6 +88,10 @@ func (s *Service) ask(ctx context.Context, to target, prompt string) (string, er
 
 func cancelled() error {
 	return apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request was cancelled")
+}
+
+func busy() error {
+	return apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d tests and sign-ins of one user can run at once; retry later", maxAtOnce))
 }
 
 func (s *Service) begin(userID string) (func(), bool) {
@@ -118,6 +124,10 @@ func (s *Service) List(ctx context.Context, userID string) ([]Connection, error)
 	return out, nil
 }
 
+func limitReached() error {
+	return apperr.New(http.StatusConflict, apperr.CodeAIConnectionLimitReached, fmt.Sprintf("An account can have at most %d AI connections", maxConnections))
+}
+
 // Create stores a connection. The first one is also the one that translates.
 func (s *Service) Create(ctx context.Context, userID string, in NewConnection) (Connection, error) {
 	var baseURL *string
@@ -138,7 +148,7 @@ func (s *Service) Create(ctx context.Context, userID string, in NewConnection) (
 			return fmt.Errorf("count AI connections: %w", err)
 		}
 		if n >= maxConnections {
-			return apperr.New(http.StatusConflict, apperr.CodeAIConnectionLimitReached, fmt.Sprintf("An account can have at most %d AI connections", maxConnections))
+			return limitReached()
 		}
 		at := place{id: id.String(), userID: userID, provider: string(in.Provider), baseURL: in.BaseURL}
 		row, err = q.InsertAIConnection(ctx, dbq.InsertAIConnectionParams{
@@ -220,7 +230,7 @@ func (s *Service) Test(ctx context.Context, userID, id string) error {
 	}
 	done, ok := s.begin(userID)
 	if !ok {
-		return apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d tests of AI connections of one user can run at once; retry later", maxAtOnce))
+		return busy()
 	}
 	defer done()
 	_, err = s.ask(ctx, to, testPrompt)

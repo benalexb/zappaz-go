@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -99,6 +100,54 @@ func TestAIConnectionRoutes(t *testing.T) {
 
 	call(ada, http.MethodDelete, one, "", 200, `"connectionId":"`+created.Data.ID+`"`)
 	call(ada, http.MethodGet, "", "", 200, `"data":[]`)
+}
+
+func TestSignInRoutes(t *testing.T) {
+	pool := testdb.New(t)
+	const key = "sk-or-v1-0123456789"
+	answer := http.StatusBadGateway
+	srv := New(sessionTestConfig(), pool, WithAI(newAI(t, pool, aiDoer(func(*http.Request) (int, string) {
+		return answer, `{"key":"` + key + `"}`
+	}))))
+	t.Cleanup(srv.Close)
+	insertAccount(t, pool, "ada@example.com", "password1", "USER")
+	ada := sessionSignIn(t, srv, "ada@example.com")
+	call := func(path, body string, status int, want string) string {
+		t.Helper()
+		res := sessionCall(t, srv, http.MethodPost, "/api/ai/openrouter"+path, body, ada, "")
+		got := res.Body.String()
+		if res.Code != status || !strings.Contains(got, want) || strings.Contains(got, key) || res.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("%s: %d %s %v", path, res.Code, got, res.Header())
+		}
+		return got
+	}
+	start := func() string {
+		t.Helper()
+		var started struct{ Data struct{ URL string } }
+		if err := json.Unmarshal([]byte(call("/start", "", 200, `"status":"success"`)), &started); err != nil {
+			t.Fatal(err)
+		}
+		address, err := url.Parse(started.Data.URL)
+		if err != nil || address.Host != "openrouter.ai" || address.Query().Get("callback_url") != sessionTestConfig().AppURL+"/account/openrouter" {
+			t.Fatalf("%s %v", address, err)
+		}
+		return address.Query().Get("state")
+	}
+	logs := logging.Capture(t)
+	state := start()
+	call("/finish", `{"code":"the-code","state":"`+state+`","model":"a/b"}`, 502, `"code":"AI_UNAVAILABLE"`)
+	if got := logs.String(); !strings.Contains(got, "answered 502") || strings.Contains(got, "the-code") || strings.Contains(got, state) || strings.Contains(got, key) {
+		t.Fatalf("log: %s", got)
+	}
+	answer = http.StatusOK
+	body := `{"code":"c","state":"` + start() + `","model":"a/b"}`
+	long := strings.Repeat("c", 2001)
+	for _, wrong := range []string{`{"code":"` + long + `","state":"s","model":"m"}`, `{"code":"c","state":"` + long + `","model":"m"}`, `{}`, `{"code":"","state":"s","model":"m"}`, `{"code":"c","state":"s","model":"a b"}`, `{"code":"c","state":"s","model":"m","key":"k"}`} {
+		call("/finish", wrong, 400, `"code":"VALIDATION_ERROR"`)
+	}
+	call("/finish", `x`, 400, `Invalid JSON`)
+	call("/finish", body, 201, `"provider":"openrouter","baseUrl":null,"keyHint":"6789","model":"a/b","translates":true`)
+	call("/finish", body, 409, `"code":"AI_SIGN_IN_EXPIRED"`)
 }
 
 func TestTranslationRoutes(t *testing.T) {
