@@ -727,3 +727,13 @@ The part of the translation for voice messages ([#136](https://github.com/benale
 - **A sent voice message is translated too,** unlike a sent text. The person asked for its text, and other people in the session can have recorded it.
 - **No filter for invented words.** Models can write a sentence for silence. A rule for it would also remove real ones, so the documentation says it.
 - **Not tested with a real key or with real recordings of WhatsApp.** The issue stays open for that.
+
+## 2026-12-30 — Comparison with zappaz-lite (§1.3)
+
+The tool for the first part of issue [#14](https://github.com/benalexb/zappaz-go/issues/14). How to run it, what it measures and its limits are in [the comparison](benchmarks/README.md).
+
+- **Both apps run their real server, and only the WhatsApp client is replaced.** The memory of a session then includes what the app keeps for it, and later scenarios can use HTTP and webhooks without another harness.
+- **Production images on a Docker network without internet.** The versions are those of a deployment, and a mistake in the tool cannot open a connection to WhatsApp.
+- **The replay runs inside each app,** because no route takes a received message. The clock and the loop are therefore those of Go and Bun, and the two programs have to do the same.
+- **The stored messages are compared after every run.** A faster app that skipped work would otherwise look better.
+- **The results wait for a machine that runs nothing else.** On a shared one, the same run can differ more than the apps do.

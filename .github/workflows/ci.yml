@@ -41,6 +41,9 @@ jobs:
         env:
           ZAPPAZ_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
           CI: "true"
+      # The benchmark and the load test do not run here, but they must build.
+      - name: benchmark builds
+        run: go vet -tags load ./...
       - name: govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...
 
@@ -68,6 +71,8 @@ jobs:
         run: make test-web
         env:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: benchmark tool tests
+        run: bun test ./tools/bench
       - name: frontend build
         working-directory: web
         run: bun run build

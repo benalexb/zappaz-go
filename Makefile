@@ -1,4 +1,4 @@
-.PHONY: dev-db dev-db-down dev generate web-build build size test test-web lint vuln check docker golden-ts clean
+.PHONY: dev-db dev-db-down dev generate web-build build size test test-web lint vuln check docker golden-ts bench-build clean
 
 VERSION ?= $(shell git describe --tags --always --dirty)
 COMMIT ?= $(shell git rev-parse --short HEAD)
@@ -68,6 +68,14 @@ golden-ts:
 	cd ../zappaz-lite && bun install --frozen-lockfile
 	cd ../zappaz-lite && CLIENT_SECRET=golden DATABASE_URL=postgres://golden@127.0.0.1:1/golden NODE_ENV=test \
 		bun --no-env-file --tsconfig-override ./server/tsconfig.json ../zappaz-go/tools/ts-golden/normalize.ts ../zappaz-go/internal/wa/normalize/testdata
+
+# The images and the program that tools/bench/run.ts uses (docs/benchmarks/README.md).
+bench-build:
+	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
+		--label zappaz.bench.commit=$$(git describe --always --dirty --abbrev=40 --exclude '*') -t zappaz-go:bench .
+	docker build -f ../zappaz-lite/docker/Dockerfile \
+		--label zappaz.bench.commit=$$(git -C ../zappaz-lite describe --always --dirty --abbrev=40 --exclude '*') -t zappaz-lite:bench ../zappaz-lite
+	CGO_ENABLED=0 go build -tags load -trimpath -ldflags "-s -w" -o bin/bench/replay ./tools/bench/replay
 
 clean:
 	rm -rf bin
