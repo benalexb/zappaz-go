@@ -243,6 +243,8 @@ func (e *Engine) sendSlot(sessionID string) (sendSlot, error) {
 	return slot, nil
 }
 
+const msgUnconfirmed = "The message was sent, but WhatsApp did not confirm it. It may have arrived, so do not send it again without checking"
+
 // sendFailure maps a failed send. A 4xx says that nothing was sent, and the web app then lets the person send again.
 // So a message that may have arrived is a 500, also when the session is gone by now.
 func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, err error, arrived bool) error {
@@ -259,7 +261,7 @@ func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, e
 	text := "Internal server error"
 	if arrived {
 		// An agent repeats a call that just failed, unless it reads this.
-		text = "The message was sent, but WhatsApp did not confirm it. It may have arrived, so do not send it again without checking"
+		text = msgUnconfirmed
 	}
 	app := apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, text)
 	app.Cause = err
