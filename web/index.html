@@ -12,7 +12,11 @@
     <title>Zappaz</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- In English only: no catalog has loaded. -->
+      <p id="load-error" role="alert" class="p-6 text-center" hidden>Zappaz could not load. Check your connection and <a href="" class="underline">reload the page</a>.</p>
+    </div>
+    <script src="/load-error.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -26,6 +26,8 @@
     "appearance": "Loading appearance"
   },
   "error": {
+    "content": "This content could not be loaded. Check your connection and reload the page.",
+    "reload": "Reload",
     "session": "Could not check your session.",
     "permissions": "Could not check your permissions.",
     "themeCatalog": "Could not load the theme catalog. Try again in My account."

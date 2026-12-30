@@ -24,8 +24,8 @@ function conversations(now: Date) {
 const list = (data: unknown[]) => ({ status: 'success', data, page: { hasMore: false, nextCursor: null } })
 const one = (data: unknown) => ({ status: 'success', data })
 
-/** The built app with one session and its chats, so a test can use the chat page as a person does. */
-export function serveChat(output: string) {
+/** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files. */
+export function serveChat(output: string, broken?: RegExp) {
   const chats = conversations(new Date())
   let translation = { translateIncoming: false, readingLanguage: null as string | null }
   const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
@@ -70,6 +70,7 @@ export function serveChat(output: string) {
     async fetch(request, server) {
       const { pathname, searchParams } = new URL(request.url)
       if (pathname === '/api/ws') return server.upgrade(request) ? undefined : new Response('websocket only', { status: 400 })
+      if (broken?.test(pathname)) return new Response(null, { status: 503 })
       if (!pathname.startsWith('/api/')) return new Response(await appFile(output, pathname))
       const answer = api(pathname, searchParams, request.method, await request.json().catch(() => null))
       return answer ? Response.json(answer) : new Response('not found', { status: 404 })

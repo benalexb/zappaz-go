@@ -1,6 +1,7 @@
-import { lazy, type ReactNode, Suspense } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { LazyContent } from '@/components/lazy-content'
 import { Spinner } from '@/components/ui/spinner'
 import { AdminLayout } from '@/layouts/admin-layout'
 import { AuthLayout } from '@/layouts/auth-layout'
@@ -24,8 +25,10 @@ const UsePage = lazy(() => import('@/pages/use-page'))
 
 function DashboardPageSuspense({ children }: { children: ReactNode }) {
   const { t } = useTranslation('layout')
+  const { pathname } = useLocation()
   return (
-    <Suspense
+    <LazyContent
+      resetKey={pathname}
       fallback={
         <div className="flex min-h-40 w-full items-center justify-center">
           <Spinner className="size-6 text-primary" aria-label={t('loading.page')} />
@@ -33,7 +36,7 @@ function DashboardPageSuspense({ children }: { children: ReactNode }) {
       }
     >
       {children}
-    </Suspense>
+    </LazyContent>
   )
 }
 
