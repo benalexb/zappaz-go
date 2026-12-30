@@ -66,7 +66,7 @@ func (s *Service) Transcribe(ctx context.Context, userID, sessionID, conversatio
 	case <-ctx.Done():
 		go func() { // nobody else tells about it
 			if done := <-result; done.Err != nil && s.serving.Err() == nil {
-				slog.Warn("A voice message was not transcribed after the browser had left", "err", done.Err)
+				slog.Warn("A voice message was not transcribed after the browser had left", "err", done.Err, "cause", errors.Unwrap(done.Err))
 			}
 		}()
 		return Transcript{}, cancelled()
@@ -89,7 +89,7 @@ func (s *Service) messageToTranscribe(ctx context.Context, userID, sessionID, co
 func (s *Service) transcribe(ctx context.Context, userID, sessionID, conversationID, messageID string) (string, error) {
 	release, err := s.voiceTurns.wait(ctx, userID)
 	if errors.Is(err, errTooManyWait) {
-		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d voice messages of one user can wait at once; retry later", maxTranscriptionsWaiting))
+		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d voice messages of one user can run or wait at once; retry later", maxTranscriptionsWaiting))
 	}
 	if err != nil {
 		return "", cancelled()

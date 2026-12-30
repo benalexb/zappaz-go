@@ -37,12 +37,14 @@ export const spokenMessagesAtom = atom((get): readonly SpokenMessage[] | undefin
 export const isStored = (message: ChatMessage) => !message.deletedAt && !message.localStatus
 export const transcriptKey = (message: ChatMessage) =>
   message.type === 'audio' ? message.id : null
-export const transcriptsLoadingAtom = atom(0)
+export const transcriptsLoadingAtom = atom<Record<string, number>>({})
 /** While the stored transcripts of the open chat are on their way, it is not known what can be translated. */
 export const awaitsTranscriptsAtom = atom((get) => {
-  if (get(transcriptsLoadingAtom)) return true
+  const chat = get(selectedChatAtom)
+  if (!chat) return false
+  if (get(transcriptsLoadingAtom)[chat.id]) return true
   const known = get(chatTranscriptsAtom)
-  const messages: readonly ChatMessage[] = get(selectedChatAtom)?.messages ?? []
+  const messages: readonly ChatMessage[] = chat.messages
   return messages.some(
     (message) => isStored(message) && message.type === 'audio' && !(message.id in known),
   )

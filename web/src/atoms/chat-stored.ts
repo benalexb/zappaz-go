@@ -11,7 +11,7 @@ import {
   transcriptKey,
   transcriptsLoadingAtom,
 } from './chat-transcripts'
-import { chatTranslationSettingsAtom } from './chat-translation'
+import { chatTranslationSettingsAtom, translationWaitsAtom } from './chat-translation'
 import { applyOriginalsAtom, chatOriginalsAtom, originalKey } from './chat-writing'
 
 type Known<T> = Record<string, T | null>
@@ -28,8 +28,8 @@ function storedEffectAtom<T, Item>({
   /** `null`: the server has nothing, or has not answered yet. */
   knownAtom: WritableAtom<Known<T>, [(all: Known<T>) => Known<T>], void>
   applyAtom: WritableAtom<unknown, [readonly Item[]], void>
-  /** How many requests are on their way. */
-  loadingAtom?: PrimitiveAtom<number>
+  /** For what the translation waits for: how many requests of each chat are on their way. */
+  loadingAtom?: PrimitiveAtom<Record<string, number>>
   exists: (settings: TranslationSettings) => boolean
   /** `null` for a message that has nothing of this kind. */
   keyOf: (message: ChatMessage) => string | null
@@ -46,7 +46,9 @@ function storedEffectAtom<T, Item>({
     })
     const missing = messages.filter(({ key }) => !(key in known))
     if (!missing.length) return
-    const count = (change: number) => loadingAtom && set(loadingAtom, (all) => all + change)
+    const count = (change: number) =>
+      loadingAtom &&
+      set(loadingAtom, (all) => ({ ...all, [chat.id]: (all[chat.id] ?? 0) + change }))
     const read = () => {
       // Before the keys, or they would look as if the server had answered.
       count(Math.ceil(missing.length / storedBatch))
@@ -83,8 +85,8 @@ function storedEffectAtom<T, Item>({
           .finally(() => count(-1))
       }
     }
-    // Messages that arrive one after the other go together.
-    if (missing.length === messages.length) {
+    // Messages that arrive one after the other go together. In a busy session, that can take long.
+    if (missing.length === messages.length || (loadingAtom && get.peek(translationWaitsAtom))) {
       read()
       return
     }

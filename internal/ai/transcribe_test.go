@@ -240,7 +240,7 @@ func TestTranscribeFailures(t *testing.T) {
 		{200, `{"text":null}`, apperr.CodeAIUnavailable},
 		{200, `{}`, apperr.CodeAIUnavailable},
 		{200, `bom dia`, apperr.CodeAIUnavailable},
-		{405, ``, apperr.CodeAIRequestRefused},
+		{405, ``, apperr.CodeAIModelNotFound},
 		{415, ``, apperr.CodeAIRequestRefused},
 		{200, `{"text":"` + strings.Repeat("á", maxTranscript+1) + `"}`, apperr.CodeAIUnavailable},
 	} {
@@ -471,6 +471,9 @@ func TestTranscribeFailureIsLoggedWithoutBrowser(t *testing.T) {
 	wantCode(t, <-first, apperr.CodeRequestTimeout)
 	close(provider.open)
 	c.waitFor("the log", func() bool { return strings.Contains(log.String(), "after the browser had left") })
+	if !strings.Contains(log.String(), "answered 401") {
+		t.Error("the log does not say why: " + log.String())
+	}
 	if strings.Contains(log.String(), testKey) {
 		t.Fatal("the key is in the log")
 	}

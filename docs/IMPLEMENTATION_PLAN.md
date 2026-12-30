@@ -4610,7 +4610,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 tests, sign-ins and drafts of one user can run at once; retry later`, `At most 20 voice messages of one user can wait at once; retry later` | §9.9, §9.10 |
+| `AI_BUSY` | 429 | `At most 4 tests, sign-ins and drafts of one user can run at once; retry later`, `At most 20 voice messages of one user can run or wait at once; retry later` | §9.9, §9.10 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `AI_SIGN_IN_EXPIRED` | 409 | `This sign-in at OpenRouter is no longer valid; start again` | §9.9 |

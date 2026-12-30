@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -158,7 +158,6 @@ func TestSpeechMemory(t *testing.T) {
 	if out, err := speechOf(t, mp4(1, 4000)); err != nil || len(out) == 0 {
 		t.Fatal(len(out), err)
 	}
-	// Without a limit for one allocation, ffmpeg hangs on the first. Without one for all of them, the second takes 0.9 GB.
 	for name, recording := range map[string][]byte{"a long table": mp4(1, 10_000_000), "many tables": mp4(20, 1_900_000)} {
 		started := time.Now()
 		_, _ = speechOf(t, recording) // some versions convert the start
@@ -166,21 +165,34 @@ func TestSpeechMemory(t *testing.T) {
 			t.Errorf("%s: %s", name, took)
 		}
 	}
-	var used syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &used); err != nil {
+}
+
+func fakeFFmpeg(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // G306: it has to run
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "linux" && used.Maxrss > 800_000 {
-		t.Fatalf("ffmpeg took %d KB", used.Maxrss)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestSpeechProcess(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("other systems do not have the limit")
+	}
+	fakeFFmpeg(t, `echo "$(ulimit -v) $MALLOC_ARENA_MAX $PPID $*"`)
+	out, err := encodeSpeech(t.Context(), "a $(file)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It is a child of the server and not of the shell, or it would go on after the timeout.
+	if want := fmt.Sprintf("786432 1 %d %s\n", os.Getpid(), strings.Join(speechArgs("a $(file)"), " ")); string(out) != want {
+		t.Fatalf("%s\nwant %s", out, want)
 	}
 }
 
 func TestSpeechTakesTooLong(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexec sleep 20\n"), 0o700); err != nil { //nolint:gosec // G306: it has to run
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeFFmpeg(t, "exec sleep 20")
 	before := toolTimeout
 	toolTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { toolTimeout = before })
@@ -194,6 +206,12 @@ func TestSpeechArguments(t *testing.T) {
 	args := strings.Join(speechArgs("the-file"), " ")
 	if input := strings.Index(args, "-i the-file"); input < strings.Index(args, "-protocol_whitelist") || input < strings.Index(args, "-format_whitelist") {
 		t.Fatal(args)
+	}
+	// One is for the memory, and the other for a recording without sound.
+	for _, option := range []string{"-max_alloc 50000000 ", " -write_xing 0 "} {
+		if !strings.Contains(args, option) {
+			t.Errorf("no %s", option)
+		}
 	}
 }
 

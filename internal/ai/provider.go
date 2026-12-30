@@ -294,12 +294,12 @@ func providerError(status int, raw []byte) error {
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAINoCredit, "The account at the AI provider has no credit left or has reached its spending limit")
 	case status == http.StatusUnauthorized:
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIKeyRefused, "The AI provider does not accept this key")
-	case status == http.StatusNotFound, said.is("model_not_found"):
+	case status == http.StatusNotFound, status == http.StatusMethodNotAllowed, said.is("model_not_found"):
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIModelNotFound, "The AI provider does not know this model")
 	case status == http.StatusTooManyRequests:
 		out = apperr.New(http.StatusTooManyRequests, apperr.CodeAIRateLimited, "The AI provider limits the number of requests; retry later")
-	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusMethodNotAllowed,
-		status == http.StatusRequestEntityTooLarge, status == http.StatusUnsupportedMediaType, status == http.StatusUnprocessableEntity:
+	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusRequestEntityTooLarge,
+		status == http.StatusUnsupportedMediaType, status == http.StatusUnprocessableEntity:
 		out = refused("")
 	}
 	out.Cause = fmt.Errorf("the AI provider answered %d %s %s %s", status, word(said.Type), word(said.code()), word(said.Details.ErrorCode))

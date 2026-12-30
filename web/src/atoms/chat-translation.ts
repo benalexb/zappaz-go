@@ -212,6 +212,11 @@ export const translationErrorText = (code: string | null) =>
 const startAtom = atom<{ chat: string; from: TranslationStart } | null>(null)
 const openChatAtom = atom((get) => `${get(chatSessionIdAtom)}/${get(selectedChatIdAtom)}`)
 
+/** Whether the open chat is to be translated and has not begun. */
+export const translationWaitsAtom = atom(
+  (get) => !!get(chatTranslationRunAtom) && get(startAtom)?.chat !== get(openChatAtom),
+)
+
 const abortEffectAtom = atomEffect((get) => {
   const run = get(chatTranslationRunAtom)
   if (run) return () => run.controller.abort()

@@ -25,8 +25,8 @@ const (
 // the formats that they take. Speech models work with 16 kHz. The metadata of the file stays here.
 //
 // The recording comes from anyone who can write to the user. Without the whitelists, it could be a playlist that names
-// files of the server. Without a limit for one allocation, a file of 5 KB can announce millions of samples; speechLimit
-// alone makes ffmpeg hang then. An empty recording gives no bytes, because the headers that players want are left out.
+// files of the server. Without a limit for one allocation, a file of 5 KB can announce millions of samples, and
+// speechLimit is for many of them. An empty recording gives no bytes, because the headers that players want are left out.
 func speechArgs(path string) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-max_alloc", "50000000",
@@ -39,8 +39,9 @@ func speechArgs(path string) []string {
 	}
 }
 
-// speechLimit runs ffmpeg with 768 MB of address space, of which a normal recording uses a small part. A system that has
-// no such limit, such as macOS, goes on without. glibc reserves a lot for each thread without the variable.
+// speechLimit runs ffmpeg in place of the shell, so that the timeout ends it. It has 768 MB of address space, of which a
+// normal recording uses a part. A system that has no such limit, such as macOS, goes on without. glibc reserves a lot for
+// each thread without the variable.
 const speechLimit = `ulimit -v 786432 2>/dev/null; MALLOC_ARENA_MAX=1 exec "$0" "$@"`
 
 // speechReadTimeout is for the whole file, because a user has only few turns for this.
