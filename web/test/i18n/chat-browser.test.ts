@@ -54,6 +54,10 @@ const attach = (content: string, name = 'notes.txt', type = 'text/plain') => `((
   return true })()`
 const image = `Uint8Array.from(atob('${pixel}'), (item) => item.charCodeAt(0))`
 
+/** Attaches a file as soon as the chat takes one: it refuses them until it knows the size limit. */
+const attached = (...file: Parameters<typeof attach>) =>
+  `${attribute('placeholder', en.catalog.chat.attachments.captionPlaceholder)} || (${attach(...file)}, false)`
+
 async function openChat(language: string, origin = server.url.origin) {
   const browser = await openBrowser()
   await browser.command('Page.enable')
@@ -254,7 +258,7 @@ test.skipIf(!chrome).each([
 
 test.skipIf(!chrome)('a part of the chat that cannot load leaves the rest of the chat in use', async () => {
   const { chat, layout } = en.catalog
-  const failing = serveChat(output, /\/assets\/(emoji-picker-panel|attachment-image-editor|pdf-document)-/)
+  const failing = serveChat(output, { broken: /\/assets\/(emoji-picker-panel|attachment-image-editor|pdf-document)-/ })
   const page = await openChat('en', failing.url.origin)
   const failed = text(layout.error.content)
   try {
@@ -286,5 +290,68 @@ test.skipIf(!chrome)('a part of the chat that cannot load leaves the rest of the
   } finally {
     await page.close()
     failing.stop(true)
+  }
+}, 60000)
+
+test.skipIf(!chrome)('the image editor can be left while it loads', async () => {
+  const { chat, common } = en.catalog
+  const waiting = serveChat(output, { stuck: /\/assets\/attachment-image-editor-.*\.js/ })
+  const page = await openChat('en', waiting.url.origin)
+  const loading = text(chat.attachments.editorLoading)
+  const back = `!${loading} && ${attribute('placeholder', chat.attachments.captionPlaceholder)} && document.activeElement?.textContent === ${JSON.stringify(chat.attachments.title)}`
+  try {
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`!!document.querySelector('textarea')`)
+    await page.until(attached(image, 'pixel.png', 'image/png'))
+
+    await page.click(chat.attachments.edit)
+    await page.until(loading)
+    await page.click(common.back)
+    await page.until(back)
+
+    await page.click(chat.attachments.edit)
+    await page.until(`${loading} && document.activeElement?.textContent === ${JSON.stringify(common.back)}`)
+    // A click next to the button does not take Escape away, and a key held down does not also ask to discard the files.
+    const at = await page.evaluate<{ x: number; y: number }>(`(({ x, y }) => ({ x, y: y - 100 }))(document.activeElement.getBoundingClientRect())`)
+    for (const type of ['mousePressed', 'mouseReleased']) await page.command('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    expect(await page.evaluate(`document.activeElement?.textContent`)).not.toBe(common.back)
+    const escape = (type: string, autoRepeat = false) => page.command('Input.dispatchKeyEvent', { type, autoRepeat, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await escape('keyDown')
+    await page.until(back)
+    await escape('keyDown', true)
+    await escape('keyUp')
+    expect(await page.evaluate(`!!document.querySelector('[role="dialog"]')`)).toBe(false)
+    expect(await page.evaluate(text('pixel.png'))).toBe(true)
+  } finally {
+    await page.close()
+    waiting.stop(true)
+  }
+}, 60000)
+
+test.skipIf(!chrome).each([
+  ['a PDF reader that cannot start does not blame the file', /\/assets\/pdf\.worker/],
+  ['a damaged PDF is still called damaged', undefined],
+] as const)('%s', async (_, broken) => {
+  const { chat, layout } = en.catalog
+  const origin = serveChat(output, { broken })
+  const page = await openChat('en', origin.url.origin)
+  const reader = text(layout.error.content)
+  try {
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`!!document.querySelector('textarea')`)
+    await page.until(attached(`'%PDF-1.4'`, 'order.pdf', 'application/pdf'))
+    await page.until(`${broken ? reader : text(chat.pdf.preview.errors.load)} && ${text(chat.pdf.preview.canSend)}`)
+    expect(await page.evaluate(broken ? text(chat.pdf.preview.errors.load) : reader)).toBe(false)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+
+    await page.click(chat.file.openNamed.replace('{{name}}', 'exemplo.pdf'))
+    await page.until(`!!document.querySelector('[data-slot="pdf-viewer"]') && ${broken ? reader : text(chat.pdf.errors.open)}`)
+    expect(await page.evaluate(broken ? text(chat.pdf.errors.open) : reader)).toBe(false)
+  } finally {
+    await page.close()
+    origin.stop(true)
   }
 }, 60000)

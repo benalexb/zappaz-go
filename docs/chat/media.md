@@ -37,7 +37,7 @@ Attaching opens `attachment-workspace.tsx` in place of the history and composer,
 
 The edit action (**Editar**) loads `@image-ultra/react` 0.1.1 on demand, with pt-BR text and the theme's tokens. JPEG, PNG and WebP accept adjustments and cropping, corrections, filters, annotations, redaction, stickers, frames, background, resizing and a watermark. From 768 px wide, the toolbar uses icons with an accessible name and a tooltip; below that, labels.
 
-Applying replaces only the file in the queue; the original can be restored before sending and is never modified. Closing the preparation or canceling an edit asks for confirmation. While you edit, the preparation header is hidden. Only the editor's own X cancels: it confirms the discard and returns to the preparation with the previous file. There is no duplicate bar or close button.
+Applying replaces only the file in the queue; the original can be restored before sending and is never modified. Closing the preparation or canceling an edit asks for confirmation. While you edit, the preparation header is hidden. Only the editor's own X cancels: it confirms the discard and returns to the preparation with the previous file. There is no duplicate bar or close button. While the editor loads, **Back** or Escape returns to the preparation without a confirmation.
 
 Sending is sequential, with no batch endpoint. Only confirmed items leave the queue. A failure or an unconfirmed result stops it and blocks further sends until you check the history and remove the marked item. A request that the server refused (4xx) sent nothing, so its item is not marked and can be sent again. A disconnection keeps the queue while the conversation is open. Changing the session or conversation unmounts the queue and stops the next sends, without canceling a request already started. The queue does not persist between conversations or reloads.
 
@@ -126,7 +126,7 @@ Opening a PDF from the history or the contact panel shows only that document, fu
 
 The worker, CMaps, standard fonts and decoders are served by the application itself, with no CDN or external viewer. Vite publishes the auxiliary resources under `/pdfjs/`, without QuickJS, which runs the scripts of a PDF: the viewer runs none. The document is handed to PDF.js as bytes; the download still uses the Blob URL, revoked on close. The CSP allows WebAssembly for the decoders, without allowing JavaScript eval.
 
-Download, read and render failures offer a retry. Password-protected PDFs tell you to download the file and open it in a compatible application; no password is requested or stored. Invalid files do not block the download in the header. When preparing a send, the first page preview uses the local File, creates no iframe and sends nothing to the server; a failure or a password does not stop you from sending the original file.
+Download, read and render failures offer a retry. When the worker file of PDF.js does not load, the message asks for a reload instead and does not blame the file. Password-protected PDFs tell you to download the file and open it in a compatible application; no password is requested or stored. Invalid files do not block the download in the header. When preparing a send, the first page preview uses the local File, creates no iframe and sends nothing to the server; a failure or a password does not stop you from sending the original file.
 
 ## Players and bubbles
 
