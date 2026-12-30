@@ -22,6 +22,10 @@ import {
   messageSchema,
   subscribeAckSchema,
 } from '@/lib/chat/schemas'
+import {
+  translationSettingsEventSchema,
+  translationUpdateEventSchema,
+} from '@/lib/chat/translation'
 import type { getChatMessages } from '@/services/chat'
 import {
   applyChatConversationsAtom,
@@ -40,6 +44,7 @@ import {
   isTemporaryReadError,
   selectedChatIsGroupAtom,
 } from './chat-cache'
+import { applyTranslationsAtom, chatTranslationsAtom } from './chat-translation'
 import { chatTypingAtom } from './chat-typing'
 import { appConnectionStatusAtom, appResyncSchema, appSocketAtom } from './realtime-app'
 import {
@@ -91,6 +96,8 @@ const messageEvent = chatEventSchema(
   z.object({ message: messageSchema, source: z.enum(['live', 'history', 'send', 'update']) }),
 )
 const mediaEvent = chatEventSchema(z.object({ media: mediaSchema, message: messageSchema }))
+const translationSettingsEvent = chatEventSchema(translationSettingsEventSchema)
+const translationUpdateEvent = chatEventSchema(translationUpdateEventSchema)
 const stateEvent = chatEventSchema(
   z.object({
     sessionId: z.uuid(),
@@ -249,6 +256,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     set(chatConnectionStatusAtom, code === 'UNAUTHORIZED' ? 'unauthorized' : 'forbidden')
     set(chatLiveCacheAtom, { contacts: [], conversations: [], messages: [] })
     set(chatOptimisticMessagesAtom, [])
+    set(chatTranslationsAtom, {})
     if (code === 'UNAUTHORIZED') set(chatDraftsAtom, {})
     else set(clearChatSessionDraftsAtom, sessionId)
     set(chatContactFormAtom, null)
@@ -508,6 +516,21 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     refetchSoon([...chatKeys.session(sessionId), 'library'])
     refetchSoon(chatKeys.contactMedia(sessionId, message.conversationId))
   })
+  on('chat.translation.settings', (raw: unknown) => {
+    const result = translationSettingsEvent.safeParse(raw)
+    if (!result.success || !accept(result.data)) return
+    const { conversationId, settings } = result.data.data
+    const queryKey = chatKeys.translation(sessionId, conversationId)
+    // An answer that is under way can be older than this change.
+    void queryClient
+      .cancelQueries({ queryKey })
+      .then(() => !disposed && !authBlocked && queryClient.setQueryData(queryKey, settings))
+  })
+  on('chat.translation.updated', (raw: unknown) => {
+    const result = translationUpdateEvent.safeParse(raw)
+    if (result.success && accept(result.data))
+      set(applyTranslationsAtom, result.data.data.language, result.data.data.translations)
+  })
   on('chat.session.state', (raw: unknown) => {
     const result = stateEvent.safeParse(raw)
     if (!result.success || !accept(result.data) || result.data.data.sessionId !== sessionId) return
@@ -551,6 +574,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     set(chatSessionStateAtom, null)
     set(chatLiveCacheAtom, { contacts: [], conversations: [], messages: [] })
     set(chatOptimisticMessagesAtom, [])
+    set(chatTranslationsAtom, {})
     set(chatContactFormAtom, null)
     set(chatContactPanelAtom, null)
     set(chatDeleteContactAtom, null)

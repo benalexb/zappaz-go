@@ -22,6 +22,23 @@ type AiConnection struct {
 	UpdatedAt    time.Time
 }
 
+type AiConversationSetting struct {
+	ConversationID    string
+	UserID            string
+	TranslateIncoming bool
+	ReadingLanguage   *string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type AiTranslation struct {
+	MessageID string
+	UserID    string
+	Language  string
+	Text      *string
+	CreatedAt time.Time
+}
+
 type ApiKey struct {
 	ID                string
 	UserID            string

@@ -50,6 +50,9 @@ type Service struct {
 	serving context.Context // see StopWith
 	mu      sync.Mutex
 	running map[string]int // requests to providers for each user
+
+	turns   turns
+	flights flights
 }
 
 // New takes CLIENT_SECRET, from which the key for the stored keys is derived.
@@ -58,7 +61,10 @@ func New(pool *pgxpool.Pool, secret string, doer Doer) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{}}, nil
+	return &Service{
+		pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{},
+		turns: turns{users: map[string]*turn{}}, flights: flights{open: map[flightKey]*flight{}},
+	}, nil
 }
 
 // StopWith ends the requests to providers when serving ends, because one can take longer than the shutdown. Call it
@@ -77,9 +83,13 @@ func (s *Service) ask(ctx context.Context, userID string, to target, prompt stri
 	defer context.AfterFunc(s.serving, cancel)()
 	answer, err := complete(running, s.doer, to, prompt)
 	if err != nil && ctx.Err() != nil { // the browser has left, which says nothing about the provider
-		return "", apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request was cancelled")
+		return "", cancelled()
 	}
 	return answer, err
+}
+
+func cancelled() error {
+	return apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request was cancelled")
 }
 
 func (s *Service) begin(userID string) (func(), bool) {
@@ -208,15 +218,22 @@ func (s *Service) Test(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
+	to, err := s.targetOf(row)
+	if err != nil {
+		return err
+	}
+	_, err = s.ask(ctx, userID, to, testPrompt)
+	return err
+}
+
+func (s *Service) targetOf(row dbq.AiConnection) (target, error) {
 	key, err := s.sealer.open(row.EncryptedKey, placeOf(row))
 	if err != nil {
 		out := apperr.New(http.StatusConflict, apperr.CodeAIKeyUnreadable, "The stored key cannot be read any more; enter it again")
 		out.Cause = err
-		return out
+		return target{}, out
 	}
-	to := target{provider: Provider(row.Provider), baseURL: baseOf(row), key: key, model: row.Model}
-	_, err = s.ask(ctx, userID, to, testPrompt)
-	return err
+	return target{provider: Provider(row.Provider), baseURL: baseOf(row), key: key, model: row.Model}, nil
 }
 
 // change runs fn while no other change to the connections of this user runs.

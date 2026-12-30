@@ -790,5 +790,29 @@
       "blocked": "The browser blocked playback. Click play to try again.",
       "play": "Could not play the video. Try again."
     }
+  },
+  "translation": {
+    "menu": "Translation",
+    "menuOn": "Translation: received messages in {{language}}",
+    "incoming": "Translate received messages",
+    "incomingHint": "The latest 20, and new ones while this chat is open.",
+    "connect": "First connect an AI provider and choose it for translation, in My account.",
+    "openAccount": "Open My account",
+    "readIn": "Language to read in",
+    "search": "Search, or describe a language",
+    "interface": "Interface language ({{language}})",
+    "custom": "Use “{{language}}”",
+    "current": "Current language",
+    "saveFailed": "Could not save the translation settings.",
+    "running": "Translating…",
+    "translated": "Translated",
+    "showOriginal": "Show original",
+    "showTranslation": "Show translation",
+    "notTranslated": "Not translated",
+    "tooLong": "Too long to translate",
+    "again": "Try again",
+    "earlier": "Translate earlier messages",
+    "failed": "Some messages were not translated",
+    "tryLater": "Try again later."
   }
 }

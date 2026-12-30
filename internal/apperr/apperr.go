@@ -76,6 +76,8 @@ const (
 	CodeAIBusy                   Code = "AI_BUSY"
 	CodeAIUnavailable            Code = "AI_UNAVAILABLE"
 	CodeAIAddressNotPermitted    Code = "AI_ADDRESS_NOT_PERMITTED"
+	CodeAINotConnected           Code = "AI_NOT_CONNECTED"
+	CodeAITextTooLong            Code = "AI_TEXT_TOO_LONG"
 )
 
 // Issue is one zod-shaped validation problem.

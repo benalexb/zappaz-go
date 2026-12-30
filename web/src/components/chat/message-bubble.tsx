@@ -1,5 +1,7 @@
-import type { ComponentProps } from 'react'
+import { useAtomValue } from 'jotai'
+import { type ComponentProps, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { messageTranslationAtom } from '@/atoms/chat-translation'
 import type { OpenChatMedia } from '@/lib/chat/media-library'
 import type { ReplyDTO } from '@/lib/chat/schemas'
 import type { ChatMessage } from '@/lib/chat/types'
@@ -11,6 +13,7 @@ import MessageFrame from './messages/message-frame'
 import MessageMetadata from './messages/message-metadata'
 import MessageReactions from './messages/message-reactions'
 import MessageReply from './messages/message-reply'
+import MessageTranslation from './messages/message-translation'
 
 export default function MessageBubble({
   message,
@@ -35,6 +38,8 @@ export default function MessageBubble({
 }) {
   const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
+  const translation = useAtomValue(useMemo(() => messageTranslationAtom(message), [message]))
+  const [original, setOriginal] = useState(false)
   if (message.type === 'album') return null
 
   const sticker = message.type === 'sticker' && !message.deletedAt
@@ -53,6 +58,8 @@ export default function MessageBubble({
   const contactCard =
     message.type === 'contact' && message.contacts.length > 0 && !message.deletedAt
   const interactiveCard = !!message.interactive && !message.deletedAt
+  const translated = translation?.state === 'done' && !original ? translation.text : null
+  const shown = translated === null ? message : { ...message, text: translated }
   return (
     <MessageFrame
       id={message.id}
@@ -82,7 +89,7 @@ export default function MessageBubble({
             onNavigate={onNavigateReply}
           />
           <MessageContent
-            message={message}
+            message={shown}
             onOpenMedia={onOpenMedia}
             tile={grouped}
             mediaOverlay={
@@ -97,8 +104,19 @@ export default function MessageBubble({
               }
             }
           />
+          {translation && (
+            <MessageTranslation
+              message={message}
+              translation={translation}
+              original={original}
+              onOriginalChange={setOriginal}
+              className={youtube || linkPreview ? 'px-2' : undefined}
+            />
+          )}
           <MessageReactions reactions={message.reactions} />
-          {!message.localStatus && message.messageId && <MessageActions message={message} />}
+          {!message.localStatus && message.messageId && (
+            <MessageActions message={message} copyText={translated} />
+          )}
         </>
       )}
       {!visualMedia &&

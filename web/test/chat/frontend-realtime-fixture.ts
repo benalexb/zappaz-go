@@ -1060,6 +1060,60 @@ if (scenario === 'subscription') {
   }
   for (const end of stops) end()
   restoreTimers()
+} else if (scenario === 'translation') {
+  const { chatTranslationsAtom } = await import('../../src/atoms/chat-translation.ts')
+  const conversationId = mockConversations[0].id
+  const messageId = mockMessage(1, conversationId).id
+  let eventId = 700
+  const send = (event: string, data: unknown, scope = sessionId) =>
+    fire(event, {
+      version: 1,
+      eventId: `00000000-0000-4000-8000-${String(eventId++).padStart(12, '0')}`,
+      occurredAt: '2026-10-31T12:00:00.000Z',
+      sessionId: scope,
+      data,
+    })
+  const translated = (text: string | null) => ({
+    conversationId,
+    language: 'en',
+    translations: [{ messageId, source: 'Olá', text }],
+  })
+  const known = () => Object.values(store.get(chatTranslationsAtom))
+  const key = cache.chatKeys.translation(sessionId, conversationId)
+  const on = { translateIncoming: true, readingLanguage: 'en' }
+
+  connect()
+  success()
+  await tick()
+  send('chat.translation.updated', translated('Hello'), foreign)
+  send('chat.translation.updated', { conversationId, language: 'en' })
+  assert.deepEqual(known(), [])
+  send('chat.translation.updated', translated('Hello'))
+  assert.deepEqual(known(), [{ state: 'done', source: 'Olá', text: 'Hello' }])
+
+  send('chat.translation.settings', { conversationId, settings: on }, foreign)
+  send('chat.translation.settings', { conversationId, settings: { translateIncoming: 'yes' } })
+  await idle()
+  assert.equal(client.getQueryData(key), undefined)
+  // The answer of a request that began earlier does not undo the change.
+  let answer = (_: unknown) => {}
+  void client
+    .fetchQuery({
+      queryKey: key,
+      queryFn: ({ signal: _ }) =>
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+    })
+    .catch(() => {})
+  send('chat.translation.settings', { conversationId, settings: on })
+  answer({ ...on, translateIncoming: false })
+  await idle()
+  assert.deepEqual(client.getQueryData(key), on)
+
+  // Without access, nothing of the chat stays in the page.
+  fire('connect_error', Object.assign(new Error('Forbidden'), { data: { code: 'FORBIDDEN' } }))
+  assert.deepEqual(known(), [])
 } else if (scenario === 'hidden') {
   const { ApiError } = await import('../../src/lib/api-error.ts')
   const target = mockConversations[0]
@@ -1085,8 +1139,11 @@ if (scenario === 'subscription') {
   await idle()
   hidden = true
   fire('app.resync', { version: 1 })
-  await until(() => store.get(ui.selectedChatIdAtom) === null, 'hidden conversation')
-  assert.deepEqual(listed(), [])
+  // The two answers can come in any order.
+  await until(
+    () => store.get(ui.selectedChatIdAtom) === null && listed().length === 0,
+    'hidden conversation',
+  )
   await idle()
   hidden = false
   fire('app.resync', { version: 1 })

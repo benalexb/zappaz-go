@@ -41,3 +41,41 @@ RETURNING *;
 -- name: DeleteAIConnection :execrows
 DELETE FROM ai_connections
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: GetAITranslator :one
+SELECT * FROM ai_connections
+WHERE user_id = sqlc.arg(user_id) AND translates;
+
+-- name: GetAIConversationSettings :one
+SELECT translate_incoming, reading_language FROM ai_conversation_settings
+WHERE conversation_id = sqlc.arg(conversation_id) AND user_id = sqlc.arg(user_id);
+
+-- name: UpdateAIConversationSettings :one
+-- An argument that is NULL, or a set_ argument that is false, keeps what is stored.
+INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language, created_at, updated_at)
+VALUES (sqlc.arg(conversation_id), sqlc.arg(user_id), coalesce(sqlc.narg(translate_incoming)::boolean, false),
+  sqlc.narg(reading_language), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (conversation_id, user_id) DO UPDATE SET
+  translate_incoming = coalesce(sqlc.narg(translate_incoming)::boolean, s.translate_incoming),
+  reading_language = CASE WHEN sqlc.arg(set_reading_language)::boolean THEN EXCLUDED.reading_language ELSE s.reading_language END,
+  updated_at = EXCLUDED.updated_at
+RETURNING s.translate_incoming, s.reading_language;
+
+-- name: ListMessagesToTranslate :many
+-- Only received text messages, with the translation that the user has already. The rest of the ids is left out.
+SELECT m.id, m.sender_jid, m.text::text AS source, (t.message_id IS NOT NULL)::boolean AS done, t.text AS translation
+FROM wa_messages m
+LEFT JOIN ai_translations t ON t.message_id = m.id AND t.user_id = sqlc.arg(user_id) AND t.language = sqlc.arg(language)
+WHERE m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id) AND m.id = ANY(sqlc.arg(ids)::text[])
+  AND NOT m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL AND m.content ->> 'interactive' IS NULL
+ORDER BY m.order_at, m.id;
+
+-- name: InsertAITranslation :exec
+-- FOR SHARE waits for an edit or a deletion that is under way, and then the condition no longer holds. An edit that
+-- comes later waits for this insert, and the trigger removes the row.
+INSERT INTO ai_translations (message_id, user_id, language, text, created_at)
+SELECT m.id, sqlc.arg(user_id), sqlc.arg(language), sqlc.narg(translation)::text, sqlc.arg(now)
+FROM wa_messages m
+WHERE m.id = sqlc.arg(message_id) AND m.text = sqlc.arg(source)::text AND m.deleted_at IS NULL
+FOR SHARE OF m
+ON CONFLICT (message_id, user_id, language) DO UPDATE SET text = EXCLUDED.text, created_at = EXCLUDED.created_at;

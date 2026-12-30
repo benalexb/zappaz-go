@@ -135,7 +135,7 @@ The **Quick messages** button, next to attachments and audio, opens management, 
 
 ## Actions and deletion in WhatsApp
 
-Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption and, for your own messages, choose **Delete for everyone** and confirm.
+Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption (the [translation](translation.md) while the bubble shows it) and, for your own messages, choose **Delete for everyone** and confirm.
 
 The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 

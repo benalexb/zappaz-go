@@ -55,6 +55,15 @@ type ChatChange struct {
 	Typing              *Typing
 	DeletedConversation *DeletedConversation
 	State               *SessionState
+	ForUser             *ForUser
+}
+
+// ForUser is an event for the tabs of one user, because it shows what belongs to that person and not to the session.
+// It is sent as it is, and only to sockets that are logged in, not to those with an API key.
+type ForUser struct {
+	UserID string
+	Event  string
+	Data   any // must not change after it is published
 }
 
 // RealtimeOrigin is the socket that caused a request. Background work leaves it nil.

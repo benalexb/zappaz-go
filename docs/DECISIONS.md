@@ -608,3 +608,20 @@ The first step of the translation in the chat ([#136](https://github.com/benalex
 - **Error text of a provider is neither shown nor logged.** It can repeat a part of the key or of the message. The status and the kind of the error decide which of our messages the person sees. Anthropic answers a plain 400 when a spending limit or the prepaid credit is used up, so there the beginning of the message decides. The one for the credit is not in its documentation.
 - **Four requests at once for each user,** of the 16 of the server. A compatible server that never answers would otherwise block everybody.
 - **Not tested with a real key.** There was none for this work. The formats and the suggested models come from the documentation of the providers, and the tests use fake servers. The quality of the suggested models for short, informal messages is not checked either; that belongs to [#138](https://github.com/benalexb/zappaz-go/issues/138), before the release.
+
+## 2026-12-30 — Received messages translated in the chat (§9.10, §11.7, §29.7)
+
+The second step of the translation ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#138](https://github.com/benalexb/zappaz-go/issues/138)). What a user sees is in [chat translation](chat/translation.md).
+
+- **Translations belong to a user, not to the message.** Two people in one session can pay twice for the same text. Shared ones would let the provider of one person put words in front of another, and a person can choose any server as a provider.
+- **Off by default, for each chat.** The text of a chat leaves the server only after somebody asked for it there. There is no notice in the chat itself; the owner wants it only next to the key.
+- **The browser asks, the server does not translate on its own.** Nothing is paid for a chat that nobody looks at.
+- **A request has the messages of one person.** A message can tell the model to change the others. This way nobody changes what somebody else said. A group with many people needs more requests for it.
+- **A lost or new link or mention makes the translation unusable.** A new link is what an attacker would want, and the reader would think that it was in the message. Words that a message makes the model write are not detected; the original is one click away.
+- **A trigger in the database deletes old translations.** Edits and deletions reach a message in several ways, and one of them would be forgotten sooner or later.
+- **3 requests at once and the rest wait,** while the test of a connection answers `AI_BUSY` at once. 20 messages of 20 people are 20 requests, and a person cannot do anything about that.
+- **What is at the provider is not cancelled** when the person leaves the chat. It is paid either way, and it is there for the next visit.
+- **No retry without a click.** Each one can cost money, and most failures need the person.
+- **12,000 characters for a message.** The answer has to fit into the time and the length of one request. WhatsApp allows 65,536, and splitting a message can wait until somebody needs it.
+- **The reading language `null` follows the interface.** The choice of the interface language is in the browser, so the browser sends the language with each request.
+- **Not tested with a real key or with real messages,** as for the connections. The issue stays open for that.

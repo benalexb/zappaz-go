@@ -14,6 +14,7 @@ import {
   visibleChatConversationsAtom,
 } from '@/atoms/chat-cache'
 import { markApiChatReadAtom, sendApiChatTextAtom } from '@/atoms/chat-send'
+import { chatTranslationEffectAtom, chatTranslationQueueEffectAtom } from '@/atoms/chat-translation'
 import { chatPresenceEffectAtom, realtimeChatEffectAtom } from '@/atoms/realtime-chat'
 import { chatSessionIdAtom, selectedChatIdAtom } from '@/atoms/ui'
 import ChatSearchSync from '@/components/chat/chat-search-sync'
@@ -36,6 +37,8 @@ export default function ChatPage() {
   useAtomValue(realtimeChatEffectAtom)
   useAtomValue(chatPresenceEffectAtom)
   useAtomValue(chatAccessEffectAtom)
+  useAtomValue(chatTranslationEffectAtom)
+  useAtomValue(chatTranslationQueueEffectAtom)
   const status = useAtomValue(chatConnectionStatusAtom)
   const sessionState = useAtomValue(chatSessionStateAtom)
   const conversationPages = useAtomValue(chatConversationPagesAtom)

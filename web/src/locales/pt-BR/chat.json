@@ -790,5 +790,29 @@
       "blocked": "O navegador bloqueou a reprodução. Clique em reproduzir para tentar novamente.",
       "play": "Não foi possível reproduzir o vídeo. Tente novamente."
     }
+  },
+  "translation": {
+    "menu": "Tradução",
+    "menuOn": "Tradução: mensagens recebidas em {{language}}",
+    "incoming": "Traduzir mensagens recebidas",
+    "incomingHint": "As 20 mais recentes, e as novas enquanto esta conversa estiver aberta.",
+    "connect": "Antes, conecte um provedor de IA e escolha-o para a tradução, em Minha conta.",
+    "openAccount": "Abrir Minha conta",
+    "readIn": "Idioma de leitura",
+    "search": "Busque ou descreva um idioma",
+    "interface": "Idioma da interface ({{language}})",
+    "custom": "Usar “{{language}}”",
+    "current": "Idioma atual",
+    "saveFailed": "Não foi possível salvar as configurações de tradução.",
+    "running": "Traduzindo…",
+    "translated": "Traduzida",
+    "showOriginal": "Ver original",
+    "showTranslation": "Ver tradução",
+    "notTranslated": "Não traduzida",
+    "tooLong": "Longa demais para traduzir",
+    "again": "Tentar novamente",
+    "earlier": "Traduzir mensagens anteriores",
+    "failed": "Algumas mensagens não foram traduzidas",
+    "tryLater": "Tente novamente mais tarde."
   }
 }

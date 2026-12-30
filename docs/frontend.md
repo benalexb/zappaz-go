@@ -98,4 +98,4 @@ The authenticated area keeps one WebSocket, shared by sessions, chat and logs. T
 
 ## Chat documentation
 
-The chat's rules, endpoints and interface behavior are in the [chat index](chat/README.md), split into [contacts](chat/contacts.md), [conversations](chat/conversations.md), [labels](chat/labels.md), [messages](chat/messages.md), [media](chat/media.md) and [realtime and sync](chat/realtime.md). This guide covers only the setup and the general structure of the frontend.
+The chat's rules, endpoints and interface behavior are in the [chat index](chat/README.md), split into [contacts](chat/contacts.md), [conversations](chat/conversations.md), [labels](chat/labels.md), [messages](chat/messages.md), [translation](chat/translation.md), [media](chat/media.md) and [realtime and sync](chat/realtime.md). This guide covers only the setup and the general structure of the frontend.

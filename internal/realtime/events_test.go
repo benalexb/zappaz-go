@@ -274,3 +274,36 @@ func (e *eventsEngine) calls() []string {
 	defer e.mu.Unlock()
 	return append(append([]string(nil), e.presence...), e.acked...)
 }
+
+// An event for one user reaches only that person's tabs that show the session, and no integration.
+func TestRealtimeEventForUser(t *testing.T) {
+	pool := testdb.New(t)
+	bus := &events.Bus{}
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	owner := userID(t, pool, "ada@example.com")
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
+	exec(t, pool, "UPDATE users SET role = 'ADMIN' WHERE id = $1", owner)
+	key := fixtures.APIKey(t, pool, owner).Plaintext
+	first, second := subscribed(t, srv, cookie, session), subscribed(t, srv, cookie, session)
+	integration := dialKey(t, srv, key)
+	readEvent(t, integration, "open")
+	subscribe(t, integration, 1, session)
+	elsewhere := dial(t, srv, cookie, true)
+	readEvent(t, elsewhere, "open")
+
+	publish := func(user string) {
+		bus.PublishChat(events.ChatChange{SessionID: session, ForUser: &events.ForUser{
+			UserID: user, Event: "chat.translation.updated", Data: map[string]string{"for": user},
+		}})
+	}
+	publish("somebody else")
+	publish(owner)
+	for _, client := range []*wsClient{first, second} {
+		data := chatEnvelope(t, readEvent(t, client, "chat.translation.updated"), session)
+		if data["for"] != owner {
+			t.Fatalf("%v", data)
+		}
+	}
+	assertNoEvent(t, integration, "chat.translation.updated")
+	assertNoEvent(t, elsewhere, "chat.translation.updated")
+}

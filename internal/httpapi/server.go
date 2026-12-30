@@ -213,6 +213,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	}
 	if opt.ai != nil {
 		mountAI(api, accounts, lim, opt.ai)
+		if opt.chat != nil {
+			mountTranslation(api, accounts, lim, opt.ai, opt.chat)
+		}
 	}
 	mountDocs(r, accounts, cfg)
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -27,11 +27,25 @@ const one = (data: unknown) => ({ status: 'success', data })
 /** The built app with one session and its chats, so a test can use the chat page as a person does. */
 export function serveChat(output: string) {
   const chats = conversations(new Date())
+  let translation = { translateIncoming: false, readingLanguage: null as string | null }
   const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
-  function api(path: string, params: URLSearchParams, method: string): unknown {
+  function api(path: string, params: URLSearchParams, method: string, body: any): unknown {
     if (path === '/api/auth/get-session') return { session: {}, user: appUser }
     if (path === '/api/v1/session') return { data: sessions, total: 1 }
     if (path === '/api/v1/media/limits') return one({ maxFileSizeBytes: 1_048_576, maxFileSizeMb: 1 })
+    if (path === '/api/ai/connections') return one([{ id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, needsKey: false }])
+    if (path.startsWith('/api/ai/session/')) {
+      if (path.endsWith('/settings')) {
+        translation = { ...translation, ...body }
+        return one(translation)
+      }
+      const asked = chats.flatMap((chat) => chat.messages).filter((message) => body.messageIds.includes(message.id))
+      // The last one fails, so the page shows that too.
+      return one({
+        translations: asked.slice(0, -1).map(({ id, text }) => ({ messageId: id, source: text, text: `[${body.language}] ${text}` })),
+        failures: asked.slice(-1).map(({ id }) => ({ messageId: id, code: 'AI_RATE_LIMITED' })),
+      })
+    }
     const [, section, id, part] = path.replace(`/api/v1/session/${mockSessionId}`, '').split('/')
     if (section === 'conversation-labels') return one([label])
     if (section === 'quick-messages') return one([])
@@ -57,7 +71,7 @@ export function serveChat(output: string) {
       const { pathname, searchParams } = new URL(request.url)
       if (pathname === '/api/ws') return server.upgrade(request) ? undefined : new Response('websocket only', { status: 400 })
       if (!pathname.startsWith('/api/')) return new Response(await appFile(output, pathname))
-      const answer = api(pathname, searchParams, request.method)
+      const answer = api(pathname, searchParams, request.method, await request.json().catch(() => null))
       return answer ? Response.json(answer) : new Response('not found', { status: 404 })
     },
     websocket: {

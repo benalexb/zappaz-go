@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
 import en from '../../src/locales/en'
 import es from '../../src/locales/es'
@@ -14,11 +14,12 @@ let server: ReturnType<typeof serveChat>
 beforeAll(async () => {
   if (!chrome) return
   output = await buildApp()
-  server = serveChat(output)
 }, 60000)
-
+beforeEach(() => {
+  if (chrome) server = serveChat(output)
+})
+afterEach(() => server?.stop(true))
 afterAll(async () => {
-  server?.stop(true)
   if (output) await rm(output, { recursive: true, force: true })
 })
 
@@ -69,6 +70,9 @@ test.skipIf(!chrome).each([
     prepare: ['Prepare to send', '1 file · up to 1 MiB per file · one caption each', 'Add a caption…'],
     tools: ['Filter', 'Sticker', 'Watermark'],
     cancelEdit: 'Cancel',
+    languages: ['Interface language (English)', 'Brazilian Portuguese'],
+    on: 'Translation: received messages in English',
+    failed: 'The provider is limiting your requests.',
     gallery: ['Media from Marina Costa', 'Conversation thumbnails', 'Download file', 'Next media'],
   }],
   ['es', {
@@ -83,6 +87,9 @@ test.skipIf(!chrome).each([
     prepare: ['Preparar envío', '1 archivo · hasta 1 MiB por archivo · leyenda individual', 'Agrega una leyenda…'],
     tools: ['Filtros', 'Stickers', 'Marca de agua'],
     cancelEdit: 'Cancelar',
+    languages: ['Idioma de la interfaz (Español)', 'Portugués de Brasil'],
+    on: 'Traducción: mensajes recibidos en Español',
+    failed: 'El proveedor está limitando tus solicitudes.',
     gallery: ['Multimedia de Marina Costa', 'Miniaturas de la conversación', 'Descargar archivo', 'Archivo siguiente'],
   }],
 ] as const)('the list, the history, the composer and the gallery speak %s', async (language, expected) => {
@@ -157,6 +164,17 @@ test.skipIf(!chrome).each([
     await page.click(chat.attachments.discard)
     await page.click(chat.attachments.cancel)
     await page.click(chat.attachments.discard)
+
+    // The bubbles show the translation of what was received, and what went wrong.
+    await page.click(chat.translation.menu)
+    await page.until(`!!document.querySelector('[role="dialog"] [role="switch"]:enabled')`)
+    await reads([chat.translation.incoming, chat.translation.incomingHint, chat.translation.readIn, ...expected.languages])
+    await page.evaluate(`(document.querySelector('[role="dialog"] [role="switch"]').click(), true)`)
+    await page.until(text(`[${language}] Olá! Tudo bem?`))
+    await page.until(text(expected.failed))
+    await reads([chat.translation.translated, chat.translation.showOriginal, chat.translation.notTranslated, chat.translation.failed, expected.on])
+    await page.evaluate(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`)
+    await page.until(`!document.querySelector('[role="dialog"] [role="switch"]')`)
 
     await page.click(chat.file.openImage)
     await page.until(`!!document.querySelector('[data-slot="media-gallery"]')`)

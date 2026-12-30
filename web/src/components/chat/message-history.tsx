@@ -1,6 +1,8 @@
+import { useAtomValue, useSetAtom } from 'jotai'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { chatEarlierTranslationAtom, translateEarlierAtom } from '@/atoms/chat-translation'
 import { Button } from '@/components/ui/button'
 import { useFormat } from '@/hooks/use-format'
 import { t as translate } from '@/i18n'
@@ -63,6 +65,8 @@ export default function MessageHistory({
   const personName = usePersonName()
   const senderName = ({ fromMe, sender }: ChatMessage) =>
     isGroup && !fromMe ? (personName(sender.jid, sender.name) ?? t('contactFallback')) : null
+  const earlierTranslationId = useAtomValue(chatEarlierTranslationAtom)
+  const translateEarlier = useSetAtom(translateEarlierAtom)
   const historyRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ height: number; top: number } | null>(null)
@@ -379,6 +383,13 @@ export default function MessageHistory({
               const groupSender = showSender ? senderName(message) : null
               return (
                 <Fragment key={message.id}>
+                  {group.some((item) => item.id === earlierTranslationId) && (
+                    <li className="text-center">
+                      <Button variant="outline" size="sm" onClick={translateEarlier}>
+                        {t('translation.earlier')}
+                      </Button>
+                    </li>
+                  )}
                   {(!previous || messageDay(previous) !== messageDay(message)) && (
                     <li className="my-2 text-center">
                       <span className="inline-block rounded-md border bg-card px-3 py-1 text-xs text-muted-foreground">

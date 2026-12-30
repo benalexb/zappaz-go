@@ -43,10 +43,12 @@ const (
 	stackHook
 	// stackWA is waGuards: Rate > Sess > SAuth > En > Conn.
 	stackWA
+	// stackChatLogin is chatGuards > Login, which refuses every API key.
+	stackChatLogin
 )
 
 func (s guardStack) sessionFirst() bool {
-	return s == stackChat || s == stackHook || s == stackWA
+	return s == stackChat || s == stackHook || s == stackWA || s == stackChatLogin
 }
 
 // routeGuards is §19 as one line per mounted route. TestRouteGuards fails when the router
@@ -72,6 +74,10 @@ var routeGuards = map[string]guardStack{
 	"PATCH /api/ai/connections/{connectionId}":     stackLogin,
 	"DELETE /api/ai/connections/{connectionId}":    stackLogin,
 	"POST /api/ai/connections/{connectionId}/test": stackLogin,
+
+	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":      stackChatLogin,
+	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":    stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/translations": stackChatLogin,
 
 	// §19.2
 	"GET /admin/session":                                   stackAuthAdmin,
@@ -283,7 +289,7 @@ func TestRouteGuards(t *testing.T) {
 			case stackAuthAdmin:
 				res = guardCall(srv, method, at(own.ID), ownerCookie, "", true)
 				guardWant(t, "user on admin route", res, http.StatusForbidden, "Access denied")
-			case stackAuthSess, stackChat, stackHook, stackWA:
+			case stackAuthSess, stackChat, stackHook, stackWA, stackChatLogin:
 				res = guardCall(srv, method, at(foreign.ID), ownerCookie, "", true)
 				guardWant(t, "user on another user's session", res, http.StatusUnauthorized, "Access denied")
 			}
@@ -305,7 +311,7 @@ func TestRouteGuards(t *testing.T) {
 				guardWant(t, "scoped key on another session", res, http.StatusForbidden, "API key is restricted to one session")
 			}
 
-			if stack == stackLogin {
+			if stack == stackLogin || stack == stackChatLogin {
 				res = guardCall(srv, method, at(own.ID), nil, globalKey, true)
 				guardWant(t, "API key where a login is needed", res, http.StatusForbidden, "This needs a login; an API key does not work here")
 			}

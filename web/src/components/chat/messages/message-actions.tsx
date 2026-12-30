@@ -27,10 +27,17 @@ import { messageText } from '@/lib/chat/message-text'
 import type { ChatMessage } from '@/lib/chat/types'
 import { useParticipantName } from '../use-participant-name'
 
-export default function MessageActions({ message }: { message: ChatMessage }) {
+export default function MessageActions({
+  message,
+  copyText = null,
+}: {
+  message: ChatMessage
+  /** What the bubble shows in place of the text of the message. */
+  copyText?: string | null
+}) {
   const { t } = useTranslation(['chat', 'common'])
   const { t: tMessage } = useTranslation('message')
-  const text = messageText(message, tMessage)
+  const text = copyText ?? messageText(message, tMessage)
   const participantName = useParticipantName()
   const setReplies = useSetAtom(chatRepliesAtom)
   const setEditMessage = useSetAtom(chatEditMessageAtom)
