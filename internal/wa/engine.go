@@ -14,20 +14,21 @@ import (
 
 // Engine owns one runtime per enabled session.
 type Engine struct {
-	mu       sync.RWMutex
-	runtimes map[string]*Runtime
-	store    Store
-	devices  Devices
-	opener   Opener
-	sink     MessageSink
-	forward  Forwarder
-	onLoad   func(context.Context, string)
-	onUnload func(string)
-	ctx      context.Context
-	cancel   context.CancelFunc
-	stopping bool
-	startup  sync.WaitGroup  // the connections that Start left running
-	serving  context.Context // see Start
+	mu         sync.RWMutex
+	runtimes   map[string]*Runtime
+	store      Store
+	devices    Devices
+	opener     Opener
+	sink       MessageSink
+	forward    Forwarder
+	onLoad     func(context.Context, string)
+	onUnload   func(string)
+	ctx        context.Context
+	cancel     context.CancelFunc
+	stopping   bool
+	startup    sync.WaitGroup  // the connections that Start left running
+	serving    context.Context // see Start
+	logoutWait time.Duration
 }
 
 // startupDials is how many sessions the startup connects at a time.
@@ -40,15 +41,16 @@ func NewWith(deps Deps) *Engine {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Engine{
-		runtimes: map[string]*Runtime{},
-		store:    deps.Store,
-		devices:  deps.Devices,
-		opener:   deps.Opener,
-		sink:     deps.Sink,
-		forward:  deps.Forward,
-		ctx:      ctx,
-		cancel:   cancel,
-		serving:  context.Background(),
+		runtimes:   map[string]*Runtime{},
+		store:      deps.Store,
+		devices:    deps.Devices,
+		opener:     deps.Opener,
+		sink:       deps.Sink,
+		forward:    deps.Forward,
+		ctx:        ctx,
+		cancel:     cancel,
+		serving:    context.Background(),
+		logoutWait: logoutWait,
 	}
 }
 
@@ -187,7 +189,12 @@ func (e *Engine) Load(ctx context.Context, row Row) error {
 	if err != nil {
 		return err
 	}
-	return rt.beginConnect(ctx)
+	err = rt.beginConnect(ctx)
+	var out *loggingOutError
+	if errors.As(err, &out) {
+		return nil // an archive that started meanwhile decides what becomes of the session
+	}
+	return err
 }
 
 // SetForwarder installs the webhook forwarder. Call it before Start.
@@ -628,12 +635,8 @@ func (e *Engine) add(row Row) *Runtime {
 		rt.enabled = row.Enabled
 		rt.displayName = row.DisplayName
 		rt.cfg = row.Config
-		if row.JID != "" {
-			rt.jid = row.JID
-		}
-		if row.DeviceJID != "" {
-			rt.deviceJID = row.DeviceJID
-		}
+		// Not the numbers and the device. Only the runtime writes those columns, so the row can still name a login that
+		// has ended, and a connect would open that one again.
 		rt.userID = row.UserID
 		rt.mu.Unlock()
 		return rt

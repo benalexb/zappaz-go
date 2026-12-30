@@ -25,6 +25,7 @@
     "SESSION_NOT_FOUND": "This session was not found.",
     "SESSION_NOT_ENABLED": "The session is disabled.",
     "SESSION_NOT_CONNECTED": "The session is not connected to WhatsApp.",
+    "SESSION_LOGGING_OUT": "The session is still being logged out. Try again in a moment.",
     "SESSION_ALREADY_CONNECTED": "The session is already connected.",
     "SESSION_LIMIT_REACHED": "You have reached the limit of sessions per user.",
     "CONVERSATION_NOT_FOUND": "This conversation was not found.",

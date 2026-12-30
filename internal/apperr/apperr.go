@@ -24,6 +24,7 @@ const (
 	CodeProfilePictureUnavailable Code = "PROFILE_PICTURE_UNAVAILABLE"
 	CodeSessionNotConnected       Code = "SESSION_NOT_CONNECTED"
 	CodeSessionNotEnabled         Code = "SESSION_NOT_ENABLED"
+	CodeSessionLoggingOut         Code = "SESSION_LOGGING_OUT"
 	CodeStorageUnavailable        Code = "STORAGE_UNAVAILABLE"
 	CodeServerStarting            Code = "SERVER_STARTING"
 	CodePayloadTooLarge           Code = "PAYLOAD_TOO_LARGE"

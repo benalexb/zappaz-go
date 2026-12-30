@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -12,6 +13,7 @@ import (
 
 const qrCodeLimit = 6
 
+// beginConnect returns a *loggingOutError when a running logout, disable, archive or delete keeps it from dialing.
 func (rt *Runtime) beginConnect(ctx context.Context) error { return rt.dial(ctx, false) }
 
 // connectQueued is the session's turn in the startup queue. It does nothing when a connect or a logout came first.
@@ -27,7 +29,12 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
 	// later logout or delete can still remove the device. Connecting again replaces that client, but not
 	// while a logout holds it: the logout would drop the new client and delete the device under it.
-	if rt.stopping || rt.marked || rt.logout != nil || rt.dialing || (rt.client != nil && rt.status != "close") {
+	if rt.logout != nil {
+		op := rt.logout
+		rt.mu.Unlock()
+		return &loggingOutError{op: op}
+	}
+	if rt.stopping || rt.marked || rt.dialing || (rt.client != nil && rt.status != "close") {
 		rt.mu.Unlock()
 		return nil
 	}
@@ -255,9 +262,43 @@ func (rt *Runtime) failPair(ctx context.Context, cli Client, gen uint64, reason 
 
 func intPtr(n int) *int { return &n }
 
+// logoutWait limits how long a connect waits for a running logout.
+const logoutWait = 30 * time.Second
+
+// Connect starts the socket. An app can ask for it as soon as a webhook says that the phone logged the session out,
+// while the messages are still being deleted. So it waits for the running logout and then connects.
 func (e *Engine) Connect(ctx context.Context, id string) error {
+	limit := time.NewTimer(e.logoutWait)
+	defer limit.Stop()
+	for {
+		err := e.connect(ctx, id)
+		var out *loggingOutError
+		if !errors.As(err, &out) {
+			return err
+		}
+		select {
+		case <-out.op.done:
+			// The row is read again: after a disable, an archive or a delete, the session must stay closed.
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-limit.C:
+			return errLoggingOut()
+		case <-e.serving.Done():
+			return errLoggingOut()
+		}
+	}
+}
+
+func errLoggingOut() error {
+	return apperr.New(http.StatusServiceUnavailable, apperr.CodeSessionLoggingOut, "The session is still being logged out. Try again in a moment.")
+}
+
+// connect is one attempt of Connect. It returns a *loggingOutError while a logout runs.
+func (e *Engine) connect(ctx context.Context, id string) error {
 	if rt := e.runtime(id); rt != nil {
-		if dial, err := rt.needsDial(); !dial {
+		// During a logout, the row comes first: a session that is already disabled needs no wait.
+		var out *loggingOutError
+		if dial, err := rt.needsDial(); !dial && !errors.As(err, &out) {
 			return err
 		}
 	}

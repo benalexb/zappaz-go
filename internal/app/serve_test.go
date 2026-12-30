@@ -438,7 +438,7 @@ func TestServeShutdownDuringAIRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, cfg, silentOpener{}.engine) }()
+	go func() { served <- serve(ctx, cfg, silentOpener{}.engine, listen) }()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	waitHealthy(t, base, served)
 	cookie := serveSignIn(t, base)
