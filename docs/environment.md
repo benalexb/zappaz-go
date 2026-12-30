@@ -58,7 +58,7 @@ With **Docker without Compose**, set `DATABASE_URL` to the full URL of a Postgre
 Copy the fields of `docker/.env.compose.example` to **Environment** in Dokploy:
 
 ```env
-VERSION=v0.3.0
+VERSION=v0.4.0
 APP_URL=https://zappaz.example.com
 CLIENT_SECRET=change-me
 POSTGRES_PASSWORD=change-me
