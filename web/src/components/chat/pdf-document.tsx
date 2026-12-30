@@ -21,6 +21,12 @@ const pdfOptions = {
   // Binary data and auxiliary assets stay on this origin; no Blob fetch or external viewer.
   useWorkerFetch: false,
 }
+
+// PDF.js has no error type for a worker file that did not load, only this text. It keeps the failure until the page
+// reloads, so "try again" cannot help, and LazyContent offers the reload.
+const readerFailed = (error: Error) => error.message.startsWith('Setting up fake worker failed')
+const readerError = () => new Error('The PDF reader could not start')
+
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 3
 const ZOOM_STEP = 0.25
@@ -31,7 +37,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
   const viewport = useRef<HTMLElement>(null)
   const activePage = useRef(1)
   const [file, setFile] = useState<{ data: Uint8Array } | null>(null)
-  const [error, setError] = useState<'read' | 'open' | 'password' | null>(null)
+  const [error, setError] = useState<'read' | 'open' | 'password' | 'reader' | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [pages, setPages] = useState(0)
   const [page, setPage] = useState(1)
@@ -111,6 +117,8 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
     if (width && zoom) goToPage(activePage.current)
   }, [width, zoom, goToPage])
 
+  if (error === 'reader') throw readerError()
+
   return (
     <>
       <section
@@ -139,7 +147,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             loading={<PdfLoading />}
             error={<p role="alert">{t('pdf.openFailed')}</p>}
             onLoadSuccess={({ numPages }) => setPages(numPages)}
-            onLoadError={() => setError('open')}
+            onLoadError={(cause) => setError(readerFailed(cause) ? 'reader' : 'open')}
             onSourceError={() => setError('read')}
             onPassword={() => setError('password')}
             externalLinkTarget="_blank"
@@ -333,7 +341,9 @@ export function PdfFirstPagePreview({
   const container = useRef<HTMLElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [ratio, setRatio] = useState(Math.SQRT2)
-  const [error, setError] = useState<'load' | 'read' | 'password' | 'render' | null>(null)
+  const [error, setError] = useState<'load' | 'read' | 'password' | 'render' | 'reader' | null>(
+    null,
+  )
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const element = container.current
@@ -344,6 +354,7 @@ export function PdfFirstPagePreview({
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+  if (error === 'reader') throw readerError()
   const width = Math.max(0, Math.min(size.width, size.height / ratio))
   return (
     <section
@@ -379,7 +390,7 @@ export function PdfFirstPagePreview({
           loading={<PdfLoading />}
           error={<p role="alert">{t('pdf.preview.unavailable')}</p>}
           onLoadSuccess={({ numPages }) => onLoad?.(numPages)}
-          onLoadError={() => setError('load')}
+          onLoadError={(cause) => setError(readerFailed(cause) ? 'reader' : 'load')}
           onSourceError={() => setError('read')}
           onPassword={() => setError('password')}
         >

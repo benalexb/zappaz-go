@@ -162,14 +162,14 @@ func (o *oauthTest) connect() tokenAnswer {
 // works reports whether an access token opens the session.
 func (o *oauthTest) works(token string) bool {
 	o.t.Helper()
-	session, ok, err := o.auth.OAuthSession(o.t.Context(), token)
+	session, user, err := o.auth.OAuthSession(o.t.Context(), token)
 	if err != nil {
 		o.t.Fatal(err)
 	}
-	if ok && session.ID != o.sessionID {
-		o.t.Fatalf("session %+v", session)
+	if user != nil && (session.ID != o.sessionID || user.User.ID != o.userID) {
+		o.t.Fatalf("session %+v, user %+v", session, user)
 	}
-	return ok
+	return user != nil
 }
 
 func (o *oauthTest) exec(sql string, args ...any) {

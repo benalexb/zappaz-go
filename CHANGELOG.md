@@ -19,6 +19,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - Translation of received messages in the chat, with the AI provider that you connected. It is off until you turn it on in a chat, and you can read in any language, also one that you describe in your own words. Captions are not translated. See [chat translation](docs/chat/translation.md). (#154)
 - Translation of what you write in the chat. You see the translation before it is sent, and you can edit it or go back to what you typed. Zappaz can suggest the language from the received messages. It is off until you turn it on in a chat. See [messages that the person writes](docs/chat/translation.md#messages-that-the-person-writes). (#162)
 - **Transcribe** on a voice message in the chat turns it into text, with your own AI provider and only when you ask for it. With the translation on, you read it in your language. Connections to OpenRouter and OpenAI that you already have can do it at once; Anthropic has no model for it. See [voice messages](docs/chat/translation.md#voice-messages). (#163)
+- MCP tool `transcribe_voice_message`: what is said in a voice message, as text, through the AI provider that you chose for voice messages. It charges you once per message, and without one nothing changes. See [reading a voice message](docs/mcp.md#reading-a-voice-message). (#165)
 
 ### Changed
 
@@ -38,6 +39,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - A crafted text message no longer breaks the chat for everybody who opens it. (#160)
 - With S3 storage, a file that takes more than 60 seconds to upload is now saved. Listing and deleting many files are no longer cut off after 60 seconds either. (#156)
 - With S3 storage on AWS and no `S3_ENDPOINT`, removing or logging out a session no longer fails with "Could not remove all the media of the session". (#156)
+- In browsers with WebKit, the engine of Safari, a reload brings the web app back after a script failed on a bad connection. Before, only a new window did. The first visit on a slow connection takes up to a second longer. (#164)
+- The image editor can be closed while it loads, with **Back** or Escape, and the chosen files stay. (#164)
+- When the PDF reader itself does not load, the message no longer says that the PDF may be damaged. After a first visit, the reader is also stored in the browser like the rest of the app. (#164)
 
 ## v0.3.0 (2026-12-29)
 

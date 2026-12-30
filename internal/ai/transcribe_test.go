@@ -581,6 +581,43 @@ func TestTranscribeQueueIsFull(t *testing.T) {
 	want(t, c.waiting(), 0)
 }
 
+// An agent gets no place in the queue, and leaves the queue to the clicks of the person.
+func TestTranscribeNow(t *testing.T) {
+	provider := newHeldEar()
+	c := newVoiceChat(t, provider)
+	texts := make(chan string)
+	ask := func(call func(ctx context.Context, userID, sessionID, conversationID, messageID string) (Transcript, error), id string) {
+		go func() {
+			out, err := call(t.Context(), c.user, c.session, c.c, id)
+			if err != nil {
+				t.Error(err)
+			}
+			texts <- out.Text
+		}()
+	}
+	running, refused := c.voice("ana"), c.voice("ana")
+	ask(c.svc.Transcribe, running)
+	<-provider.started
+	ask(c.svc.TranscribeNow, c.voice("ana"))
+	<-provider.started
+	_, err := c.svc.TranscribeNow(t.Context(), c.user, c.session, c.c, refused)
+	wantCode(t, err, apperr.CodeAIBusy)
+	want(t, err.Error(), "2 voice messages of this user are already being transcribed; ask again when one is done")
+	// One that is at the provider already takes no other place, and a click waits.
+	ask(c.svc.TranscribeNow, running)
+	ask(c.svc.Transcribe, c.voice("ana"))
+	c.waitFor("the click in the queue", func() bool { return c.waiting() == maxTranscriptionsAtOnce+1 })
+	close(provider.open)
+	for range 4 {
+		want(t, <-texts, "bom dia")
+	}
+	want(t, len(provider.take()), 3)
+	want(t, c.waiting(), 0)
+	if _, err := c.svc.TranscribeNow(t.Context(), c.user, c.session, c.c, refused); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTranscribeTakesTurns(t *testing.T) {
 	provider := newHeldEar()
 	c := newVoiceChat(t, provider)

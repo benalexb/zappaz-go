@@ -258,6 +258,8 @@ test.skipIf(!chrome)('a page that cannot load says so, and the rest of the app g
     broken = undefined
     await page.evaluate(click('main [role="alert"] button'))
     await page.until(`location.pathname === '/account' && !!document.querySelector('main h1') && !${failed}`)
+    // WebKit would keep the failure of a preloaded file, and this reload would not help there.
+    expect(await page.evaluate(`document.querySelectorAll('link[rel="modulepreload"]').length`)).toBe(0)
   } finally {
     broken = undefined
     await page.close()
@@ -320,7 +322,7 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
       'Idioma', 'Escolha o idioma da interface. Sua escolha fica salva neste navegador.', 'Português (Brasil)',
       'Provedores de IA', 'Conecte um provedor de IA com a sua própria chave de API. A tradução no chat e a transcrição das mensagens de voz vão usá-lo.',
       'Conectar com o OpenRouter', 'Adicionar provedor',
-      'Com o OpenRouter, você não precisa copiar uma chave: na página do OpenRouter, você autoriza o Zappaz a ter uma. Quando ele é o escolhido para a tradução, o texto das mensagens a traduzir é enviado a ele. Quando é o escolhido para as mensagens de voz, as gravações que você transcreve são enviadas a ele. O OpenRouter repassa tudo à empresa que opera o modelo e é quem cobra de você. O Zappaz não mede nem limita o seu gasto.',
+      'Com o OpenRouter, você não precisa copiar uma chave: na página do OpenRouter, você autoriza o Zappaz a ter uma. Quando ele é o escolhido para a tradução, o texto das mensagens a traduzir é enviado a ele. Quando é o escolhido para as mensagens de voz, as gravações que você transcreve são enviadas a ele, também quando um agente com a sua chave de API ou um app conectado pede. O OpenRouter repassa tudo à empresa que opera o modelo e é quem cobra de você. O Zappaz não mede nem limita o seu gasto.',
       'Nenhum provedor de IA conectado.',
       'Alterar senha', 'Confirme sua senha atual e escolha uma nova com pelo menos 8 caracteres.',
       'Senha atual', 'Mostrar senha', 'Nova senha', 'Confirmar nova senha',

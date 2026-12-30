@@ -187,18 +187,21 @@ func (a *Auth) SessionAllowed(p *Principal, session WASession) bool {
 	return canAccess(p, session)
 }
 
-// AuthorizeSession resolves the caller from the request and applies SessionAllowed.
-// A missing user, a 401, or a 429 is (false, nil). Other failures are returned.
-func (a *Auth) AuthorizeSession(r *http.Request, session WASession) (bool, error) {
+// AuthorizeSession resolves the caller from the request and applies SessionAllowed. It returns the caller, or nil when
+// they may not use the session. A missing user, a 401, or a 429 is (nil, nil). Other failures are returned.
+func (a *Auth) AuthorizeSession(r *http.Request, session WASession) (*Principal, error) {
 	p, err := a.RequestUser(r)
 	if err != nil {
 		var app *apperr.Error
 		if errors.As(err, &app) && (app.Code == apperr.CodeUnauthorized || app.Code == apperr.CodeRateLimited) {
-			return false, nil
+			return nil, nil
 		}
-		return false, err
+		return nil, err
 	}
-	return canAccess(p, session), nil
+	if !canAccess(p, session) {
+		return nil, nil
+	}
+	return p, nil
 }
 
 func withPrincipal(ctx context.Context, p *Principal) context.Context {

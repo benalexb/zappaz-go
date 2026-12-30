@@ -43,6 +43,20 @@ type Transcript struct {
 //
 // The caller has checked that the user can see the chat.
 func (s *Service) Transcribe(ctx context.Context, userID, sessionID, conversationID, messageID string) (Transcript, error) {
+	return s.transcribeOnce(ctx, s.voiceTurns.wait, fmt.Sprintf("At most %d voice messages of one user can run or wait at once; retry later", maxTranscriptionsWaiting),
+		userID, sessionID, conversationID, messageID)
+}
+
+// TranscribeNow is Transcribe for an agent, whose requests do not wait for their turn. A queue of them would go to the
+// provider after the person has disconnected the agent, and would keep the person's own requests waiting.
+func (s *Service) TranscribeNow(ctx context.Context, userID, sessionID, conversationID, messageID string) (Transcript, error) {
+	return s.transcribeOnce(ctx, s.voiceTurns.now, fmt.Sprintf("%d voice messages of this user are already being transcribed; ask again when one is done", maxTranscriptionsAtOnce),
+		userID, sessionID, conversationID, messageID)
+}
+
+type takeTurn func(ctx context.Context, userID string) (func(), error)
+
+func (s *Service) transcribeOnce(ctx context.Context, take takeTurn, busy, userID, sessionID, conversationID, messageID string) (Transcript, error) {
 	// The message is checked for each caller, because a request that is shared belongs to the one who came first.
 	row, err := s.messageToTranscribe(ctx, userID, sessionID, conversationID, messageID)
 	if err != nil {
@@ -55,7 +69,7 @@ func (s *Service) Transcribe(ctx context.Context, userID, sessionID, conversatio
 		ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
 		defer context.AfterFunc(s.serving, cancel)()
-		return s.transcribe(ctx, userID, sessionID, conversationID, messageID)
+		return s.transcribe(ctx, take, busy, userID, sessionID, conversationID, messageID)
 	})
 	select {
 	case done := <-result:
@@ -86,10 +100,10 @@ func (s *Service) messageToTranscribe(ctx context.Context, userID, sessionID, co
 	return row, nil
 }
 
-func (s *Service) transcribe(ctx context.Context, userID, sessionID, conversationID, messageID string) (string, error) {
-	release, err := s.voiceTurns.wait(ctx, userID)
+func (s *Service) transcribe(ctx context.Context, take takeTurn, busy, userID, sessionID, conversationID, messageID string) (string, error) {
+	release, err := take(ctx, userID)
 	if errors.Is(err, errTooManyWait) {
-		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d voice messages of one user can run or wait at once; retry later", maxTranscriptionsWaiting))
+		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, busy)
 	}
 	if err != nil {
 		return "", cancelled()

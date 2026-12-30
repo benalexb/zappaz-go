@@ -27,6 +27,32 @@ import { useMentionMenu } from './use-mention-menu'
 const AttachmentImageEditor = lazy(() => import('./attachment-image-editor'))
 const editableTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
+/** Its file can take long or never arrive, so this has the way out that the editor has later. */
+function EditorLoading({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation(['chat', 'common'])
+  const backRef = useRef<HTMLButtonElement>(null)
+  // The button that opened the editor is gone, and Escape needs the focus in here.
+  useEffect(() => backRef.current?.focus(), [])
+  return (
+    // tabIndex keeps the focus in here after a click next to the button.
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape is a shortcut for the button inside.
+    <div
+      tabIndex={-1}
+      className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-sm text-muted-foreground outline-none"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        onBack()
+      }}
+    >
+      <p role="status">{t('attachments.editorLoading')}</p>
+      <Button ref={backRef} type="button" variant="outline" onClick={onBack}>
+        {t('common:back')}
+      </Button>
+    </div>
+  )
+}
+
 export default function AttachmentWorkspace({
   children,
   draftKey,
@@ -73,6 +99,10 @@ export default function AttachmentWorkspace({
     onChange: updateCaption,
     menuClassName: 'inset-x-0 md:inset-x-0',
   })
+  const leaveEditor = () => {
+    setEditing(false)
+    requestAnimationFrame(() => headingRef.current?.focus())
+  }
   const isPdf = selectedFile?.type === 'application/pdf'
   const [pdfInfo, setPdfInfo] = useState<{ file: File; pages: number } | null>(null)
   const onPdfLoad = useCallback(
@@ -114,7 +144,14 @@ export default function AttachmentWorkspace({
           className="flex min-h-0 flex-1 flex-col bg-background"
           aria-busy={queue.sending}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !editing && !queue.sending) {
+            if (
+              event.key === 'Escape' &&
+              // A key held down to leave the editor.
+              !event.repeat &&
+              !event.defaultPrevented &&
+              !editing &&
+              !queue.sending
+            ) {
               event.preventDefault()
               setDiscard('all')
             }
@@ -195,20 +232,13 @@ export default function AttachmentWorkspace({
             </p>
           )}
           {editing ? (
-            <LazyContent
-              onBack={() => setEditing(false)}
-              fallback={
-                <p role="status" className="p-6 text-sm text-muted-foreground">
-                  {t('attachments.editorLoading')}
-                </p>
-              }
-            >
+            <LazyContent onBack={leaveEditor} fallback={<EditorLoading onBack={leaveEditor} />}>
               <AttachmentImageEditor
                 key={selected.id}
                 file={selected.file}
                 onApply={(file) => {
                   queue.update(selected.id, { file })
-                  setEditing(false)
+                  leaveEditor()
                 }}
                 onCancel={() => setDiscard('edit')}
               />
@@ -382,7 +412,7 @@ export default function AttachmentWorkspace({
               variant="destructive"
               onClick={() => {
                 if (discard === 'all') queue.clear()
-                setEditing(false)
+                else leaveEditor()
                 setDiscard(null)
               }}
             >

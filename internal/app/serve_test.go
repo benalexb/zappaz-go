@@ -150,6 +150,44 @@ func TestServeStartAndShutdownOrder(t *testing.T) {
 	}
 }
 
+// TestServeMCPAsksAIProviders: the MCP tool for voice messages reaches the AI providers of the real server.
+func TestServeMCPAsksAIProviders(t *testing.T) {
+	dsn, port, cfg := serveConfig(t)
+	server := startServer(t, cfg, port, newPhone())
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: fixtures.User(t, pool, fixtures.UserOpts{}).ID})
+	chat := fixtures.Conversation(t, pool, session.ID)
+	message := fixtures.Message(t, pool, session.ID, chat.ID)
+	if _, err := pool.Exec(t.Context(), `WITH m AS (UPDATE wa_messages SET type = 'audio', message_id = 'VOICE' WHERE id = $1)
+		INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind, voice) VALUES (gen_random_uuid(), $2, $3, $1, 'audio', true)`,
+		message.ID, session.ID, chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.base+"/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"transcribe_voice_message","arguments":{"conversationId":"`+chat.ID+`","messageId":"VOICE"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("X-Api-Key", fixtures.APIKey(t, pool, session.UserID).Plaintext)
+	req.Header.Set("X-Zappaz-Preset", "session")
+	req.Header.Set("X-Zappaz-Session-Id", session.ID)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if body, err := io.ReadAll(res.Body); err != nil || !strings.Contains(string(body), "No AI provider is set up for voice messages") {
+		t.Fatalf("%d %s %v", res.StatusCode, body, err)
+	}
+	server.stop(t)
+}
+
 func waitHealthy(t *testing.T, base string, served <-chan error) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)

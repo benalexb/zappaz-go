@@ -308,7 +308,7 @@ test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is on
 
     const oauth = Object.fromEntries(Object.entries(auth.oauth).map(([name, text]) => [name, text.replaceAll('{{app}}', 'ChatGPT').replaceAll('{{company}}', 'OpenAI')]))
     await goto('/oauth/authorize')
-    await sees([oauth.title, oauth.can, oauth.read, oauth.send, oauth.manage, oauth.data, oauth.warning, oauth.allow, oauth.deny, oauth.otherAccount])
+    await sees([oauth.title, oauth.can, oauth.read, oauth.send, oauth.manage, oauth.transcribe, oauth.data, oauth.warning, oauth.allow, oauth.deny, oauth.otherAccount])
     await onlyActive()
 
     await goto('/users')

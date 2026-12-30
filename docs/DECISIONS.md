@@ -640,7 +640,9 @@ One script that failed emptied the whole page, because React removes an app whos
 - **No automatic reload.** A reload loses files and recordings that wait to be sent, and it can repeat without end while the file is missing. The person presses the button.
 - **No new attempt without a reload.** `lazy()` keeps the failure, and a file of an older version never comes back.
 - **A failed start** has its message in `index.html`, in English only, because no catalog is there. `web/public/load-error.js` shows it on the first error or unhandled rejection of the page, because WebKit reports a failed top-level await only as a rejection. A failed preload or stylesheet does not count: the app can still start. It is a classic script of its own: the CSP forbids inline scripts, and the app's modules may be what failed. React removes the message when it renders. The service worker stores the file, because the page waits for it.
-- **In WebKit, a reload may not help after a bad connection.** It keeps the failure of a file with a `modulepreload` link, also for the browser's own reload, and only a new window tried again. The page went blank before in the same case. Builds without these links recovered, but opened the first page slower in Chrome (2.9 s instead of 2.6 s on a slow connection), so the links stay for now ([#157](https://github.com/benalexb/zappaz-go/issues/157)).
+- **The build has no `modulepreload` links, because of WebKit.** It kept the failure of a file with such a link, also for the browser's own reload, and only a new window tried again ([#157](https://github.com/benalexb/zappaz-go/issues/157)). Without the links, the reload worked in WebKitGTK 2.52.6 in every case tried: a file of the start, a page and a file that a page needs, with a cut connection and with a 503. The price is a slower first visit, and probably the first one after an update: in Chrome, `/account` took 5.8 s instead of 4.8 s with 150 ms and 1.6 Mbit/s, and 3.1 s instead of 2.6 s with 100 ms and 5 Mbit/s. A later visit, with the service worker, took the same time. Plain `preload` links had the same problem in WebKit, and starting the service worker later saved 0.2 s at most. Safari itself was not tested.
+- **The image editor can be left while it loads,** with **Back** or Escape ([#158](https://github.com/benalexb/zappaz-go/issues/158)). Nothing is edited yet, so it asks for no confirmation.
+- **A PDF reader that cannot start shows the message of `LazyContent`,** not the one about a damaged file. PDF.js has no error type for it, so the app looks at the start of its text, and a test fails if that text changes. PDF.js keeps a failed start until the page reloads, so there is no **Try again**.
 
 ## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
 
@@ -727,6 +729,20 @@ The part of the translation for voice messages ([#136](https://github.com/benale
 - **A sent voice message is translated too,** unlike a sent text. The person asked for its text, and other people in the session can have recorded it.
 - **No filter for invented words.** Models can write a sentence for silence. A rule for it would also remove real ones, so the documentation says it.
 - **Not tested with a real key or with real recordings of WhatsApp.** The issue stays open for that.
+
+## 2026-12-30 — Voice messages as text over MCP (§9.10, §20.2, §20.3, §29.7)
+
+The last part of [#143](https://github.com/benalexb/zappaz-go/issues/143), which asked for it only when a service for it is configured.
+
+- **A tool of its own.** `get_message_media` is read-only and free, so clients call it without asking. A transcription costs money, and an agent must not cause it by looking at a chat.
+- **Not marked as read-only,** for the same reason: many clients ask the person before they call such a tool.
+- **The AI provider that the user chose for voice messages is the switch.** There is no second one for MCP. It is a choice for voice messages, not for one place that uses it, and a key could already send the same recording anywhere. The documentation says that every key and app of the user can use it.
+- **The caller pays, not the owner of the session.** An administrator who works in the session of somebody else would otherwise spend the credit of a person who did not ask, and read what their provider wrote. So the session preset now also stores who calls.
+- **The same transcript as in the chat.** It stays the property of the user who asked. The other tools do not show it, so `list_messages` and `search_messages` give everybody in a session the same.
+- **A call waits for the provider, but not for its turn.** With two at work it answers `AI_BUSY`. An agent can ask for 20 at once, and what waits would still be sent and charged after the person has disconnected it. It would also come before the clicks of the person.
+- **Text for the model, not a switch.** The page that connects an app and the form of a provider now say that agents can use the provider. Emptying the model for voice messages turns it off, together with the button in the chat.
+- **No job to ask about.** An answer with a job to ask about would need a second tool. A client that gives up calls again and gets the stored text, because the work goes on.
+- **Not tested with a real provider or with real recordings,** as in the entry above.
 
 ## 2026-12-30 — Comparison with zappaz-lite (§1.3)
 

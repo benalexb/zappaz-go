@@ -31,7 +31,7 @@ There is no such button for ChatGPT or Claude: neither lets another app use a su
 
 ## Privacy and cost
 
-- The provider gets the text and the recordings that it has to work on, under its own terms. [Chat translation](chat/translation.md#what-the-provider-gets) says what that is. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
+- The provider gets the text and the recordings that it has to work on, under its own terms. An agent with an API key of the person, or an app that they connected, can ask for the text of voice messages too, over [MCP](mcp.md#reading-a-voice-message). [Chat translation](chat/translation.md#what-the-provider-gets) says what that is. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
 - The provider charges the person whose key it is. Zappaz neither measures nor limits the spending; set a limit at the provider. The **Test** button is also a small paid request.
 - A connection belongs to one Zappaz account. No other account can see or use it, and that includes the accounts of administrators. An administrator can set a new password for an account and sign in with it, though: the key stays hidden then, but it can be used. The connection is deleted with the account.
 
@@ -44,11 +44,11 @@ There is no such button for ChatGPT or Claude: neither lets another app use a su
 
 ## Several connections
 
-An account can have up to 20 connections, also several of the same provider, and up to 4 tests, sign-ins at OpenRouter and [drafts](chat/translation.md#messages-that-the-person-writes) running at once. The [translation of received messages](chat/translation.md#routes) has 3 requests of its own and waits for its turn. The text of voice messages has 2 more, which also wait.
+An account can have up to 20 connections, also several of the same provider, and up to 4 tests, sign-ins at OpenRouter and [drafts](chat/translation.md#messages-that-the-person-writes) running at once. The [translation of received messages](chat/translation.md#routes) has 3 requests of its own and waits for its turn. The text of voice messages has 2 more, which also wait, except those that an agent asks for over [MCP](mcp.md#reading-a-voice-message).
 
 One connection is used for translation, and one for voice messages, which can be the same. For translation it is the first one that was added, and for voice messages the first one with a model for them, until the person chooses another. When the chosen one is removed, or loses its model for voice messages, no other takes its place, because the messages would then go to a provider that the person did not choose for it.
 
-Connections to OpenRouter and OpenAI from before voice messages were possible got the suggested model for them, and one of them was chosen: the one for translation when it can do it. Nothing is sent to it before the person presses **Transcribe**.
+Connections to OpenRouter and OpenAI from before voice messages were possible got the suggested model for them, and one of them was chosen: the one for translation when it can do it. Nothing is sent to it before the person presses **Transcribe**, or an agent of theirs asks for a text with the MCP tool [`transcribe_voice_message`](mcp.md#reading-a-voice-message).
 
 ## Routes
 
@@ -92,7 +92,7 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
-| `AI_BUSY` | 429 | Four tests, sign-ins, drafts or suggestions of a language of this account are already running. Also when this account already has 20 voice messages that are transcribed or wait. The translation of received messages always waits instead |
+| `AI_BUSY` | 429 | Four tests, sign-ins, drafts or suggestions of a language of this account are already running. Also when this account already has 20 voice messages that are transcribed or wait, or over MCP 2 that are transcribed. The translation of received messages always waits instead |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
 | `AI_SIGN_IN_EXPIRED` | 409 | The return from OpenRouter came too late or a second time, or has no matching start |
