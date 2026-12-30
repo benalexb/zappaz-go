@@ -416,6 +416,21 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("AI provider error", func(t *testing.T) {
+		b.reset()
+		refused := apperr.New(http.StatusBadGateway, "AI_KEY_REJECTED", "The AI provider refused the key")
+		refused.Cause = errors.New("status 401")
+		b.err = refused
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(prev)
+		text, isErr := callNamed(t, cs, "get_session", map[string]any{"sessionId": "sess-1"})
+		if !isErr || text != "The AI provider refused the key" || !strings.Contains(buf.String(), `cause="status 401"`) {
+			t.Fatalf("text %q log %s", text, &buf)
+		}
+	})
+
 	t.Run("panic", func(t *testing.T) {
 		b.reset()
 		result := callTool(t.Context(), b, presetUser, "list_sessions", mustTool(t, "list_sessions").InputSchema,

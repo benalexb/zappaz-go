@@ -484,6 +484,9 @@ func toolFailure(name string, err error) *mcp.CallToolResult {
 	}
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) {
+		if appErr.Cause != nil && strings.HasPrefix(string(appErr.Code), "AI_") { // as httpapi.logFailure
+			slog.Warn("MCP tool failed", "tool", name, "err", err, "cause", appErr.Cause)
+		}
 		if len(appErr.Issues) > 0 {
 			return toolError(argumentText(name, appErr.Issues))
 		}

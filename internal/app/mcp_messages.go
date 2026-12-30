@@ -171,20 +171,15 @@ func (b *mcpBackend) TranscribeVoiceMessage(ctx context.Context, userID, session
 		return nil, err
 	}
 	if item.Type != "audio" {
-		return nil, apperr.BadRequest("The message is not a voice message or an audio file")
+		return nil, apperr.BadRequest("Only voice messages and audio messages can be transcribed, not audio that was sent as a document")
 	}
-	heard, err := b.ai.Transcribe(ctx, userID, sessionID, conversationID, item.ID)
+	heard, err := b.ai.TranscribeNow(ctx, userID, sessionID, conversationID, item.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := mcpTranscript{
-		MessageID: item.MessageID, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout), Text: mcpCut(heard.Text, maxText),
-	}
-	switch {
-	case heard.Text == "":
+	out := mcpTranscript{MessageID: item.MessageID, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout), Text: heard.Text}
+	if heard.Text == "" {
 		out.Note = "Nobody speaks in the recording."
-	case jsutil.LenUTF16(heard.Text) > maxText:
-		out.Note = "The text is longer. This is its start."
 	}
 	return out, nil
 }

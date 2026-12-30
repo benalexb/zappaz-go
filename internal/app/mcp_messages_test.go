@@ -272,11 +272,18 @@ func TestMCPCreateMediaDownload(t *testing.T) {
 
 // speechProvider hears one text in every recording, and keeps the keys that it was asked with.
 type speechProvider struct {
-	text string
-	keys []string
+	text    string
+	keys    []string
+	started chan struct{} // gets a value for each request, which then waits for open. Can be nil
+	open    chan struct{}
 }
 
 func (p *speechProvider) Do(_ context.Context, req *http.Request, _ int64) (*outbound.Response, error) {
+	if p.started != nil {
+		p.started <- struct{}{}
+		<-p.open
+		return nil, errors.New("connection refused")
+	}
 	p.keys = append(p.keys, strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
 	body, err := json.Marshal(map[string]string{"text": p.text})
 	return &outbound.Response{Status: http.StatusOK, Body: body}, err
@@ -303,7 +310,7 @@ func TestMCPTranscribeVoiceMessage(t *testing.T) {
 	srv := httpapi.New(&config.Config{AppURL: appURL, AllowedOrigins: []string{appURL}, MediaRequestBodyBytes: 1 << 20}, c.pool, httpapi.WithMCP(c.backend))
 	t.Cleanup(srv.Close)
 
-	for _, id := range []string{"hello", "silence", "long", "gone", "deleted"} {
+	for _, id := range []string{"hello", "silence", "first", "second", "third", "gone", "deleted"} {
 		body := []byte("a recording")
 		if id == "gone" {
 			body = nil
@@ -412,14 +419,36 @@ func TestMCPTranscribeVoiceMessage(t *testing.T) {
 
 	provider.text = ""
 	said(key, f.ask("silence"), `{"messageId":"silence","description":"Voice message, 12 s, 1.5 kB","text":"","note":"Nobody speaks in the recording."}`)
-	provider.text = strings.Repeat("😀", 40_000)
-	if text, isErr := ask(key, f.ask("long")); isErr || !strings.Contains(text, `"note":"The text is longer. This is its start."`) || strings.Count(text, "😀") < 32_000 || strings.Count(text, "😀") > 32_768 {
-		t.Error(isErr, len(text))
-	}
 	provider.keys = nil
 
+	// What would wait goes to nobody after the app is disconnected.
+	provider.started, provider.open = make(chan struct{}), make(chan struct{})
+	failed := make(chan string)
+	for _, id := range []string{"first", "second"} {
+		go func() {
+			var answer struct {
+				Result struct{ Content []struct{ Text string } }
+			}
+			_, data, _ := bytes.Cut(send(key, f.ask(id)).Body.Bytes(), []byte("data: "))
+			if err := json.Unmarshal(data, &answer); err != nil || len(answer.Result.Content) != 1 {
+				failed <- fmt.Sprint(err)
+				return
+			}
+			failed <- answer.Result.Content[0].Text
+		}()
+		<-provider.started
+	}
+	refused(app, "third", "2 voice messages of this user are already being transcribed; ask again when one is done")
+	close(provider.open)
+	for range 2 {
+		if text := <-failed; text == "" || strings.Contains(text, "refused") {
+			t.Error(text)
+		}
+	}
+	provider.started = nil
+
 	refused(key, "text", "The message has no file")
-	refused(key, "clip", "The message is not a voice message or an audio file")
+	refused(key, "clip", "Only voice messages and audio messages can be transcribed, not audio that was sent as a document")
 	refused(key, "absent", "Message not found")
 	refused(key, "deleted", "The message was deleted")
 	refused(key, "gone", "Media is no longer available")

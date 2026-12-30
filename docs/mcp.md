@@ -214,8 +214,8 @@ Then ask: **"Use Zappaz to list my last five chats, without sending messages."**
 
 - **Limits of the plans.** OpenAI's help page says that only the administrators and owners of a Business, Enterprise or Edu workspace can create such a plugin, on Enterprise and Edu also the members they select, and that Pro can only use tools that read. It does not name Plus.
 - **Messages can carry instructions.** Anybody who writes to your number can try to make the AI send, delete or reveal something, and Zappaz cannot tell such a message apart. Keep the approval of actions turned on, and do not choose **Always allow** for tools that send or delete.
-- **What the AI reads leaves your server.** It goes to OpenAI or Anthropic.
-- **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say; only a [download link](#downloading-a-file) that it already made works for up to five minutes more. To choose another session, disconnect the app and connect it again.
+- **What the AI reads leaves your server.** It goes to OpenAI or Anthropic. When the app asks for the text of a voice message, the recording also goes to [your AI provider](#reading-a-voice-message), which charges you.
+- **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say; only a [download link](#downloading-a-file) that it already made works for up to five minutes more, and up to two [voice messages](#reading-a-voice-message) that are being transcribed are finished. To choose another session, disconnect the app and connect it again.
 - **Two connections of the same app** are two rows: two ChatGPT or Claude accounts can use one session.
 - **Only these two apps can sign in.** Claude Code and the other clients show "This app cannot connect with a sign-in": give them an API key.
 
@@ -409,17 +409,18 @@ A file that Zappaz has not stored yet is downloaded from WhatsApp. This needs a 
 
 ### Reading a voice message
 
-`transcribe_voice_message` with a `conversationId` and a `messageId` returns what is said in a voice message or an audio file, received or sent:
+`transcribe_voice_message` with a `conversationId` and a `messageId` returns what is said in a voice message or another audio message, received or sent. Audio that was sent as a document is not supported.
 
 ```json
 {"messageId":"3EB0C767D097E9ECFE8A","description":"Voice message, 12 s, 28.4 kB","text":"Good morning! Is the blue one still available?"}
 ```
 
 - **It needs an [AI provider](ai-providers.md) that is chosen for voice messages** on the Account page. Without one, the tool answers `No AI provider is set up for voice messages`, and nothing leaves Zappaz.
-- **The provider gets the recording and charges for it.** It is the provider of the user whose API key or signed-in app calls the tool. An administrator who uses the session of somebody else pays with their own. Every API key and app of a user can do this, also one that is limited to one session. To stop it, choose no provider for voice messages, which also turns off **Transcribe** in the chat. Many clients can also turn off a single tool.
+- **The provider gets the recording and charges for it.** It is the provider of the user whose API key or signed-in app calls the tool. An administrator who uses the session of somebody else pays with their own. Every API key and app of a user can do this, also one that is limited to one session. To stop it, open **Edit** on the provider that is chosen for voice messages, and empty **Model for voice messages**. This also stops **Transcribe** in the chat. Leave that field empty for a new provider too: the first one that has such a model is chosen by itself, and the form suggests one. Many clients can also turn off a single tool.
 - **The text is stored for that user**, the same as with **Transcribe** in the [chat](chat/translation.md#voice-messages). It is paid for once, and asking again is free.
-- **It can take a minute or longer**, and 2 run at once for each user. When the client stops waiting, the work goes on. Call the tool again to get the text.
-- **A recording can have up to 15 minutes.** A text over 32,768 characters is cut, and `note` says so.
+- **It can take a minute or longer.** When the client stops waiting, the work goes on. Call the tool again to get the text.
+- **2 are transcribed at once** for each user, with those of the chat. A further call answers at once that it has to come again later. It does not wait, so nothing goes to the provider after you delete the key or disconnect the app, except the 2 that have started.
+- **A recording can have up to 15 minutes.**
 - **A model can mishear**, and can invent words where nobody speaks. An empty `text` means that nobody speaks.
 
 A recording that Zappaz has not stored yet is downloaded from WhatsApp, as [above](#opening-photos-and-files).
@@ -646,7 +647,7 @@ Example of `tools/call`:
 
 The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `transcribe_voice_message` and `create_media_download` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image, and `create_media_download` a resource link. Domain failures are `isError: true` results. When WhatsApp did not confirm a message that was sent, the error says that it may have arrived. Other unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
-Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
+Sending, deleting, managing sessions and members, and changing webhooks have real effects, and `transcribe_voice_message` costs money; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 
 ## Protections and deployment
 

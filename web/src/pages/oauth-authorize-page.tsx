@@ -217,6 +217,7 @@ function Consent({ request, email }: { request: Asked; email: string }) {
               <li>{t('oauth.read')}</li>
               <li>{t('oauth.send')}</li>
               <li>{t('oauth.manage')}</li>
+              <li>{t('oauth.transcribe')}</li>
             </ul>
           </div>
           <p className="text-muted-foreground">
