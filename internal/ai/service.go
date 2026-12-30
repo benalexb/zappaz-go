@@ -20,8 +20,9 @@ import (
 
 const (
 	maxConnections = 20
-	// maxAtOnce is for the tests of connections and the sign-ins at OpenRouter. Together with maxTranslationsAtOnce, it keeps one user from taking all
-	// the slots of limits.AcquireAI with a provider that does not answer.
+	// maxAtOnce is for the tests of connections, the sign-ins at OpenRouter and the drafts that are translated. Together
+	// with maxTranslationsAtOnce, it keeps one user from taking all the slots of limits.AcquireAI with a provider that
+	// does not answer.
 	maxAtOnce = 4
 
 	hintLength = 4
@@ -50,7 +51,7 @@ type Service struct {
 
 	serving context.Context // see StopWith
 	mu      sync.Mutex
-	running map[string]int // tests and sign-ins of each user
+	running map[string]int // tests, sign-ins and drafts of each user
 
 	turns   turns
 	flights flights
@@ -91,7 +92,7 @@ func cancelled() error {
 }
 
 func busy() error {
-	return apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d tests and sign-ins of one user can run at once; retry later", maxAtOnce))
+	return apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d tests, sign-ins and drafts of one user can run at once; retry later", maxAtOnce))
 }
 
 func (s *Service) begin(userID string) (func(), bool) {

@@ -694,3 +694,19 @@ The part of the translation in the chat that saves copying a key ([#136](https:/
 - **5 minutes for the end of an upload.** S3 then has all the bytes, and AWS says that putting the parts together can take minutes. minio-go has a limit of one minute for the answer, and then sends the file again. The driver turns that limit off, because each call has its own.
 - **One S3 driver for everything.** The deletion of the files of a session built its own S3 client, which did not work without `S3_ENDPOINT`, as on AWS. It now uses the driver.
 - **Not tested with a real S3 service.**
+
+## 2026-12-30 — Messages translated before they are sent (§9.10, §29.7)
+
+The last part of the translation of text in the chat ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#139](https://github.com/benalexb/zappaz-go/issues/139)). What a user sees is in [chat translation](chat/translation.md#messages-that-the-person-writes).
+
+- **Nothing is sent before the person has seen it.** A message to a customer cannot be taken back with certainty, and a model can be wrong. So Enter translates, and a second press sends. A key that is held down does not count as the second one, and neither does a press in the first half second, which was meant for something else.
+- **The translation takes the place of the draft,** and the typed text is shown above it. The person can edit what goes out, and the message box works as before: mentions, limits and the draft that survives a reload.
+- **The provider gets only the draft.** The last messages of the chat would help with words like "it", but the other person writes them, and could write one that changes what this person says.
+- **A language is suggested once and then stored as the choice.** The person sees it above the message box all the time. A new guess for each message would cost a request, and the language could change without notice.
+- **No suggestion in a group,** because the members can write in different languages.
+- **Nothing is sent while the settings are not known.** A person who relies on the translation would not notice that a message went out as typed. The price is that a failure of this one request also stops people who do not use the translation, so a button lets them go on.
+- **A translation of which less than a third of the words is left is another text.** It is compared with the translation each time, so it does not matter how the person got there, and undoing the change brings the preview back. A few edits stay edits, and a wrong guess costs one more request.
+- **The original belongs to the person who typed it,** as a translation belongs to its reader. It can have words that were not meant for the others in the session. The browser stores it after the message was sent, in a request of its own, so that sending never fails because of it.
+- **The translation of a draft does not wait for the received messages.** The person sits in front of the message box. It takes one of the 4 places of the tests instead.
+- **Only the message box of the chat translates.** For the API and MCP, the caller can translate, and nobody there would check a preview. Captions can follow when somebody needs them.
+- **Not tested with a real key or with real messages.** The issue stays open for that.

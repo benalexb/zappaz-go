@@ -59,6 +59,7 @@ api.defaults.adapter = async (config) => {
   requests.push({ method, url, data: config.data && JSON.parse(config.data) })
   const reply = (data: unknown) => ({ data: { status: 'success', ...(data as object) }, status: 200, statusText: 'OK', headers: {}, config })
   const page = { nextCursor: null, hasMore: false }
+  if (url.endsWith('/settings')) return reply({ data: { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false } })
   if (url.endsWith('/members')) {
     if (membersFail) throw new AxiosError('Conflict', '409', config, undefined, { data: { status: 'error', code: 'SESSION_NOT_CONNECTED', message: 'Session is disconnected' }, status: 409, statusText: 'Conflict', headers: {}, config })
     return reply({ data: members })

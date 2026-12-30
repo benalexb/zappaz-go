@@ -41,7 +41,7 @@ Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `
 
 The proxy must pass every path to the server unchanged, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` included, and must keep the `WWW-Authenticate` header of the answers. ChatGPT and Claude on the web need them for [the sign-in](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). Changing `APP_URL` ends every connected app, because its tokens are for the old address: connect it again with the new one.
 
-Give the proxy a read timeout of several minutes for paths that end in `/translations`. The answer waits for the [AI provider](chat/translation.md#routes), which has a minute for each request, and Zappaz sends nothing before that. With a shorter timeout, the interface shows the messages as not translated. The ones that are at the provider by then still arrive over the WebSocket, and the others are not sent.
+Give the proxy a read timeout of several minutes for paths that end in `/translations`, and at least 90 seconds for `/draft` and `/suggested-language`. The answer waits for the [AI provider](chat/translation.md#routes), which has a minute for each request, and Zappaz sends nothing before that. With a shorter timeout, the interface shows the messages as not translated. The ones that are at the provider by then still arrive over the WebSocket, and the others are not sent.
 
 The [download links of MCP](mcp.md#downloading-a-file) have their token in the path, under `/api/mcp/download/`. Zappaz keeps it out of its own log. The access log of a proxy has it, but the link stops working after five minutes.
 

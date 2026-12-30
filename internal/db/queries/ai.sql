@@ -47,19 +47,28 @@ SELECT * FROM ai_connections
 WHERE user_id = sqlc.arg(user_id) AND translates;
 
 -- name: GetAIConversationSettings :one
-SELECT translate_incoming, reading_language FROM ai_conversation_settings
-WHERE conversation_id = sqlc.arg(conversation_id) AND user_id = sqlc.arg(user_id);
+SELECT coalesce(s.translate_incoming, false)::boolean AS translate_incoming, s.reading_language,
+  coalesce(s.translate_outgoing, false)::boolean AS translate_outgoing, s.writing_language,
+  EXISTS (
+    SELECT 1 FROM ai_originals o
+    WHERE o.user_id = sqlc.arg(user_id) AND o.conversation_id = sqlc.arg(conversation_id)
+  )::boolean AS has_originals
+FROM (SELECT 1) one
+LEFT JOIN ai_conversation_settings s ON s.conversation_id = sqlc.arg(conversation_id) AND s.user_id = sqlc.arg(user_id);
 
--- name: UpdateAIConversationSettings :one
+-- name: UpdateAIConversationSettings :exec
 -- An argument that is NULL, or a set_ argument that is false, keeps what is stored.
-INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language, created_at, updated_at)
+INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language,
+  translate_outgoing, writing_language, created_at, updated_at)
 VALUES (sqlc.arg(conversation_id), sqlc.arg(user_id), coalesce(sqlc.narg(translate_incoming)::boolean, false),
-  sqlc.narg(reading_language), sqlc.arg(now), sqlc.arg(now))
+  sqlc.narg(reading_language), coalesce(sqlc.narg(translate_outgoing)::boolean, false), sqlc.narg(writing_language),
+  sqlc.arg(now), sqlc.arg(now))
 ON CONFLICT (conversation_id, user_id) DO UPDATE SET
   translate_incoming = coalesce(sqlc.narg(translate_incoming)::boolean, s.translate_incoming),
   reading_language = CASE WHEN sqlc.arg(set_reading_language)::boolean THEN EXCLUDED.reading_language ELSE s.reading_language END,
-  updated_at = EXCLUDED.updated_at
-RETURNING s.translate_incoming, s.reading_language;
+  translate_outgoing = coalesce(sqlc.narg(translate_outgoing)::boolean, s.translate_outgoing),
+  writing_language = CASE WHEN sqlc.arg(set_writing_language)::boolean THEN EXCLUDED.writing_language ELSE s.writing_language END,
+  updated_at = EXCLUDED.updated_at;
 
 -- name: ListMessagesToTranslate :many
 -- Only received text messages, with the translation that the user has already. The rest of the ids is left out.
@@ -79,3 +88,34 @@ FROM wa_messages m
 WHERE m.id = sqlc.arg(message_id) AND m.text = sqlc.arg(source)::text AND m.deleted_at IS NULL
 FOR SHARE OF m
 ON CONFLICT (message_id, user_id, language) DO UPDATE SET text = EXCLUDED.text, created_at = EXCLUDED.created_at;
+
+-- name: ListLatestReceivedTexts :many
+-- The newest first.
+SELECT m.text::text AS text
+FROM wa_messages m
+WHERE m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id)
+  AND NOT m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL AND m.content ->> 'interactive' IS NULL
+ORDER BY m.order_at DESC, m.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: InsertAIOriginal :one
+-- FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row, and after an edit the message has
+-- another text than the one that the user means.
+WITH sent AS (
+  SELECT m.id, m.text::text AS text FROM wa_messages m
+  WHERE m.id = sqlc.arg(message_id) AND m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id)
+    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.edited_at IS NULL AND m.text IS NOT NULL
+  FOR SHARE OF m
+), stored AS (
+  INSERT INTO ai_originals (message_id, user_id, conversation_id, text, created_at)
+  SELECT sent.id, sqlc.arg(user_id), sqlc.arg(conversation_id), sqlc.arg(text), sqlc.arg(now) FROM sent
+  ON CONFLICT (message_id, user_id) DO UPDATE SET text = EXCLUDED.text
+)
+SELECT sent.text::text AS sent FROM sent;
+
+-- name: ListAIOriginals :many
+SELECT m.id AS message_id, m.text::text AS sent, o.text
+FROM ai_originals o
+JOIN wa_messages m ON m.id = o.message_id
+WHERE o.user_id = sqlc.arg(user_id) AND m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id)
+  AND o.message_id = ANY(sqlc.arg(ids)::text[]);

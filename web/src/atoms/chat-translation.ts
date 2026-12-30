@@ -9,7 +9,7 @@ import {
   isBeforeStart,
   isTranslatable,
   type Translated,
-  type TranslationSettings,
+  type TranslationChanges,
   type TranslationStart,
   type Translations,
   translationBatch,
@@ -25,13 +25,13 @@ import {
 import {
   chatMessagePagesAtom,
   chatReadsEnabledAtom,
-  isTemporaryReadError,
   retryRead,
   retryReadDelay,
   selectedChatAtom,
 } from './chat-cache'
 import { chatSessionIdAtom, selectedChatIdAtom } from './ui'
 
+/** `null` for a chat without settings, for example because it is gone. After any other failure they are only unknown. */
 export const chatTranslationSettingsAtom = atomWithQuery((get) => {
   const sessionId = get(chatSessionIdAtom) ?? ''
   const conversationId = get(selectedChatIdAtom) ?? ''
@@ -42,17 +42,21 @@ export const chatTranslationSettingsAtom = atomWithQuery((get) => {
     retryDelay: retryReadDelay,
     // Without the settings nothing is translated, and nobody would know why.
     refetchInterval: ({ state }: { state: { error: Error | null } }) =>
-      state.error && isTemporaryReadError(state.error) ? 10_000 : false,
-    queryFn: ({ signal }) => getTranslationSettings(sessionId, conversationId, signal),
+      state.error ? 10_000 : false,
+    queryFn: async ({ signal }) => {
+      try {
+        return await getTranslationSettings(sessionId, conversationId, signal)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null
+        throw error
+      }
+    },
   }
 })
 
 export const updateChatTranslationSettingsAtom = atomWithMutation((get) => ({
-  mutationFn: (input: {
-    sessionId: string
-    conversationId: string
-    changes: Partial<TranslationSettings>
-  }) => updateTranslationSettings(input.sessionId, input.conversationId, input.changes),
+  mutationFn: (input: { sessionId: string; conversationId: string; changes: TranslationChanges }) =>
+    updateTranslationSettings(input.sessionId, input.conversationId, input.changes),
   onSuccess: async (settings, { sessionId, conversationId }) => {
     const queryKey = chatKeys.translation(sessionId, conversationId)
     // An answer that is under way can be older than this change.

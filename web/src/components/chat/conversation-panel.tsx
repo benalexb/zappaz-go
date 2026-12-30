@@ -30,6 +30,7 @@ interface ConversationPanelProps {
     file?: File,
     voice?: boolean,
     mentions?: string[],
+    original?: string,
   ) => boolean | Promise<boolean>
 }
 
@@ -203,8 +204,8 @@ export default function ConversationPanel({
               key={`${conversation.sessionId}/${conversation.id}`}
               draftKey={`${conversation.sessionId}/${conversation.id}`}
               disabled={sendDisabled}
-              onSend={async (text, file, voice, mentions) => {
-                const sent = await onSend(text, file, voice, mentions)
+              onSend={async (text, file, voice, mentions, original) => {
+                const sent = await onSend(text, file, voice, mentions, original)
                 if (sent && conversationKey)
                   setScrollRequest((previous) => ({
                     key: conversationKey,

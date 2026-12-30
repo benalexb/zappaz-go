@@ -110,8 +110,8 @@ describe('account client and cache', () => {
     client.clear()
   })
 
-  test('signing out removes the drafts and the people mentioned in them from the browser', async () => {
-    const stored = new Map([['zappaz.chat.drafts', '{}'], ['zappaz.chat.draft-mentions', '{}'], ['other', 'kept']])
+  test('signing out removes the drafts, the people mentioned in them and their translations from the browser', async () => {
+    const stored = new Map([['zappaz.chat.drafts', '{}'], ['zappaz.chat.draft-mentions', '{}'], ['zappaz.chat.draft-translations', '{}'], ['other', 'kept']])
     const { window: previousWindow, sessionStorage: previousStorage } = globalThis
     Object.assign(globalThis, { window: { location: { href: '/chat' } }, sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: () => {}, removeItem: (key: string) => stored.delete(key) } })
     try {

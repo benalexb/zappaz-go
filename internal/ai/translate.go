@@ -32,6 +32,9 @@ const (
 type Settings struct {
 	TranslateIncoming bool    `json:"translateIncoming"`
 	ReadingLanguage   *string `json:"readingLanguage"` // null: the language of the interface
+	TranslateOutgoing bool    `json:"translateOutgoing"`
+	WritingLanguage   *string `json:"writingLanguage"` // null: not chosen yet
+	HasOriginals      bool    `json:"hasOriginals"`    // KeepOriginal stored something for this chat
 }
 
 // Translated is one message. A null text means that the reader can read the message as it is. Source is the text that
@@ -57,9 +60,6 @@ type Translations struct {
 // SettingsOf returns the defaults for a chat that the user has not set up.
 func (s *Service) SettingsOf(ctx context.Context, userID, conversationID string) (Settings, error) {
 	row, err := dbq.New(s.pool).GetAIConversationSettings(ctx, dbq.GetAIConversationSettingsParams{ConversationID: conversationID, UserID: userID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Settings{}, nil
-	}
 	if err != nil {
 		return Settings{}, fmt.Errorf("load translation settings: %w", err)
 	}
@@ -68,18 +68,23 @@ func (s *Service) SettingsOf(ctx context.Context, userID, conversationID string)
 
 // ChangeSettings stores the changes and tells the other tabs of the user.
 func (s *Service) ChangeSettings(ctx context.Context, userID, sessionID, conversationID string, in SettingsChanges) (Settings, error) {
-	row, err := dbq.New(s.pool).UpdateAIConversationSettings(ctx, dbq.UpdateAIConversationSettingsParams{
+	err := dbq.New(s.pool).UpdateAIConversationSettings(ctx, dbq.UpdateAIConversationSettingsParams{
 		ConversationID: conversationID, UserID: userID, TranslateIncoming: in.TranslateIncoming,
-		SetReadingLanguage: in.SetReadingLanguage, ReadingLanguage: in.ReadingLanguage, Now: clock.Now(),
+		SetReadingLanguage: in.SetReadingLanguage, ReadingLanguage: in.ReadingLanguage, TranslateOutgoing: in.TranslateOutgoing,
+		SetWritingLanguage: in.SetWritingLanguage, WritingLanguage: in.WritingLanguage, Now: clock.Now(),
 	})
 	if err != nil {
 		return Settings{}, fmt.Errorf("store translation settings: %w", err)
 	}
+	stored, err := s.SettingsOf(ctx, userID, conversationID)
+	if err != nil {
+		return Settings{}, err
+	}
 	events.PublishChat(events.ChatChange{SessionID: sessionID, ForUser: &events.ForUser{
 		UserID: userID, Event: "chat.translation.settings",
-		Data: map[string]any{"conversationId": conversationID, "settings": Settings(row)},
+		Data: map[string]any{"conversationId": conversationID, "settings": stored},
 	}})
-	return Settings(row), nil
+	return stored, nil
 }
 
 // Translate returns what is stored and asks the provider for the rest. What the provider answers is stored and sent to
@@ -211,7 +216,7 @@ func (j *translation) runBatch(ctx context.Context, to target, batch []dbq.ListM
 	for i, row := range batch {
 		texts[i] = row.Source
 	}
-	results, err := j.svc.translateTexts(ctx, to, j.language, texts)
+	results, err := j.svc.translateTexts(ctx, to, readPrompt, j.language, texts)
 	if err != nil {
 		j.fail(batch, err)
 		return
@@ -242,8 +247,8 @@ func (j *translation) runBatch(ctx context.Context, to target, batch []dbq.ListM
 	}
 }
 
-func (s *Service) translateTexts(ctx context.Context, to target, language string, texts []string) ([]answered, error) {
-	prompt, err := newTranslatePrompt(language, texts)
+func (s *Service) translateTexts(ctx context.Context, to target, format, language string, texts []string) ([]answered, error) {
+	prompt, err := newTranslatePrompt(format, language, texts)
 	if err != nil {
 		return nil, err
 	}

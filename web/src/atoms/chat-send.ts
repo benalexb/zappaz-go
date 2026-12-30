@@ -16,6 +16,7 @@ import {
   chatOptimisticMessagesAtom,
   chatSessionStateAtom,
 } from './chat-cache'
+import { keepOriginalAtom, unconfirmedOriginalsAtom } from './chat-writing'
 import { mediaMaxFileSizeBytesAtom } from './media'
 import { sessionKeys } from './session'
 import { chatRepliesAtom, chatSessionIdAtom, selectedChatIdAtom } from './ui'
@@ -108,6 +109,8 @@ export const sendApiChatTextAtom = atom(
       file?: File
       voice?: boolean
       replyTo?: ChatMessage
+      /** What the person typed, when the text is a translation of it. */
+      original?: string
     },
   ): Promise<boolean> => {
     const sessionId = get(chatSessionIdAtom)
@@ -187,6 +190,7 @@ export const sendApiChatTextAtom = atom(
         clientRequestId,
         replyToMessageRecordId: reply?.id,
       })
+      if (payload.original) void set(keepOriginalAtom, message, payload.original)
       if (!payload.replyTo && get(chatRepliesAtom)[replyKey]?.id === reply?.id)
         set(chatRepliesAtom, (previous) => ({ ...previous, [replyKey]: undefined }))
       if (get(chatSessionIdAtom) === sessionId) {
@@ -209,13 +213,13 @@ export const sendApiChatTextAtom = atom(
       return true
     } catch (error) {
       if (get(chatSessionIdAtom) !== sessionId) return false
-      if (
-        get(chatLiveCacheAtom).messages.some(
-          (message) =>
-            message.sessionId === sessionId && message.clientRequestId === clientRequestId,
-        )
+      const arrived = get(chatLiveCacheAtom).messages.find(
+        (message) => message.sessionId === sessionId && message.clientRequestId === clientRequestId,
       )
+      if (arrived) {
+        if (payload.original) void set(keepOriginalAtom, arrived, payload.original)
         return true
+      }
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         set(chatConnectionStatusAtom, error.status === 401 ? 'unauthorized' : 'forbidden')
         set(chatAccessDeniedAtom, true)
@@ -231,6 +235,9 @@ export const sendApiChatTextAtom = atom(
       )
       // The caller tells the person why.
       if (refused) throw error
+      const { original } = payload
+      if (original)
+        set(unconfirmedOriginalsAtom, (all) => ({ ...all, [clientRequestId]: original }))
       void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
       return false
     }

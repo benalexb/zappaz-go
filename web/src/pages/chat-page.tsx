@@ -1,8 +1,9 @@
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { userAtom } from '@/atoms/auth'
 import {
   apiChatConversationsAtom,
   chatAccessEffectAtom,
@@ -15,8 +16,9 @@ import {
 } from '@/atoms/chat-cache'
 import { markApiChatReadAtom, sendApiChatTextAtom } from '@/atoms/chat-send'
 import { chatTranslationEffectAtom } from '@/atoms/chat-translation'
+import { chatOriginalsEffectAtom } from '@/atoms/chat-writing'
 import { chatPresenceEffectAtom, realtimeChatEffectAtom } from '@/atoms/realtime-chat'
-import { chatSessionIdAtom, selectedChatIdAtom } from '@/atoms/ui'
+import { chatSessionIdAtom, claimChatDraftsAtom, selectedChatIdAtom } from '@/atoms/ui'
 import ChatSearchSync from '@/components/chat/chat-search-sync'
 import ChatStatusToasts from '@/components/chat/chat-status-toasts'
 import ConversationList from '@/components/chat/conversation-list'
@@ -34,10 +36,16 @@ export default function ChatPage() {
   const [selectedId, setSelectedId] = useAtom(selectedChatIdAtom)
   const sendApiMessage = useSetAtom(sendApiChatTextAtom)
   const markApiRead = useSetAtom(markApiChatReadAtom)
+  const userId = useAtomValue(userAtom).data?.id
+  const claimDrafts = useSetAtom(claimChatDraftsAtom)
+  useLayoutEffect(() => {
+    if (userId) claimDrafts(userId)
+  }, [userId, claimDrafts])
   useAtomValue(realtimeChatEffectAtom)
   useAtomValue(chatPresenceEffectAtom)
   useAtomValue(chatAccessEffectAtom)
   useAtomValue(chatTranslationEffectAtom)
+  useAtomValue(chatOriginalsEffectAtom)
   const status = useAtomValue(chatConnectionStatusAtom)
   const sessionState = useAtomValue(chatSessionStateAtom)
   const conversationPages = useAtomValue(chatConversationPagesAtom)
@@ -110,7 +118,7 @@ export default function ChatPage() {
             setSelectedId(null)
             requestAnimationFrame(() => selectedButton?.focus())
           }}
-          onSend={async (text, file, voice, mentions) => {
+          onSend={async (text, file, voice, mentions, original) => {
             if (!selectedId) return false
             setAnnouncement(null)
             const sent = await sendApiMessage({
@@ -119,6 +127,7 @@ export default function ChatPage() {
               file,
               voice,
               mentions,
+              original,
             })
             setAnnouncement(sent ? 'sent' : 'sentUnconfirmed')
             return sent

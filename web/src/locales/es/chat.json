@@ -793,6 +793,8 @@
   "translation": {
     "menu": "Traducción",
     "menuOn": "Traducción: mensajes recibidos en {{language}}",
+    "menuWriting": "Traducción: lo que escribes",
+    "menuBoth": "Traducción: lo que escribes, y mensajes recibidos en {{language}}",
     "incoming": "Traducir mensajes recibidos",
     "incomingHint": "Los 20 más recientes, y los nuevos mientras esta conversación esté abierta.",
     "connect": "Primero conecta un proveedor de IA y elígelo para la traducción, en Mi cuenta.",
@@ -813,5 +815,29 @@
     "earlier": "Traducir mensajes anteriores",
     "failed": "Algunos mensajes no se tradujeron",
     "tryLater": "Inténtalo de nuevo más tarde."
+  },
+  "writing": {
+    "switch": "Traducir lo que escribo",
+    "hint": "Ves cada traducción antes de enviarla. El idioma está encima del campo de mensaje.",
+    "sendIn": "Idioma de envío",
+    "sendingIn": "Enviando en {{language}}",
+    "choose": "Elige el idioma de envío",
+    "suggest": "Sugerir según los mensajes recibidos",
+    "suggesting": "Buscando el idioma…",
+    "noSuggestion": "Los mensajes recibidos no muestran un idioma. Elige uno.",
+    "suggestFailed": "No se pudo sugerir un idioma",
+    "translate": "Traducir",
+    "preview": "Traducción a {{language}}. Revísala y envíala.",
+    "same": "El texto ya está en {{language}}. Envíalo así.",
+    "youTyped": "Escribiste:",
+    "back": "Volver a lo que escribiste",
+    "tooLong": "La traducción es demasiado larga. Acórtala o vuelve a lo que escribiste.",
+    "failed": "No se tradujo, y no se envió nada.",
+    "settingsFailed": "Zappaz aún no sabe si debe traducir esta conversación. Sigue intentándolo.",
+    "sendUntranslated": "Enviar sin traducir",
+    "typed": "Lo que escribiste",
+    "showTyped": "Ver lo que escribí",
+    "showSent": "Ver traducción",
+    "originalNotStored": "El mensaje se envió, pero no se pudo guardar lo que escribiste."
   }
 }

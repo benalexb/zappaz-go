@@ -6,6 +6,7 @@ import ptBR from '../../src/locales/pt-BR'
 import { buildApp } from '../support/app'
 import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
+import { mockConversations, mockSessionId } from '../chat/mock-data'
 import { serveChat } from './chat-server'
 
 let output = ''
@@ -91,6 +92,8 @@ test.skipIf(!chrome).each([
     cancelEdit: 'Cancel',
     languages: ['Interface language (English)', 'Brazilian Portuguese'],
     on: 'Translation: received messages in English',
+    writing: ['Sending in French', 'Translation to French. Check it, then send it.'],
+    both: 'Translation: what you write, and received messages in English',
     failed: 'The provider is limiting your requests.',
     gallery: ['Media from Marina Costa', 'Conversation thumbnails', 'Download file', 'Next media'],
   }],
@@ -107,7 +110,9 @@ test.skipIf(!chrome).each([
     tools: ['Filtros', 'Stickers', 'Marca de agua'],
     cancelEdit: 'Cancelar',
     languages: ['Idioma de la interfaz (Español)', 'Portugués de Brasil'],
-    on: 'Traducción: mensajes recibidos en Español',
+    on: 'Traducción: mensajes recibidos en español',
+    writing: ['Enviando en francés', 'Traducción a francés. Revísala y envíala.'],
+    both: 'Traducción: lo que escribes, y mensajes recibidos en español',
     failed: 'El proveedor está limitando tus solicitudes.',
     gallery: ['Multimedia de Marina Costa', 'Miniaturas de la conversación', 'Descargar archivo', 'Archivo siguiente'],
   }],
@@ -174,13 +179,64 @@ test.skipIf(!chrome).each([
     // The bubbles show the translation of what was received, and what went wrong.
     await page.click(chat.translation.menu)
     await page.until(`!!document.querySelector('[role="dialog"] [role="switch"]:enabled')`)
-    await reads([chat.translation.incoming, chat.translation.incomingHint, chat.translation.readIn, ...expected.languages])
-    await page.evaluate(`(document.querySelector('[role="dialog"] [role="switch"]').click(), true)`)
+    await reads([chat.writing.switch, chat.writing.hint, chat.translation.incoming, chat.translation.incomingHint, chat.translation.readIn, ...expected.languages])
+    await page.evaluate(`(document.querySelectorAll('[role="dialog"] [role="switch"]')[1].click(), true)`)
     await page.until(text(`[${language}] Olá! Tudo bem?`))
     await page.until(text(expected.failed))
     await reads([chat.translation.translated, chat.translation.showOriginal, chat.translation.notTranslated, chat.translation.failed, expected.on])
     await page.evaluate(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`)
+    // The other switch asks which language the messages are in, and then the draft is translated before it is sent.
+    await page.evaluate(`(document.querySelector('[role="dialog"] [role="switch"]').click(), true)`)
+    await page.until(text(expected.writing[0]))
+    await page.evaluate(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`)
     await page.until(`!document.querySelector('[role="dialog"] [role="switch"]')`)
+    await page.evaluate(`(() => {
+      const field = document.querySelector('textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Hello')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return true })()`)
+    await page.click(chat.writing.translate)
+    await page.until(`document.querySelector('textarea').value === '[fr] Hello'`)
+    await reads([expected.writing[1], chat.writing.back, chat.composer.send, expected.both])
+    await page.click(chat.writing.back)
+    await page.until(`document.querySelector('textarea').value === 'Hello'`)
+    // The bubble has what the other person got, and shows what was typed, also after a reload.
+    await page.click(chat.writing.translate)
+    await page.until(`document.querySelector('textarea').value === '[fr] Hello'`)
+    await Bun.sleep(600)
+    // A shared contact has a button with the same name.
+    await page.evaluate(`(document.querySelector('button[type="submit"]').click(), true)`)
+    await page.until(`${text('[fr] Hello')} && document.querySelector('textarea').value === ''`)
+    await page.click(chat.writing.showTyped)
+    await page.until(`document.querySelector('[data-slot="message-original"]').closest('[data-message-id]').innerText.includes('Hello') && !${text('[fr] Hello')}`)
+    await reads([chat.writing.typed, chat.writing.showSent])
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.click(chat.writing.showTyped)
+    await page.until(text(chat.writing.typed))
+    // The draft of another person who used this tab is gone, and so is what they typed.
+    await page.evaluate(`(() => {
+      const key = '${mockSessionId}/${mockConversations[0].id}'
+      sessionStorage.setItem('zappaz.chat.drafts', JSON.stringify({ [key]: 'secret' }))
+      sessionStorage.setItem('zappaz.chat.draft-translations', JSON.stringify({ [key]: { original: 'private', language: 'fr', text: 'secret', same: false } }))
+      sessionStorage.setItem('zappaz.chat.drafts-owner', 'somebody else')
+      return true })()`)
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`!!document.querySelector('textarea')`)
+    expect(await page.evaluate(`document.querySelector('textarea').value + sessionStorage.getItem('zappaz.chat.drafts') + sessionStorage.getItem('zappaz.chat.draft-translations')`)).toBe('nullnull')
+    // The own draft stays.
+    await page.evaluate(`(() => {
+      const field = document.querySelector('textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'mine')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return true })()`)
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`document.querySelector('textarea')?.value === 'mine'`)
 
     await page.click(chat.file.openImage)
     await page.until(`!!document.querySelector('[data-slot="media-gallery"]')`)

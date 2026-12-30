@@ -27,7 +27,8 @@ const one = (data: unknown) => ({ status: 'success', data })
 /** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files. */
 export function serveChat(output: string, broken?: RegExp) {
   const chats = conversations(new Date())
-  let translation = { translateIncoming: false, readingLanguage: null as string | null }
+  let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false }
+  const typed = new Map<string, string>()
   const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
   function api(path: string, params: URLSearchParams, method: string, body: any): unknown {
     if (path === '/api/auth/get-session') return { session: {}, user: appUser }
@@ -39,6 +40,18 @@ export function serveChat(output: string, broken?: RegExp) {
         translation = { ...translation, ...body }
         return one(translation)
       }
+      const [, chatId, messageId] = path.match(/conversations\/([^/]+)\/originals(?:\/(.+))?$/) ?? []
+      if (chatId) {
+        const sent = chats.find((chat) => chat.id === chatId)?.messages ?? []
+        if (messageId) {
+          translation.hasOriginals = true
+          typed.set(messageId, body.text)
+        }
+        const originals = [...typed].map(([id, text]) => ({ messageId: id, sent: sent.find((message) => message.id === id)?.text, text }))
+        return one(messageId ? originals.find((item) => item.messageId === messageId) : originals.filter((item) => body.messageIds.includes(item.messageId)))
+      }
+      if (path.endsWith('/suggested-language')) return one({ language: 'fr' })
+      if (path.endsWith('/draft')) return one({ text: `[${body.language}] ${body.text}` })
       const asked = chats.flatMap((chat) => chat.messages).filter((message) => body.messageIds.includes(message.id))
       // The last one fails, so the page shows that too.
       return one({
@@ -60,6 +73,12 @@ export function serveChat(output: string, broken?: RegExp) {
     const chat = chats.find((item) => item.id === id)
     if (!chat) return undefined
     const { messages, ...conversation } = chat
+    if (part === 'messages' && method === 'POST') {
+      const at = new Date().toISOString()
+      const message = { ...mockMessage(300 + messages.length, chat.id, { fromMe: true, status: 'sent', text: body.text, clientRequestId: body.clientRequestId }), orderAt: at }
+      messages.push(message)
+      return one(message)
+    }
     if (part === 'messages' && method === 'GET') return { ...list(messages), boundaries: { first: null, last: null } }
     if (part === 'media') return { ...list(chat === chats[0] ? media : []), count: chat === chats[0] ? media.length : 0 }
     return one(conversation)

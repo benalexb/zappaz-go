@@ -127,6 +127,76 @@ func TestParseSettings(t *testing.T) {
 	}
 }
 
+func TestParseWritingSettings(t *testing.T) {
+	t.Parallel()
+	got, err := ParseSettings(map[string]any{"translateOutgoing": true, "writingLanguage": " gn "})
+	if err != nil || !*got.TranslateOutgoing || !got.SetWritingLanguage || *got.WritingLanguage != "gn" || got.SetReadingLanguage || got.TranslateIncoming != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+	got, err = ParseSettings(map[string]any{"writingLanguage": nil})
+	if err != nil || got.TranslateOutgoing != nil || !got.SetWritingLanguage || got.WritingLanguage != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for name, body := range map[string]map[string]any{
+		"null switch": {"translateOutgoing": nil},
+		"wrong type":  {"writingLanguage": 7},
+		"blank":       {"writingLanguage": " "},
+	} {
+		if _, err := ParseSettings(body); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
+func TestParseDraft(t *testing.T) {
+	t.Parallel()
+	longest := strings.Repeat("a", maxDraft)
+	got, err := ParseDraft(map[string]any{"language": " es ", "text": longest})
+	if err != nil || got != (DraftInput{Language: "es", Text: longest}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// Spaces and lines are a part of the text.
+	if text, err := ParseOriginal(map[string]any{"text": " a\n"}); err != nil || text != " a\n" {
+		t.Fatalf("%q %v", text, err)
+	}
+	for name, text := range map[string]any{"none": nil, "blank": " \n", "number": 7, "too long": longest + "a"} {
+		if _, err := ParseDraft(map[string]any{"language": "es", "text": text}); err == nil {
+			t.Errorf("draft: %s passed", name)
+		}
+		if _, err := ParseOriginal(map[string]any{"text": text}); err == nil {
+			t.Errorf("original: %s passed", name)
+		}
+	}
+	if _, err := ParseDraft(map[string]any{"text": "a"}); err == nil {
+		t.Error("draft without a language passed")
+	}
+	if _, err := ParseDraft(map[string]any{"language": "es", "text": "a", "x": 1}); err == nil {
+		t.Error("draft with an unknown field passed")
+	}
+	if _, err := ParseOriginal(map[string]any{"text": "a", "x": 1}); err == nil {
+		t.Error("original with an unknown field passed")
+	}
+}
+
+func TestParseOriginals(t *testing.T) {
+	t.Parallel()
+	const a = "018f0000-0000-7000-8000-000000000001"
+	most := make([]any, maxOriginals)
+	for i := range most {
+		most[i] = a
+	}
+	if ids, err := ParseOriginals(map[string]any{"messageIds": most}); err != nil || !slices.Equal(ids, []string{a}) {
+		t.Fatalf("%v %v", ids, err)
+	}
+	for name, body := range map[string]map[string]any{
+		"nothing": {}, "too many": {"messageIds": append(most, a)}, "not an id": {"messageIds": []any{"x"}}, "unknown": {"messageIds": []any{a}, "x": 1},
+	} {
+		if _, err := ParseOriginals(body); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
 func TestParseTranslate(t *testing.T) {
 	t.Parallel()
 	const a, b = "018f0000-0000-7000-8000-000000000001", "018f0000-0000-7000-8000-000000000002"

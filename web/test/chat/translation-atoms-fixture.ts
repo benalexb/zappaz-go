@@ -49,6 +49,8 @@ const until = async (done: () => boolean, what: string) => {
 /** Long enough for a request that must not come. */
 const quiet = () => Bun.sleep(20)
 
+const writing = { translateOutgoing: false, writingLanguage: null, hasOriginals: false }
+
 /** One tab with a chat open, and the server behind it. */
 function open(
   messages: Message[],
@@ -65,6 +67,7 @@ function open(
     asks: [] as Ask[],
     patches: [] as unknown[],
     failPatch: false,
+    // The other half of the settings is for what the person writes.
     readSettings: readSettings ?? (async (): Promise<unknown> => tab.settings),
     reads: 0,
     textOf: (id: string) =>
@@ -108,13 +111,13 @@ function open(
     if (url.endsWith('/settings')) {
       if (config.method !== 'patch') {
         tab.reads++
-        return reply(config, await tab.readSettings())
+        return reply(config, { ...writing, ...((await tab.readSettings()) as object) })
       }
       if (tab.failPatch) throw refusal('INTERNAL_ERROR', 500, config)
       const changes = JSON.parse(config.data)
       tab.patches.push(changes)
       tab.settings = { ...tab.settings, ...changes }
-      return reply(config, tab.settings)
+      return reply(config, { ...writing, ...tab.settings })
     }
     if (url.endsWith('/translations')) {
       const signal = config.signal as AbortSignal

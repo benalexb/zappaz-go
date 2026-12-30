@@ -178,9 +178,9 @@ func TestTranslationRoutes(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", method, path, res.Code, got)
 		}
 	}
-	call(ada, http.MethodGet, conversation, "/settings", "", 200, `{"data":{"translateIncoming":false,"readingLanguage":null},"status":"success"}`)
-	call(ada, http.MethodPatch, conversation, "/settings", `{"translateIncoming":true,"readingLanguage":"en"}`, 200, `"data":{"translateIncoming":true,"readingLanguage":"en"}`)
-	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"data":{"translateIncoming":true,"readingLanguage":"en"}`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `{"data":{"translateIncoming":false,"readingLanguage":null,"translateOutgoing":false,"writingLanguage":null,"hasOriginals":false},"status":"success"}`)
+	call(ada, http.MethodPatch, conversation, "/settings", `{"translateIncoming":true,"readingLanguage":"en"}`, 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false}`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false}`)
 	call(root, http.MethodGet, conversation, "/settings", "", 200, `"translateIncoming":false`)
 	call(ada, http.MethodPatch, conversation, "/settings", `{}`, 400, `"code":"VALIDATION_ERROR"`)
 	call(ada, http.MethodPatch, conversation, "/settings", `x`, 400, `Invalid JSON`)
@@ -193,12 +193,46 @@ func TestTranslationRoutes(t *testing.T) {
 	call(ada, http.MethodPost, conversation, "/translations", `{"language":"en"}`, 400, `"code":"VALIDATION_ERROR"`)
 	call(ada, http.MethodPost, conversation, "/translations", `x`, 400, `Invalid JSON`)
 
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"olá"}`, 200, `{"data":{"text":"hello"},"status":"success"}`)
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"👍"}`, 200, `{"data":{"text":null},"status":"success"}`)
+	call(root, http.MethodPost, conversation, "/draft", `{"language":"es","text":"olá"}`, 409, `"code":"AI_NOT_CONNECTED"`)
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es"}`, 400, `"path":"text"`)
+	call(ada, http.MethodPost, conversation, "/draft", `x`, 400, `Invalid JSON`)
+	// The longest draft in a script with three bytes for each character fits in the limit of the body.
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"`+strings.Repeat("語", 4096)+`"}`, 200, `"text":"hello"`)
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"`+strings.Repeat("a", 4097)+`"}`, 400, `"path":"text"`)
+
+	// The answer of the fake provider is not a language.
+	call(ada, http.MethodPost, conversation, "/suggested-language", "", 200, `{"data":{"language":null},"status":"success"}`)
+	call(root, http.MethodPost, conversation, "/suggested-language", "", 409, `"code":"AI_NOT_CONNECTED"`)
+
+	sent := fixtures.Message(t, pool, session, conversation).ID
+	if _, err := pool.Exec(t.Context(), "UPDATE wa_messages SET text = 'hola', from_me = true WHERE id = $1", sent); err != nil {
+		t.Fatal(err)
+	}
+	original := `{"messageId":"` + sent + `","sent":"hola","text":"olá"}`
+	call(ada, http.MethodPut, conversation, "/originals/"+sent, `{"text":"olá"}`, 200, `{"data":`+original+`,"status":"success"}`)
+	call(ada, http.MethodPut, conversation, "/originals/"+message, `{"text":"olá"}`, 404, `"code":"MESSAGE_NOT_FOUND"`)
+	call(ada, http.MethodPut, conversation, "/originals/x", `{"text":"olá"}`, 400, `"path":"messageId"`)
+	call(ada, http.MethodPut, conversation, "/originals/"+sent, `{"text":" "}`, 400, `"path":"text"`)
+	call(ada, http.MethodPut, conversation, "/originals/"+sent, `x`, 400, `Invalid JSON`)
+	ids := `{"messageIds":["` + sent + `","` + message + `"]}`
+	call(ada, http.MethodPost, conversation, "/originals", ids, 200, `{"data":[`+original+`],"status":"success"}`)
+	call(root, http.MethodPost, conversation, "/originals", ids, 200, `{"data":[],"status":"success"}`)
+	call(ada, http.MethodPost, conversation, "/originals", `{}`, 400, `"path":"messageIds"`)
+	call(ada, http.MethodPost, conversation, "/originals", `x`, 400, `Invalid JSON`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"hasOriginals":true`)
+
 	// A chat that the web app does not show has no settings and no translations.
 	hidden := fixtures.Conversation(t, pool, fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID).ID
 	for _, chatID := range []string{hidden, "00000000-0000-7000-8000-000000000000"} {
 		call(ada, http.MethodGet, chatID, "/settings", "", 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPatch, chatID, "/settings", `{"translateIncoming":true}`, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPost, chatID, "/translations", body, 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPost, chatID, "/draft", `{"language":"es","text":"olá"}`, 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPost, chatID, "/suggested-language", "", 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPost, chatID, "/originals", ids, 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPut, chatID, "/originals/"+sent, `{"text":"olá"}`, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 	}
 	call(ada, http.MethodGet, "x", "/settings", "", 400, `"path":"conversationId"`)
 }

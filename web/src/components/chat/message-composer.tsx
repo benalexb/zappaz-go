@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ArrowUp, Loader2, Mic, Plus, X, Zap } from 'lucide-react'
+import { ArrowUp, Languages, Loader2, Mic, Plus, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { mediaLimitsAtom } from '@/atoms/media'
@@ -31,6 +31,7 @@ import { handleMenuKey } from './composer-menu'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
+import { useDraftTranslation } from './use-draft-translation'
 import { useMentionMenu } from './use-mention-menu'
 import { useParticipantName, useSenderName } from './use-participant-name'
 import VoiceRecorder from './voice-recorder'
@@ -43,6 +44,7 @@ interface MessageComposerProps {
     file?: File,
     voice?: boolean,
     mentions?: string[],
+    original?: string,
   ) => boolean | Promise<boolean>
   onAttach: (files: File[], caption: string, mentions: Mention[]) => boolean
 }
@@ -94,27 +96,30 @@ export default function MessageComposer({
   const participantName = useParticipantName()
   const senderName = useSenderName()
   const replyName = reply && senderName(reply, '')
+  const translation = useDraftTranslation({
+    draftKey,
+    draft,
+    text: outgoing.text,
+    input: textInput,
+    disabled: sending,
+  })
+  const busy = sending || translation.translating
   const mention = useMentionMenu({
     input: textInput,
     text: draft,
     chosen,
     maxLength: 4096,
-    disabled: sending || recording,
+    disabled: busy || recording,
     onChange: (text, mentions) => {
       setDrafts((previous) => ({ ...previous, [draftKey]: text }))
       setDraftMentions((previous) => ({ ...previous, [draftKey]: mentions }))
     },
   })
   const menuOpen =
-    !!sessionId &&
-    focused &&
-    !dismissed &&
-    search !== null &&
-    !recording &&
-    !sending &&
-    !mention.open
+    !!sessionId && focused && !dismissed && search !== null && !recording && !busy && !mention.open
   const selected = suggestions.find((item) => item.id === highlighted) ?? suggestions[0]
   function insertQuickMessage(item: QuickMessage) {
+    translation.forget()
     setDrafts((previous) => ({ ...previous, [draftKey]: item.message }))
     setDismissed(true)
     requestAnimationFrame(() => {
@@ -127,25 +132,41 @@ export default function MessageComposer({
   }, [reply])
   const errorText = useErrorText()
   const [error, setError] = useState<{
-    key: 'unconfirmed' | 'send' | 'files' | 'emoji'
+    key: 'unconfirmed' | 'send' | 'files' | 'emoji' | 'translate'
     cause?: unknown
   } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  async function send() {
-    if (
-      disabled ||
-      updatingSignature ||
-      recording ||
-      sendLock.current ||
-      !draft.trim() ||
-      outgoing.text.length > 4096
-    )
-      return
+  const sendLabel = translation.needed ? t('writing.translate') : t('composer.send')
+  const blocked =
+    disabled ||
+    busy ||
+    updatingSignature ||
+    translation.waiting ||
+    !draft.trim() ||
+    outgoing.text.length > 4096
+  async function submit() {
+    if (blocked || recording || sendLock.current || translation.unread()) return
     sendLock.current = true
     setError(null)
+    if (translation.needed) {
+      try {
+        await translation.start()
+      } catch (cause) {
+        setError({ key: 'translate', cause })
+      } finally {
+        sendLock.current = false
+      }
+      return
+    }
     setSending(true)
     try {
-      const sent = await onSend(outgoing.text, undefined, undefined, outgoing.mentions)
+      const sent = await onSend(
+        outgoing.text,
+        undefined,
+        undefined,
+        outgoing.mentions,
+        translation.original,
+      )
       if (sent) {
         setDrafts((previous) =>
           previous[draftKey] === draft ? { ...previous, [draftKey]: '' } : previous,
@@ -164,14 +185,20 @@ export default function MessageComposer({
         className="relative z-10 shrink-0 border-0 bg-transparent px-3 pt-0 pb-3 md:px-4 md:pb-4"
         onSubmit={(event) => {
           event.preventDefault()
-          void send()
+          void submit()
         }}
       >
         {error && (
           <p role="alert" className="mb-2 text-xs text-destructive">
+            {error.key === 'translate' && `${t('writing.failed')} `}
             {error.key === 'files' && !maxFileSizeMb
               ? t('sizeLimitUnavailable')
-              : errorText(error.cause, t(`composer.errors.${error.key}`, { max }))}
+              : errorText(
+                  error.cause,
+                  error.key === 'translate'
+                    ? t('translation.tryLater')
+                    : t(`composer.errors.${error.key}`, { max }),
+                )}
           </p>
         )}
         {mention.menu}
@@ -218,6 +245,7 @@ export default function MessageComposer({
               </Button>
             </div>
           )}
+          {!recording && translation.bar}
           {recording ? (
             <VoiceRecorder
               disabled={disabled}
@@ -254,6 +282,9 @@ export default function MessageComposer({
                 placeholder={t('composer.placeholder')}
                 rows={1}
                 maxLength={4096}
+                // A disabled field would lose the focus.
+                readOnly={translation.translating}
+                aria-busy={translation.translating}
                 value={draft}
                 onFocus={() => setFocused(true)}
                 onBlur={() => {
@@ -290,7 +321,8 @@ export default function MessageComposer({
                     return
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
-                    void send()
+                    // A key that is held down must not send what nobody has read.
+                    if (!event.repeat) void submit()
                   }
                 }}
                 className="max-h-36 min-h-12 resize-none rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -299,11 +331,11 @@ export default function MessageComposer({
                 <div className="flex items-center gap-1 px-2 pb-2">
                   <EmojiMenu
                     key={draftKey}
-                    disabled={sending || !!disabled}
+                    disabled={busy || !!disabled}
                     onOpen={() => setDismissed(true)}
                     onSelect={(emoji) => {
                       const input = textInput.current
-                      if (!input || sending || disabled) return
+                      if (!input || busy || disabled) return
                       const result = insertEmoji(
                         draft,
                         emoji,
@@ -329,7 +361,7 @@ export default function MessageComposer({
                         size="icon-lg"
                         data-slot="composer-attach"
                         aria-label={t('composer.attach')}
-                        disabled={sending || disabled || !maxFileSizeMb}
+                        disabled={busy || disabled || !maxFileSizeMb}
                         onClick={() => fileInput.current?.click()}
                       >
                         <Plus aria-hidden="true" />
@@ -350,7 +382,7 @@ export default function MessageComposer({
                         variant="ghost"
                         size="icon-lg"
                         aria-label={t('composer.record')}
-                        disabled={sending || disabled || !maxFileSizeMb}
+                        disabled={busy || disabled || !maxFileSizeMb}
                         onClick={() => {
                           setError(null)
                           setRecording(true)
@@ -414,23 +446,19 @@ export default function MessageComposer({
                         type="submit"
                         size="icon-lg"
                         className="ml-auto rounded-full"
-                        disabled={
-                          disabled ||
-                          sending ||
-                          updatingSignature ||
-                          !draft.trim() ||
-                          outgoing.text.length > 4096
-                        }
-                        aria-label={t('composer.send')}
+                        disabled={blocked}
+                        aria-label={sendLabel}
                       >
-                        {sending ? (
+                        {busy ? (
                           <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />
+                        ) : translation.needed ? (
+                          <Languages aria-hidden="true" />
                         ) : (
                           <ArrowUp aria-hidden="true" />
                         )}
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="top">{t('composer.send')}</TooltipContent>
+                    <TooltipContent side="top">{sendLabel}</TooltipContent>
                   </Tooltip>
                 </div>
               </TooltipProvider>

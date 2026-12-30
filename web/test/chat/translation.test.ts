@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url'
 import {
   commonLanguages,
   isTranslatable,
+  hasWords,
+  isAnotherText,
+  languageInText,
   languageName,
   translationBatch,
   translationStart,
@@ -25,11 +28,31 @@ test('every language of the list has a name of its own in each interface languag
   }
   expect(languageName('es', 'pt-BR')).toBe('Espanhol')
   expect(languageName('es', 'es')).toBe('Español')
+  // In a sentence, only English writes them with a capital.
+  expect(['pt-BR', 'es', 'en'].map((locale) => languageInText('es-PY', locale))).toEqual(['espanhol (Paraguai)', 'español (Paraguay)', 'Spanish (Paraguay)'])
 })
 
 test('the words of a person stay as they are', () => {
   for (const words of ['paraguayan spanish', 'not a language tag!', 'xx'])
     expect(languageName(words, 'en')).toBe(words)
+})
+
+test('a draft with words is one that the server looks at', () => {
+  for (const text of ['Oi', 'Привет', '你好', 'سلام', 'https://example.com请看', 'https://example.com"hola"', 'https://münchen.example', '@551199 oi', '👍 a'])
+    expect([text, hasWords(text)]).toEqual([text, true])
+  for (const text of ['', '👍 123', 'https://example.com/a?b=c#d', 'HTTP://EXAMPLE.COM', '@5511999999999', '(https://example.com/a_(b))'])
+    expect([text, hasWords(text)]).toEqual([text, false])
+})
+
+test('a text with less than a third of the words is another text', () => {
+  const translation = 'Hola, tu pedido salió hoy'
+  for (const text of [translation, 'Hola, tu pedido salió ayer', 'hola tu pedido', 'Hola, tu pedido salió hoy por la mañana. Llega el jueves', `${translation} 👍`])
+    expect([text, isAnotherText(translation, text)]).toEqual([text, false])
+  for (const text of ['H', 'Hola, ', 'Hola, o preço é vinte reais', `${translation}. O preço é vinte reais e a entrega demora mais dois dias úteis, está bem?`])
+    expect([text, isAnotherText(translation, text)]).toEqual([text, true])
+  // Without spaces between the words.
+  expect(isAnotherText('您的订单今天早上发货了', '您的订单今天发货了')).toBe(false)
+  expect(isAnotherText('您的订单今天早上发货了', '价格是二十元')).toBe(true)
 })
 
 test('only received text is translated', () => {

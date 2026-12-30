@@ -133,6 +133,19 @@ export function decodeMentions(
   return { text: decoded, mentions: chosen }
 }
 
+/**
+ * Puts a space between the mentions of a text and the letters next to them, as in `@123さん`. With a name in the place of
+ * the number, nobody could tell where the name ends.
+ */
+export function separateMentions(text: string, jids: readonly string[]): string {
+  if (!jids.length) return text
+  const mention = `@(?:${jids.map(jidUser).join('|')})(?!\\d)`
+  return text.replace(
+    new RegExp(`(?<=[\\p{L}\\p{N}])(?=${mention})|(?<=${mention})(?=[\\p{L}\\p{N}])`, 'gu'),
+    ' ',
+  )
+}
+
 /** The mentions that an edit leaves: all but those whose `@number` it takes out of the text. */
 export function keptMentions(jids: readonly string[], before: string, after: string): string[] {
   const shownIn = (text: string) =>
