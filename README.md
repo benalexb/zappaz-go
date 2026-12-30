@@ -72,6 +72,9 @@ The load test and the real WhatsApp test sit behind build tags and do not run in
 # Load: 60 s on one session, then 60 s on four sessions at once (target of 1,000/s in total)
 go test -tags load -run TestInboundHandle -v -timeout 10m ./internal/testutil/load
 
+# Comparison with zappaz-lite, without WhatsApp: see docs/benchmarks/README.md
+make bench-build && bun tools/bench/run.ts footprint
+
 # Real WhatsApp: pairs a new session, exchanges a message and a poll vote with another account, and logs out
 ZAPPAZ_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
 ZAPPAZ_WA_PEER=5511999999999 \
