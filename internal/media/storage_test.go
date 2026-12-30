@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/logging"
@@ -400,4 +403,35 @@ func countTempFiles(t *testing.T, root string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// Storing a file takes no lock, so a file can come into the folder of a session that is being removed.
+func TestFSDeletePrefixWhileStoring(t *testing.T) {
+	t.Parallel()
+	store, err := newFS(config.MediaStorage{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(key string) error {
+		return store.Put(t.Context(), key, strings.NewReader("x"), 1, "text/plain")
+	}
+	for range 10 {
+		for i := range 300 {
+			if err := put(fmt.Sprintf("s/c%d/m", i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var wg sync.WaitGroup
+		for i := range maxStoring {
+			wg.Go(func() {
+				time.Sleep(time.Duration(i) * 500 * time.Microsecond)
+				_ = put(fmt.Sprintf("s/new%d/m", i)) // fails when its folder goes at the wrong moment
+			})
+		}
+		err := store.DeletePrefix(t.Context(), "s/")
+		wg.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }

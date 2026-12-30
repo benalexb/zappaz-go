@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -97,7 +99,23 @@ func retrieveKey(sessionID, conversationID, mediaID string) string {
 var (
 	retrievalsMu sync.Mutex
 	retrievals   = map[string]*retrieval{}
+	storing      = map[*retrieval]struct{}{} // those whose clients already have the file
 )
+
+// maxStoring limits the temp files that wait for a slow storage.
+const maxStoring = 16
+
+// storingPlaces has one entry for each file that is being stored.
+var storingPlaces = make(chan struct{}, maxStoring)
+
+// storingPlaceTimeout is how long a client waits for its file when there is no place to store it. This is the brake for a
+// client that asks for files faster than the storage takes them.
+// It is shorter than the time that the requests have when the server stops.
+var storingPlaceTimeout = 10 * time.Second
+
+// storingTx limits the database connections that write about files. Each of them can wait for a lock of its
+// session for long, as during the deletion of old messages, and would leave no connection for anybody else.
+var storingTx = make(chan struct{}, 4)
 
 // retrieval is one stored object or one download, shared by all who ask for it while it is in progress. It belongs to
 // no request, because the one that asked first can leave before the others.
@@ -105,9 +123,10 @@ type retrieval struct {
 	key    string
 	cancel context.CancelFunc
 	done   chan struct{} // closed when share or err is set
+	ended  chan struct{} // closed when the file is stored too
 
 	// Guarded by retrievalsMu. After done, share and err no longer change.
-	callers int // who wait for the file or hold it
+	callers int // who wait for the file or hold it, and the storage
 	share   *fileShare
 	err     error
 }
@@ -118,10 +137,15 @@ type fileShare struct {
 	fileName *string
 	open     func(context.Context) (Object, error)
 	remove   func() // nil for a stored object
+	// store saves a copy of a downloaded file. nil when there is nothing to save.
+	store func(context.Context)
 }
 
-// persistFailedTimeout is for one short transaction, after nobody waits any more.
-var persistFailedTimeout = 10 * time.Second
+// storeTxTimeout is long for one short transaction, because the retention job can hold the lock of a session.
+var storeTxTimeout = 90 * time.Second
+
+// settleTimeout is what a canceled upload has left for each of its last two transactions, so that the process can end.
+const settleTimeout = 2 * time.Second
 
 type mediaRow struct {
 	id           string
@@ -144,7 +168,7 @@ type rowQueryer interface {
 // Retrieve returns the stored object or downloads it once for concurrent callers.
 func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error) {
 	if err := m.listedConversation(ctx, sessionID, conversationID, listedOnly); err != nil {
-		return nil, err
+		return nil, unlessLeft(ctx, err)
 	}
 	r := joinRetrieval(ctx, retrieveKey(sessionID, conversationID, mediaID), func(ctx context.Context) (*fileShare, error) {
 		return m.retrieveBody(ctx, sessionID, conversationID, mediaID, listedOnly)
@@ -159,7 +183,19 @@ func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, media
 		r.leave()
 		return nil, r.err
 	}
+	// A retrieval that still stores its file can be older than the deletion of the message.
+	if err := m.assertMediaExists(ctx, sessionID, conversationID, mediaID); err != nil {
+		r.leave()
+		return nil, unlessLeft(ctx, err)
+	}
 	return &File{Size: r.share.size, MimeType: r.share.mime, FileName: r.share.fileName, open: r.share.open, release: r.leave}, nil
+}
+
+func unlessLeft(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return callerLeft(ctx)
+	}
+	return err
 }
 
 // callerLeft is not a 5xx, which would log an error for everyone who scrolls past a photo.
@@ -205,22 +241,19 @@ func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, m
 	remove := onceRemove(payload)
 	keep := false
 	defer func() {
-		if !keep {
+		if !keep { // a broken image can end in a panic
 			remove()
 		}
 	}()
 	m.saveMissingThumbnailFile(ctx, sessionID, conversationID, row, payload.Path)
-	if m.Store != nil {
-		if err := m.persist(ctx, sessionID, conversationID, row, payload); err != nil {
-			return nil, err
-		}
-	}
-	if err := m.assertMediaExists(ctx, sessionID, conversationID, row.id); err != nil {
-		return nil, err
-	}
 	keep = true
+	var store func(context.Context)
+	if m.Store != nil {
+		store = func(ctx context.Context) { m.persist(ctx, sessionID, conversationID, row, payload) }
+	}
 	path := payload.Path
 	return &fileShare{
+		store:    store,
 		size:     payload.Size,
 		mime:     row.mime,
 		fileName: row.fileName,
@@ -305,9 +338,6 @@ func (m *Service) storedCopy(ctx context.Context, sessionID, conversationID stri
 			return nil, false, err
 		}
 	}
-	if err := m.assertMediaExists(ctx, sessionID, conversationID, row.id); err != nil {
-		return nil, false, err
-	}
 	store := m.Store
 	return &fileShare{
 		size:     info.Size,
@@ -366,68 +396,124 @@ func (m *Service) sessionReady(ctx context.Context, sessionID string) error {
 	return nil
 }
 
-func (m *Service) persist(ctx context.Context, sessionID, conversationID string, row mediaRow, payload Payload) error {
+// persist stores a copy of a downloaded file. A failure is logged and ends up in storage_status: the client gets the
+// file in any case. The upload can take minutes, so it holds neither a lock nor a database connection. The row is checked
+// after it, under the lock that every deletion takes. If the message is gone by then, so is the copy.
+func (m *Service) persist(ctx context.Context, sessionID, conversationID string, row mediaRow, payload Payload) {
 	key, err := StorageKey(sessionID, conversationID, row.waMessageID)
+	live := true
+	if err == nil {
+		err = m.storeTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+			live, err = mediaLive(ctx, tx, sessionID, conversationID, row.id)
+			if err != nil || !live {
+				return err
+			}
+			return markPending(ctx, tx, sessionID, conversationID, row)
+		})
+	}
 	if err != nil {
-		return m.persistFailed(ctx, sessionID, conversationID, row, err)
+		m.persistFailed(ctx, sessionID, conversationID, row, err)
+		return
+	}
+	if !live {
+		return // deleted during the download
 	}
 	change := chatChange(sessionID, conversationID, row)
-	err = m.chatTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
-		return markPending(ctx, tx, sessionID, conversationID, row)
-	})
-	if err != nil {
-		return m.persistFailed(ctx, sessionID, conversationID, row, err)
-	}
 	events.PublishChat(change)
-	err = WithConversationMediaLock(ctx, m.Pool, sessionID, conversationID, func(ctx context.Context, tx pgx.Tx) error {
+	putErr := m.put(ctx, key, row, payload)
+	err = m.settle(ctx, sessionID, conversationID, func(ctx context.Context, tx pgx.Tx) error {
 		live, err := mediaLive(ctx, tx, sessionID, conversationID, row.id)
 		if err != nil {
 			return err
 		}
 		if !live {
-			return apperr.NotFound("Media not found")
+			return m.discardCopy(ctx, tx, sessionID, conversationID, row.waMessageID, key)
 		}
-		// Same temp file as Open. Put streams it while the conversation lock is held.
-		f, err := os.Open(payload.Path) //nolint:gosec // G304: temp file from Download, not a request path.
-		if err != nil {
-			return fmt.Errorf("open downloaded media: %w", err)
-		}
-		putErr := m.Store.Put(ctx, key, f, payload.Size, contentType(row.mime))
-		closeErr := f.Close()
 		if putErr != nil {
 			return putErr
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close downloaded media: %w", closeErr)
 		}
 		return markReady(ctx, tx, sessionID, conversationID, row, m.Store.Name(), key)
 	})
 	if err != nil {
-		return m.persistFailed(ctx, sessionID, conversationID, row, err)
+		m.persistFailed(ctx, sessionID, conversationID, row, err)
+		return
 	}
 	events.PublishChat(change)
-	return nil
 }
 
-func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID string, row mediaRow, cause error) error {
+func (m *Service) put(ctx context.Context, key string, row mediaRow, payload Payload) error {
+	// Same temp file as Open.
+	f, err := os.Open(payload.Path) //nolint:gosec // G304: temp file from Download, not a request path.
+	if err != nil {
+		return fmt.Errorf("open downloaded media: %w", err)
+	}
+	putErr := m.Store.Put(ctx, key, f, payload.Size, contentType(row.mime))
+	if err := f.Close(); putErr == nil && err != nil {
+		return fmt.Errorf("close downloaded media: %w", err)
+	}
+	return putErr
+}
+
+// discardCopy keeps the object when the message has come back, as after a new login with history: the key is the same.
+func (m *Service) discardCopy(ctx context.Context, q rowQueryer, sessionID, conversationID, waMessageID, key string) error {
+	back, err := mediaMessageLive(ctx, q, sessionID, conversationID, waMessageID)
+	if err != nil || back {
+		return err
+	}
+	return m.Store.Delete(ctx, key)
+}
+
+// persistFailed keeps the row from saying pending until somebody opens the file again.
+func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID string, row mediaRow, cause error) {
 	if ctx.Err() == nil {
 		slog.Error("Media persistence failed", "err", cause, "sessionId", sessionID, "mediaId", row.id)
 	}
-	// Also when the last caller left, or the row would say pending until somebody opens the file again.
-	markCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := outlive(ctx)
 	defer cancel()
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(persistFailedTimeout, cancel) })()
-	err := m.chatTx(markCtx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+	err := m.storeTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		return markFailed(ctx, tx, sessionID, conversationID, row)
 	})
 	if err != nil {
-		if ctx.Err() != nil { // nobody gets the error
-			slog.Error("Media status was not saved", "err", err, "sessionId", sessionID, "mediaId", row.id)
-		}
-		return fmt.Errorf("mark media persistence failed: %w", err)
+		slog.Error("Media status was not saved", "err", err, "sessionId", sessionID, "mediaId", row.id)
+		return
 	}
 	events.PublishChat(chatChange(sessionID, conversationID, row))
-	return nil
+}
+
+// outlive returns a context that ends a moment after ctx.
+func outlive(ctx context.Context) (context.Context, context.CancelFunc) {
+	after, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(settleTimeout, cancel) })
+	return after, func() {
+		stop()
+		cancel()
+	}
+}
+
+// settle also runs after a canceled upload, which can still have left the object. That must not outlive the message.
+func (m *Service) settle(ctx context.Context, sessionID, conversationID string, fn func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := outlive(ctx)
+	defer cancel()
+	select {
+	case storingTx <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-storingTx }()
+	return WithConversationMediaLock(ctx, m.Pool, sessionID, conversationID, fn)
+}
+
+// storeTx waits for one of the few connections of storingTx, and then for the lock of the session.
+func (m *Service) storeTx(ctx context.Context, sessionID string, fn func(context.Context, pgx.Tx) error) error {
+	select {
+	case storingTx <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-storingTx }()
+	ctx, cancel := context.WithTimeout(ctx, storeTxTimeout)
+	defer cancel()
+	return m.chatTx(ctx, sessionID, fn)
 }
 
 func (m *Service) chatTx(ctx context.Context, sessionID string, fn func(context.Context, pgx.Tx) error) error {
@@ -494,7 +580,7 @@ func (m *Service) saveMissingThumbnail(ctx context.Context, sessionID, conversat
 
 func (m *Service) writeThumb(ctx context.Context, sessionID, conversationID string, row mediaRow, thumb Thumb) (bool, error) {
 	var updated bool
-	err := m.chatTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+	err := m.storeTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		now := clock.Now()
 		tag, err := tx.Exec(ctx, `
 			UPDATE wa_message_media
@@ -732,33 +818,121 @@ func joinRetrieval(ctx context.Context, key string, fetch func(context.Context) 
 		return r
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &retrieval{key: key, cancel: cancel, done: make(chan struct{}), callers: 1}
+	r := &retrieval{key: key, cancel: cancel, done: make(chan struct{}), ended: make(chan struct{}), callers: 1}
 	retrievals[key] = r
 	go r.run(ctx, fetch)
 	return r
 }
 
 func (r *retrieval) run(ctx context.Context, fetch func(context.Context) (*fileShare, error)) {
-	var share *fileShare
-	err := errors.New("retrieve media: ended without a result")
+	defer close(r.ended)
+	delivered := false
 	defer func() {
-		// This goroutine is outside the recover of the HTTP server, so a panic would end the process.
+		if !delivered { // t.Fatal in a fake download ends the goroutine
+			r.deliver(nil, errors.New("retrieve media: ended without a result"))
+		}
+	}()
+	deliver := func(share *fileShare, err error) {
+		delivered = true
+		r.deliver(share, err)
+	}
+	share, err := guard(func() (*fileShare, error) { return fetch(ctx) })
+	if err != nil || share.store == nil {
+		deliver(share, err)
+		return
+	}
+	stores := r.startStoring(ctx)
+	deliver(share, nil)
+	if stores {
+		_, _ = guard(func() (*fileShare, error) { share.store(ctx); return share, nil })
+		r.stopStoring()
+	}
+}
+
+// guard turns a panic into an error. This goroutine is outside the recover of the HTTP server, so a panic would end the
+// process.
+func guard(work func() (*fileShare, error)) (share *fileShare, err error) {
+	defer func() {
 		if p := recover(); p != nil {
 			slog.Error("Media retrieval panic", "err", p, "trace", string(debug.Stack()))
 			share, err = nil, errors.New("retrieve media: panic")
 		}
-		r.finish(share, err)
 	}()
-	share, err = fetch(ctx)
+	return work()
 }
 
-func (r *retrieval) finish(share *fileShare, err error) {
+// startStoring counts the storage as one more caller, so that the copy is completed when the clients have left. False
+// means that there was no place in time, or that nobody waits for this file any more. The next request tries again.
+func (r *retrieval) startStoring(ctx context.Context) bool {
+	select {
+	case storingPlaces <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	case <-time.After(storingPlaceTimeout):
+		slog.Warn("Media was not stored, because the storage is too slow")
+		return false
+	}
+	retrievalsMu.Lock()
+	defer retrievalsMu.Unlock()
+	if r.callers == 0 {
+		<-storingPlaces
+		return false
+	}
+	r.callers++
+	storing[r] = struct{}{}
+	return true
+}
+
+func (r *retrieval) stopStoring() {
+	retrievalsMu.Lock()
+	delete(storing, r)
+	<-storingPlaces
+	// Whoever comes now finds the copy, or tries again to make one.
+	r.forget()
+	retrievalsMu.Unlock()
+	r.leave()
+}
+
+// StopStoring gives the files that are being stored some time to end, and then cancels them, which takes up to the same
+// time again. For the end of the process, after the last request.
+func StopStoring(grace time.Duration) {
+	retrievalsMu.Lock()
+	open := slices.Collect(maps.Keys(storing))
+	retrievalsMu.Unlock()
+	all := make(chan struct{})
+	go func() {
+		defer close(all)
+		for _, r := range open {
+			<-r.ended
+		}
+	}()
+	select {
+	case <-all:
+		return
+	case <-time.After(grace):
+	}
+	for _, r := range open {
+		r.cancel()
+	}
+	select {
+	case <-all:
+	case <-time.After(grace):
+		slog.Warn("Media storage did not stop in time")
+	}
+}
+
+func (r *retrieval) deliver(share *fileShare, err error) {
 	retrievalsMu.Lock()
 	r.share, r.err = share, err
-	r.forget()
+	_, stores := storing[r]
+	if !stores {
+		r.forget()
+	}
 	unwanted := r.callers == 0
 	retrievalsMu.Unlock()
-	r.cancel()
+	if !stores {
+		r.cancel()
+	}
 	close(r.done)
 	if unwanted {
 		share.discard()
