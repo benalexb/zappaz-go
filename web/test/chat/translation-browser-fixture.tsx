@@ -14,7 +14,7 @@ import {
   chatSubscribedSessionIdAtom,
   selectedChatAtom,
 } from '../../src/atoms/chat-cache'
-import { chatTranslationEffectAtom, chatTranslationQueueEffectAtom } from '../../src/atoms/chat-translation'
+import { chatTranslationEffectAtom } from '../../src/atoms/chat-translation'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
@@ -94,7 +94,6 @@ store.set(selectedChatIdAtom, chat.id)
 
 function Page() {
   useAtomValue(chatTranslationEffectAtom)
-  useAtomValue(chatTranslationQueueEffectAtom)
   const conversation = useAtomValue(selectedChatAtom)
   return (
     <>
@@ -165,6 +164,7 @@ await check('mentions, formatting and links work in a translation', async () => 
   const content = bubble(special)
   equal(content.querySelector('[data-slot="mention"]')?.textContent?.startsWith('@'), true, 'mention')
   equal(content.querySelector('strong')?.textContent, 'veja', 'bold')
+  equal(content.querySelector('strong')?.closest('p')?.dir, 'auto', 'Arabic and Hebrew need their own direction')
   equal(content.querySelector('a')?.getAttribute('href'), 'https://example.com/a', 'link')
   assert(!content.textContent?.includes('Hola'), 'both texts are shown')
 })
@@ -218,6 +218,7 @@ await check('a failed message keeps the original and offers to try again', async
   await click('Tentar novamente', bubble(next))
   equal(asks.slice(before).map((ask) => ask.messageIds), [[next.id]], 'requests')
   equal(line(next), 'TraduzidaVer original', 'retried')
+  assert(document.activeElement === bubble(next).querySelector('[data-slot="message-translation"]'), 'focus lost after a retry')
 })
 await check('earlier messages are translated on a click', async () => {
   // 22 received messages were there at the start, and the latest 20 are translated.
@@ -228,6 +229,7 @@ await check('earlier messages are translated on a click', async () => {
   assert(button.compareDocumentPosition(bubble(old[1])) & Node.DOCUMENT_POSITION_PRECEDING, 'button before the earlier message')
   await click('Traduzir mensagens anteriores')
   equal(line(old[0]), 'TraduzidaVer original', 'after')
+  assert(document.activeElement?.getAttribute('aria-label')?.startsWith('Histórico'), 'focus lost after the click')
   assert(![...document.querySelectorAll('button')].some((item) => item.textContent === 'Traduzir mensagens anteriores'), 'button left with nothing to translate')
 })
 await check('a language of the list is found by its name in both languages', async () => {

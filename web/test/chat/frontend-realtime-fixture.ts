@@ -1111,9 +1111,18 @@ if (scenario === 'subscription') {
   await idle()
   assert.deepEqual(client.getQueryData(key), on)
 
-  // Without access, nothing of the chat stays in the page.
-  fire('connect_error', Object.assign(new Error('Forbidden'), { data: { code: 'FORBIDDEN' } }))
-  assert.deepEqual(known(), [])
+  if (process.argv[3] === 'leave') {
+    // Leaving the chat page forgets the translations, and a change that is on its way comes too late.
+    send('chat.translation.settings', { conversationId, settings: { ...on, readingLanguage: 'fr' } })
+    stop()
+    assert.deepEqual(known(), [])
+    await idle()
+    assert.equal(client.getQueryData(key), undefined)
+  } else {
+    // Without access, nothing of the chat stays in the page.
+    fire('connect_error', Object.assign(new Error('Forbidden'), { data: { code: 'FORBIDDEN' } }))
+    assert.deepEqual(known(), [])
+  }
 } else if (scenario === 'hidden') {
   const { ApiError } = await import('../../src/lib/api-error.ts')
   const target = mockConversations[0]

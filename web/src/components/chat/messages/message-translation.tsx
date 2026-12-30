@@ -1,4 +1,5 @@
 import { useSetAtom } from 'jotai'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type TranslationEntry, tooLong, translateAgainAtom } from '@/atoms/chat-translation'
 import type { ChatMessage } from '@/lib/chat/types'
@@ -20,6 +21,7 @@ export default function MessageTranslation({
 }) {
   const { t } = useTranslation('chat')
   const again = useSetAtom(translateAgainAtom)
+  const line = useRef<HTMLParagraphElement>(null)
   if (translation.state === 'done' && translation.text === null) return null
   const action = (label: string, onClick: () => void) => (
     <button
@@ -32,8 +34,13 @@ export default function MessageTranslation({
   )
   return (
     <p
+      ref={line}
+      tabIndex={-1}
       data-slot="message-translation"
-      className={cn('mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground', className)}
+      className={cn(
+        'mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground outline-none',
+        className,
+      )}
     >
       {translation.state === 'pending' && t('translation.running')}
       {translation.state === 'done' && (
@@ -50,7 +57,11 @@ export default function MessageTranslation({
         ) : (
           <>
             <span>{t('translation.notTranslated')}</span>
-            {action(t('translation.again'), () => again(message))}
+            {action(t('translation.again'), () => {
+              // The button goes away while the message is translated, and the focus must not go with it.
+              line.current?.focus({ preventScroll: true })
+              again(message)
+            })}
           </>
         ))}
     </p>

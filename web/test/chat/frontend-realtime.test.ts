@@ -50,6 +50,7 @@ describe('frontend realtime chat in an isolated runtime', () => {
     ['cut-off', 'reloads again when another page cuts the reload off'],
     ['unreadable', 'does not ask again and again for what cannot be read'],
     ['translation', 'shows the translations and the settings that come from another tab'],
+    ['translation leave', 'forgets the translations when the person leaves the chat'],
     ['hidden', 'brings back a group that the session ignored for a while'],
     ['refused', 'keeps the chat while the subscription is refused and loads it afterwards'],
     ['cleanup', 'unsubscribes and removes socket and browser listeners on unmount'],
@@ -62,7 +63,7 @@ describe('frontend realtime chat in an isolated runtime', () => {
           '--tsconfig-override',
           `${root}tsconfig.app.json`,
           fixture,
-          scenario,
+          ...scenario.split(' '),
         ],
         {
           cwd: tmpdir(),

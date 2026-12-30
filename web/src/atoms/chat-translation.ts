@@ -25,6 +25,7 @@ import {
 import {
   chatMessagePagesAtom,
   chatReadsEnabledAtom,
+  isTemporaryReadError,
   retryRead,
   retryReadDelay,
   selectedChatAtom,
@@ -39,6 +40,9 @@ export const chatTranslationSettingsAtom = atomWithQuery((get) => {
     enabled: get(chatReadsEnabledAtom) && !!conversationId,
     retry: retryRead,
     retryDelay: retryReadDelay,
+    // Without the settings nothing is translated, and nobody would know why.
+    refetchInterval: ({ state }: { state: { error: Error | null } }) =>
+      state.error && isTemporaryReadError(state.error) ? 10_000 : false,
     queryFn: ({ signal }) => getTranslationSettings(sessionId, conversationId, signal),
   }
 })
@@ -118,16 +122,22 @@ export const messageTranslationAtom = (message: ChatMessage) =>
 export const applyTranslationsAtom = atom(
   null,
   (_get, set, language: string, translations: readonly Translated[]) =>
-    set(chatTranslationsAtom, (entries) => ({
-      ...entries,
-      ...Object.fromEntries(
-        translations.map(({ messageId, source, text }): [string, TranslationEntry] => [
-          entryKey(language, messageId),
-          { state: 'done', source, text },
-        ]),
-      ),
-    })),
+    set(chatTranslationsAtom, (entries) => {
+      const next = { ...entries }
+      for (const { messageId, source, text } of translations) {
+        const key = entryKey(language, messageId)
+        const entry = entries[key]
+        // The answer for the text before an edit must not hide the request for the new one.
+        if (entry?.state !== 'pending' || entry.source === source)
+          next[key] = { state: 'done', source, text }
+      }
+      return next
+    }),
 )
+
+/** More requests would take the few connections of the browser, and sending a message would wait for them. */
+const maxRequests = 2
+const requestsAtom = atom(0)
 
 const askAtom = atom(
   null,
@@ -142,6 +152,7 @@ const askAtom = atom(
         ]),
       ),
     }))
+    set(requestsAtom, (count) => count + 1)
     let answer: Translations | null = null
     let code: string | null = null
     try {
@@ -154,6 +165,8 @@ const askAtom = atom(
     } catch (error) {
       if (error instanceof ApiError) code = error.code ?? null
       else if (!controller.signal.aborted) console.error('Translation failed:', error)
+    } finally {
+      set(requestsAtom, (count) => count - 1)
     }
     if (answer) set(applyTranslationsAtom, language, answer.translations)
     const codes = new Map(answer?.failures.map((failure) => [failure.messageId, failure.code]))
@@ -193,45 +206,39 @@ export const tooLong = 'AI_TEXT_TOO_LONG'
 export const translationErrorText = (code: string | null) =>
   errorText(new ApiError('', 0, code ? { code } : undefined), t('chat:translation.tryLater'))
 
-/** Asks for the newest first, because they are on the screen. */
-const askAllAtom = atom(
-  null,
-  (_get, set, run: TranslationRun, messages: readonly ChatMessage[]) => {
-    for (let end = messages.length; end > 0; end -= translationBatch)
-      void set(askAtom, run, messages.slice(Math.max(0, end - translationBatch), end))
-  },
-)
-
 /** From where on the open chat is translated. */
-const startAtom = atom<{ chat: string; from: TranslationStart | undefined } | null>(null)
+const startAtom = atom<{ chat: string; from: TranslationStart } | null>(null)
 const openChatAtom = atom((get) => `${get(chatSessionIdAtom)}/${get(selectedChatIdAtom)}`)
 
-export const chatTranslationEffectAtom = atomEffect((get) => {
+const abortEffectAtom = atomEffect((get) => {
   const run = get(chatTranslationRunAtom)
   if (run) return () => run.controller.abort()
 })
 
-/** Asks once for each text. What failed waits for the person. */
-export const chatTranslationQueueEffectAtom = atomEffect((get, set) => {
+/** Asks once for each text. What failed waits for the person, and what finds no free request for the next one. */
+export const chatTranslationEffectAtom = atomEffect((get, set) => {
+  get(abortEffectAtom)
+  const free = maxRequests - get(requestsAtom)
   const run = get(chatTranslationRunAtom)
   if (!run || !get(chatMessagePagesAtom).data) return
   const messages = get(selectedChatAtom)?.messages
-  if (!messages) return
+  // An empty chat starts with its first messages.
+  if (!messages?.length) return
   const chat = get(openChatAtom)
   let start = get(startAtom)
   if (start?.chat !== chat) {
-    start = { chat, from: translationStart(messages) ?? messages.at(-1) }
+    start = { chat, from: translationStart(messages) ?? messages[messages.length - 1] }
     set(startAtom, start)
   }
   const { from } = start
   const entries = get.peek(chatTranslationsAtom)
   const missing = messages.filter(
     (message) =>
-      isTranslatable(message) &&
-      !(from && isBeforeStart(message, from)) &&
-      !entryOf(entries, run, message),
+      isTranslatable(message) && !isBeforeStart(message, from) && !entryOf(entries, run, message),
   )
-  if (missing.length) set(askAllAtom, run, missing)
+  // The newest first, because they are on the screen.
+  for (let i = 0; i < free && missing.length; i++)
+    void set(askAtom, run, missing.splice(-translationBatch))
 })
 
 /** The first translated message, when there are earlier ones that a click can translate. */
@@ -239,7 +246,7 @@ export const chatEarlierTranslationAtom = atom((get) => {
   const run = get(chatTranslationRunAtom)
   const start = get(startAtom)
   const messages = get(selectedChatAtom)?.messages
-  if (!run || !messages || start?.chat !== get(openChatAtom) || !start.from) return null
+  if (!run || !messages || start?.chat !== get(openChatAtom)) return null
   const { from } = start
   if (!translationStart(messages, from)) return null
   return messages.find((message) => !isBeforeStart(message, from))?.id ?? null
@@ -248,11 +255,11 @@ export const chatEarlierTranslationAtom = atom((get) => {
 export const translateEarlierAtom = atom(null, (get, set) => {
   const start = get(startAtom)
   const messages = get(selectedChatAtom)?.messages
-  const from = start?.from && messages && translationStart(messages, start.from)
+  const from = start && messages && translationStart(messages, start.from)
   if (from) set(startAtom, { ...start, from })
 })
 
-/** Tries this message, and in requests of their own the others that failed. */
+/** Tries this message, and then the others that failed. */
 export const translateAgainAtom = atom(null, (get, set, message: ChatMessage) => {
   const run = get(chatTranslationRunAtom)
   if (!run) return
@@ -261,7 +268,10 @@ export const translateAgainAtom = atom(null, (get, set, message: ChatMessage) =>
     const entry = entryOf(entries, run, item)
     return item.id !== message.id && entry?.state === 'failed' && entry.code !== tooLong
   })
-  // Alone, because the provider can refuse a request for one of the messages in it.
+  const next = { ...entries }
+  for (const other of others) delete next[entryKey(run.language, other.id)]
+  set(chatTranslationsAtom, next)
+  // Alone, because the provider can refuse a request for one of the messages in it. It also wakes the effect for the
+  // others.
   void set(askAtom, run, [message])
-  set(askAllAtom, run, others)
 })

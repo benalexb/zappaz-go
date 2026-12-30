@@ -1106,7 +1106,7 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 
 - **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
 - **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
-- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 running, and all end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
 - **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
 
 ### 9.10 Chat translation (`internal/ai`)
@@ -1114,8 +1114,8 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 Not in TS ([#138](https://github.com/benalexb/zappaz-go/issues/138), §29.7). Received text messages in the language of the reader, through the connection of §9.9 that the user chose for it. Contracts, limits and rules are in `docs/chat/translation.md`.
 
 - **Tables** (`00010_translations.sql`): `ai_conversation_settings` for each user and conversation, and `ai_translations` for each message, user and language. Both cascade. A trigger on `wa_messages` deletes the translations when `text` or `deleted_at` changes, whatever code changes it. The insert locks the message and compares its text, so an answer for an older text is not stored.
-- **Requests** carry the messages of one sender, up to 4,000 characters, newest first. One user has 3 at the provider at once, and the rest wait. Two calls for the same message, user and language share one request. A request at the provider outlives the browser that asked for it. A failure ends the requests that wait, except `AI_REQUEST_REFUSED`, which can be about the text.
-- **Answers** are checked: an entry with an unknown or repeated id, without text, or with a link or mention that was lost or added is not used.
+- **Requests** carry the messages of one sender, up to 4,000 characters, newest first; a message without a known sender goes alone. One user has 3 at the provider at once, besides the tests of §9.9, and the rest wait. Two calls for the same message, user and language share one request. A request at the provider outlives the browser that asked for it. A failure ends the requests that wait, except `AI_REQUEST_REFUSED` and an answer that cannot be used, which can be about the text.
+- **Answers** are checked: an entry with an unknown or repeated id, without text, with a link or mention that was lost or added, or with more than ten times the length plus 200 characters is not used.
 - **Tests:** `internal/ai/translate_test.go`, `prompt_test.go` and `input_test.go`, `TestTranslationRoutes`, `TestRealtimeEventForUser`; `web/test/chat/translation*.test.ts` and `web/test/i18n/chat-browser.test.ts`.
 
 ---
@@ -4591,7 +4591,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 AI requests of one user can run at once; retry later` | §9.9 |
+| `AI_BUSY` | 429 | `At most 4 tests of AI connections of one user can run at once; retry later` | §9.9 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `AI_NOT_CONNECTED` | 409 | `No AI provider is set up for translation` | §9.10 |

@@ -1,13 +1,21 @@
 import '../support/pt-br'
 import { mock } from 'bun:test'
 import { strict as assert } from 'node:assert'
-import { QueryClient } from '@tanstack/react-query'
+import { environmentManager, QueryClient } from '@tanstack/react-query'
 import { AxiosError, CanceledError, type InternalAxiosRequestConfig } from 'axios'
 import { createStore } from 'jotai/vanilla'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import ptBR from '../../src/locales/pt-BR'
 import en from '../../src/locales/en'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data.ts'
+
+// A server renders once and reads nothing again.
+environmentManager.setIsServer(() => false)
+// The waits before another try of a request, 500 times shorter.
+const { setTimeout: realTimeout, setInterval: realInterval } = globalThis
+const shorter = (delay = 0) => (delay >= 1000 && delay <= 10_000 ? delay / 500 : delay)
+globalThis.setTimeout = ((run: () => void, delay?: number) => realTimeout(run, shorter(delay))) as typeof setTimeout
+globalThis.setInterval = ((run: () => void, delay?: number) => realInterval(run, shorter(delay))) as typeof setInterval
 
 const notices: { text: string; id?: string; description?: string }[] = []
 mock.module('sonner', () => ({
@@ -42,10 +50,14 @@ const until = async (done: () => boolean, what: string) => {
 const quiet = () => Bun.sleep(20)
 
 /** One tab with a chat open, and the server behind it. */
-function open(messages: Message[], settings = { translateIncoming: true, readingLanguage: 'en' as string | null }) {
+function open(
+  messages: Message[],
+  settings = { translateIncoming: true, readingLanguage: 'en' as string | null },
+  readSettings?: () => Promise<unknown>,
+) {
   const store = createStore()
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } },
   })
   const tab = {
     store,
@@ -53,6 +65,8 @@ function open(messages: Message[], settings = { translateIncoming: true, reading
     asks: [] as Ask[],
     patches: [] as unknown[],
     failPatch: false,
+    readSettings: readSettings ?? (async (): Promise<unknown> => tab.settings),
+    reads: 0,
     textOf: (id: string) =>
       store.get(cache.selectedChatAtom)?.messages.find((item) => item.id === id)?.text ?? '',
     /** What the server answers. By default, everything is translated. */
@@ -72,6 +86,16 @@ function open(messages: Message[], settings = { translateIncoming: true, reading
     },
     change: (changes: Partial<typeof settings>) =>
       store.get(atoms.updateChatTranslationSettingsAtom).mutate({ sessionId: mockSessionId, conversationId: chat, changes }),
+    /** The server answers a request only when its function in the list is called, with what it read before. */
+    hold: () => {
+      const answers: (() => void)[] = []
+      const send = tab.answer
+      tab.answer = (ask) => {
+        const answer = send(ask)
+        return new Promise((resolve) => answers.push(() => resolve(answer)))
+      }
+      return answers
+    },
     close: () => {},
   }
   const reply = (config: InternalAxiosRequestConfig, data: unknown, more = {}) => ({
@@ -82,7 +106,10 @@ function open(messages: Message[], settings = { translateIncoming: true, reading
     const url = config.url ?? ''
     const id = url.split('/conversations/')[1]?.split('/')[0]
     if (url.endsWith('/settings')) {
-      if (config.method !== 'patch') return reply(config, tab.settings)
+      if (config.method !== 'patch') {
+        tab.reads++
+        return reply(config, await tab.readSettings())
+      }
       if (tab.failPatch) throw refusal('INTERNAL_ERROR', 500, config)
       const changes = JSON.parse(config.data)
       tab.patches.push(changes)
@@ -116,7 +143,6 @@ function open(messages: Message[], settings = { translateIncoming: true, reading
     atoms.chatTranslationsAtom,
     atoms.chatEarlierTranslationAtom,
     atoms.chatTranslationEffectAtom,
-    atoms.chatTranslationQueueEffectAtom,
   ].map((item) => store.sub(item as typeof cache.selectedChatAtom, () => {}))
   tab.close = () => {
     for (const stop of stops) stop()
@@ -205,13 +231,7 @@ await check('the first message of an empty chat is translated', async () => {
 
 await check('an edit asks again, and a late answer for the old text is not shown', async () => {
   const tab = open([at(1)])
-  const answers: (() => void)[] = []
-  const send = tab.answer
-  tab.answer = (ask) => {
-    // What the server read when it was asked.
-    const answer = send(ask)
-    return new Promise((resolve) => answers.push(() => resolve(answer)))
-  }
+  const answers = tab.hold()
   await until(() => answers.length === 1, 'request')
   assert.equal(tab.text(at(1)), 'pending')
   tab.store.set(cache.applyChatMessagesAtom, [at(1, { text: 'edited', revision: 2 })])
@@ -225,6 +245,104 @@ await check('an edit asks again, and a late answer for the old text is not shown
   assert.equal(answers.length, 3)
   answers[2]()
   await until(() => tab.text(at(1)) === 'again in en', 'last text')
+  tab.close()
+})
+
+await check('the answer for the old text comes first, and the new one can still fail', async () => {
+  const tab = open([at(1)])
+  const answers = tab.hold()
+  await until(() => answers.length === 1, 'request')
+  tab.answer = () => new Promise((_, reject) => answers.push(() => reject(refusal('AI_UNAVAILABLE', 502))))
+  tab.store.set(cache.applyChatMessagesAtom, [at(1, { text: 'edited', revision: 2 })])
+  await until(() => answers.length === 2, 'second request')
+  answers[0]()
+  await quiet()
+  assert.equal(tab.text(at(1)), 'pending')
+  answers[1]()
+  await until(() => tab.text(at(1)) === 'failed', 'failure')
+  tab.store.set(cache.applyChatMessagesAtom, [at(2, { fromMe: true })])
+  await quiet()
+  assert.equal(answers.length, 2)
+  tab.close()
+})
+
+await check('two requests at once, and what waits for them goes together', async () => {
+  const tab = open([at(1)])
+  const answers = tab.hold()
+  await until(() => answers.length === 1, 'first')
+  const later = Array.from({ length: 30 }, (_, index) => at(index + 2))
+  for (const message of later) {
+    tab.store.set(cache.applyChatMessagesAtom, [message])
+    await Bun.sleep(0)
+  }
+  await quiet()
+  assert.deepEqual(tab.asks.map((ask) => ask.messageIds), [[at(1).id], [later[0].id]])
+  answers[1]()
+  await until(() => answers.length === 3, 'the newest that waited')
+  assert.deepEqual(tab.asks[2].messageIds, ids(later.slice(-20)))
+  answers[0]()
+  await until(() => answers.length === 4, 'the rest')
+  assert.deepEqual(tab.asks[3].messageIds, ids(later.slice(1, -20)))
+  answers[2]()
+  answers[3]()
+  await until(() => [at(1), ...later].every((message) => tab.text(message) === `${message.text} in en`), 'all of them')
+  await quiet()
+  assert.equal(answers.length, 4)
+  tab.close()
+})
+
+await check('an import into an empty chat translates the latest 20', async () => {
+  const messages = Array.from({ length: 30 }, (_, index) => at(index + 1))
+  const tab = open([])
+  await until(() => !!tab.store.get(cache.chatMessagePagesAtom).data, 'empty page')
+  await quiet()
+  tab.store.set(cache.applyChatMessagesAtom, messages)
+  await until(() => tab.text(messages[29]) === 'text 30 in en', 'translation')
+  await quiet()
+  assert.deepEqual(tab.asks.map((ask) => ask.messageIds), [ids(messages.slice(10))])
+  assert.equal(tab.store.get(atoms.chatEarlierTranslationAtom), messages[10].id)
+  tab.close()
+})
+
+await check('without a received text, only what comes later is translated', async () => {
+  const tab = open([at(2, { fromMe: true }), at(5, { fromMe: true })])
+  await until(() => !!tab.store.get(cache.selectedChatAtom)?.messages.length, 'messages')
+  await quiet()
+  // Older messages, from another page or from the phone.
+  tab.store.set(cache.applyChatMessagesAtom, [at(3), at(4)])
+  await quiet()
+  assert.equal(tab.asks.length, 0)
+  tab.store.set(cache.applyChatMessagesAtom, [at(6)])
+  await until(() => tab.text(at(6)) === 'text 6 in en', 'translation')
+  assert.deepEqual(tab.asks.map((ask) => ask.messageIds), [[at(6).id]])
+  tab.close()
+})
+
+await check('settings that cannot be read are read again', async () => {
+  const tab = open([at(1)], undefined, () => Promise.reject(refusal('INTERNAL_SERVER_ERROR', 503)))
+  await until(() => tab.reads > 5, 'more than one round of tries')
+  tab.readSettings = async () => tab.settings
+  await until(() => tab.text(at(1)) === 'text 1 in en', 'translation')
+  const reads = tab.reads
+  await Bun.sleep(60)
+  assert.equal(tab.reads, reads)
+  tab.close()
+})
+
+await check('a slow read of the settings does not undo a change', async () => {
+  const tab = open([at(1)])
+  await until(() => tab.text(at(1)) === 'text 1 in en', 'translation')
+  let release = (_: unknown) => {}
+  const before = tab.settings
+  tab.readSettings = () => new Promise((resolve) => { release = resolve })
+  const reads = tab.reads
+  void tab.store.get(atoms.chatTranslationSettingsAtom).refetch()
+  await until(() => tab.reads > reads, 'read')
+  tab.change({ translateIncoming: false })
+  await until(() => tab.entry(at(1)) === null, 'off')
+  release(before)
+  await quiet()
+  assert.equal(tab.entry(at(1)), null)
   tab.close()
 })
 

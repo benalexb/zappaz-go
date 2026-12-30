@@ -89,6 +89,18 @@ async function run() {
   document.getElementById('send')!.click()
   await wait(() => history.scrollHeight > heightBeforeSend, 'prepend after send')
   await frames(); check(bottom() <= 1, 'send during pagination must discard old anchor')
+  // A translation or a picture above changes its height. What the person reads stays where it is.
+  history.scrollTop = 420; await frames()
+  const rows = [...history.querySelectorAll<HTMLElement>('[data-message-id]')]
+  const placeOf = (row: HTMLElement) => row.getBoundingClientRect().top - history.getBoundingClientRect().top
+  const read = rows.findIndex((row) => placeOf(row) >= 0)
+  const place = placeOf(rows[read])
+  check(read > 2 && place < 100, `reading row ${read} at ${place}`)
+  for (const [row, padding] of [[rows[0], 90], [rows[read - 1], 60], [rows[0], 20], [rows[read + 1], 70]] as const) {
+    row.style.paddingBottom = `${padding}px`
+    await frames()
+    check(Math.abs(placeOf(rows[read]) - place) <= 1, `the message moved from ${place} to ${placeOf(rows[read])}`)
+  }
   document.getElementById('switch')!.click()
   await wait(() => bottom() <= 1, 'conversation resets follow')
   root.unmount(); document.body.textContent = 'ok'

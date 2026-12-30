@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -19,9 +20,8 @@ import (
 )
 
 const (
-	maxMessages = 20 // in one call
-	// maxTranslationsAtOnce is below maxAtOnce, so that a test of a connection still finds a place.
-	maxTranslationsAtOnce = 3
+	maxMessages           = 20 // in one call
+	maxTranslationsAtOnce = 3  // for one user
 	// maxBatchText is in characters. The answer to a longer request takes too long to wait for.
 	maxBatchText = 4000
 	// maxText keeps the answer below anthropicMaxTokens and requestTimeout. WhatsApp allows 65,536 characters.
@@ -210,7 +210,7 @@ func (j *translation) runBatch(ctx context.Context, to target, batch []dbq.ListM
 	for i, row := range batch {
 		texts[i] = row.Source
 	}
-	results, err := j.svc.translateTexts(ctx, j.userID, to, j.language, texts)
+	results, err := j.svc.translateTexts(ctx, to, j.language, texts)
 	if err != nil {
 		j.fail(batch, err)
 		return
@@ -241,12 +241,12 @@ func (j *translation) runBatch(ctx context.Context, to target, batch []dbq.ListM
 	}
 }
 
-func (s *Service) translateTexts(ctx context.Context, userID string, to target, language string, texts []string) ([]answered, error) {
+func (s *Service) translateTexts(ctx context.Context, to target, language string, texts []string) ([]answered, error) {
 	prompt, err := newTranslatePrompt(language, texts)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := s.ask(ctx, userID, to, prompt)
+	answer, err := s.ask(ctx, to, prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -260,8 +260,8 @@ func batches(rows []dbq.ListMessagesToTranslateRow) [][]dbq.ListMessagesToTransl
 	open := map[string]int{} // the batch of each sender that takes more
 	size := map[int]int{}
 	for _, row := range slices.Backward(rows) {
-		sender := ""
-		if row.SenderJid != nil {
+		sender := row.ID // on its own, when it is not known who wrote it
+		if row.SenderJid != nil && !strings.HasSuffix(*row.SenderJid, "@g.us") {
 			sender = *row.SenderJid
 		}
 		length := utf8.RuneCountInString(row.Source)
@@ -293,7 +293,9 @@ func (j *translation) fail(batch []dbq.ListMessagesToTranslateRow, err error) {
 		code = known.Code
 	}
 	slog.Warn("Translation failed", "code", code, "err", errors.Unwrap(err))
-	if code != apperr.CodeAIRequestRefused { // that can be about these texts only
+	// A refusal and an answer that makes no sense can be about these texts only. One person must not be able to stop the
+	// translation of what the others write.
+	if code != apperr.CodeAIRequestRefused && !errors.Is(err, errUnusable) {
 		j.mu.Lock()
 		j.stop = code
 		j.mu.Unlock()

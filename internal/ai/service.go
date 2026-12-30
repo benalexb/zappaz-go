@@ -20,7 +20,8 @@ import (
 
 const (
 	maxConnections = 20
-	// maxAtOnce keeps one user from taking all the slots of limits.AcquireAI with a provider that does not answer.
+	// maxAtOnce is for the tests of connections. Together with maxTranslationsAtOnce, it keeps one user from taking all
+	// the slots of limits.AcquireAI with a provider that does not answer.
 	maxAtOnce = 4
 
 	hintLength = 4
@@ -49,7 +50,7 @@ type Service struct {
 
 	serving context.Context // see StopWith
 	mu      sync.Mutex
-	running map[string]int // requests to providers for each user
+	running map[string]int // tests of connections for each user
 
 	turns   turns
 	flights flights
@@ -71,13 +72,8 @@ func New(pool *pgxpool.Pool, secret string, doer Doer) (*Service, error) {
 // before the first request.
 func (s *Service) StopWith(serving context.Context) { s.serving = serving }
 
-// ask sends one prompt for a user.
-func (s *Service) ask(ctx context.Context, userID string, to target, prompt string) (string, error) {
-	done, ok := s.begin(userID)
-	if !ok {
-		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d AI requests of one user can run at once; retry later", maxAtOnce))
-	}
-	defer done()
+// ask sends one prompt.
+func (s *Service) ask(ctx context.Context, to target, prompt string) (string, error) {
 	running, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.serving, cancel)()
@@ -222,7 +218,12 @@ func (s *Service) Test(ctx context.Context, userID, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.ask(ctx, userID, to, testPrompt)
+	done, ok := s.begin(userID)
+	if !ok {
+		return apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d tests of AI connections of one user can run at once; retry later", maxAtOnce))
+	}
+	defer done()
+	_, err = s.ask(ctx, to, testPrompt)
 	return err
 }
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const translatePrompt = `Translate chat messages for a reader.
@@ -109,31 +110,68 @@ func readTranslation(raw json.RawMessage, source string) answered {
 	switch {
 	case text == strings.TrimSpace(source):
 		return answered{usable: true}
-	case text == "" || !keepsTokens(source, text):
+	case text == "" || tooLong(source, text):
+		return answered{}
+	}
+	text, ok := keepTokens(source, text)
+	if !ok {
 		return answered{}
 	}
 	return answered{usable: true, text: &text}
 }
 
-// tokenRE finds what has to survive a translation unchanged: links, and mentions as WhatsApp sends them.
-var tokenRE = regexp.MustCompile(`(?i)https?://[\x21-\x7e]+|@\d{5,}`)
-
-// keepsTokens also refuses a new link or mention. A message can talk a model into writing one, and the reader would
-// think that it was in the message.
-func keepsTokens(source, translation string) bool {
-	return containsTokens(source, translation) && containsTokens(translation, source)
+// tooLong is far above what a language needs for the same words. A message can talk a model into writing on and on.
+func tooLong(source, translation string) bool {
+	return utf8.RuneCountInString(translation) > 10*utf8.RuneCountInString(source)+200
 }
 
-func containsTokens(from, in string) bool {
-	for _, token := range tokenRE.FindAllString(from, -1) {
-		if !strings.Contains(in, strings.TrimRight(token, ".,;:!?)]}>\"'*_~`")) {
-			return false
+var (
+	// tokenRE finds what the interface makes a link, as in web/shared/whatsapp-format.ts, and mentions as WhatsApp sends them.
+	tokenRE = regexp.MustCompile("(?i)https?://[^\\s\\v\\p{Z}\ufeff<>\"'`]+|@\\d{5,}")
+	// plainRE is the part of them that is surely no text. In Chinese or Japanese, a sentence goes on after a link without
+	// a space.
+	plainRE = regexp.MustCompile(`(?i)^(?:https?://[!-~]+|@\d+)`)
+)
+
+// keepTokens refuses a translation that lost a link or a mention, or has a new one. A message can talk a model into
+// writing one, and the reader would think that it was in the message.
+func keepTokens(source, translation string) (string, bool) {
+	known := map[string]bool{}
+	for _, token := range tokenRE.FindAllString(source, -1) {
+		plain := trimToken(plainOf(token))
+		if !strings.Contains(translation, plain) {
+			return "", false
 		}
+		known[trimToken(token)], known[plain] = true, true
 	}
-	return true
+	ok := true
+	translation = tokenRE.ReplaceAllStringFunc(translation, func(token string) string {
+		plain := plainOf(token)
+		switch {
+		case known[trimToken(token)]:
+			return token
+		case known[trimToken(plain)] && len(plain) < len(token):
+			return plain + " " + token[len(plain):] // without the space, the text after it would become a part of the link
+		}
+		ok = false
+		return token
+	})
+	return translation, ok
 }
+
+func plainOf(token string) string {
+	plain := plainRE.FindString(token)
+	next, _ := utf8.DecodeRuneInString(token[len(plain):])
+	if plain == "" || unicode.IsLetter(next) && !unicode.In(next, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai) {
+		return token // as in https://münchen.example
+	}
+	return plain
+}
+
+func trimToken(token string) string { return strings.TrimRight(token, ".,;:!?)]}*_~/") }
 
 // hasWords is false for a message with only emoji, numbers, links and mentions, which needs no request.
 func hasWords(text string) bool {
-	return strings.ContainsFunc(tokenRE.ReplaceAllString(text, ""), unicode.IsLetter)
+	rest := tokenRE.ReplaceAllStringFunc(text, func(token string) string { return token[len(plainOf(token)):] })
+	return strings.ContainsFunc(rest, unicode.IsLetter)
 }

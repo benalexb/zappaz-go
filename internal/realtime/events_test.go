@@ -279,7 +279,12 @@ func (e *eventsEngine) calls() []string {
 func TestRealtimeEventForUser(t *testing.T) {
 	pool := testdb.New(t)
 	bus := &events.Bus{}
-	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
+	// There is nothing to load for such an event.
+	loader := loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+		t.Error("loaded a snapshot")
+		return ChatSnapshot{}, nil
+	})
+	_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour}))
 	owner := userID(t, pool, "ada@example.com")
 	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
 	exec(t, pool, "UPDATE users SET role = 'ADMIN' WHERE id = $1", owner)
@@ -306,4 +311,45 @@ func TestRealtimeEventForUser(t *testing.T) {
 	}
 	assertNoEvent(t, integration, "chat.translation.updated")
 	assertNoEvent(t, elsewhere, "chat.translation.updated")
+}
+
+// When the queue drops changes of the session because of an event for one user, all others reload too.
+func TestRealtimeEventForUserReload(t *testing.T) {
+	setDuration(t, &queryTimeout, time.Minute)
+	for name, wait := range map[string]time.Duration{"full": time.Minute, "late": 20 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			setDuration(t, &chatWaitMax, wait)
+			pool := testdb.New(t)
+			bus := &events.Bus{}
+			loading, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			loader := loaderFunc(func(context.Context, events.ChatChange) (ChatSnapshot, error) {
+				once.Do(func() { close(loading); <-release })
+				return ChatSnapshot{}, nil
+			})
+			_, srv, cookie := startSession(t, pool, "ada@example.com", WithBus(bus), WithLoader(loader), WithTimings(Timings{Ping: time.Hour, Refresh: time.Hour, Resync: time.Millisecond}))
+			owner := userID(t, pool, "ada@example.com")
+			session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID
+			exec(t, pool, "UPDATE users SET role = 'ADMIN' WHERE id = $1", owner)
+			integration := dialKey(t, srv, fixtures.APIKey(t, pool, owner).Plaintext)
+			readEvent(t, integration, "open")
+			subscribe(t, integration, 1, session)
+			subscribed(t, srv, cookie, session)
+
+			bus.PublishChat(events.ChatChange{SessionID: session, MessageID: "m"})
+			<-loading
+			count := 2
+			if name == "full" {
+				count = chatQueueMax + 1
+			}
+			for range count {
+				bus.PublishChat(events.ChatChange{SessionID: session, ForUser: &events.ForUser{UserID: owner, Event: "chat.translation.updated"}})
+			}
+			if name == "late" {
+				time.Sleep(2 * wait)
+			}
+			close(release)
+			readEvent(t, integration, "app.resync")
+		})
+	}
 }

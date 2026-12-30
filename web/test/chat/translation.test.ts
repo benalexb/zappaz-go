@@ -84,5 +84,5 @@ test('the open chat asks for its translations, once for each text', async () => 
     child.exited,
   ])
   expect({ exitCode, stderr: exitCode ? stderr : '' }).toEqual({ exitCode: 0, stderr: '' })
-  expect(stdout.trim().split('\n')).toHaveLength(17)
+  expect(stdout.trim().split('\n')).toHaveLength(23)
 }, 30000)

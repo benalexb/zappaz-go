@@ -43,6 +43,7 @@ func TestReadTranslations(t *testing.T) {
 		"no text":            {`[{"id":1},{"id":2,"text":""}]`, []string{failed, failed}},
 		"wrong type":         {`[{"id":1,"text":7},{"id":2,"text":"dois"}]`, []string{failed, "dois"}},
 		"unknown ids":        {`[{"id":0,"text":"x"},{"id":3,"text":"x"},{"id":"a","text":"x"},{"text":"x"},{"id":1,"text":"um"}]`, []string{"um", failed}},
+		"far too long":       {`[{"id":1,"text":"` + strings.Repeat("a", 231) + `"},{"id":2,"text":"` + strings.Repeat("a", 230) + `"}]`, []string{failed, strings.Repeat("a", 230)}},
 		"two for one":        {`[{"id":1,"text":"um"},{"id":1,"text":"evil"},{"id":2,"text":"dois"}]`, []string{failed, "dois"}},
 		"three for one":      {`[{"id":1,"text":"um"},{"id":1,"text":"evil"},{"id":1,"text":"worse"}]`, []string{failed, failed}},
 		"nothing translated": {`[]`, []string{failed, failed}},
@@ -73,7 +74,7 @@ func TestReadTranslations(t *testing.T) {
 	}
 }
 
-func TestKeepsTokens(t *testing.T) {
+func TestKeepTokens(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		source, translation string
@@ -90,10 +91,28 @@ func TestKeepsTokens(t *testing.T) {
 		{"@5511999999999 come", "@551199999999 venha", false},
 		{"come", "venha @5511999999999", false},
 		{"at @3 pm", "às 15h", true},
+		{"visit https://loja.example", "https://loja.example's page, or https://loja.example/", true},
+		{"see me", "veja https://évil.example/login", false},
+		{"https://münchen.example ok", "https://mövil.example ok", false},
+		{"https://münchen.example ok", "https://münchen.example certo", true},
+		{"https://évil.example/login ok", "certo", false},
+		{"see https://bank.example", "https://bank.exampleévil.example", false},
+		{"see https://bank.example", "https://bank.example.evil.example", false},
+		{"看https://a.example/x。谢谢", "See https://a.example/x. Thanks", true},
 	}
 	for _, tc := range cases {
-		if got := keepsTokens(tc.source, tc.translation); got != tc.want {
+		if _, got := keepTokens(tc.source, tc.translation); got != tc.want {
 			t.Errorf("%q, %q: %v", tc.source, tc.translation, got)
+		}
+	}
+	// The interface would make a link of everything up to the next space, and a browser reads "。" as a dot.
+	for translation, want := range map[string]string{
+		"https://bank.example。evil.example": "https://bank.example 。evil.example",
+		"https://bank.example/見て":           "https://bank.example/ 見て",
+		"https://bank.example, 見て":          "https://bank.example, 見て",
+	} {
+		if got, ok := keepTokens("see https://bank.example", translation); !ok || got != want {
+			t.Errorf("%q: %q %v", translation, got, ok)
 		}
 	}
 }
@@ -101,7 +120,7 @@ func TestKeepsTokens(t *testing.T) {
 func TestHasWords(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]bool{
-		"ok": true, "你好": true, "https://a.example/page ok": true,
+		"ok": true, "你好": true, "https://a.example/page ok": true, "https://a.example/page。谢谢": true,
 		"": false, " \n": false, "👍🏽 😀": false, "15:30, 20 €": false, "https://a.example/page": false, "@5511999999999 👋": false,
 	} {
 		if hasWords(text) != want {

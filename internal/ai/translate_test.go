@@ -134,9 +134,11 @@ func (c *aiChat) message(sender, text string) string {
 
 func (c *aiChat) translate(language string, ids ...string) Translations {
 	c.Helper()
-	out, err := c.svc.Translate(c.Context(), c.user, c.session, c.c, TranslateInput{Language: language, MessageIDs: ids})
+	ctx, cancel := context.WithTimeout(c.Context(), time.Minute)
+	defer cancel()
+	out, err := c.svc.Translate(ctx, c.user, c.session, c.c, TranslateInput{Language: language, MessageIDs: ids})
 	if err != nil {
-		c.Fatal(err)
+		c.Error(err) // also called outside the goroutine of the test
 	}
 	return out
 }
@@ -224,7 +226,11 @@ func TestTranslateOnlyReceivedText(t *testing.T) {
 	foreign := fixtures.Message(t, c.pool, elsewhere, fixtures.Conversation(t, c.pool, elsewhere).ID).ID
 	c.exec("UPDATE wa_messages SET text = 'secret' WHERE id = $1", foreign)
 
-	got := c.translate("en", sent, image, deleted, template, emoji, long, foreign)
+	c.exec("UPDATE wa_conversations SET jid = 'moved@s.whatsapp.net' WHERE id = $1", c.c) // the fixture has one number
+	sibling := fixtures.Message(t, c.pool, c.session, fixtures.Conversation(t, c.pool, c.session).ID).ID
+	c.exec("UPDATE wa_messages SET text = 'secret' WHERE id = $1", sibling)
+
+	got := c.translate("en", sent, image, deleted, template, emoji, long, foreign, sibling)
 	want(t, got.texts(), map[string]string{emoji: "="})
 	want(t, got.codes(), map[string]apperr.Code{long: apperr.CodeAITextTooLong})
 	want(t, len(model.take()), 0)
@@ -383,6 +389,19 @@ func TestTranslateFailure(t *testing.T) {
 	want(t, len(got.Translations), 10)
 	want(t, got.codes(), map[string]apperr.Code{bad: apperr.CodeAIRequestRefused})
 
+	// Neither does an answer that makes no sense.
+	model.answers(func(_ string, texts []string) (int, string) {
+		if texts[0] == "worse" {
+			return http.StatusOK, string(contentAnswer("Sorry."))
+		}
+		return 0, ""
+	})
+	c.exec("DELETE FROM ai_translations")
+	worse := c.message("eve", "worse") // the newest, so it goes first
+	got = c.translate("en", append(ids, worse)...)
+	want(t, len(got.Translations), 10)
+	want(t, got.codes(), map[string]apperr.Code{worse: apperr.CodeAIUnavailable})
+
 	// The next try asks only for what is missing.
 	model.take()
 	model.answers(nil)
@@ -457,6 +476,21 @@ func TestTranslateTwoTabs(t *testing.T) {
 	for range 2 {
 		want(t, (<-results).codes(), map[string]apperr.Code{id: apperr.CodeAIRateLimited})
 	}
+	model.take()
+
+	// Without a second request, because the second tab waits when the first one fails.
+	model.open = make(chan struct{})
+	go func() { results <- c.translate("en", id) }()
+	<-model.started
+	waiting := c.svc.flights.open[flightKey{c.user, "en", id}]
+	job := make(chan struct{})
+	go func() { defer close(job); results <- c.translate("en", id) }()
+	time.Sleep(50 * time.Millisecond)
+	close(model.open)
+	<-waiting.done
+	<-job
+	want(t, (<-results).codes(), (<-results).codes())
+	want(t, len(model.take()), 1)
 }
 
 // A tab that closes does not waste what is paid, starts nothing new, and does not take the rest from another tab.
@@ -476,6 +510,11 @@ func TestTranslateTabCloses(t *testing.T) {
 	for range maxTranslationsAtOnce {
 		<-model.started
 	}
+	select {
+	case <-model.started:
+		t.Fatalf("more than %d requests at once", maxTranslationsAtOnce)
+	case <-time.After(50 * time.Millisecond):
+	}
 	stays := make(chan Translations, 1)
 	go func() { stays <- c.translate("en", ids...) }()
 	leave()
@@ -490,6 +529,30 @@ func TestTranslateTabCloses(t *testing.T) {
 	want(t, len(model.take()), len(ids))
 	want(t, c.stored(), len(ids))
 	want(t, len(c.svc.turns.users)+len(c.svc.flights.open)+len(c.svc.running), 0)
+}
+
+// Tests of a slow connection do not take the places of the translations.
+func TestTranslateBesideTests(t *testing.T) {
+	model := newGate()
+	c := newAIChat(t, model)
+	made, err := c.svc.List(t.Context(), c.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := make(chan error, maxAtOnce)
+	for range maxAtOnce {
+		go func() { tests <- c.svc.Test(t.Context(), c.user, made[0].ID) }()
+		<-model.started
+	}
+	id := c.message("ana", "olá")
+	done := make(chan Translations, 1)
+	go func() { done <- c.translate("en", id) }()
+	<-model.started
+	close(model.open)
+	want(t, (<-done).texts(), map[string]string{id: "en:olá"})
+	for range maxAtOnce {
+		<-tests
+	}
 }
 
 func TestTranslateDatabaseFailure(t *testing.T) {
@@ -589,6 +652,9 @@ func TestBatches(t *testing.T) {
 	c.message("ana", "3 "+half)
 	c.message("ana", "4 d")
 	c.message("bia", strings.Repeat("5", maxBatchText)+" a")
+	// History can have group messages without their author, stored with the address of the group.
+	c.message("1203630@g.us", "6 f")
+	c.message("1203630@g.us", "7 g")
 	var ids []string
 	rows, err := c.pool.Query(t.Context(), "SELECT id FROM wa_messages")
 	if err != nil {
@@ -606,7 +672,7 @@ func TestBatches(t *testing.T) {
 	}
 	model := &translator{}
 	c.svc.doer = model
-	want(t, len(c.translate("en", ids...).Translations), 5)
+	want(t, len(c.translate("en", ids...).Translations), 7)
 	asked := model.take()
 	short := make([]string, 0, len(asked))
 	for _, batch := range asked {
@@ -617,5 +683,5 @@ func TestBatches(t *testing.T) {
 		short = append(short, first)
 	}
 	slices.Sort(short)
-	want(t, short, []string{"1", "2", "34", "5"})
+	want(t, short, []string{"1", "2", "34", "5", "6", "7"})
 }

@@ -47,7 +47,7 @@ React components of the SPA, grouped by domain. Generic primitives live in `ui/`
 - In the links tab of the library, limit the message text preview to its first two lines, without changing the original text.
 - In the links tab of the library modal, limit the title to one line with an ellipsis, preserving its full text.
 - Open the PDF viewer only through an explicit action to open the document; moving through the gallery or selecting a thumbnail must not open it automatically.
-- When a conversation opens, and after a new message is sent from the interface, scroll the history to the last message, even if the person is reading earlier messages. Keep the end visible while the initial media loads; when messages or updates merely arrive, keep the position of someone who scrolled up to read the history.
+- When a conversation opens, and after a new message is sent from the interface, scroll the history to the last message, even if the person is reading earlier messages. Keep the end visible while the initial media loads; when messages or updates merely arrive, keep the position of someone who scrolled up to read the history. The same goes for a translation or an image that changes the height of a message above.
 - Use Ruixen's Video Player Pro, installed through the shadcn CLI with Bun, to play videos in the chat gallery.
 - Use the Audio Player from the audiocn registry, installed through the shadcn CLI, as the base of the chat audio player; centre the play button vertically against the avatar.
 - In the chat image editor, enable every Image Ultra tool; on desktop, show only the toolbar icons and show the tool name in a tooltip on hover, as car-store-template does.
