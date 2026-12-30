@@ -157,6 +157,6 @@ Opening a conversation, or finishing a text, audio or attachment send, goes to t
 
 A ResizeObserver follows height changes (media and the return from attachments included) while you are at the end. Scrolling up stops the follow for received messages and updates; pagination keeps the position, except when a new send asks for the end. The history remembers its automatic position: a late scroll event at that position does not stop the follow when images make the content taller. Only a real change of position does.
 
-While you read earlier messages, the first message that begins in the visible part keeps its place when something above it changes its height, such as a [translation](translation.md) or an image.
+While you read earlier messages, the first message that begins in the visible part keeps its place when something above it changes its height, such as a [translation](translation.md) or an image. A message that fills the whole visible part keeps its place too.
 
 Scrolling does not mark messages as read; see [local read state](conversations.md#local-read-state).

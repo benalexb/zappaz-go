@@ -15,7 +15,7 @@ Both belong to one Zappaz account and one chat. Other people who use the same Wh
 
 Translated are:
 
-- the latest 20 received messages when the chat opens, and new ones while it is open. A closed chat is not translated.
+- the latest 20 received messages each time the chat opens, and new ones while it is open. A closed chat is not translated.
 - 20 earlier ones for each click on **Translate earlier messages**, which appears above the first translated message.
 
 Only received text messages are translated, in private chats and in groups. Captions, voice messages, documents, polls, messages with buttons and messages that the person sent stay as they are. So does a message without words, such as an emoji or a link alone, and it is not sent to the provider.
@@ -33,7 +33,7 @@ Several messages go in one request, and messages of different people never go to
 - the messages of one person can only change the translations of that person;
 - a translation that lost a link or a mention, or that has a new one, is thrown away, and the message counts as failed;
 - so is one that is much longer than the message: more than ten times its length plus 200 characters;
-- a link with text right behind it, as in Chinese or Japanese, gets a space there, because the text would otherwise become a part of the link;
+- a link with text right behind it, as in Chinese, Japanese or Korean, gets a space there, because the text would otherwise become a part of the link;
 - the text is shown as a message is, and does nothing else.
 
 A translation can be wrong. **Show original** is the only way to be sure.
@@ -76,9 +76,9 @@ For the web interface only, like the [connections](../ai-providers.md#routes): t
 - `code` is one of the [errors of a provider](../ai-providers.md#errors). The status is 200 also when all messages failed.
 - A message that is not a received text is in neither list.
 
-The answer can take minutes, because it waits for all messages. The tabs get each finished group earlier, over the WebSocket. One account has up to 3 translation requests at the provider at once, and the others wait. When the person leaves the chat, requests that are at the provider go on and are stored, because they are paid, and the others are not sent. After a failure that the other messages would meet too, such as a refused key, the requests that wait are not sent either. An answer that cannot be used, or a refusal that can be about the text, stops nothing: one person must not be able to end the translation of a whole group.
+The answer can take minutes, because it waits for all messages. The tabs get each finished group earlier, over the WebSocket. One account has up to 3 translation requests at the provider at once, and the others wait. When the person leaves the chat, requests that are at the provider go on and are stored, because they are paid, and the others are not sent. After a failure that the other messages would meet too, such as a refused key, the requests that wait are not sent either. An answer that cannot be used, or a refusal that can be about the text, stops nothing, and no answer within a minute only when it happens for two people: one person must not be able to end the translation of a whole group.
 
-A tab sends up to 2 of these requests at once, with up to 20 messages each and the newest first. New messages wait until one has ended and then go together. Over HTTP/1.1, a browser has only six connections to a server, and with more of them in use, sending a message would have to wait.
+A tab sends up to 2 of these requests at once, with up to 20 messages each and the newest first. New messages wait until one has ended and then go together. Only a click on **Try again** does not wait. Over HTTP/1.1, a browser has only six connections to a server, and with more of them in use, sending a message would have to wait.
 
 Two tabs that ask for the same message at the same time cause one request.
 

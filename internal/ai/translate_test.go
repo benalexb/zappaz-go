@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -402,6 +403,34 @@ func TestTranslateFailure(t *testing.T) {
 	want(t, len(got.Translations), 10)
 	want(t, got.codes(), map[string]apperr.Code{worse: apperr.CodeAIUnavailable})
 
+	// Nor do the messages of one person that keep the provider busy for too long.
+	model.answers(func(_ string, texts []string) (int, string) {
+		if strings.HasPrefix(texts[0], "slow") {
+			return http.StatusGatewayTimeout, ""
+		}
+		return 0, ""
+	})
+	c.exec("DELETE FROM ai_translations")
+	slow := map[string]apperr.Code{}
+	for range maxTranslationsAtOnce {
+		slow[c.message("eve", "slow"+strings.Repeat("x", maxBatchText-10))] = apperr.CodeAIUnavailable
+	}
+	model.take()
+	got = c.translate("en", append(ids, slices.Collect(maps.Keys(slow))...)...)
+	want(t, len(got.Translations), 10)
+	want(t, got.codes(), slow)
+
+	// A provider that is down is not asked for everybody.
+	model.answers(func(string, []string) (int, string) { return http.StatusBadGateway, "" })
+	c.exec("DELETE FROM ai_translations")
+	model.take()
+	want(t, len(c.translate("en", ids...).Failures), 10)
+	if n := len(model.take()); n < 2 || n > maxTranslationsAtOnce+1 {
+		t.Fatalf("%d requests to a provider that is down", n)
+	}
+	model.answers(nil)
+	c.translate("en", ids...)
+
 	// The next try asks only for what is missing.
 	model.take()
 	model.answers(nil)
@@ -539,9 +568,9 @@ func TestTranslateBesideTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := make(chan error, maxAtOnce)
+	var tests sync.WaitGroup
 	for range maxAtOnce {
-		go func() { tests <- c.svc.Test(t.Context(), c.user, made[0].ID) }()
+		tests.Go(func() { _ = c.svc.Test(t.Context(), c.user, made[0].ID) }) // the fake only answers translations
 		<-model.started
 	}
 	id := c.message("ana", "olá")
@@ -550,9 +579,7 @@ func TestTranslateBesideTests(t *testing.T) {
 	<-model.started
 	close(model.open)
 	want(t, (<-done).texts(), map[string]string{id: "en:olá"})
-	for range maxAtOnce {
-		<-tests
-	}
+	tests.Wait()
 }
 
 func TestTranslateDatabaseFailure(t *testing.T) {

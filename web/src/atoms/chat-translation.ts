@@ -92,13 +92,14 @@ export const chatTranslationRunAtom = atom((get): TranslationRun | null => {
   return { sessionId, conversationId, language, controller: new AbortController() }
 })
 
-export type TranslationEntry = { source: string } & (
-  | { state: 'pending'; run: TranslationRun }
+export type TranslationEntry =
+  | { state: 'pending'; run?: TranslationRun }
   | { state: 'done'; text: string | null }
   | { state: 'failed'; code: string | null }
-)
 export const chatTranslationsAtom = atom<Record<string, TranslationEntry>>({})
-const entryKey = (language: string, messageId: string) => `${messageId}/${language}`
+/** With the text, because an answer for the text before an edit can come after the one for the new text. */
+const entryKey = (language: string, messageId: string, text: string | null) =>
+  JSON.stringify([messageId, language, text])
 
 /** What the open chat knows about the translation of this text. */
 function entryOf(
@@ -106,33 +107,35 @@ function entryOf(
   run: TranslationRun | null,
   message: ChatMessage,
 ) {
-  const entry = run ? entries[entryKey(run.language, message.id)] : undefined
-  if (entry?.source !== message.text) return null
+  const entry = run && entries[entryKey(run.language, message.id, message.text)]
   // A chat that was closed gives up what it asked for.
-  return entry.state === 'pending' && entry.run !== run ? null : entry
+  return !entry || (entry.state === 'pending' && entry.run !== run) ? null : entry
 }
 
+const waiting: TranslationEntry = { state: 'pending' }
 export const messageTranslationAtom = (message: ChatMessage) =>
-  atom((get) =>
-    isTranslatable(message)
-      ? entryOf(get(chatTranslationsAtom), get(chatTranslationRunAtom), message)
-      : null,
-  )
+  atom((get) => {
+    const run = get(chatTranslationRunAtom)
+    if (!run || !isTranslatable(message)) return null
+    const entry = entryOf(get(chatTranslationsAtom), run, message)
+    if (entry) return entry
+    // It is asked for when a request is free.
+    const start = get(startAtom)
+    return start?.chat === get(openChatAtom) && !isBeforeStart(message, start.from) ? waiting : null
+  })
 
 export const applyTranslationsAtom = atom(
   null,
   (_get, set, language: string, translations: readonly Translated[]) =>
-    set(chatTranslationsAtom, (entries) => {
-      const next = { ...entries }
-      for (const { messageId, source, text } of translations) {
-        const key = entryKey(language, messageId)
-        const entry = entries[key]
-        // The answer for the text before an edit must not hide the request for the new one.
-        if (entry?.state !== 'pending' || entry.source === source)
-          next[key] = { state: 'done', source, text }
-      }
-      return next
-    }),
+    set(chatTranslationsAtom, (entries) => ({
+      ...entries,
+      ...Object.fromEntries(
+        translations.map(({ messageId, source, text }): [string, TranslationEntry] => [
+          entryKey(language, messageId, source),
+          { state: 'done', text },
+        ]),
+      ),
+    })),
 )
 
 /** More requests would take the few connections of the browser, and sending a message would wait for them. */
@@ -147,8 +150,8 @@ const askAtom = atom(
       ...entries,
       ...Object.fromEntries(
         messages.map((message): [string, TranslationEntry] => [
-          entryKey(language, message.id),
-          { state: 'pending', source: message.text ?? '', run },
+          entryKey(language, message.id, message.text),
+          { state: 'pending', run },
         ]),
       ),
     }))
@@ -173,21 +176,15 @@ const askAtom = atom(
     set(chatTranslationsAtom, (entries) => {
       const next = { ...entries }
       for (const message of messages) {
-        const key = entryKey(language, message.id)
+        const key = entryKey(language, message.id, message.text)
         const entry = next[key]
-        // The WebSocket can bring a result first, and a newer text has a request of its own.
-        if (entry?.state !== 'pending' || entry.run !== run || entry.source !== message.text)
-          continue
+        // The WebSocket can bring a result first.
+        if (entry?.state !== 'pending' || entry.run !== run) continue
         if (controller.signal.aborted) delete next[key]
         else if (answer && !codes.has(message.id))
           // Not a message that the server translates.
-          next[key] = { state: 'done', source: entry.source, text: null }
-        else
-          next[key] = {
-            state: 'failed',
-            source: entry.source,
-            code: codes.get(message.id) ?? code,
-          }
+          next[key] = { state: 'done', text: null }
+        else next[key] = { state: 'failed', code: codes.get(message.id) ?? code }
       }
       return next
     })
@@ -215,18 +212,28 @@ const abortEffectAtom = atomEffect((get) => {
   if (run) return () => run.controller.abort()
 })
 
+/** Each visit starts with the latest messages again. */
+const visitEffectAtom = atomEffect((get, set) => {
+  get(openChatAtom)
+  return () => set(startAtom, null)
+})
+
 /** Asks once for each text. What failed waits for the person, and what finds no free request for the next one. */
 export const chatTranslationEffectAtom = atomEffect((get, set) => {
   get(abortEffectAtom)
+  get(visitEffectAtom)
   const free = maxRequests - get(requestsAtom)
   const run = get(chatTranslationRunAtom)
-  if (!run || !get(chatMessagePagesAtom).data) return
+  const pages = get(chatMessagePagesAtom)
+  if (!run || !pages.data) return
   const messages = get(selectedChatAtom)?.messages
   // An empty chat starts with its first messages.
   if (!messages?.length) return
   const chat = get(openChatAtom)
   let start = get(startAtom)
   if (start?.chat !== chat) {
+    // What is here can be from an earlier visit, and the latest messages are still on their way.
+    if (pages.isFetching) return
     start = { chat, from: translationStart(messages) ?? messages[messages.length - 1] }
     set(startAtom, start)
   }
@@ -263,13 +270,14 @@ export const translateEarlierAtom = atom(null, (get, set) => {
 export const translateAgainAtom = atom(null, (get, set, message: ChatMessage) => {
   const run = get(chatTranslationRunAtom)
   if (!run) return
-  const entries = get(chatTranslationsAtom)
-  const others = (get(selectedChatAtom)?.messages ?? []).filter((item) => {
-    const entry = entryOf(entries, run, item)
-    return item.id !== message.id && entry?.state === 'failed' && entry.code !== tooLong
-  })
-  const next = { ...entries }
-  for (const other of others) delete next[entryKey(run.language, other.id)]
+  const next = { ...get(chatTranslationsAtom) }
+  const start = get(startAtom)
+  for (const other of get(selectedChatAtom)?.messages ?? []) {
+    const entry = entryOf(next, run, other)
+    // The effect asks for nothing before the start.
+    if (entry?.state !== 'failed' || entry.code === tooLong || !start) continue
+    if (!isBeforeStart(other, start.from)) delete next[entryKey(run.language, other.id, other.text)]
+  }
   set(chatTranslationsAtom, next)
   // Alone, because the provider can refuse a request for one of the messages in it. It also wakes the effect for the
   // others.

@@ -60,6 +60,8 @@ const messageInView = (history: HTMLElement) => {
     if (offsetOf(history, items[middle]) < 0) low = middle + 1
     else high = middle
   }
+  // A tall message can fill everything that is visible.
+  if (low > 0 && offsetOf(history, items[low]) >= history.clientHeight) low--
   const element = items[low]
   return element ? { element, offset: offsetOf(history, element) } : null
 }
@@ -127,12 +129,16 @@ export default function MessageHistory({
   }, [])
   /** Puts the message that the person reads back in its place after something above it has changed its height. */
   const keepReading = useCallback((history: HTMLElement) => {
+    // Hidden behind the contact details or an attachment, nothing has a place.
+    if (!history.clientHeight) return
     const { element, offset = 0 } = reading.current ?? {}
     if (element?.isConnected) {
       history.scrollTop += offsetOf(history, element) - offset
       lastScrollTop.current = history.scrollTop
     }
-    reading.current = messageInView(history)
+    // The end can come to the person, when the history gets higher or a message at the end shorter.
+    nearBottom.current = history.scrollHeight - history.scrollTop - history.clientHeight <= 1
+    reading.current = nearBottom.current ? null : messageInView(history)
   }, [])
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing conversations cancels pending reply navigation and highlighting.
   useEffect(

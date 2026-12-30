@@ -266,6 +266,53 @@ await check('the answer for the old text comes first, and the new one can still 
   tab.close()
 })
 
+await check('an answer for the old text that comes last does not hide the new one', async () => {
+  const tab = open([at(1)])
+  const answers = tab.hold()
+  await until(() => answers.length === 1, 'request')
+  tab.store.set(cache.applyChatMessagesAtom, [at(1, { text: 'edited', revision: 2 })])
+  await until(() => answers.length === 2, 'second request')
+  answers[1]()
+  await until(() => tab.text(at(1)) === 'edited in en', 'translation')
+  answers[0]()
+  await quiet()
+  assert.equal(tab.text(at(1)), 'edited in en')
+  tab.store.set(cache.applyChatMessagesAtom, [at(2, { fromMe: true })])
+  await quiet()
+  assert.equal(answers.length, 2)
+  tab.close()
+})
+
+await check('each visit starts with the latest 20', async () => {
+  const before = Array.from({ length: 25 }, (_, index) => at(index + 1))
+  const since = Array.from({ length: 25 }, (_, index) => at(index + 26))
+  const messages = [...before]
+  const tab = open(messages)
+  const works = tab.answer
+  tab.answer = (ask) => ({
+    translations: [],
+    failures: ask.messageIds.map((messageId) => ({ messageId, code: 'AI_NO_CREDIT' })),
+  })
+  await until(() => tab.text(before[24]) === 'failed', 'first visit')
+  tab.store.set(ui.selectedChatIdAtom, otherChat)
+  await quiet()
+  messages.push(...since)
+  await tab.store.get(queryClientAtom).invalidateQueries()
+  tab.store.set(ui.selectedChatIdAtom, chat)
+  await until(() => tab.text(since[24]) === 'failed', 'second visit')
+  await quiet()
+  assert.deepEqual(tab.asks.map((ask) => ask.messageIds), [ids(before.slice(5)), ids(since.slice(5))])
+  // Another try leaves the ones from before as they are.
+  tab.answer = works
+  tab.store.set(atoms.translateAgainAtom, since[24])
+  await until(() => tab.text(since[5]) === `${since[5].text} in en`, 'retry')
+  await quiet()
+  assert.deepEqual(tab.asks.slice(2).map((ask) => ask.messageIds), [[since[24].id], ids(since.slice(5, 24))])
+  assert.equal(tab.text(before[24]), 'failed')
+  notices.length = 0
+  tab.close()
+})
+
 await check('two requests at once, and what waits for them goes together', async () => {
   const tab = open([at(1)])
   const answers = tab.hold()
@@ -277,6 +324,8 @@ await check('two requests at once, and what waits for them goes together', async
   }
   await quiet()
   assert.deepEqual(tab.asks.map((ask) => ask.messageIds), [[at(1).id], [later[0].id]])
+  // The ones that wait look the same as the ones that are asked for.
+  assert.ok(later.every((message) => tab.text(message) === 'pending'))
   answers[1]()
   await until(() => answers.length === 3, 'the newest that waited')
   assert.deepEqual(tab.asks[2].messageIds, ids(later.slice(-20)))
@@ -415,7 +464,7 @@ await check('a message that is too long is not a failure to try again', async ()
   await until(() => tab.text(at(2)) === 'text 2 in en', 'retry')
   await quiet()
   assert.equal(tab.asks.length, 2)
-  assert.deepEqual(tab.entry(at(1)), { state: 'failed', source: 'text 1', code: atoms.tooLong })
+  assert.deepEqual(tab.entry(at(1)), { state: 'failed', code: atoms.tooLong })
   tab.close()
 })
 

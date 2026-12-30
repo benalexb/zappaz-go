@@ -124,6 +124,7 @@ type translation struct {
 	mu      sync.Mutex
 	flights map[string]*flight
 	stop    apperr.Code // a failure that the other batches would meet too
+	silent  string      // the sender for whom the provider did not answer
 	out     Translations
 }
 
@@ -253,6 +254,14 @@ func (s *Service) translateTexts(ctx context.Context, to target, language string
 	return readTranslations(answer, texts)
 }
 
+// senderOf is the message itself when it is not known who wrote it.
+func senderOf(row dbq.ListMessagesToTranslateRow) string {
+	if row.SenderJid == nil || strings.HasSuffix(*row.SenderJid, "@g.us") {
+		return row.ID
+	}
+	return *row.SenderJid
+}
+
 // batches has the newest messages first, because the reader looks at them. A batch has the messages of one person: a
 // message can talk the model into changing the others, and nobody should be able to change what somebody else said.
 func batches(rows []dbq.ListMessagesToTranslateRow) [][]dbq.ListMessagesToTranslateRow {
@@ -260,10 +269,7 @@ func batches(rows []dbq.ListMessagesToTranslateRow) [][]dbq.ListMessagesToTransl
 	open := map[string]int{} // the batch of each sender that takes more
 	size := map[int]int{}
 	for _, row := range slices.Backward(rows) {
-		sender := row.ID // on its own, when it is not known who wrote it
-		if row.SenderJid != nil && !strings.HasSuffix(*row.SenderJid, "@g.us") {
-			sender = *row.SenderJid
-		}
+		sender := senderOf(row)
 		length := utf8.RuneCountInString(row.Source)
 		i, ok := open[sender]
 		if !ok || size[i]+length > maxBatchText {
@@ -297,7 +303,12 @@ func (j *translation) fail(batch []dbq.ListMessagesToTranslateRow, err error) {
 	// translation of what the others write.
 	if code != apperr.CodeAIRequestRefused && !errors.Is(err, errUnusable) {
 		j.mu.Lock()
-		j.stop = code
+		// Long messages can keep a model busy past the minute, so no answer counts only when two people had none.
+		sender := senderOf(batch[0])
+		if code != apperr.CodeAIUnavailable || j.silent != "" && j.silent != sender {
+			j.stop = code
+		}
+		j.silent = sender
 		j.mu.Unlock()
 	}
 	for _, row := range batch {

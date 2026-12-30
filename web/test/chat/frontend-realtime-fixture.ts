@@ -1089,7 +1089,7 @@ if (scenario === 'subscription') {
   send('chat.translation.updated', { conversationId, language: 'en' })
   assert.deepEqual(known(), [])
   send('chat.translation.updated', translated('Hello'))
-  assert.deepEqual(known(), [{ state: 'done', source: 'Olá', text: 'Hello' }])
+  assert.deepEqual(known(), [{ state: 'done', text: 'Hello' }])
 
   send('chat.translation.settings', { conversationId, settings: on }, foreign)
   send('chat.translation.settings', { conversationId, settings: { translateIncoming: 'yes' } })

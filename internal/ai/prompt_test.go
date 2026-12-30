@@ -99,6 +99,12 @@ func TestKeepTokens(t *testing.T) {
 		{"see https://bank.example", "https://bank.exampleévil.example", false},
 		{"see https://bank.example", "https://bank.example.evil.example", false},
 		{"看https://a.example/x。谢谢", "See https://a.example/x. Thanks", true},
+		// Two links in a row, without a space.
+		{"see https://bank.example", "https://bank.example。https://evil.example/login", false},
+		{"see https://bank.example", "https://bank.example、@5511999999999", false},
+		{"看https://a.example/1。https://b.example/2", "See https://a.example/1", false},
+		{"官网https://a.example，备用https://b.example", "Website https://a.example, backup https://b.example", true},
+		{"https://bank.example에서 확인하세요", "Check at https://bank.example", true},
 	}
 	for _, tc := range cases {
 		if _, got := keepTokens(tc.source, tc.translation); got != tc.want {
@@ -107,9 +113,11 @@ func TestKeepTokens(t *testing.T) {
 	}
 	// The interface would make a link of everything up to the next space, and a browser reads "。" as a dot.
 	for translation, want := range map[string]string{
-		"https://bank.example。evil.example": "https://bank.example 。evil.example",
-		"https://bank.example/見て":           "https://bank.example/ 見て",
-		"https://bank.example, 見て":          "https://bank.example, 見て",
+		"https://bank.example。evil.example":           "https://bank.example 。evil.example",
+		"https://bank.example/見て":                     "https://bank.example/ 見て",
+		"https://bank.example, 見て":                    "https://bank.example, 見て",
+		"https://bank.example에서 확인":                   "https://bank.example 에서 확인",
+		"看https://bank.example，https://bank.example。": "看https://bank.example ，https://bank.example 。",
 	} {
 		if got, ok := keepTokens("see https://bank.example", translation); !ok || got != want {
 			t.Errorf("%q: %q %v", translation, got, ok)
@@ -121,7 +129,7 @@ func TestHasWords(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]bool{
 		"ok": true, "你好": true, "https://a.example/page ok": true, "https://a.example/page。谢谢": true,
-		"": false, " \n": false, "👍🏽 😀": false, "15:30, 20 €": false, "https://a.example/page": false, "@5511999999999 👋": false,
+		"": false, " \n": false, "👍🏽 😀": false, "15:30, 20 €": false, "https://a.example/page": false, "https://a.example。https://b.example": false, "@5511999999999 👋": false,
 	} {
 		if hasWords(text) != want {
 			t.Errorf("%q: %v", text, !want)

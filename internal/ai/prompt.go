@@ -128,8 +128,8 @@ func tooLong(source, translation string) bool {
 var (
 	// tokenRE finds what the interface makes a link, as in web/shared/whatsapp-format.ts, and mentions as WhatsApp sends them.
 	tokenRE = regexp.MustCompile("(?i)https?://[^\\s\\v\\p{Z}\ufeff<>\"'`]+|@\\d{5,}")
-	// plainRE is the part of them that is surely no text. In Chinese or Japanese, a sentence goes on after a link without
-	// a space.
+	// plainRE is the part of them that is surely no text. In Chinese or Korean, a sentence goes on after a link without a
+	// space.
 	plainRE = regexp.MustCompile(`(?i)^(?:https?://[!-~]+|@\d+)`)
 )
 
@@ -137,32 +137,57 @@ var (
 // writing one, and the reader would think that it was in the message.
 func keepTokens(source, translation string) (string, bool) {
 	known := map[string]bool{}
-	for _, token := range tokenRE.FindAllString(source, -1) {
-		plain := trimToken(plainOf(token))
-		if !strings.Contains(translation, plain) {
+	for rest := source; ; {
+		_, token, after := nextToken(rest)
+		if token == "" {
+			break
+		}
+		plain := plainOf(token)
+		if !strings.Contains(translation, trimToken(plain)) {
 			return "", false
 		}
-		known[trimToken(token)], known[plain] = true, true
+		known[trimToken(token)], known[trimToken(plain)] = true, true
+		rest = token[len(plain):] + after // another link can follow without a space
 	}
-	ok := true
-	translation = tokenRE.ReplaceAllStringFunc(translation, func(token string) string {
+	var out strings.Builder
+	for rest := translation; ; {
+		before, token, after := nextToken(rest)
+		out.WriteString(before)
+		if token == "" {
+			return out.String(), true
+		}
 		plain := plainOf(token)
 		switch {
 		case known[trimToken(token)]:
-			return token
+			out.WriteString(token)
+			rest = after
 		case known[trimToken(plain)] && len(plain) < len(token):
-			return plain + " " + token[len(plain):] // without the space, the text after it would become a part of the link
+			out.WriteString(plain + " ") // without the space, the text after it would become a part of the link
+			rest = token[len(plain):] + after
+		default:
+			return "", false
 		}
-		ok = false
-		return token
-	})
-	return translation, ok
+	}
+}
+
+// nextToken has an empty token when there are no more of them, and then before is the whole text.
+func nextToken(text string) (before, token, after string) {
+	at := tokenRE.FindStringIndex(text)
+	if at == nil {
+		return text, "", ""
+	}
+	return text[:at[0]], text[at[0]:at[1]], text[at[1]:]
+}
+
+// noSpaces are the scripts of languages that put text right behind a link.
+var noSpaces = []*unicode.RangeTable{
+	unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar,
 }
 
 func plainOf(token string) string {
 	plain := plainRE.FindString(token)
 	next, _ := utf8.DecodeRuneInString(token[len(plain):])
-	if plain == "" || unicode.IsLetter(next) && !unicode.In(next, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai) {
+	if plain == "" || unicode.IsLetter(next) && !unicode.In(next, noSpaces...) {
 		return token // as in https://münchen.example
 	}
 	return plain
@@ -172,6 +197,14 @@ func trimToken(token string) string { return strings.TrimRight(token, ".,;:!?)]}
 
 // hasWords is false for a message with only emoji, numbers, links and mentions, which needs no request.
 func hasWords(text string) bool {
-	rest := tokenRE.ReplaceAllStringFunc(text, func(token string) string { return token[len(plainOf(token)):] })
-	return strings.ContainsFunc(rest, unicode.IsLetter)
+	for {
+		before, token, after := nextToken(text)
+		if strings.ContainsFunc(before, unicode.IsLetter) {
+			return true
+		}
+		if token == "" {
+			return false
+		}
+		text = token[len(plainOf(token)):] + after
+	}
 }

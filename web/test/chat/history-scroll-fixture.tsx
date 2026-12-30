@@ -101,6 +101,28 @@ async function run() {
     await frames()
     check(Math.abs(placeOf(rows[read]) - place) <= 1, `the message moved from ${place} to ${placeOf(rows[read])}`)
   }
+  // Behind the contact details or an attachment, the history is hidden for a while.
+  history.scrollTop = 420; await frames()
+  history.style.display = 'none'; await frames()
+  history.style.display = ''; await frames()
+  check(history.scrollTop === 420, `hiding the history moved it from 420 to ${history.scrollTop}`)
+  // Part of a message that is higher than the screen: a change above does not move it, and one inside does not jump.
+  const tall = rows[read]
+  tall.style.paddingBottom = '600px'; await frames()
+  history.scrollTop += placeOf(tall) + 300; await frames()
+  const tallPlace = placeOf(tall)
+  rows[0].style.paddingBottom = '80px'; await frames()
+  check(Math.abs(placeOf(tall) - tallPlace) <= 1, 'a tall message moved with a change above')
+  tall.style.paddingBottom = '900px'; await frames()
+  check(Math.abs(placeOf(tall) - tallPlace) <= 1, 'a tall message jumped when it grew')
+  // When the end comes to the person, new messages are followed again.
+  history.scrollTop = history.scrollHeight - history.clientHeight - 100; await frames()
+  check(Math.abs(bottom() - 100) <= 1, 'reading just above the end')
+  history.style.height = '500px'; await frames()
+  check(bottom() <= 1, 'a higher history reaches the end')
+  await loadImage(150)
+  check(bottom() <= 1, 'the end is followed again')
+  history.style.height = '200px'; await frames()
   document.getElementById('switch')!.click()
   await wait(() => bottom() <= 1, 'conversation resets follow')
   root.unmount(); document.body.textContent = 'ok'

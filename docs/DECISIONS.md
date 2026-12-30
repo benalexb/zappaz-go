@@ -653,7 +653,7 @@ The second step of the translation ([#136](https://github.com/benalexb/zappaz-go
 - **A trigger in the database deletes old translations.** Edits and deletions reach a message in several ways, and one of them would be forgotten sooner or later.
 - **3 requests at once and the rest wait,** while the test of a connection has a count of its own and answers `AI_BUSY` at once. 20 messages of 20 people are 20 requests, and a person cannot do anything about that. With one count for both, a few tests made messages fail.
 - **A tab sends 2 requests at once.** With one for each new message, a slow provider took all six connections that a browser has over HTTP/1.1, and sending a message waited for a translation.
-- **An answer that cannot be used does not stop the other requests.** A message can make the model write nonsense, and that would end the translation for everybody in the group.
+- **An answer that cannot be used does not stop the other requests.** A message can make the model write nonsense, and that would end the translation for everybody in the group. Long messages can also keep a model busy for more than a minute, so no answer stops the others only when it happens for two people. A provider that is down gets one request more for that.
 - **At most ten times the length of the message, plus 200 characters.** A message can ask the model for a long text, which the person would pay for and store. No language needs that much more.
 - **What is at the provider is not cancelled** when the person leaves the chat. It is paid either way, and it is there for the next visit.
 - **No retry without a click.** Each one can cost money, and most failures need the person. The exception is coming back to the chat page: the failures are only in the memory of the page.
