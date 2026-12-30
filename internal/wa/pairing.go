@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -12,14 +14,16 @@ import (
 
 const qrCodeLimit = 6
 
+// beginConnect returns a *loggingOutError when a running logout, disable, archive or delete keeps it from dialing.
 func (rt *Runtime) beginConnect(ctx context.Context) error { return rt.dial(ctx, false) }
 
-// connectQueued is the session's turn in the startup queue. It does nothing when a connect or a logout came first.
+// connectQueued is the session's turn, in the startup queue or after a failed dial. It does nothing when a connect or a
+// logout came first, or when ctx has ended.
 func (rt *Runtime) connectQueued(ctx context.Context) error { return rt.dial(ctx, true) }
 
 func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	rt.mu.Lock()
-	if turn && !rt.queued {
+	if turn && (!rt.queued || rt.logout != nil || ctx.Err() != nil) {
 		rt.mu.Unlock()
 		return nil
 	}
@@ -27,7 +31,12 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	// A terminal close (stream replaced, client outdated, connect failure) leaves its client in place so a
 	// later logout or delete can still remove the device. Connecting again replaces that client, but not
 	// while a logout holds it: the logout would drop the new client and delete the device under it.
-	if rt.stopping || rt.marked || rt.logout != nil || rt.dialing || (rt.client != nil && rt.status != "close") {
+	if rt.logout != nil {
+		op := rt.logout
+		rt.mu.Unlock()
+		return &loggingOutError{op: op}
+	}
+	if rt.stopping || rt.marked || rt.dialing || (rt.client != nil && rt.status != "close") {
 		rt.mu.Unlock()
 		return nil
 	}
@@ -37,6 +46,9 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 		rt.gen++ // events still arriving from the old client are now stale
 	}
 	rt.queued = false
+	if !turn {
+		rt.redials = 0
+	}
 	started := rt.gen
 	rt.dialing = true
 	done := make(chan struct{})
@@ -135,6 +147,7 @@ func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	return nil
 }
 
+// failConnect ends a dial that failed. A paired session dials again after a pause, see redialLocked.
 func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reason string) {
 	if cli != nil {
 		cli.Disconnect()
@@ -147,6 +160,7 @@ func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reas
 	}
 	rt.client = nil
 	rt.gen++
+	gen = rt.gen
 	rt.status = "close"
 	rt.qrCode = ""
 	rt.qrB64 = nil
@@ -156,6 +170,59 @@ func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reas
 	rt.persist(ctx)
 	rt.forwardConnection("close", nil, false, &lastDisconnect{Reason: reason, Date: iso(now)})
 	rt.publishState()
+	rt.mu.Lock()
+	pause, again := rt.redialLocked(gen)
+	rt.mu.Unlock()
+	if !again {
+		return
+	}
+	slog.Info("The session connects again later", "sessionId", rt.id, "in", pause.Round(time.Second).String())
+	rt.persist(ctx)
+	rt.forwardConnection("connecting", nil, false, nil)
+	rt.publishState()
+}
+
+// A paired session dials again at most redialLimit times. Quick attempts could make WhatsApp refuse for longer.
+const (
+	redialPause = time.Minute
+	redialLimit = 10
+)
+
+// redialDelay doubles the pause with each failed dial, up to 60 times base. The random part keeps the sessions that a
+// restart connected together from coming back together.
+func redialDelay(base time.Duration, failed int) time.Duration {
+	pause := min(base<<failed, 60*base)
+	return pause + rand.N(pause/2+1) //nolint:gosec // spreads the load, needs no secrecy
+}
+
+// redialLocked queues a paired session for another dial, unless that was the last one or something else ended the
+// session since gen. whatsmeow repeats a first connection only after errors that it takes for temporary, and HTTP 403
+// and 429 are not among them. An unpaired session needs a person for the QR code anyway.
+func (rt *Runtime) redialLocked(gen uint64) (pause time.Duration, ok bool) {
+	if rt.abandonedLocked(gen) || rt.deviceJID == "" || rt.redials >= redialLimit {
+		return 0, false
+	}
+	pause = redialDelay(rt.engine.redialPause, rt.redials)
+	rt.redials++
+	rt.queued = true
+	rt.status = "connecting"
+	rt.changedLocked()
+	go rt.redial(rt.bg, rt.dialDone, pause)
+	return pause, true
+}
+
+// redial waits and takes the session's turn. ctx is the context of the failed connection: another dial, a logout and
+// Stop end it. dialed is closed when the failed dial has returned, because until then no other one can start.
+func (rt *Runtime) redial(ctx context.Context, dialed <-chan struct{}, pause time.Duration) {
+	timer := time.NewTimer(pause)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return
+	}
+	<-dialed
+	rt.engine.takeTurn(ctx, rt)
 }
 
 func (rt *Runtime) consumeQR(ctx context.Context, gen uint64, cli Client, ch <-chan QRItem) {
@@ -255,9 +322,43 @@ func (rt *Runtime) failPair(ctx context.Context, cli Client, gen uint64, reason 
 
 func intPtr(n int) *int { return &n }
 
+// logoutWait limits how long a connect waits for a running logout.
+const logoutWait = 30 * time.Second
+
+// Connect starts the socket. An app can ask for it as soon as a webhook says that the phone logged the session out,
+// while the messages are still being deleted. So it waits for the running logout and then connects.
 func (e *Engine) Connect(ctx context.Context, id string) error {
+	limit := time.NewTimer(e.logoutWait)
+	defer limit.Stop()
+	for {
+		err := e.connect(ctx, id)
+		var out *loggingOutError
+		if !errors.As(err, &out) {
+			return err
+		}
+		select {
+		case <-out.op.done:
+			// The row is read again: after a disable, an archive or a delete, the session must stay closed.
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-limit.C:
+			return errLoggingOut()
+		case <-e.serving.Done():
+			return errLoggingOut()
+		}
+	}
+}
+
+func errLoggingOut() error {
+	return apperr.New(http.StatusServiceUnavailable, apperr.CodeSessionLoggingOut, "The session is still being logged out. Try again in a moment.")
+}
+
+// connect is one attempt of Connect. It returns a *loggingOutError while a logout runs.
+func (e *Engine) connect(ctx context.Context, id string) error {
 	if rt := e.runtime(id); rt != nil {
-		if dial, err := rt.needsDial(); !dial {
+		// During a logout, the row comes first: a session that is already disabled needs no wait.
+		var out *loggingOutError
+		if dial, err := rt.needsDial(); !dial && !errors.As(err, &out) {
 			return err
 		}
 	}

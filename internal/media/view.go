@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"io"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -69,6 +70,9 @@ func viewsText(kind string, mimeType *string) bool {
 	return kind == "document" && (strings.HasPrefix(mime, "text/") || mime == "application/json" || mime == "application/xml")
 }
 
+// viewReadTimeout is for the whole file, because the only slot for viewing is taken while a file is read.
+var viewReadTimeout = 60 * time.Second
+
 func viewType(mimeType *string) string {
 	if mimeType == nil {
 		return ""
@@ -78,13 +82,23 @@ func viewType(mimeType *string) string {
 
 // View downloads a file, unless it is stored, and returns its content in a size that fits in an answer.
 // An image is encoded again, which also removes its metadata, such as the place where it was taken.
-func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (View, error) {
+func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (_ View, err error) {
+	defer func() {
+		var answer *apperr.Error
+		if err != nil && ctx.Err() != nil && !errors.As(err, &answer) {
+			err = callerLeft(ctx)
+		}
+	}()
 	file, err := m.Retrieve(ctx, sessionID, conversationID, mediaID, true)
 	if err != nil {
 		return View{}, err
 	}
 	defer file.Release()
-	object, err := file.Open()
+	// Not a deadline: viewPDF takes that error for a PDF that its tools cannot finish.
+	readCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer time.AfterFunc(viewReadTimeout, cancel).Stop()
+	object, err := file.Open(readCtx)
 	if err != nil {
 		return View{}, fmt.Errorf("view media: %w", err)
 	}
@@ -105,7 +119,11 @@ func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, 
 	}
 	defer release()
 	// Only the header, because a file can be large and something else than an image.
-	cfg, _, err := image.DecodeConfig(object)
+	source := &sourceReader{r: object}
+	cfg, _, err := image.DecodeConfig(source)
+	if source.err != nil && !errors.Is(source.err, io.EOF) {
+		return View{}, fmt.Errorf("view media: %w", source.err)
+	}
 	if err != nil {
 		return View{}, fmt.Errorf("%w: %w", ErrNotViewable, err)
 	}

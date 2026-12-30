@@ -134,7 +134,7 @@ func TestConnectDuringRemove(t *testing.T) {
 	a := newArchiveFixture(t)
 	opener := &heldOpener{}
 	a.serve(t, opener)
-	a.loadClosed(t)
+	a.loadRefused(t)
 	opener.opens.Store(0)
 	var connect error
 	a.engine.WatchSessions(func(context.Context, string) {}, func(id string) { connect = a.engine.Connect(context.Background(), id) })
@@ -152,7 +152,7 @@ func TestRemoveCleanupFailure(t *testing.T) {
 	a := newArchiveFixture(t)
 	opener := &heldOpener{}
 	a.serve(t, opener)
-	a.loadClosed(t)
+	a.loadRefused(t)
 	a.exec(t, `INSERT INTO wa_conversation_deletions (conversation_id, session_id, jid, history_before, storages)
 		VALUES ('gone', $1, '5511888888888@s.whatsapp.net', now(), '{nope}')`, a.id)
 	for range 2 {
@@ -170,7 +170,7 @@ func TestRemoveCleanupFailure(t *testing.T) {
 // Two deletes at once both end. The second one can find that the row is already gone.
 func TestConcurrentRemoves(t *testing.T) {
 	a := newArchiveFixture(t)
-	a.loadClosed(t)
+	a.loadRefused(t)
 	removed := make(chan error, 2)
 	for range 2 {
 		go func() { removed <- a.svc.Remove(context.Background(), a.id) }()

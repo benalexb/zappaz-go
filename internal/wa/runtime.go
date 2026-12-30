@@ -28,6 +28,11 @@ type logoutOp struct {
 	err  error
 }
 
+// loggingOutError says that a session cannot connect while op runs.
+type loggingOutError struct{ op *logoutOp }
+
+func (*loggingOutError) Error() string { return "the session is being logged out" }
+
 // errUnfinished is what the waiters of a logout get when it panicked.
 var errUnfinished = errors.New("the session cleanup did not finish")
 
@@ -59,7 +64,8 @@ type Runtime struct {
 	connected    *time.Time
 	disconnected *time.Time
 	client       Client
-	queued       bool // the startup has not connected this session yet; status is already connecting
+	queued       bool // the next dial comes by itself, in the startup queue or after a pause. status is connecting
+	redials      int  // the dials since the last one that someone asked for
 	dialing      bool
 	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
@@ -196,12 +202,14 @@ func (rt *Runtime) adopt(cli Client, dial uint64) (gen uint64, ok bool) {
 // the dial that started at gen, because its request ended first. Nobody else would disconnect that dial's client.
 func (rt *Runtime) abandonedLocked(gen uint64) bool { return rt.stopping || rt.gen != gen }
 
-// needsDial reports whether a connect has work to do. An open session is an error. A queued one is connecting by
-// status only, so a connect takes its turn.
+// needsDial reports whether a connect has work to do. An open session is an error, and so is a running logout, as a
+// *loggingOutError. A queued one is connecting by status only, so a connect takes its turn.
 func (rt *Runtime) needsDial() (bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	switch {
+	case rt.logout != nil: // first, because the status is the one of the login that ends
+		return false, &loggingOutError{op: rt.logout}
 	case rt.queued:
 		return true, nil
 	case rt.status == "connecting":
@@ -317,7 +325,6 @@ func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 		return rt.logout, false
 	}
 	rt.logout = &logoutOp{done: make(chan struct{})}
-	rt.queued = false // the session stays closed until someone connects it again
 	return rt.logout, true
 }
 
@@ -451,6 +458,7 @@ func (rt *Runtime) forget(cli Client) time.Time {
 	rt.mu.Lock()
 	rt.client = nil
 	rt.gen++
+	rt.queued = false // the session stays closed until someone connects it again
 	rt.endLoginLocked()
 	rt.status = "close"
 	rt.picture = ""

@@ -401,7 +401,7 @@ Some Brazilian, Mexican and Argentine mobile numbers are written with and withou
 A logout from the phone sent no `connection.update`, so an app that relies on webhooks did not notice that the number was offline ([#99](https://github.com/benalexb/zappaz-go/issues/99)).
 
 - **A logout, disable, archive or deletion that is requested here sends none.** Whoever asks for it gets the answer of the call. A disable, an archive and a deletion also stop the webhooks of the session right after, and the event could be lost. This holds too when WhatsApp reports a logout while one of them runs. Baileys reports its own logout as a close with 401, so zappaz-lite may have sent one here. That was not checked.
-- **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. It then gets no QR code after 30 seconds and has to repeat the call.
+- **The close is sent before the messages and media are deleted.** That can take long or fail, and the number is offline in any case. It waits only for the events that are still being handled, so that it is the last one. An app that connects again at once can meet the running cleanup. Its request then waits, see the entry of 2026-12-30 about it.
 
 ## 2026-12-28 — Bun 1.5 and Alpine 3.25 (§25.3, §25.5)
 
@@ -608,6 +608,38 @@ The first step of the translation in the chat ([#136](https://github.com/benalex
 - **Error text of a provider is neither shown nor logged.** It can repeat a part of the key or of the message. The status and the kind of the error decide which of our messages the person sees. Anthropic answers a plain 400 when a spending limit or the prepaid credit is used up, so there the beginning of the message decides. The one for the credit is not in its documentation.
 - **Four requests at once for each user,** of the 16 of the server. A compatible server that never answers would otherwise block everybody.
 - **Not tested with a real key.** There was none for this work. The formats and the suggested models come from the documentation of the providers, and the tests use fake servers. The quality of the suggested models for short, informal messages is not checked either; that belongs to [#138](https://github.com/benalexb/zappaz-go/issues/138), before the release.
+
+## 2026-12-30 — A connect during a logout (§12.7)
+
+An app that asked for a new QR code as soon as it got the 401 webhook met the cleanup of the logout. The connect did nothing and answered 200 without a code after 30 seconds ([#113](https://github.com/benalexb/zappaz-go/issues/113)).
+
+- **The connect waits for the logout and then dials.** The new client must not start earlier, because the cleanup would delete the messages of the new login too.
+- **It waits 30 seconds for the logout, and then answers 503 `SESSION_LOGGING_OUT`.** The wait for the QR code comes after that, with its own 30 seconds. A shorter total would answer without a code although one is on its way.
+- **The row is read again after the wait.** A disable, an archive or a delete leaves a disabled row, so the connect answers `SESSION_NOT_ENABLED`. When the row is disabled already, it dials nothing and does not wait for the logout.
+- **It also waits for a logout that was requested here.** The status is still `open` while WhatsApp unlinks the device, and the connect answered `SESSION_ALREADY_CONNECTED` for a session that was about to close.
+- **The answer can take longer when an update of the session is running too.** The connect compares the runtime with the row at the end (§14.10), and that waits for the update.
+- **A row never gives a number or a device back to a session that is loaded.** After a logout that could not be saved, the row still named the old login, and the connect opened it again.
+- **A cleanup that fails does not stop the connect.** The session is logged out, and a second call connected it before too.
+
+## 2026-12-30 — A refused connection is repeated (§12.7, §12.16)
+
+whatsmeow repeats a first connection by itself after a network error, but not when WhatsApp answers the websocket request with a status such as HTTP 403 or 429. After a restart, such a session stayed disconnected until someone pressed **Connect** ([#114](https://github.com/benalexb/zappaz-go/issues/114)). It has not been seen in production.
+
+- **The pauses are 1, 2, 4, 8, 16 and 32 minutes and then an hour, each up to half longer at random.** Quick attempts could make WhatsApp refuse for longer. The random part spreads the sessions that a restart connected together.
+- **After 10 more attempts, 5 to 8 hours in all, the session stays closed.** A refusal that lasts longer needs a person to look at it.
+- **Every failed dial of a paired session counts, whatever the error and whoever started it.** The dial of a restart can also fail because the database does not answer. A connect that a person asked for reports its error and is then repeated too. Otherwise, pressing **Connect** during a pause would end the attempts.
+- **A session in a pause is `connecting`, like one that waits for its turn in the startup.** It connects by itself, and a connect dials at once. Each failed dial sends the webhook `close` and then `connecting`, like a dropped connection.
+- **A `ConnectFailure` is still not repeated.** There WhatsApp answers over the open connection. whatsmeow repeats the temporary codes (500 and 503) by itself. The others have no known meaning or say that the request is wrong, so repeating them could do harm and would hardly help. The same goes for 401, 402, 403, 405, 406 and 440, which end the session for a known reason.
+- **The attempts are counted in memory.** Another restart starts from the beginning, with a dial at once, as every restart does.
+
+## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
+
+- **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`).
+- **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
+- **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
+- **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
+- **Not tested with a real S3 service or a real WhatsApp account.**
 
 ## 2026-12-30 — Received messages translated in the chat (§9.10, §11.7, §29.7)
 

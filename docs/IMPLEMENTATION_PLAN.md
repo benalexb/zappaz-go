@@ -273,7 +273,7 @@ Rules:
 | Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.62.0`) | argon2id |
 | UUIDs | `github.com/google/uuid` | already transitive (`v1.6.0`) | |
 | Protobuf | `google.golang.org/protobuf` | already transitive (`v1.36.12`) | `proto`, `protojson` |
-| Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated media downloads and avatar refreshes; parallel upload + metadata |
+| Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated avatar refreshes; parallel upload + metadata |
 | Logging | stdlib `log/slog` | n/a | JSON handler + redaction |
 | Tests | stdlib `testing`, `net/http/httptest`, `github.com/google/go-cmp` | `v0.7.0` | No assertion frameworks |
 | Frontend | unchanged toolchain: Bun 1.5.x, Vite 8, React 19 | as in TS `package.json` | §24 |
@@ -1372,7 +1372,7 @@ One `Runtime` per loaded session. Fields (guarded by `mu sync.Mutex` unless note
 | `profilePictureURL` | `_profilePictureUrl` | |
 | `client`, `gen` | `client` | `gen` increments every time a client is created or dropped; handlers capture it (TS `client !== this.client`) |
 | `markedForDeletion` | same | set by delete, disable and archive when they drop the runtime; all handlers become no-ops and no dial starts |
-| `queued` | n/a | the startup has not connected this session yet; `status` is already `connecting` (§12.16). The first connect, logout, archive, disable or delete clears it |
+| `queued` | n/a | no dial runs yet, because the session waits for its turn in the startup (§12.16) or for the pause after a failed dial (§12.7); `status` is `connecting`. The first connect, logout, archive, disable or delete clears it |
 | `logout` | `logoutTask` | `*logoutOp{done chan struct{}; err error}`: only one logout, disable, archive or delete runs at a time, and it alone logs out, disconnects and deletes the client; the others wait for it. A temporary ban also closes and deletes the client, but only when none of them has taken it, and they wait for the ban through `pending` |
 | `history`, `loginGen` | `historySync` | the import of the current login, `nil` until its first dial or batch, with its own mutex; clients with a `gen` before `loginGen` belong to a login that has ended (§12.10) |
 | `calls` | Baileys `callOfferCache` | §12.12 |
@@ -1481,7 +1481,7 @@ When the device is unpaired (`cli.Store.ID == nil`):
 
 1. Set status `connecting` (persist; publish), reset `qrCount` and the QR fields.
 2. `qrChan, err := cli.GetQRChannel(ctx)` **before** `cli.Connect()`. `whatsmeow.ErrQRStoreContainsID` means the device is already paired: skip the QR loop. `ErrQRAlreadyConnected` is a bug (we never connect twice): log error.
-3. `cli.Connect()`. On error: status `close`, `disconnectedAt = now`, forward `connection.update` close with the error (statusCode `null`, reason `"connect_failed"`), and stop. No automatic retry for an unpaired device: the user presses "Conectar" again.
+3. `cli.Connect()`. On error: status `close`, `disconnectedAt = now`, forward `connection.update` close with the error (statusCode `null`, reason `"connect_failed"`), and stop. No automatic retry for an unpaired device: the user presses "Conectar" again. A paired one dials again later (§12.7).
 4. Consume `qrChan` in a goroutine tracked by `rt.pending`:
 
 | Item | Action |
@@ -1540,7 +1540,9 @@ Every row below ends with "publish `ChatChange{State}`" (TS `processSessionEvent
 | `Archive` (its own method, `engine.Archive`) | `Logout` (full) in any status, then mark the row archived, then remove the runtime. A session without a runtime gets one from its row for this, so that its data is cleared too and a connect cannot dial meanwhile. A failed unlink is logged. A failure to save the row, delete the device, clear the data or mark the row is returned: an enabled session keeps its runtime, closed, and `device_jid` stays while the device exists, so a retry or a restart can finish. Once the data is gone, the row is marked even if the request has ended (§29.7, entry 62). |
 | `Delete` (TS `prepareForDeletion`) | wait for a running logout, disable, archive or delete, like `Disable`, and hold the `logout` operation until the end; if a client exists and status is not `close`, `cli.Logout(ctx)` (log warn `Remote logout failed during session deletion` on error and continue); step 2 of `completeLogout`; wait for `pending`; delete the device (without a client, the stored `device_jid`), and log the warning of step 5 when nothing could unlink it; store the closed state, which keeps `device_jid` only when its device could not be deleted; set `markedForDeletion` and remove the runtime. A login that an earlier logout or ban could not delete is tried again here, and so is one left by the operation that the delete waited for, even when that one removed the runtime. After a disable that had already finished, the login stays until the next startup. A session without a runtime only gets its stored device deleted. `sessions.Remove` disables the row before all this, and after it deletes the data and unloads once more (§14.10). |
 
-**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it, unless it is still queued by the startup, which connects it now (§12.16); `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout is running does nothing. A connect, and `Load` for a session that was created or enabled, reads the row again after it adds the runtime. It answers 400 `SESSION_NOT_ENABLED` when an archive, a disable or a delete finished meanwhile, or `SESSION_NOT_FOUND` when the row is gone. One that finishes after that read has marked the runtime, so the connect does nothing. The first dial of a runtime loads the session's webhooks before it opens a client, whichever call added the runtime, and removing the runtime waits for that load and then unloads them. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened. When its context ends first, what a logout, disable or delete does depends on the dial. While it prepares the client, they go on without it, and the dial then drops that client without connecting it. While the client connects, they still wait, because whatsmeow's `Logout` needs the lock that `Connect` holds; then they close that client for good, even when the attempt failed and whatsmeow is trying again. A logout, archive, disable or delete that panics still ends its operation: the next one can run, and one that was waiting gets an error.
+**Failed dials.** A dial fails when the client cannot be opened or when `cli.Connect()` returns an error. whatsmeow repeats a first connection by itself only after network errors and HTTP 408 and 500 to 504, so this includes HTTP 403 and 429 to the websocket request. Forward close `{statusCode:null, reason:"connect_failed"}`. Set `close`. A paired session then becomes `connecting` and `queued`, forwards `connecting`, and dials again after 1 min. The pause doubles with each failed dial, up to 1 h, plus a random part of up to half of it. After 10 repeats that fail, the session is `close`. A connect during the pause dials at once and starts the count again. A logout, archive, disable, delete, the shutdown signal and `Stop` prevent that dial. An archive whose request ended during a failed dial does not: the session is still intact. The events of the table above that end a connection are never repeated.
+
+**`connectSession`** (TS `connectSession`): runtime exists and is `connecting` → return it, unless it still waits for its turn in the startup (§12.16) or for the pause after a failed dial (above), and then it connects now; `open` → 400 `SESSION_ALREADY_CONNECTED` "Session is already connected"; otherwise reuse the existing runtime (or create one) and start the connect sequence. TS created a duplicate runtime object here; Go reuses (§29). A `close` that keeps its client (stream replaced, client outdated, connect failure) does not block the connect: the old client is disconnected and dropped (`gen++`), then a new one is opened. Those rows keep the client until then so a logout or delete can still remove the device. A connect while a logout, archive, disable or delete is running dials nothing. It waits for that one, 30 s at most, then reads the row again and connects when the session is still enabled. When the time is up or the server stops, it answers 503 `SESSION_LOGGING_OUT`; for a row that is already disabled it answers `SESSION_NOT_ENABLED` without waiting. `Load` does not wait and does not dial then. A connect, and `Load` for a session that was created or enabled, reads the row again after it adds the runtime. It answers 400 `SESSION_NOT_ENABLED` when an archive, a disable or a delete finished meanwhile, or `SESSION_NOT_FOUND` when the row is gone. One that finishes after that read has marked the runtime, so the connect does nothing. The first dial of a runtime loads the session's webhooks before it opens a client, whichever call added the runtime, and removing the runtime waits for that load and then unloads them. A logout, archive or delete that starts while a connect is dialing waits for that dial to return, then logs out or drops the client it opened. When its context ends first, what a logout, disable or delete does depends on the dial. While it prepares the client, they go on without it, and the dial then drops that client without connecting it. While the client connects, they still wait, because whatsmeow's `Logout` needs the lock that `Connect` holds; then they close that client for good, even when the attempt failed and whatsmeow is trying again. A logout, archive, disable or delete that panics still ends its operation: the next one can run, and one that was waiting gets an error.
 
 ### 12.8 Envelope and `raw_content`
 
@@ -1791,13 +1793,15 @@ Empty JIDs and zero times are `null`. MCP's `list_groups` strips `participants` 
 - **Startup** (`Engine.Start`): orphan device cleanup (§12.4); load `wa_sessions` where `archived = false` with their config (TS `loadStoredSessions`); set the status of the enabled ones to `connecting`, because a row can still say `open` from before the restart; create runtimes and load webhooks only for enabled sessions; log `Loaded N whatsapp session(s)` and return. An error up to here stops the process, except for the webhooks of one session, which is only logged. The sessions then connect in the background, with at most 4 connects in flight. Every network step of a connect has a time limit (20 s until the websocket is open, §12.5, then whatsmeow's 20 s for the noise handshake), so neither a server nor a proxy that does not answer can stop the queue.
   - A session that waits for its turn is known, enabled and `connecting`. Actions that need a connection answer `SESSION_NOT_CONNECTED`.
   - A connect on a waiting session starts at once and is not counted in the 4. A logout, disable, archive or delete does its usual cleanup. The turn then does nothing.
-  - When `serving` ends (the shutdown signal), no other turn starts.
+  - A turn that fails comes again after a pause, not counted in the 4 (§12.7).
+  - When `serving` ends (the shutdown signal), no other turn starts, and that pause ends without a dial.
 - **Shutdown** (`Engine.Stop`, §8.12): mark the engine stopping (the reconnect hook returns false), end the context of every connection, `cli.Disconnect()` every client (never `Logout`), wait up to 10 s for the running connects and for every runtime's `pending`, then return. An event that arrives while `Stop` waits for `pending` is reported to whatsmeow as not processed, so it is not acknowledged. whatsmeow also decrypts and acknowledges with the connection's context, so from the start of the shutdown nothing is acknowledged. A message that was being handled is sent again after the restart. If it was decrypted, its text is in whatsmeow's event buffer, and storing it twice changes nothing. A history import is cut off and goes on after the restart (§12.10). A `Disconnected` event that the shutdown itself causes is ignored. A connect that ends after `Stop` looked for clients closes its own.
 
 ### 12.17 Tests
 
 - `jidutil`: table tests for `NormalizedUser`, `ContactIdentifiers` (conflicts), `MessageContactIdentifiers`, `CreateJID` (all TS cases).
 - Envelope building from fixture `events.Message` values (DM inbound/outbound with alts, group with participant alt, DSM-wrapped, history `WebMessageInfo`) and `EncodeRaw`/`DecodeRaw` round trips.
+- Failed dials: the repeats, their limit and pauses, what ends the pause (each action, the shutdown signal, `Stop`), and the events that must not be repeated.
 - Lifecycle: drive `rt.handle` with synthetic events against a fake `SessionStore`, `MessageSink` and `Forwarder`: Connected, Disconnected, LoggedOut (401 vs 403), TemporaryBan, StreamReplaced; assert persisted fields, forwarded payloads and that stale generations are ignored.
 - QR: the 7th code and the timeout both close the session and clear the QR; PNG geometry.
 - Receipts: type → status table; DM vs group routing.
@@ -2169,7 +2173,7 @@ Reference: `modules/sessions/*`, `services/whatsapp.ts` (`createSession`, `updat
 | get | 404 `Session not found`; `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
 | create | caller required (401 "Invalid user"); session-scoped key → 403 "Scoped API keys cannot create sessions"; non-admin with `enabled=false` → 403 "Only administrators can disable sessions"; signature enabled with a blank name → 400 "Enter a name to turn on the signature"; default display name `session_<count of the user's sessions + 1>`; transaction with `session-quota:<userId>` lock: caller blocked or gone → 401 "Access denied"; ≥ `SESSION_QUOTA_PER_USER` sessions (§6.2) → 429 `SESSION_LIMIT_REACHED` "Maximum <n> sessions per user", with the configured number; insert session (`status 'close'`) and config; `engine.Load`, even when the request has ended; publish sessions invalidation; if enabled, `WaitForQR` (≤ 30 s, until the request ends). Response `{…publicSession(stored), status: <runtime status>, qrCodeBase64}` |
 | update | non-admin sending `enabled` → 403 "Only administrators can enable or disable sessions"; 400 `Session not found` (TS mapped `SessionNotFoundError` to 400 in this module); signature check against the merged config; update row and config; publish; then, even when the request has ended: not loaded and now enabled → `engine.Load`, `WaitForQR` (only this wait ends with the request), respond with runtime status and QR; loaded and enabled → `engine.Reconfigure`; loaded and disabled → `engine.Unload(Disable)` and status `close`. Response `{…publicSession, qrCodeBase64: engine.QRCodeBase64}` |
-| connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`); match the runtime with the row (below); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
+| connect | 400 errors from `engine.Connect` (`Session is already connected`, `Session not found`, `Session not enabled`); wait for a running logout (≤ 30 s), then 503 `SESSION_LOGGING_OUT` (§12.7); match the runtime with the row (below); `WaitForQR` (≤ 30 s); `{qrCodeBase64}` |
 | logout | no runtime → 400 `Session not found`; `engine.Logout`; `{status:"success", message:"Session logged out: <id>"}` |
 | archive | 400 when missing; `engine.Archive`, whose error is returned and leaves the row unarchived; it writes `enabled=false, archived=true` before the runtime goes; match the runtime with the row (below); publish; `{status:"success", message:"Session archived: <id>"}` |
 | un-archive | `archived=false` only (stays disabled); publish; `{status:"success", message:"Session un-archived: <id>"}` |
@@ -2550,7 +2554,7 @@ References: TS `lib/media-storage.ts`, `lib/chat-media.ts`, `lib/chat-media-lock
 **Main change from TS: media is streamed.** TS read every file fully into a `Buffer`: downloads, storage reads, base64 responses and range responses. With `MEDIA_MAX_FILE_SIZE_MB` up to 1024, Go MUST NOT do that.
 - Downloads go to temp files (§12.13).
 - Storage objects are read through `io.ReadSeeker`/`io.ReaderAt`.
-- Responses are copied from section readers.
+- Responses are copied from the object as one stream (§16.9).
 - The base64 endpoint encodes while writing.
 
 Only thumbnail generation reads a whole file into memory, and only for images that pass the size and pixel limits.
@@ -2600,9 +2604,9 @@ func Active(cfg config.MediaStorage) Storage                       // nil when M
 **s3 driver** (`minio-go/v7`):
 - Endpoint: when `S3_ENDPOINT` is set, its host (with port) and `Secure = scheme == "https"`. Otherwise `s3.<S3_REGION>.amazonaws.com` with `Secure = true`.
 - `BucketLookup = BucketLookupPath` when `S3_FORCE_PATH_STYLE`, else `BucketLookupDNS`. Credentials come from `credentials.NewStaticV4(S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, "")`.
-- Every call runs under a 60 s timeout (TS `requestTimeout: 60000`).
+- Every call runs under a 60 s timeout (TS `requestTimeout: 60000`). For the object that `Open` returns, the 60 s apply to the first request and then to each read, not to the whole body: the time between two reads belongs to the client, and a large file can take longer ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
 - `Put` = `PutObject(ctx, bucket, key, r, size, PutObjectOptions{ContentType})`, plus `UserMetadata{"x-amz-acl": "private"}` when `S3_SUPPORTS_ACL` (minio-go sends `x-amz-*` keys as headers).
-- `Open` = `GetObject` (a `*minio.Object` is a `ReadSeekCloser` + `ReaderAt`), whose first `Stat` maps `NoSuchKey` to `ErrNotExist`.
+- `Open` = `StatObject`, which maps `NoSuchKey` to `ErrNotExist`, and then `minio.Core.GetObject` at the first read, from the current offset to the end, or to the end of the range that `ServeMedia` serves. When the connection fails before the end, the next request goes on from there with `If-Match`, up to three times in a row without progress. `*minio.Object` gives up after the first error, and does not return from a read before the buffer is full. Reading stops when the context given to `Open` ends.
 - `DeletePrefix` = `ListObjects(prefix, Recursive: true)` piped into `RemoveObjects`, failing on the first error.
 - `List` = `ListObjects("", Recursive: true)`.
 
@@ -2630,7 +2634,7 @@ type File struct {
     Size     int64
     MimeType *string
     FileName *string
-    open     func() (Object, error) // each caller opens its own reader
+    open     func(ctx context.Context) (Object, error) // each caller opens its own reader, for its own ctx
     release  func()                 // drops this caller's reference (temp files are removed at zero)
 }
 func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error)
@@ -2639,11 +2643,11 @@ func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, media
 Steps (TS `retrieveChatMedia` + `retrieve`):
 
 1. `listedOnly`: the conversation `(session, id)` must be a listed chat, else 404 `NOT_FOUND` "Media not found".
-2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]` with `golang.org/x/sync/singleflight` (§5). The leader's `*File` is shared with a reference count: every caller gets its own reference and calls `release` when done. A temp file is deleted when the last reference is released.
+2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]`. The retrieval runs in a goroutine and a context of its own, with a count of the callers that wait for the file or hold it: every caller gets its own `*File` and calls `release` when done. A caller whose request ends stops waiting at once, and the others still get the file. The last caller to leave cancels the download, or deletes the temp file. `singleflight` ties the work to the caller that came first, so it does not fit here ([#148](https://github.com/benalexb/zappaz-go/issues/148)).
 3. Load the media row with its message (`id`, `message_id`, `raw_content`) where the message is not deleted (and the conversation is a listed chat when `listedOnly`). None → 404 "Media not found".
 4. **Stored copy.** When `Active(cfg) != nil` and the row has `storage` and `key`:
    - `row.storage != active.Name()` → 503 `STORAGE_UNAVAILABLE` "Media storage configuration changed".
-   - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(key)`.
+   - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(ctx, key)`.
    - Any other storage error → 503 `STORAGE_UNAVAILABLE` "Media storage is unavailable" (cause logged). AppErrors pass through.
 5. Session enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
 6. **Download** through the engine (§12.13) into a temp file. Error mapping:
@@ -2654,7 +2658,7 @@ Steps (TS `retrieveChatMedia` + `retrieve`):
 8. **Persist** when storage is active (`key = StorageKey(sessionID, conversationID, message_id)`):
    1. In a chat transaction (session lock), set `storage_status = 'pending'`, `revision + 1` on the media row, the message row and the conversation. Publish `ChatChange{ConversationID, MessageID, MediaID, Source: update}`.
    2. Under `WithConversationMediaLock`: re-check that the media row exists with a non-deleted message (else 404 "Media not found"); `Put(key, tempFile, size, mimeType ?? "application/octet-stream")`; set `storage = active.Name()`, `key`, `persisted_at = now`, `storage_status = 'ready'`, `revision + 1` on media, message and conversation. Publish the same ChatChange.
-   3. Any error in 1 or 2: log error `Media persistence failed` with `sessionId` and `mediaId`. In a chat transaction set `storage_status = 'failed'` with revision bumps; skip it when the media row is gone. Publish. The response still serves the downloaded bytes (TS parity).
+   3. Any error in 1 or 2, also when the last caller left, which is not logged and leaves 10 s for the update: log error `Media persistence failed` with `sessionId` and `mediaId`. In a chat transaction set `storage_status = 'failed'` with revision bumps; skip it when the media row is gone or no longer `pending`, because a canceled commit of 2 can still have succeeded. Publish. The response still serves the downloaded bytes (TS parity).
 9. `assertMediaExists` (404 "Media not found"). Return the temp-file `File`.
 
 **Engine-side requirement** (add to §12.13 step 3). Before calling `DownloadToFile`, validate the sub-message's `DirectPath`: parse `"https://media.invalid" + directPath`. It must succeed with host `media.invalid`, no user info, and a path starting with `/`. A failure → treat as unavailable (TS `validateMediaDestination`).
@@ -2748,7 +2752,7 @@ Port TS `mediaResponse` exactly, but stream the bytes:
    - With a start: `start = a`, and `end = min(size−1, b)` when `b` is given, else `size−1`. Suffix form: `start = max(0, size − b)`, `end = size−1`.
    - Invalid → 416 (`apperr.RangeNotSatisfiable(size)`: JSON error body plus `Content-Range: bytes */<size>`): numbers that do not fit in int64, `start >= size` (so every range on an empty file), `end < start`, or the suffix form with `b == 0`.
    - Valid → 206 with `Content-Range: bytes <start>-<end>/<size>`.
-4. `Content-Length` = the byte count; status 200 or 206; body = `io.Copy(w, io.NewSectionReader(obj, start, length))`.
+4. `Content-Length` = the byte count; status 200 or 206; body = `obj.Seek(start, io.SeekStart)`, then `io.CopyN(w, obj, length)`. Not `ReadAt`: the S3 driver sends one request for each. A failure of the storage in the middle is logged, because the status is already 200.
 5. `HEAD` gets the same headers and no body (register the routes so chi answers HEAD, e.g. with `middleware.GetHead` on these routes).
 
 ### 16.10 Tests
@@ -2756,7 +2760,7 @@ Port TS `mediaResponse` exactly, but stream the bytes:
 - `StorageKey`: safe parts, encoded parts (`.`, `/`, unicode), empty part and 1,025-character errors, prefix helpers.
 - fs driver against `t.TempDir()`: put/stat/open/delete/prefix delete/list, atomic replace, 0600 permissions.
 - s3 driver: an integration test behind the build tag `s3` using MinIO from `docker-compose.dev.yml`, plus an `httptest` fake for the ACL header and path style.
-- `Retrieve` with a fake engine and fake storage: storage hit, storage name mismatch (503), oversize stored object (413), storage error (503), missing object → download, session disabled/disconnected (409), download failure (404 `MEDIA_UNAVAILABLE`), persistence success (pending → ready, three ChatChanges' worth of revisions), persistence failure (failed status, bytes still served), message deleted during the download (404), concurrent callers share one download (count fake calls) and the temp file disappears after the last release.
+- `Retrieve` with a fake engine and fake storage: storage hit, storage name mismatch (503), oversize stored object (413), storage error (503), missing object → download, session disabled/disconnected (409), download failure (404 `MEDIA_UNAVAILABLE`), persistence success (pending → ready, three ChatChanges' worth of revisions), persistence failure (failed status, bytes still served), message deleted during the download (404), concurrent callers share one download (count fake calls), also when one of them leaves, and the temp file disappears after the last release.
 - `GenerateThumb`: a large PNG gives ≤ 4,096 base64 characters; EXIF orientations 1 to 8 (fixtures produced in the test by writing a JPEG and patching in the APP1 segment); 40 M pixel guard; semaphore full → 429.
 - `ServeMedia`: every range case from TS `test/**/chat-media-response*.test.ts` (copy them), unsafe type served as an attachment, file-name sanitizing and encoding, HEAD.
 - The base64 route streams a 5 MiB file with a constant memory profile (`testing.AllocsPerRun` is not needed; assert the JSON is valid and the payload round-trips).
@@ -4114,7 +4118,7 @@ Scope: §15 (all), §18 (all), §16.6 and §16.8 (helpers that sending needs), �
 Scope: §16.1–§16.5, §16.7, §16.9, §16.10, §12.13, the media routes of §19.
 
 - [x] Range tests ported from TS pass, plus HEAD, unsafe types as attachments and file-name encoding. `TestServeMedia` in `internal/media` and `TestMediaContent` in `internal/httpapi`.
-- [x] Retrieval tests: stored copy, download on demand, concurrent requests share one download (singleflight), size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request. `TestRetrieveStorageHit`, `TestRetrieveMissingObjectDownloads`, `TestRetrieveConcurrentCallers`, `TestRetrieveStoredTooLarge`, `TestRetrievePersists` and `TestDownloadRetryExpiresAgain`.
+- [x] Retrieval tests: stored copy, download on demand, concurrent requests share one download, size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request. `TestRetrieveStorageHit`, `TestRetrieveMissingObjectDownloads`, `TestRetrieveConcurrentCallers`, `TestRetrieveStoredTooLarge`, `TestRetrievePersists` and `TestDownloadRetryExpiresAgain`.
 - [x] fs and fake-S3 drivers pass the same storage test suite; orphan reconciliation and conversation cleanup tests pass. `TestFSDriver`, `TestS3RoundTrip`, `TestReconcileOrphans` and `TestCleanupConversationRemovesLocalFiles` in `internal/media`.
 - [ ] Manual: with persistence off and on (fs), images, videos (seek in the player), voice notes and documents load in the chat UI and through the API; deleting a conversation removes its files. Partial: received media opened in the chat UI during the §26.6 run. Persistence off and on, and a live conversation delete removing its files, are not recorded. `TestDeleteConversationCompletesLocalCleanup` covers the delete.
 
@@ -4180,7 +4184,7 @@ Tick each item when Go matches TS (or the §29 entry). Section numbers say where
 
 **Sessions and WhatsApp connection**
 - [x] Session CRUD, quotas, public DTO, config edits applied live (§14.10, §19.2). `TestSessionRoutes`, `TestUpdateReconfiguresRunningSession`, `TestReconfigureRunningSession`.
-- [x] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose`, `TestConnectKeepsLiveClient`, `TestConnectDuringLogoutDoesNotDial`, `TestLogoutDuringDialLogsOutNewClient`, `TestDeleteDuringDialDropsNewClient`, `TestLocalLogout`, `TestRemoteLogoutDoesNotCallLogout`. A live 440 followed by Conectar is still open in [#3](https://github.com/benalexb/zappaz-go/issues/3).
+- [x] QR pairing, QR timeout, reconnect after restart, logout (both sides), stream replaced, temporary ban (§12.6, §12.7). `TestLifecycle`, `TestOpenRowWithoutClientConnects`, `TestConnectAfterTerminalClose`, `TestConnectKeepsLiveClient`, `TestConnectDuringLogoutWaits`, `TestLogoutDuringDialLogsOutNewClient`, `TestDeleteDuringDialDropsNewClient`, `TestLocalLogout`, `TestRemoteLogoutDoesNotCallLogout`. A live 440 followed by Conectar is still open in [#3](https://github.com/benalexb/zappaz-go/issues/3).
 - [x] Profile picture refresh (on connect and hourly) (§12.15, §22). `TestRefreshProfileOnConnect`, `TestProfilePictureJob`.
 - [x] Session state and history-sync progress in the UI (§11.7, §12.10). Partial: `TestRealtimeSessionFlow`, history progress and `web/test/chat/status-toasts-browser.test.ts` (the toasts in Chrome with fake state) are tested. A real history sync worked on 2026-12-28, but nobody confirmed that the toasts showed (`docs/DECISIONS.md`, "history-sync toast accepted without a look").
 
@@ -4375,7 +4379,9 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 98 | MCP gave no way to get the bytes of a file, and only described a PDF | `create_media_download` makes a link to one file for 5 minutes and 3 downloads, `GET /api/mcp/download/{token}`. `get_message_media` returns the text of a PDF ([#143](https://github.com/benalexb/zappaz-go/issues/143)) | Product | §16.6, §20.3 |
 | 99 | MCP could send a file only from a public URL or as base64 | `create_media_upload` gives a one-time link for `PUT`, and the media send tools take the file as `upload:<id>` ([#142](https://github.com/benalexb/zappaz-go/issues/142)) | Product | §20.3 |
 | 100 | — | **AI providers** on the Account page: OpenRouter, OpenAI, Anthropic and compatible services with the user's own key, encrypted in the database ([#137](https://github.com/benalexb/zappaz-go/issues/137)) | Product | §9.9 |
-| 101 | — | Received text messages can be read in another language, for each user and chat, with the user's own AI provider ([#138](https://github.com/benalexb/zappaz-go/issues/138)) | Product | §9.10, §11.7 |
+| 101 | A connect during a logout answered 200 without a QR code after 30 s in Go. zappaz-lite was not checked | the connect waits for the logout, 30 s at most, and then connects, or answers 503 `SESSION_LOGGING_OUT` ([#113](https://github.com/benalexb/zappaz-go/issues/113)) | Fix | §12.7 |
+| 102 | A paired session whose first connection failed stayed closed in Go. zappaz-lite was not checked | it dials again after 1, 2, 4, 8, 16 and 32 min and then each hour, up to 10 times ([#114](https://github.com/benalexb/zappaz-go/issues/114)). A `ConnectFailure` still ends the connection | Fix | §12.7, §12.16 |
+| 103 | — | Received text messages can be read in another language, for each user and chat, with the user's own AI provider ([#138](https://github.com/benalexb/zappaz-go/issues/138)) | Product | §9.10, §11.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4543,6 +4549,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `MEDIA_UNAVAILABLE` | 404 | `Media is no longer available` | §16.5 |
 | `PROFILE_PICTURE_UNAVAILABLE` | 503 | `Could not update the profile picture` | §14.8 (contact avatar refresh) |
 | `STORAGE_UNAVAILABLE` | 503 | `Media storage is unavailable`, `Media storage configuration changed`, `Could not remove all the media of the session. Try again.` | §16.5, §14.10 |
+| `SESSION_LOGGING_OUT` | 503 | `The session is still being logged out. Try again in a moment.` (a connect while the messages of the last login are being deleted) | §12.7 |
 | `SERVER_STARTING` | 503 | `The server is still starting. Try again in a moment.` (changes of a session while the old server still runs) | §12.16 |
 | `PAYLOAD_TOO_LARGE` | 413 | `Request body exceeds the configured request limit`, `Request body is too large`, `Upload body is too large`, `File exceeds N MiB`, `Media exceeds N MiB`, `Encoded voice note exceeds N MiB` | §8.5, §15.7, §15.8, §16.5 |
 | `REQUEST_TIMEOUT` | 408, 503 | `Request body read timed out`, `The search took too long. Search in one chat, or in a shorter time` (503) | §8.5, §20.3 |

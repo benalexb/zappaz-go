@@ -159,13 +159,14 @@ func TestConnectDuringArchiveDoesNotDial(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- a.archive(context.Background()) }()
 			<-clearing
-			if err := a.eng.Connect(t.Context(), "s"); err != nil {
-				t.Error(err)
-			}
+			connected := make(chan error, 1)
+			go func() { connected <- a.eng.Connect(context.Background(), "s") }()
+			wantBlocked(t, "connect", connected)
 			release()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
+			wantCode(t, wantEnd(t, "connect", connected), apperr.CodeSessionNotEnabled)
 			if a.opener.count() != opens || a.eng.Loaded("s") {
 				t.Fatalf("opens %d, before %d, loaded %v", a.opener.count(), opens, a.eng.Loaded("s"))
 			}
