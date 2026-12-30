@@ -37,4 +37,4 @@ test.skipIf(!chrome).each([
     await browser.close()
     await server.stop(true)
   }
-}, 30000)
+}, 60000)

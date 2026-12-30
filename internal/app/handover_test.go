@@ -72,7 +72,7 @@ func TestServeStopsWhileWaiting(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	taken := *cfg
 	taken.Port = ln.Addr().(*net.TCPAddr).Port
-	if err := serve(t.Context(), &taken, phone.engine); err == nil || !strings.Contains(err.Error(), "listen") {
+	if err := serve(t.Context(), &taken, phone.engine, listen); err == nil || !strings.Contains(err.Error(), "listen") {
 		t.Fatalf("serve %v", err)
 	}
 	phone.waitOwner(t, 0)
@@ -212,7 +212,7 @@ func startServer(t *testing.T, cfg *config.Config, port int, phone *fakePhone) *
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s := &runningServer{base: fmt.Sprintf("http://127.0.0.1:%d", port), cancel: cancel, served: make(chan error, 1)}
-	go func() { s.served <- serve(ctx, &own, phone.engine) }()
+	go func() { s.served <- serve(ctx, &own, phone.engine, listen) }()
 	waitHealthy(t, s.base, s.served)
 	return s
 }

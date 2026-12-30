@@ -302,7 +302,7 @@ func TestServeListensWhileSessionsConnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, cfg, opener.engine) }()
+	go func() { served <- serve(ctx, cfg, opener.engine, listen) }()
 	defer opener.release()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	waitHealthy(t, base, served)
@@ -371,7 +371,7 @@ func TestServeShutdownDuringDisables(t *testing.T) {
 	defer cancel()
 	opener := silentOpener{logouts: make(chan struct{}, 2)}
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, cfg, opener.engine) }()
+	go func() { served <- serve(ctx, cfg, opener.engine, listen) }()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	waitHealthy(t, base, served)
 	cookie := serveSignIn(t, base)
@@ -420,26 +420,38 @@ func TestServeShutdownDuringDisables(t *testing.T) {
 // TestServeStopsSessionsWhenListenFails: the sessions already connect when the server cannot listen. serve has to
 // wait for them and disconnect them before it returns.
 func TestServeStopsSessionsWhenListenFails(t *testing.T) {
-	_, port, cfg := serveConfig(t)
+	_, _, cfg := serveConfig(t)
 	storeSessions(t, cfg.DatabaseURL)
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	opener := &blockedOpener{gate: make(chan struct{})}
+	opener := &blockedOpener{gate: make(chan struct{}), disconnecting: make(chan struct{}, 8)}
 	defer opener.release()
-	served := make(chan error, 1)
-	go func() { served <- serve(context.Background(), cfg, opener.engine) }()
-	for deadline := time.Now().Add(60 * time.Second); len(opener.ids()) < 4; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("connecting %v", opener.ids())
+	// A taken port fails at once, and serve could stop the engine before any session connects. This one fails later.
+	failing := func(int) (net.Listener, error) {
+		for deadline := time.Now().Add(60 * time.Second); opener.running.Load() < 4; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Errorf("connecting %v", opener.ids())
+				break
+			}
 		}
+		return nil, errors.New("port taken")
+	}
+	served := make(chan error, 1)
+	go func() { served <- serve(context.Background(), cfg, opener.engine, failing) }()
+	select {
+	case err := <-served:
+		t.Fatalf("serve did not wait for the connects: %v", err)
+	case <-opener.disconnecting:
+	case <-time.After(90 * time.Second):
+		t.Fatal("serve did not disconnect the sessions")
+	}
+	select {
+	case err := <-served:
+		t.Fatalf("serve did not wait for the connects: %v", err)
+	case <-time.After(200 * time.Millisecond):
 	}
 	opener.release()
 	select {
 	case err := <-served:
-		if err == nil || !strings.Contains(err.Error(), "listen") {
+		if err == nil || !strings.Contains(err.Error(), "listen: port taken") {
 			t.Fatalf("serve %v", err)
 		}
 	case <-time.After(20 * time.Second):
@@ -493,12 +505,13 @@ func serveCall(t *testing.T, method, url, cookie string) (int, string) {
 
 // blockedOpener opens clients whose connect blocks until release.
 type blockedOpener struct {
-	gate      chan struct{}
-	once      sync.Once
-	running   atomic.Int32 // connects that have not returned
-	connected atomic.Int32
-	mu        sync.Mutex
-	opened    []string
+	gate          chan struct{}
+	disconnecting chan struct{} // gets a value for each Disconnect that starts. Can be nil
+	once          sync.Once
+	running       atomic.Int32 // connects that have not returned
+	connected     atomic.Int32
+	mu            sync.Mutex
+	opened        []string
 }
 
 func (o *blockedOpener) release() { o.once.Do(func() { close(o.gate) }) }
@@ -545,6 +558,10 @@ func (c *blockedClient) Connect() error {
 }
 
 func (c *blockedClient) Disconnect() {
+	select {
+	case c.opener.disconnecting <- struct{}{}:
+	default:
+	}
 	c.socket.Lock()
 	defer c.socket.Unlock()
 	if c.live {

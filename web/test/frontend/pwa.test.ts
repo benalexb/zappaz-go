@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { csp } from '../support/app'
 import { chrome, devToolsPort } from '../support/chrome'
 
 let directory = ''
@@ -57,7 +58,7 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
       if (path === '/sw.js') return new Response(`${await readFile(join(output, 'sw.js'), 'utf8')}\n${revision}`, { headers: { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-cache' } })
       const file = Bun.file(join(output, path))
       if (await file.exists()) return new Response(file)
-      return new Response('<!doctype html><html><head><title>PWA fixture</title></head><body><h1>Online</h1></body></html>', { headers: { 'Content-Type': 'text/html' } })
+      return new Response('<!doctype html><html><head><title>PWA fixture</title></head><body><h1>Online</h1></body></html>', { headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': csp } })
     },
   })
   let server = serve()
