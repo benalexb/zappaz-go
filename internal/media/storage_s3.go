@@ -14,13 +14,18 @@ import (
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
 
-// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget.
+// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget. For the body of an object, it is the budget
+// of each read, because a client can take longer to receive a large file.
 const s3CallTimeout = 60 * time.Second
+
+// s3ReadTries is how often a read asks S3 before it fails. Every read that gets something starts from zero.
+const s3ReadTries = 3
 
 type s3Storage struct {
 	bucket      string
 	client      *minio.Client
 	supportsACL bool
+	timeout     time.Duration
 }
 
 func newS3(cfg config.MediaStorage) (Storage, error) {
@@ -45,7 +50,7 @@ func newS3(cfg config.MediaStorage) (Storage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("s3 client: %w", err)
 	}
-	return &s3Storage{bucket: cfg.Bucket, client: client, supportsACL: cfg.SupportsACL}, nil
+	return &s3Storage{bucket: cfg.Bucket, client: client, supportsACL: cfg.SupportsACL, timeout: s3CallTimeout}, nil
 }
 
 func s3Endpoint(cfg config.MediaStorage) (string, bool, error) {
@@ -68,7 +73,7 @@ func s3Endpoint(cfg config.MediaStorage) (string, bool, error) {
 func (s *s3Storage) Name() string { return "s3" }
 
 func (s *s3Storage) call(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, s3CallTimeout)
+	return context.WithTimeout(ctx, s.timeout)
 }
 
 func (s *s3Storage) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
@@ -98,26 +103,19 @@ func (s *s3Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Key: info.Key, Size: info.Size, ModTime: info.LastModified}, nil
 }
 
+// Open asks only for the size. The first read starts the body. Reading stops when ctx ends.
 func (s *s3Storage) Open(ctx context.Context, key string) (Object, error) {
-	ctx, cancel := s.call(ctx)
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	callCtx, done := s.call(ctx)
+	defer done()
+	info, err := s.client.StatObject(callCtx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		if obj != nil {
-			_ = obj.Close()
-		}
-		cancel()
-		return nil, fmt.Errorf("open media object: %w", err)
-	}
-	if _, err := obj.Stat(); err != nil {
-		_ = obj.Close()
-		cancel()
 		if isNoSuchKey(err) {
 			return nil, ErrNotExist
 		}
 		return nil, fmt.Errorf("open media object: %w", err)
 	}
-	// The timeout stays with the body. Cancelling here would abort later reads.
-	return &s3Object{Object: obj, cancel: cancel}, nil
+	ctx, cancel := context.WithCancel(ctx)
+	return &s3Object{ctx: ctx, cancel: cancel, store: s, key: key, etag: info.ETag, size: info.Size, end: info.Size}, nil
 }
 
 func (s *s3Storage) Delete(ctx context.Context, key string) error {
@@ -220,16 +218,139 @@ func isNoSuchKey(err error) bool {
 	return minio.ToErrorResponse(err).Code == minio.NoSuchKey
 }
 
-// s3Object keeps the call timeout alive until Close.
+// s3Object reads an object as one stream, which starts again at the same place when the connection fails.
+// minio.Object gives up after the first error, and holds a read back until the buffer is full.
 type s3Object struct {
-	*minio.Object
+	ctx    context.Context // io.Reader has no room for it
 	cancel context.CancelFunc
+	store  *s3Storage
+	key    string
+	etag   string
+	size   int64
+	end    int64 // where Read stops. ServeMedia lowers it for a range.
+	off    int64
+	body   io.ReadCloser // nil before the first read and after a failed one
+}
+
+func (o *s3Object) Read(p []byte) (int, error) {
+	if o.off >= o.end {
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	var err error
+	for range s3ReadTries {
+		if o.body == nil {
+			_, err = o.limit(func() (n int, err error) { o.body, err = o.get(o.off, o.end); return 0, err })
+			if err != nil {
+				break // minio-go has already tried again, if that can help
+			}
+		}
+		var n int
+		n, err = o.limit(func() (int, error) { return o.body.Read(p) })
+		o.off += int64(n)
+		if err != nil {
+			// Also after EOF. If there is more to read, the next read asks for it.
+			o.drop()
+		}
+		if n > 0 || err == nil {
+			return n, nil
+		}
+		if o.ctx.Err() != nil {
+			break
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		err = io.ErrUnexpectedEOF
+	}
+	return 0, fmt.Errorf("read media object: %w", err)
+}
+
+func (o *s3Object) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("read media object: negative offset")
+	}
+	if off >= o.size {
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	want := min(int64(len(p)), o.size-off)
+	n, err := o.limit(func() (int, error) {
+		body, err := o.get(off, off+want)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = body.Close() }()
+		return io.ReadFull(body, p[:want])
+	})
+	if err != nil {
+		return n, fmt.Errorf("read media object: %w", err)
+	}
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (o *s3Object) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += o.off
+	case io.SeekEnd:
+		offset += o.size
+	}
+	if offset < 0 {
+		return 0, errors.New("seek media object: negative offset")
+	}
+	if offset != o.off {
+		o.drop()
+	}
+	o.off = offset
+	return offset, nil
 }
 
 func (o *s3Object) Close() error {
-	err := o.Object.Close()
+	o.drop()
 	o.cancel()
-	return err
+	return nil
+}
+
+// get asks for the bytes from off up to end.
+func (o *s3Object) get(off, end int64) (io.ReadCloser, error) {
+	var opts minio.GetObjectOptions
+	if off > 0 || end < o.size {
+		if err := opts.SetRange(off, end-1); err != nil {
+			return nil, err
+		}
+	}
+	if o.etag != "" {
+		// Bytes of two versions must not end up in one file.
+		if err := opts.SetMatchETag(o.etag); err != nil {
+			return nil, err
+		}
+	}
+	body, _, _, err := minio.Core{Client: o.store.client}.GetObject(o.ctx, o.store.bucket, o.key, opts)
+	return body, err
+}
+
+func (o *s3Object) drop() {
+	if o.body != nil {
+		_ = o.body.Close()
+		o.body = nil
+	}
+}
+
+// limit ends the object when S3 takes too long. The time between two reads belongs to the client that gets the file.
+func (o *s3Object) limit(read func() (int, error)) (int, error) {
+	timer := time.AfterFunc(o.store.timeout, o.cancel)
+	n, err := read()
+	if !timer.Stop() && err != nil {
+		return n, fmt.Errorf("s3 did not answer within %s: %w", o.store.timeout, err)
+	}
+	return n, err
 }
 
 var (

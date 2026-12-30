@@ -26,6 +26,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - A client that stopped in the middle of a request body kept one of the four places for reading bodies until it closed the connection. Such a request now ends with `408` after 15 seconds, as documented. One that is refused before its body arrived also gets its answer within 15 seconds. (#146)
 - A connect that comes while a logged-out session is still being cleaned up, as right after the `logged_out` webhook, waits and returns the QR code. It answered 200 without a code after 30 seconds. If the cleanup takes longer than 30 seconds, it answers 503 `SESSION_LOGGING_OUT`. (#152)
 - A session whose connection WhatsApp refuses after a restart, for example with HTTP 403 or 429, connects again by itself after a growing pause, up to 10 times. It stayed disconnected until someone pressed **Connect**. (#153)
+- With S3 storage, a file that takes more than 60 seconds to download is no longer cut off, and one download needs one request to S3 instead of one for each 32 KB. (#149)
+- When two clients download the same file from WhatsApp and one disconnects, the other no longer gets "Media is no longer available". (#149)
+- A file no longer stays marked as `pending` when the client leaves while it is being stored. (#149)
 
 ## v0.3.0 (2026-12-29)
 

@@ -273,7 +273,7 @@ Rules:
 | Passwords | `golang.org/x/crypto/argon2` | already transitive (`v0.62.0`) | argon2id |
 | UUIDs | `github.com/google/uuid` | already transitive (`v1.6.0`) | |
 | Protobuf | `google.golang.org/protobuf` | already transitive (`v1.36.12`) | `proto`, `protojson` |
-| Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated media downloads and avatar refreshes; parallel upload + metadata |
+| Concurrency helpers | `golang.org/x/sync` (`singleflight`, `errgroup`) | already transitive (`v0.25.0`) | De-duplicated avatar refreshes; parallel upload + metadata |
 | Logging | stdlib `log/slog` | n/a | JSON handler + redaction |
 | Tests | stdlib `testing`, `net/http/httptest`, `github.com/google/go-cmp` | `v0.7.0` | No assertion frameworks |
 | Frontend | unchanged toolchain: Bun 1.5.x, Vite 8, React 19 | as in TS `package.json` | §24 |
@@ -2543,7 +2543,7 @@ References: TS `lib/media-storage.ts`, `lib/chat-media.ts`, `lib/chat-media-lock
 **Main change from TS: media is streamed.** TS read every file fully into a `Buffer`: downloads, storage reads, base64 responses and range responses. With `MEDIA_MAX_FILE_SIZE_MB` up to 1024, Go MUST NOT do that.
 - Downloads go to temp files (§12.13).
 - Storage objects are read through `io.ReadSeeker`/`io.ReaderAt`.
-- Responses are copied from section readers.
+- Responses are copied from the object as one stream (§16.9).
 - The base64 endpoint encodes while writing.
 
 Only thumbnail generation reads a whole file into memory, and only for images that pass the size and pixel limits.
@@ -2593,9 +2593,9 @@ func Active(cfg config.MediaStorage) Storage                       // nil when M
 **s3 driver** (`minio-go/v7`):
 - Endpoint: when `S3_ENDPOINT` is set, its host (with port) and `Secure = scheme == "https"`. Otherwise `s3.<S3_REGION>.amazonaws.com` with `Secure = true`.
 - `BucketLookup = BucketLookupPath` when `S3_FORCE_PATH_STYLE`, else `BucketLookupDNS`. Credentials come from `credentials.NewStaticV4(S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, "")`.
-- Every call runs under a 60 s timeout (TS `requestTimeout: 60000`).
+- Every call runs under a 60 s timeout (TS `requestTimeout: 60000`). For the object that `Open` returns, the 60 s apply to the first request and then to each read, not to the whole body: the time between two reads belongs to the client, and a large file can take longer ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
 - `Put` = `PutObject(ctx, bucket, key, r, size, PutObjectOptions{ContentType})`, plus `UserMetadata{"x-amz-acl": "private"}` when `S3_SUPPORTS_ACL` (minio-go sends `x-amz-*` keys as headers).
-- `Open` = `GetObject` (a `*minio.Object` is a `ReadSeekCloser` + `ReaderAt`), whose first `Stat` maps `NoSuchKey` to `ErrNotExist`.
+- `Open` = `StatObject`, which maps `NoSuchKey` to `ErrNotExist`, and then `minio.Core.GetObject` at the first read, from the current offset to the end, or to the end of the range that `ServeMedia` serves. When the connection fails before the end, the next request goes on from there with `If-Match`, up to three times in a row without progress. `*minio.Object` gives up after the first error, and does not return from a read before the buffer is full. Reading stops when the context given to `Open` ends.
 - `DeletePrefix` = `ListObjects(prefix, Recursive: true)` piped into `RemoveObjects`, failing on the first error.
 - `List` = `ListObjects("", Recursive: true)`.
 
@@ -2623,7 +2623,7 @@ type File struct {
     Size     int64
     MimeType *string
     FileName *string
-    open     func() (Object, error) // each caller opens its own reader
+    open     func(ctx context.Context) (Object, error) // each caller opens its own reader, for its own ctx
     release  func()                 // drops this caller's reference (temp files are removed at zero)
 }
 func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error)
@@ -2632,11 +2632,11 @@ func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, media
 Steps (TS `retrieveChatMedia` + `retrieve`):
 
 1. `listedOnly`: the conversation `(session, id)` must be a listed chat, else 404 `NOT_FOUND` "Media not found".
-2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]` with `golang.org/x/sync/singleflight` (§5). The leader's `*File` is shared with a reference count: every caller gets its own reference and calls `release` when done. A temp file is deleted when the last reference is released.
+2. **De-duplicate** concurrent calls for the same `[sessionID, conversationID, mediaID]`. The retrieval runs in a goroutine and a context of its own, with a count of the callers that wait for the file or hold it: every caller gets its own `*File` and calls `release` when done. A caller whose request ends stops waiting at once, and the others still get the file. The last caller to leave cancels the download, or deletes the temp file. `singleflight` ties the work to the caller that came first, so it does not fit here ([#148](https://github.com/benalexb/zappaz-go/issues/148)).
 3. Load the media row with its message (`id`, `message_id`, `raw_content`) where the message is not deleted (and the conversation is a listed chat when `listedOnly`). None → 404 "Media not found".
 4. **Stored copy.** When `Active(cfg) != nil` and the row has `storage` and `key`:
    - `row.storage != active.Name()` → 503 `STORAGE_UNAVAILABLE` "Media storage configuration changed".
-   - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(key)`.
+   - `Stat(key)`: `ErrNotExist` → continue to step 5. Size over `MediaMaxFileSizeBytes` → 413 `PAYLOAD_TOO_LARGE` "Media exceeds N MiB". For an image, run `saveMissingThumbnail` (§16.6) by reading the object (bounded by the size check). Then check the row still exists (`assertMediaExists`, else 404 "Media not found"). Return a `File` whose `open` is `active.Open(ctx, key)`.
    - Any other storage error → 503 `STORAGE_UNAVAILABLE` "Media storage is unavailable" (cause logged). AppErrors pass through.
 5. Session enabled (409 `SESSION_NOT_ENABLED` "Session is disabled") and connected (409 `SESSION_NOT_CONNECTED` "Session is disconnected").
 6. **Download** through the engine (§12.13) into a temp file. Error mapping:
@@ -2647,7 +2647,7 @@ Steps (TS `retrieveChatMedia` + `retrieve`):
 8. **Persist** when storage is active (`key = StorageKey(sessionID, conversationID, message_id)`):
    1. In a chat transaction (session lock), set `storage_status = 'pending'`, `revision + 1` on the media row, the message row and the conversation. Publish `ChatChange{ConversationID, MessageID, MediaID, Source: update}`.
    2. Under `WithConversationMediaLock`: re-check that the media row exists with a non-deleted message (else 404 "Media not found"); `Put(key, tempFile, size, mimeType ?? "application/octet-stream")`; set `storage = active.Name()`, `key`, `persisted_at = now`, `storage_status = 'ready'`, `revision + 1` on media, message and conversation. Publish the same ChatChange.
-   3. Any error in 1 or 2: log error `Media persistence failed` with `sessionId` and `mediaId`. In a chat transaction set `storage_status = 'failed'` with revision bumps; skip it when the media row is gone. Publish. The response still serves the downloaded bytes (TS parity).
+   3. Any error in 1 or 2, also when the last caller left, which is not logged and leaves 10 s for the update: log error `Media persistence failed` with `sessionId` and `mediaId`. In a chat transaction set `storage_status = 'failed'` with revision bumps; skip it when the media row is gone or no longer `pending`, because a canceled commit of 2 can still have succeeded. Publish. The response still serves the downloaded bytes (TS parity).
 9. `assertMediaExists` (404 "Media not found"). Return the temp-file `File`.
 
 **Engine-side requirement** (add to §12.13 step 3). Before calling `DownloadToFile`, validate the sub-message's `DirectPath`: parse `"https://media.invalid" + directPath`. It must succeed with host `media.invalid`, no user info, and a path starting with `/`. A failure → treat as unavailable (TS `validateMediaDestination`).
@@ -2741,7 +2741,7 @@ Port TS `mediaResponse` exactly, but stream the bytes:
    - With a start: `start = a`, and `end = min(size−1, b)` when `b` is given, else `size−1`. Suffix form: `start = max(0, size − b)`, `end = size−1`.
    - Invalid → 416 (`apperr.RangeNotSatisfiable(size)`: JSON error body plus `Content-Range: bytes */<size>`): numbers that do not fit in int64, `start >= size` (so every range on an empty file), `end < start`, or the suffix form with `b == 0`.
    - Valid → 206 with `Content-Range: bytes <start>-<end>/<size>`.
-4. `Content-Length` = the byte count; status 200 or 206; body = `io.Copy(w, io.NewSectionReader(obj, start, length))`.
+4. `Content-Length` = the byte count; status 200 or 206; body = `obj.Seek(start, io.SeekStart)`, then `io.CopyN(w, obj, length)`. Not `ReadAt`: the S3 driver sends one request for each. A failure of the storage in the middle is logged, because the status is already 200.
 5. `HEAD` gets the same headers and no body (register the routes so chi answers HEAD, e.g. with `middleware.GetHead` on these routes).
 
 ### 16.10 Tests
@@ -2749,7 +2749,7 @@ Port TS `mediaResponse` exactly, but stream the bytes:
 - `StorageKey`: safe parts, encoded parts (`.`, `/`, unicode), empty part and 1,025-character errors, prefix helpers.
 - fs driver against `t.TempDir()`: put/stat/open/delete/prefix delete/list, atomic replace, 0600 permissions.
 - s3 driver: an integration test behind the build tag `s3` using MinIO from `docker-compose.dev.yml`, plus an `httptest` fake for the ACL header and path style.
-- `Retrieve` with a fake engine and fake storage: storage hit, storage name mismatch (503), oversize stored object (413), storage error (503), missing object → download, session disabled/disconnected (409), download failure (404 `MEDIA_UNAVAILABLE`), persistence success (pending → ready, three ChatChanges' worth of revisions), persistence failure (failed status, bytes still served), message deleted during the download (404), concurrent callers share one download (count fake calls) and the temp file disappears after the last release.
+- `Retrieve` with a fake engine and fake storage: storage hit, storage name mismatch (503), oversize stored object (413), storage error (503), missing object → download, session disabled/disconnected (409), download failure (404 `MEDIA_UNAVAILABLE`), persistence success (pending → ready, three ChatChanges' worth of revisions), persistence failure (failed status, bytes still served), message deleted during the download (404), concurrent callers share one download (count fake calls), also when one of them leaves, and the temp file disappears after the last release.
 - `GenerateThumb`: a large PNG gives ≤ 4,096 base64 characters; EXIF orientations 1 to 8 (fixtures produced in the test by writing a JPEG and patching in the APP1 segment); 40 M pixel guard; semaphore full → 429.
 - `ServeMedia`: every range case from TS `test/**/chat-media-response*.test.ts` (copy them), unsafe type served as an attachment, file-name sanitizing and encoding, HEAD.
 - The base64 route streams a 5 MiB file with a constant memory profile (`testing.AllocsPerRun` is not needed; assert the JSON is valid and the payload round-trips).
@@ -4105,7 +4105,7 @@ Scope: §15 (all), §18 (all), §16.6 and §16.8 (helpers that sending needs), �
 Scope: §16.1–§16.5, §16.7, §16.9, §16.10, §12.13, the media routes of §19.
 
 - [x] Range tests ported from TS pass, plus HEAD, unsafe types as attachments and file-name encoding. `TestServeMedia` in `internal/media` and `TestMediaContent` in `internal/httpapi`.
-- [x] Retrieval tests: stored copy, download on demand, concurrent requests share one download (singleflight), size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request. `TestRetrieveStorageHit`, `TestRetrieveMissingObjectDownloads`, `TestRetrieveConcurrentCallers`, `TestRetrieveStoredTooLarge`, `TestRetrievePersists` and `TestDownloadRetryExpiresAgain`.
+- [x] Retrieval tests: stored copy, download on demand, concurrent requests share one download, size limit 413, pending → ready/failed persistence, expired media triggers one re-upload request. `TestRetrieveStorageHit`, `TestRetrieveMissingObjectDownloads`, `TestRetrieveConcurrentCallers`, `TestRetrieveStoredTooLarge`, `TestRetrievePersists` and `TestDownloadRetryExpiresAgain`.
 - [x] fs and fake-S3 drivers pass the same storage test suite; orphan reconciliation and conversation cleanup tests pass. `TestFSDriver`, `TestS3RoundTrip`, `TestReconcileOrphans` and `TestCleanupConversationRemovesLocalFiles` in `internal/media`.
 - [ ] Manual: with persistence off and on (fs), images, videos (seek in the player), voice notes and documents load in the chat UI and through the API; deleting a conversation removes its files. Partial: received media opened in the chat UI during the §26.6 run. Persistence off and on, and a live conversation delete removing its files, are not recorded. `TestDeleteConversationCompletesLocalCleanup` covers the delete.
 

@@ -631,3 +631,12 @@ whatsmeow repeats a first connection by itself after a network error, but not wh
 - **A session in a pause is `connecting`, like one that waits for its turn in the startup.** It connects by itself, and a connect dials at once. Each failed dial sends the webhook `close` and then `connecting`, like a dropped connection.
 - **A `ConnectFailure` is still not repeated.** There WhatsApp answers over the open connection. whatsmeow repeats the temporary codes (500 and 503) by itself. The others have no known meaning or say that the request is wrong, so repeating them could do harm and would hardly help. The same goes for 401, 402, 403, 405, 406 and 440, which end the session for a known reason.
 - **The attempts are counted in memory.** Another restart starts from the beginning, with a dial at once, as every restart does.
+
+## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
+
+- **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`).
+- **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
+- **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
+- **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
+- **Not tested with a real S3 service or a real WhatsApp account.**
