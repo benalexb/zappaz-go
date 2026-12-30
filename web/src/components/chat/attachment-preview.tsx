@@ -1,6 +1,7 @@
 import { FileText, Loader2 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useState } from 'react'
+import { lazy, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LazyContent } from '@/components/lazy-content'
 import { useFormat } from '@/hooks/use-format'
 
 const PdfFirstPagePreview = lazy(() =>
@@ -58,7 +59,7 @@ export default function AttachmentPreview({
     return <audio ref={sourceRef} controls aria-label={file.name} className="max-w-full" />
   if (file.type === 'application/pdf' && !thumbnail)
     return (
-      <Suspense
+      <LazyContent
         fallback={
           <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
@@ -71,7 +72,7 @@ export default function AttachmentPreview({
           file={file}
           onLoad={onPdfLoad}
         />
-      </Suspense>
+      </LazyContent>
     )
   return (
     <div className="flex flex-col items-center gap-3 p-2 text-center text-muted-foreground">

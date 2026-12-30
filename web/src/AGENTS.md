@@ -5,7 +5,8 @@ Frontend SPA (Vite + React 19 + React Router 7 + Tailwind 4). In production the 
 ## How to work
 
 - Use the `@/` alias for internal imports (`@/components/...`, `@/lib/...`). Use relative imports only for neighbours in the same directory.
-- Routes live in `App.tsx`. Dashboard pages load with `lazy()` + `Suspense`; simple screens (sign-in, 404) may be imported directly. Every new screen needs a page in `pages/`, a route in `App.tsx` and a sidebar entry when it makes sense.
+- Routes live in `App.tsx`. Dashboard pages load with `lazy()`; simple screens (sign-in, 404) may be imported directly. Every new screen needs a page in `pages/`, a route in `App.tsx` and a sidebar entry when it makes sense.
+- Put everything from `lazy()` inside `LazyContent` (`components/lazy-content.tsx`), not a bare `Suspense`. Without it, one file that does not load empties the whole app.
 - Follow the `atom → services → backend` flow: Jotai atoms in `atoms/` call the service layer in `services/`, which uses the shared clients in `lib/`. Do not call Axios directly from components or atoms.
 - Build every form with React Hook Form and Zod validation through `zodResolver`; read data with `atomWithQuery` and send changes with `atomWithMutation` from `jotai-tanstack-query`.
 - Compose UI from the primitives in `components/ui/`; styles use the tokens in `global.css` and `cn()`.

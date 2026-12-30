@@ -1,6 +1,7 @@
 import { Smile } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LazyContent } from '@/components/lazy-content'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -51,7 +52,7 @@ export default function EmojiMenu({ disabled, onOpen, onSelect }: EmojiMenuProps
         onEscapeKeyDown={(event) => event.stopPropagation()}
         className="h-[min(440px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] overflow-hidden rounded-lg p-0"
       >
-        <Suspense
+        <LazyContent
           fallback={
             <p role="status" className="p-6 text-center text-sm text-muted-foreground">
               {t('emoji.loading')}
@@ -59,7 +60,7 @@ export default function EmojiMenu({ disabled, onOpen, onSelect }: EmojiMenuProps
           }
         >
           <EmojiPickerPanel onSelect={onSelect} />
-        </Suspense>
+        </LazyContent>
       </PopoverContent>
     </Popover>
   )

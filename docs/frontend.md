@@ -44,6 +44,12 @@ When an action fails, the message depends on the `code` that the API answered. A
 
 To add a string or a language, follow [`web/src/AGENTS.md`](../web/src/AGENTS.md#interface-text).
 
+## When a file does not load
+
+The code of each page loads when it is opened, and so does the code of the emoji picker, the image editor and the PDF views. If a file does not arrive, for example on a bad connection or because a new version replaced it, that part shows a message and a **Reload** button. The menu and the rest of the page still work. The app never reloads by itself.
+
+If the app cannot start at all, the page shows a message in English with a link to reload.
+
 ## PWA and installation
 
 The build generates `manifest.webmanifest`, `sw.js` and the Workbox runtime with `vite-plugin-pwa`. Install the app from the Chrome or Edge menu, or in Safari on an iPhone or iPad with **Share → Add to Home Screen**. It opens in its own window at `/`, which goes to `/sessions`, and keeps the normal login. The icon uses the favicon's mark, with 192 px and 512 px PNGs, a maskable icon and a 180 px Apple Touch Icon in `web/public/icons/`.
