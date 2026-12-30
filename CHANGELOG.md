@@ -4,8 +4,11 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+## v0.4.0 (2026-12-30)
+
 ### Upgrading
 
+- For the translation and the voice messages, a proxy in front of the server needs a read timeout of several minutes on some paths. See [production](docs/deployment.md#production). (#154, #162, #163, #165)
 - Without the Docker image, install `poppler-utils` and `poppler-data` on the server, so that MCP can read PDF files. (#145)
 - A change of `CLIENT_SECRET` now also makes the stored keys of the AI providers unreadable. Each user then enters them again, or connects again with the OpenRouter button. See [the stored key](docs/ai-providers.md#the-stored-key). (#144)
 
