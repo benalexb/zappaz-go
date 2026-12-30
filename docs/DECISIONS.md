@@ -753,3 +753,13 @@ The tool for the first part of issue [#14](https://github.com/benalexb/zappaz-go
 - **The replay runs inside each app,** because no route takes a received message. The clock and the loop are therefore those of Go and Bun, and the two programs have to do the same.
 - **The stored messages are compared after every run.** A faster app that skipped work would otherwise look better.
 - **The results wait for a machine that runs nothing else.** On a shared one, the same run can differ more than the apps do.
+
+## 2026-12-30 — PDFs in older browsers (no section)
+
+The normal build of PDF.js 6.3 calls `Map.prototype.getOrInsertComputed`, which Safari has since 26.2, Chrome since 145 and Firefox since 144. In older browsers no PDF opened.
+
+- **The legacy build of PDF.js for everybody.** It brings the missing functions. Two builds, with a choice in the browser, would save the newer ones about 150 kB before compression, but would need twice the files and tests.
+- **By an alias in `web/vite.config.ts`,** because `react-pdf` imports PDF.js by its normal name. The library and its worker must come from the same version.
+- **The minimum is Safari 17.4, Chrome 125 or Firefox 122.** The legacy build does not bring `Promise.withResolvers` (Safari 17.4, Chrome 119, Firefox 121), the CSS function `round()` for the links (Chrome 125) and `ArrayBuffer.prototype.transferToFixedLength` for the text (Firefox 122). Without `withResolvers`, the message does not blame the file. Own copies of these would be more code for few people.
+- **An own loop over streams in `pdf-document.tsx`.** Safari before 27 and Chrome before 124 cannot use `for await` on a `ReadableStream`, and the legacy build does not add it. The page was drawn, but its text could not be selected, and no error showed.
+- **Tested in WebKitGTK 2.44,** an older version of Safari's engine, where the build before failed and this one draws the page. CI has only Chrome, so its test removes the newer functions first. Safari itself was not tested.
