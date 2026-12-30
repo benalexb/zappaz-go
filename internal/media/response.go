@@ -75,6 +75,9 @@ func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReadSeeker, size
 	if _, err := body.Seek(start, io.SeekStart); err != nil {
 		return
 	}
+	if object, ok := body.(*s3Object); ok {
+		object.end = start + length // so that S3 does not send more
+	}
 	source := &sourceReader{r: body}
 	if _, err := io.CopyN(w, source, length); err != nil && errors.Is(err, source.err) && r.Context().Err() == nil {
 		// Not when the client left. The access log says 200, so nothing else would tell of a broken storage.

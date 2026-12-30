@@ -257,6 +257,10 @@ func TestViewReadEnds(t *testing.T) {
 			if errors.Is(err, ErrNotViewable) {
 				t.Fatal("nothing is wrong with the file", err)
 			}
+			if ctx.Err() != nil {
+				// MCP and HTTP log an error for anything that is not an apperr below 500.
+				mustApp(t, err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+			}
 			release, ok := limits.AcquireView(t.Context())
 			if !ok {
 				t.Fatal(tc.name, "the slot is still taken")

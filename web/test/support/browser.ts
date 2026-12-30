@@ -3,7 +3,18 @@ import { join } from 'node:path'
 import { chrome, devToolsPort } from './chrome'
 import { tempDir } from './tmp'
 
+// How long one wait may take. It ends early when the page is ready, so a slow machine only makes a test slower.
+const patience = 20_000
+
 type Reply = { result?: { value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } }
+
+type Message = {
+  id?: number
+  result?: Reply
+  error?: { message: string }
+  method?: string
+  params?: { requestId?: string; request?: { url: string }; type?: string; errorText?: string; exceptionDetails?: Reply['exceptionDetails'] }
+}
 
 /** Headless Chrome with one page, driven over the DevTools protocol. */
 export async function openBrowser() {
@@ -27,9 +38,20 @@ export async function openBrowser() {
     })
     const pending = new Map<number, { resolve: (value: Reply) => void; reject: (reason: Error) => void }>()
     let id = 0
+    // What went wrong in the page and which requests got no answer, for the message of a timeout.
+    const problems: string[] = []
+    const waiting = new Map<string, string>()
     socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as { id?: number; result?: Reply; error?: { message: string } }
-      if (!message.id) return
+      const message = JSON.parse(String(event.data)) as Message
+      if (!message.id) {
+        const { requestId = '', request, type, errorText, exceptionDetails } = message.params ?? {}
+        if (message.method === 'Network.requestWillBeSent' && request) waiting.set(requestId, request.url)
+        // React mounts twice in the tests and cancels its first API calls.
+        if (message.method === 'Network.loadingFailed' && type !== 'Fetch') problems.push(`${errorText} ${waiting.get(requestId)}`)
+        if (message.method === 'Network.loadingFinished' || message.method === 'Network.loadingFailed') waiting.delete(requestId)
+        if (message.method === 'Runtime.exceptionThrown' && exceptionDetails) problems.push(exceptionDetails.exception?.description ?? exceptionDetails.text)
+        return
+      }
       const callback = pending.get(message.id)
       pending.delete(message.id)
       if (message.error) callback?.reject(new Error(message.error.message))
@@ -52,14 +74,21 @@ export async function openBrowser() {
     /** Waits until the expression is truthy. A navigation in between only delays it. */
     const until = async (expression: string) => {
       let last: unknown
-      for (let attempt = 0; attempt < 200; attempt++) {
+      for (const end = performance.now() + patience; performance.now() < end; ) {
         last = await evaluate(expression).catch((error: Error) => error.message)
         if (last && typeof last !== 'string') return
         if (typeof last === 'string' && last !== '' && !/context|navigated/i.test(last)) throw new Error(`${expression}: ${last}`)
         await Bun.sleep(25)
       }
-      throw new Error(`Timed out: ${expression}\n${await evaluate('document.body?.innerText')}`)
+      throw new Error(`Timed out: ${expression}\n${await evaluate('document.body?.innerText')}\n${[...problems, ...[...waiting.values()].map((url) => `No answer: ${url}`)].join('\n')}`)
     }
+    await command('Page.enable')
+    await command('Network.enable')
+    await command('Runtime.enable')
+    // Without the service worker, which pwa.test.ts covers. Chrome sometimes cancels a script that comes through it
+    // (net::ERR_ABORTED), and the page then stays blank, however long a test waits. On a first visit, the worker also
+    // downloads the files that the page needs, and Chrome can make the page wait for them.
+    await command('Page.addScriptToEvaluateOnNewDocument', { source: 'delete Navigator.prototype.serviceWorker' })
     return { command, evaluate, until, close: async () => { socket.close(); await stop() } }
   } catch (error) {
     await stop()

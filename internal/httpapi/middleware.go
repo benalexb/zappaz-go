@@ -196,7 +196,7 @@ func requestLimits(cfg *config.Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			maxSize := cfg.MediaRequestBodyBytes
-			if strings.HasPrefix(r.URL.Path, "/api/auth/") || r.URL.Path == "/api/oauth/token" {
+			if strings.HasPrefix(r.URL.Path, "/api/auth/") || strings.HasPrefix(r.URL.Path, "/api/ai/") || r.URL.Path == "/api/oauth/token" {
 				maxSize = 16 * 1024
 			}
 			if r.Body == nil || r.ContentLength == 0 {

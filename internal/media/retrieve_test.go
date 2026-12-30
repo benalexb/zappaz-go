@@ -25,6 +25,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -464,6 +465,92 @@ func TestRetrieveLeftWhileStoring(t *testing.T) {
 	waitUntil(t, func() bool { return row.storageStatus(t) == "failed" })
 	if logged := logs.String(); strings.Contains(logged, `"level":"ERROR"`) {
 		t.Fatal(logged)
+	}
+}
+
+// Whether anybody waits decides how long the status may take: a file that was downloaded is not refused because the
+// database is busy.
+func TestPersistFailedWhileBusy(t *testing.T) {
+	old := persistFailedTimeout
+	persistFailedTimeout = 50 * time.Millisecond
+	defer func() { persistFailedTimeout = old }()
+	for _, tc := range []struct {
+		name string
+		left bool
+		want string
+	}{{"somebody waits", false, "failed"}, {"nobody waits", true, "pending"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logging.Capture(t)
+			row := insertMedia(t, "document", nil, nil, nil)
+			row.setStatus(t, "pending")
+			svc := row.service(newMemStore("local"), 8<<20, nil)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.left {
+				cancel()
+			}
+			done := make(chan error, 1)
+			err := svc.chatTx(t.Context(), row.sessionID, func(context.Context, pgx.Tx) error {
+				go func() {
+					done <- svc.persistFailed(ctx, row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("disk full"))
+				}()
+				time.Sleep(500 * time.Millisecond)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; (err != nil) != tc.left {
+				t.Fatal(err)
+			}
+			if status := row.storageStatus(t); status != tc.want {
+				t.Fatal(status)
+			}
+			if logged := strings.Contains(logs.String(), "Media status was not saved"); logged != tc.left {
+				t.Fatal(logs.String())
+			}
+		})
+	}
+}
+
+// A commit that was canceled can have succeeded. Then the file is stored, and must not be reported as failed.
+func TestPersistFailedKeepsOthers(t *testing.T) {
+	for _, status := range []string{"ready", "not_saved"} {
+		row := insertMedia(t, "document", nil, nil, nil)
+		row.setStatus(t, status)
+		svc := row.service(newMemStore("local"), 8<<20, nil)
+		if err := svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("commit: canceled")); err != nil {
+			t.Fatal(err)
+		}
+		if got := row.storageStatus(t); got != status {
+			t.Fatal(got)
+		}
+	}
+}
+
+func (f mediaFixture) setStatus(t *testing.T, status string) {
+	t.Helper()
+	if _, err := f.pool.Exec(t.Context(), `UPDATE wa_message_media SET storage_status = $2 WHERE id = $1`, f.mediaID, status); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A client that leaves while the storage is asked for the file is no error of the server.
+func TestOpenAfterLeaving(t *testing.T) {
+	row := insertMedia(t, "document", nil, strPtr("local"), strPtr("k1"))
+	store := newMemStore("local")
+	store.objs = map[string][]byte{"k1": []byte("cached")}
+	file, err := row.service(store, 8<<20, nil).Retrieve(t.Context(), row.sessionID, row.conversationID, row.mediaID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Release()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = file.Open(ctx)
+	mustApp(t, err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+	if _, err := file.Open(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 

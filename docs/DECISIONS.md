@@ -148,7 +148,7 @@ The 1,000/s target is for the process. `TestInboundHandleSessions` opens four se
 
 ## 2026-12-25 — UI translation library and language choice (§5, §29.7)
 
-Rule 6 asks for a reason before a new dependency. The interface needs plurals, placeholders, markup inside sentences and a re-render when the language changes, and nothing in §5 does that. `i18next` with `react-i18next` (both MIT) won over Lingui because its calls are plain functions: many browser tests build their fixtures with `Bun.build`, which does not run the Vite Babel plugins that Lingui's macros need. Neither library uses `eval`, which the CSP forbids. The whole change adds about 44 KB gzipped to the build, catalogs and country names included.
+`AGENTS.md` asks for a reason before a new dependency. The interface needs plurals, placeholders, markup inside sentences and a re-render when the language changes, and nothing in §5 does that. `i18next` with `react-i18next` (both MIT) won over Lingui because its calls are plain functions: many browser tests build their fixtures with `Bun.build`, which does not run the Vite Babel plugins that Lingui's macros need. Neither library uses `eval`, which the CSP forbids. The whole change adds about 44 KB gzipped to the build, catalogs and country names included.
 
 - **Order:** the saved choice, then `navigator.languages`, then English. The choice is in `localStorage`, like the theme. A setting per account would need a column in `users` and an API change.
 - **One chunk per locale**, loaded before the first render. There is no fallback language, because a second catalog would have to be downloaded. A test keeps the keys equal instead.
@@ -594,10 +594,25 @@ An agent had to write the base64 of a local file as an argument ([#142](https://
 - **Only the four send tools take it.** The pictures of a profile or a group are small, and an HTTP client can already send the bytes.
 - **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP. `net/http` also waited without end for the rest of a body that was refused early, so that gets a read deadline too.
 
+## 2026-12-30 — Connections to AI providers (§9.9, §18, §29.7)
+
+The first step of the translation in the chat ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#137](https://github.com/benalexb/zappaz-go/issues/137)). What a user sees is in [AI providers](ai-providers.md).
+
+- **The key of each user, and not one for the installation.** The provider charges the person who uses it, and Zappaz neither measures nor limits the spending. The page says so next to the key.
+- **API keys only.** Neither OpenAI nor Anthropic lets another app use a ChatGPT or Claude subscription for its API.
+- **Encrypted, not hashed,** because the server needs the key for each request. The encryption key comes from `CLIENT_SECRET`, so there is no new variable. The price is that a new secret makes the keys unreadable; the page then asks for them again.
+- **Only public addresses.** Local models do not work, because an address that a user enters must not make the server call its own network. An option for the administrator can be added when somebody needs it.
+- **The routes are outside `/api/v1` and refuse API keys.** An integration has no use for them, and a leaked key of Zappaz must not lead to the account at a provider.
+- **No SDK of a provider.** One small request for each of two APIs does not justify the dependencies, and an SDK brings its own HTTP client, while every request has to go through `internal/outbound`.
+- **Requests set no reasoning effort, temperature or token limit,** because models of the same provider disagree on what they accept, and the model is free text. Only Anthropic requires `max_tokens`.
+- **Error text of a provider is neither shown nor logged.** It can repeat a part of the key or of the message. The status and the kind of the error decide which of our messages the person sees. Anthropic answers a plain 400 when a spending limit or the prepaid credit is used up, so there the beginning of the message decides. The one for the credit is not in its documentation.
+- **Four requests at once for each user,** of the 16 of the server. A compatible server that never answers would otherwise block everybody.
+- **Not tested with a real key.** There was none for this work. The formats and the suggested models come from the documentation of the providers, and the tests use fake servers. The quality of the suggested models for short, informal messages is not checked either; that belongs to [#138](https://github.com/benalexb/zappaz-go/issues/138), before the release.
+
 ## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
 
 - **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
-- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`). A range of a few bytes now asks for the rest of the file and closes the connection early, so S3 can send a little more than the client gets.
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`).
 - **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
 - **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
 - **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.

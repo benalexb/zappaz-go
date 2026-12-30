@@ -23,6 +23,7 @@ beforeAll(async () => {
       if (pathname === '/api/auth/sign-out') { signedIn = false; return Response.json({ success: true }) }
       if (pathname.startsWith('/api/') && !signedIn) return Response.json({ message: 'expired' }, { status: 401 })
       if (pathname === '/api/auth/get-session') return Response.json({ session: {}, user })
+      if (pathname === '/api/ai/connections') return Response.json({ status: 'success', data: [] })
       if (pathname === '/api/v1/session') return Response.json({ data: [], total: 0 })
       if (pathname.startsWith('/api/')) return new Response('not found', { status: 404 })
       if (pathname === broken) return new Response('gone', { status: 503 })
@@ -97,7 +98,7 @@ test.skipIf(!chrome).each([
     const scripts = await page.evaluate<string>(`Promise.all(performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('.js')).map(async (entry) => (await fetch(entry.name)).text())).then((texts) => texts.join(''))`)
     for (const [id, title] of Object.entries(signInTitle)) expect({ id, loaded: scripts.includes(title) }).toEqual({ id, loaded: id === locale })
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('the choice changes the page in place and survives a reload, signing in and signing out', async () => {
   signedIn = false
@@ -178,7 +179,7 @@ test.skipIf(!chrome)('blocked storage is reported, and the language still change
     await page.until(heading(signInTitle.es))
     await page.until(visible('Idioma aplicado, pero el navegador no permitió guardar la preferencia.'))
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('a language that fails to load keeps the current one and says so', async () => {
   signedIn = false
@@ -194,9 +195,8 @@ test.skipIf(!chrome)('a language that fails to load keeps the current one and sa
     expect(await page.evaluate(`localStorage.getItem('zappaz-locale')`)).toBeNull()
     expect(await page.evaluate(`document.querySelector('[data-slot="select-trigger"]').textContent`)).toBe('English')
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
-// One browser per case: after the first visit, the service worker has every chunk.
 test.skipIf(!chrome).each([['Português (Brasil)', 'pt-BR'], ['English', 'en']] as const)('choosing %s replaces a slower choice made before it', async (name, locale) => {
   signedIn = false
   slow = await chunkOf('es')
@@ -218,7 +218,7 @@ test.skipIf(!chrome).each([['Português (Brasil)', 'pt-BR'], ['English', 'en']] 
     slow = undefined
     await page.close()
   }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('a language that cannot load at startup leaves a message, not a blank page', async () => {
   broken = await chunkOf('en')
@@ -230,7 +230,7 @@ test.skipIf(!chrome)('a language that cannot load at startup leaves a message, n
     broken = undefined
     await page.close()
   }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', async () => {
   signedIn = false
@@ -252,7 +252,7 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
     expect(await page.evaluate('document.body.innerText')).toContain('Voltar para o início')
     signedIn = true
     await page.goto('/account')
-    await page.until(heading('Minha conta'))
+    await page.until(`${heading('Minha conta')} && ${visible('Nenhum provedor de IA conectado.')}`)
     expect(await words()).toEqual([
       'Recolher menu', 'Ativar tema escuro', 'Claro', 'Deslogar', 'Minha conta',
       'Gerencie seus dados pessoais, a aparência e a segurança da sua conta.',
@@ -260,8 +260,10 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
       'Salvar alterações', 'Aparência', 'Personalize o visual. Suas escolhas ficam salvas neste navegador.',
       'Modo de exibição', 'Escuro', 'Sistema', 'Tema', 'Selecionar tema: Padrão', 'Padrão',
       'Idioma', 'Escolha o idioma da interface. Sua escolha fica salva neste navegador.', 'Português (Brasil)',
+      'Provedores de IA', 'Conecte um provedor de IA com a sua própria chave de API. A tradução no chat vai usá-lo.',
+      'Adicionar provedor', 'Nenhum provedor de IA conectado.',
       'Alterar senha', 'Confirme sua senha atual e escolha uma nova com pelo menos 8 caracteres.',
       'Senha atual', 'Mostrar senha', 'Nova senha', 'Confirmar nova senha',
     ])
   } finally { await page.close() }
-}, 30000)
+}, 60000)

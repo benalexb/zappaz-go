@@ -23,9 +23,10 @@ const (
 )
 
 var (
-	pemRE        = regexp.MustCompile(`(?s)-----BEGIN [^\n]*?-----.*?-----END [^-]+-----`)
-	bearerRE     = regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[^\s,;"']+`)
-	apiKeyRE     = regexp.MustCompile(`\bzappaz_[A-Za-z0-9_-]+`)
+	pemRE    = regexp.MustCompile(`(?s)-----BEGIN [^\n]*?-----.*?-----END [^-]+-----`)
+	bearerRE = regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[^\s,;"']+`)
+	// The keys of Zappaz, and those of the AI providers, such as sk-ant-… and sk-or-….
+	apiKeyRE     = regexp.MustCompile(`\bzappaz_[A-Za-z0-9_-]+|\bsk-[A-Za-z0-9_-]{8,}`)
 	urlRE        = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
 	secretPairRE = regexp.MustCompile(`(?i)\b(password|secret|token|api[-_]?key|authorization|cookie)\s*[:=]\s*[^\s,;]+`)
 	sensitiveKey = regexp.MustCompile(`(?:password|secret|token|apikey|authorization|cookie|credential|key$|registrationid|signalidentities|pairingcode|routinginfo|qrcode)`)

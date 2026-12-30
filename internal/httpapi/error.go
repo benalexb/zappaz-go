@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/db"
@@ -64,6 +65,11 @@ func logFailure(r *http.Request, status int, err error) {
 		path = r.URL.Path
 	}
 	args := []any{"err", err, "method", method, "path", path, "status", status}
+	var app *apperr.Error
+	if errors.As(err, &app) && app.Cause != nil && (status >= 500 || strings.HasPrefix(string(app.Code), "AI_")) {
+		// The causes in internal/ai have no text of a provider or of a user. Others with a 4xx can have some.
+		args = append(args, "cause", app.Cause)
+	}
 	if status >= 500 {
 		slog.Error("HTTP request failed", args...)
 		return

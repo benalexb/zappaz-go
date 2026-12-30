@@ -82,7 +82,13 @@ func viewType(mimeType *string) string {
 
 // View downloads a file, unless it is stored, and returns its content in a size that fits in an answer.
 // An image is encoded again, which also removes its metadata, such as the place where it was taken.
-func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (View, error) {
+func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, kind string) (_ View, err error) {
+	defer func() {
+		var answer *apperr.Error
+		if err != nil && ctx.Err() != nil && !errors.As(err, &answer) {
+			err = callerLeft(ctx)
+		}
+	}()
 	file, err := m.Retrieve(ctx, sessionID, conversationID, mediaID, true)
 	if err != nil {
 		return View{}, err

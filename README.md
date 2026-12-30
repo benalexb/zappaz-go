@@ -14,6 +14,7 @@ Zappaz uses the [whatsmeow](https://github.com/tulir/whatsmeow) library and is n
 - Interface in English, Brazilian Portuguese and Spanish, with a language picker ([details](docs/frontend.md#languages)).
 - Installable PWA, with an update notice and a screen for when the connection is unavailable ([details](docs/frontend.md#pwa-and-installation)).
 - MCP at `/mcp` ([configuration](docs/mcp.md)).
+- Connections to AI providers with the user's own key, for the coming translation of chats ([details](docs/ai-providers.md)). Models on a local network do not work.
 - TypeScript SDK: [@zappaz/zappaz-lite-sdk](https://www.npmjs.com/package/@zappaz/zappaz-lite-sdk) ([guide](docs/sdk.md)).
 
 ## Structure

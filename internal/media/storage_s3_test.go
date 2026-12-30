@@ -18,6 +18,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/minio/minio-go/v7"
 )
 
 func TestS3Endpoint(t *testing.T) {
@@ -212,7 +213,8 @@ type slowS3 struct {
 	drops  int32
 	dropAt int
 	gets   atomic.Int32
-	other  atomic.Bool // somebody replaced the object
+	asked  atomic.Value // the last Range
+	other  atomic.Bool  // somebody replaced the object
 }
 
 func (s *slowS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +227,7 @@ func (s *slowS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	get := int32(0)
 	if r.Method == http.MethodGet {
 		get = s.gets.Add(1)
+		s.asked.Store(r.Header.Get("Range"))
 	}
 	if match := r.Header.Get("If-Match"); match != "" && match != etag {
 		w.WriteHeader(http.StatusPreconditionFailed)
@@ -303,14 +306,15 @@ func TestS3ServeLongerThanTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		header string
+		asked  string
 		want   []byte
 		parts  int
 		client time.Duration
 	}{
-		{"slow storage", "", body, 12, 0},
-		{"slow storage, range", "bytes=1000-", body[1000:], 12, 0},
-		{"slow client", "", body, 1, timeout + 500*time.Millisecond},
-		{"small range", "bytes=5000-5009", body[5000:5010], 1, 0},
+		{"slow storage", "", "", body, 12, 0},
+		{"slow storage, range", "bytes=1000-", "bytes=1000-1048575", body[1000:], 12, 0},
+		{"slow client", "", "", body, 1, timeout + 500*time.Millisecond},
+		{"small range", "bytes=5000-5009", "bytes=5000-5009", body[5000:5010], 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -331,6 +335,10 @@ func TestS3ServeLongerThanTimeout(t *testing.T) {
 			}
 			if n := s3.gets.Load(); n != 1 {
 				t.Fatal("requests", n)
+			}
+			// S3 charges for what it sends, so it must not send the rest of the file for a small range.
+			if asked := s3.asked.Load(); asked != tc.asked {
+				t.Fatal("range", asked)
 			}
 		})
 	}
@@ -377,6 +385,32 @@ func TestS3ServeAfterDrops(t *testing.T) {
 				t.Fatal(logs.String())
 			}
 		})
+	}
+}
+
+// minio-go repeats a request without an answer by itself. Repeating that again would only make the client wait longer.
+func TestS3NoAnswer(t *testing.T) {
+	t.Parallel()
+	var gets atomic.Int32
+	store := newS3Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			gets.Add(1)
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Length", "10")
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	}), false)
+	obj, err := store.Open(t.Context(), "a/b/c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = obj.Close() }()
+	if _, err := obj.Read(make([]byte, 10)); err == nil {
+		t.Fatal("read")
+	}
+	// net/http can add one for a connection that was open before.
+	if n := gets.Load(); n > int32(minio.MaxRetry)+1 { //nolint:gosec // G115: 10
+		t.Fatal(n)
 	}
 }
 

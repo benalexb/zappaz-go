@@ -115,7 +115,7 @@ func (s *s3Storage) Open(ctx context.Context, key string) (Object, error) {
 		return nil, fmt.Errorf("open media object: %w", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &s3Object{ctx: ctx, cancel: cancel, store: s, key: key, etag: info.ETag, size: info.Size}, nil
+	return &s3Object{ctx: ctx, cancel: cancel, store: s, key: key, etag: info.ETag, size: info.Size, end: info.Size}, nil
 }
 
 func (s *s3Storage) Delete(ctx context.Context, key string) error {
@@ -227,12 +227,13 @@ type s3Object struct {
 	key    string
 	etag   string
 	size   int64
+	end    int64 // where Read stops. ServeMedia lowers it for a range.
 	off    int64
 	body   io.ReadCloser // nil before the first read and after a failed one
 }
 
 func (o *s3Object) Read(p []byte) (int, error) {
-	if o.off >= o.size {
+	if o.off >= o.end {
 		return 0, io.EOF
 	}
 	if len(p) == 0 {
@@ -240,27 +241,24 @@ func (o *s3Object) Read(p []byte) (int, error) {
 	}
 	var err error
 	for range s3ReadTries {
-		var n int
-		n, err = o.limit(func() (int, error) {
-			if o.body == nil {
-				body, err := o.get(o.off, 0)
-				if err != nil {
-					return 0, err
-				}
-				o.body = body
+		if o.body == nil {
+			_, err = o.limit(func() (n int, err error) { o.body, err = o.get(o.off, o.end); return 0, err })
+			if err != nil {
+				break // minio-go has already tried again, if that can help
 			}
-			return o.body.Read(p[:min(int64(len(p)), o.size-o.off)])
-		})
+		}
+		var n int
+		n, err = o.limit(func() (int, error) { return o.body.Read(p) })
 		o.off += int64(n)
 		if err != nil {
-			// Also after EOF. If the object has more, the next read asks for it.
+			// Also after EOF. If there is more to read, the next read asks for it.
 			o.drop()
 		}
 		if n > 0 || err == nil {
 			return n, nil
 		}
-		if o.ctx.Err() != nil || minio.ToErrorResponse(err).Code != "" {
-			break // out of time, or an answer from S3, which minio-go has already asked for again if that can help
+		if o.ctx.Err() != nil {
+			break
 		}
 	}
 	if errors.Is(err, io.EOF) {
@@ -281,7 +279,7 @@ func (o *s3Object) ReadAt(p []byte, off int64) (int, error) {
 	}
 	want := min(int64(len(p)), o.size-off)
 	n, err := o.limit(func() (int, error) {
-		body, err := o.get(off, want)
+		body, err := o.get(off, off+want)
 		if err != nil {
 			return 0, err
 		}
@@ -320,18 +318,13 @@ func (o *s3Object) Close() error {
 	return nil
 }
 
-// get asks for length bytes from off, or for the rest when length is 0.
-func (o *s3Object) get(off, length int64) (io.ReadCloser, error) {
+// get asks for the bytes from off up to end.
+func (o *s3Object) get(off, end int64) (io.ReadCloser, error) {
 	var opts minio.GetObjectOptions
-	var err error
-	switch {
-	case length > 0:
-		err = opts.SetRange(off, off+length-1)
-	case off > 0:
-		err = opts.SetRange(off, 0)
-	}
-	if err != nil {
-		return nil, err
+	if off > 0 || end < o.size {
+		if err := opts.SetRange(off, end-1); err != nil {
+			return nil, err
+		}
 	}
 	if o.etag != "" {
 		// Bytes of two versions must not end up in one file.

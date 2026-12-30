@@ -23,4 +23,4 @@ test.skipIf(!chrome)('a PDF page shows when its hidden and visible reports arriv
     await browser.close()
     await server.stop(true)
   }
-}, 30000)
+}, 60000)

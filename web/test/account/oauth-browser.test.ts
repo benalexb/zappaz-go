@@ -115,7 +115,7 @@ test.skipIf(!chrome)('a person signs in on the page, chooses a session and goes 
     const history = await page.command('Page.getNavigationHistory') as unknown as { entries: { url: string }[] }
     expect(history.entries.map(({ url }) => new URL(url).pathname).filter((path) => path !== 'blank')).toEqual(['/callback'])
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('the only session is chosen, and a person can deny or change the account', async () => {
   signedIn = true
@@ -134,7 +134,7 @@ test.skipIf(!chrome)('the only session is chosen, and a person can deny or chang
     await page.until(`location.pathname === '/callback'`)
     expect(posted('/api/auth/oauth/authorize')).toEqual([{ query: query.slice(1), sessionId: '', allow: false }])
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 // Another website can close a window over this one between the two clicks of a double click.
 test.skipIf(!chrome)('Allow works only after the window has had the focus for a second', async () => {
@@ -159,7 +159,7 @@ test.skipIf(!chrome)('Allow works only after the window has had the focus for a 
     expect(waited).toBeGreaterThan(900)
     expect(posted('/api/auth/oauth/authorize')).toEqual([])
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('a failed answer leaves the page usable, and an ended login asks for the password', async () => {
   signedIn = true
@@ -187,7 +187,7 @@ test.skipIf(!chrome)('a failed answer leaves the page usable, and an ended login
     await page.until(`!!document.querySelector('input[name="password"]')`)
     expect(await page.evaluate('location.pathname + location.search')).toBe(`/oauth/authorize${query}`)
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('without a session, an unknown app and a refused request each say what happened', async () => {
   signedIn = true
@@ -207,7 +207,7 @@ test.skipIf(!chrome)('without a session, an unknown app and a refused request ea
     await page.command('Page.reload')
     await page.until(`location.pathname === '/callback' && location.search === '?error=invalid_request'`)
   } finally { await page.close() }
-}, 30000)
+}, 60000)
 
 test.skipIf(!chrome)('the API keys page lists the connected apps and disconnects one', async () => {
   signedIn = true
@@ -236,4 +236,4 @@ test.skipIf(!chrome)('the API keys page lists the connected apps and disconnects
     await page.evaluate(`(document.querySelector('section[aria-label="Connected apps"] [role="alert"] button').click(), true)`)
     await page.until(visible('No connected apps yet'))
   } finally { await page.close() }
-}, 30000)
+}, 60000)

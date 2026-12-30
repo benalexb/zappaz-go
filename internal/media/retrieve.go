@@ -55,7 +55,11 @@ func (f *File) Open(ctx context.Context) (Object, error) {
 	if f == nil || f.open == nil {
 		return nil, errors.New("open media: file is not available")
 	}
-	return f.open(ctx)
+	object, err := f.open(ctx)
+	if err != nil && ctx.Err() != nil {
+		return nil, callerLeft(ctx)
+	}
+	return object, err
 }
 
 // Release drops this caller's reference.
@@ -116,8 +120,8 @@ type fileShare struct {
 	remove   func() // nil for a stored object
 }
 
-// persistFailedTimeout is for one short transaction.
-const persistFailedTimeout = 10 * time.Second
+// persistFailedTimeout is for one short transaction, after nobody waits any more.
+var persistFailedTimeout = 10 * time.Second
 
 type mediaRow struct {
 	id           string
@@ -149,16 +153,20 @@ func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, media
 	case <-r.done:
 	case <-ctx.Done():
 		r.leave()
-		// A 5xx would log an error for everyone who scrolls past a photo.
-		err := apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
-		err.Cause = ctx.Err()
-		return nil, err
+		return nil, callerLeft(ctx)
 	}
 	if r.err != nil {
 		r.leave()
 		return nil, r.err
 	}
 	return &File{Size: r.share.size, MimeType: r.share.mime, FileName: r.share.fileName, open: r.share.open, release: r.leave}, nil
+}
+
+// callerLeft is not a 5xx, which would log an error for everyone who scrolls past a photo.
+func callerLeft(ctx context.Context) error {
+	err := apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+	err.Cause = ctx.Err()
+	return err
 }
 
 func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*fileShare, error) {
@@ -406,12 +414,16 @@ func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID s
 		slog.Error("Media persistence failed", "err", cause, "sessionId", sessionID, "mediaId", row.id)
 	}
 	// Also when the last caller left, or the row would say pending until somebody opens the file again.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistFailedTimeout)
+	markCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	err := m.chatTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(persistFailedTimeout, cancel) })()
+	err := m.chatTx(markCtx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		return markFailed(ctx, tx, sessionID, conversationID, row)
 	})
 	if err != nil {
+		if ctx.Err() != nil { // nobody gets the error
+			slog.Error("Media status was not saved", "err", err, "sessionId", sessionID, "mediaId", row.id)
+		}
 		return fmt.Errorf("mark media persistence failed: %w", err)
 	}
 	events.PublishChat(chatChange(sessionID, conversationID, row))
@@ -557,12 +569,13 @@ func markReady(ctx context.Context, tx pgx.Tx, sessionID, conversationID string,
 	return bumpMessageAndConversation(ctx, tx, row.messageRowID, conversationID, sessionID, now)
 }
 
+// markFailed leaves a row alone that is not pending. A canceled commit of markReady can still have reached the database.
 func markFailed(ctx context.Context, tx pgx.Tx, sessionID, conversationID string, row mediaRow) error {
 	now := clock.Now()
 	tag, err := tx.Exec(ctx, `
 		UPDATE wa_message_media
 		SET storage_status = 'failed', revision = revision + 1, updated_at = $4
-		WHERE id = $1 AND session_id = $2 AND conversation_id = $3`, row.id, sessionID, conversationID, now)
+		WHERE id = $1 AND session_id = $2 AND conversation_id = $3 AND storage_status = 'pending'`, row.id, sessionID, conversationID, now)
 	if err != nil {
 		return fmt.Errorf("mark media failed: %w", err)
 	}
