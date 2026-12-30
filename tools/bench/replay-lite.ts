@@ -43,8 +43,14 @@ const { WhatsappSession } = await import(`${app}/server/src/lib/whatsapp-session
 // No session can reach WhatsApp: each one gets a client that only takes the listener of the app.
 const handlers = new Map<string, Handler>()
 WhatsappSession.prototype.createClient = async function (this: any) {
+  const session = this
   this.client = {
-    user: { id: this.jid },
+    // The app sets the JID after this call, and copies it from here when the connection opens.
+    user: {
+      get id() {
+        return session.jid
+      },
+    },
     ev: {
       process: (handler: Handler) => {
         handlers.set(this.id, handler)
@@ -104,7 +110,8 @@ async function replay(part: Record_[], perSecond: number) {
       const first = start + (step * i) / sessions.length
       for (const [j, record] of part.entries()) {
         const wait = first + step * j - performance.now()
-        if (step && wait > 0) await Bun.sleep(wait)
+        // Bun.sleep cuts the fraction off, and then the message would start before it is due.
+        if (step && wait > 0) await Bun.sleep(Math.ceil(wait))
         const began = performance.now()
         await handler(event(record))
         const end = performance.now()

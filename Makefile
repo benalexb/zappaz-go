@@ -75,7 +75,7 @@ bench-build:
 		--label zappaz.bench.commit=$$(git describe --always --dirty --abbrev=40 --exclude '*') -t zappaz-go:bench .
 	docker build -f ../zappaz-lite/docker/Dockerfile \
 		--label zappaz.bench.commit=$$(git -C ../zappaz-lite describe --always --dirty --abbrev=40 --exclude '*') -t zappaz-lite:bench ../zappaz-lite
-	CGO_ENABLED=0 go build -tags load -trimpath -ldflags "-s -w" -o bin/bench/replay ./tools/bench/replay
+	CGO_ENABLED=0 GOOS=linux go build -tags load -trimpath -ldflags "-s -w" -o bin/bench/replay ./tools/bench/replay
 
 clean:
 	rm -rf bin

@@ -1,21 +1,33 @@
 import { expect, test } from 'bun:test'
-import { alternate, median, numbers, parseProcesses, slope, spread, table, whole } from './lib.ts'
+import { alternate, median, numbers, overloaded, parseCpuSeconds, parseMemory, slope, spread, table, whole } from './lib.ts'
 
-test('adds up the processes of a container', () => {
-  const stat = (name: string, user: number, system: number) =>
-    `stat 7 (${name}) S 0 7 7 0 -1 4194560 1 0 0 0 ${user} ${system} 0 0 20 0 5 0 100 1 1`
+test('adds up the memory of the processes', () => {
   const text = [
-    stat('bun run) x', 150, 50),
     'Rss:                 100 kB',
     'Pss:                  60 kB',
     'VmHWM:\t     120 kB',
-    stat('bun', 25, 0),
     'Rss:                  10 kB',
     'Pss:                   5 kB',
     'VmHWM:\t      11 kB',
   ].join('\n')
-  expect(parseProcesses(text)).toEqual({ rssKib: 110, pssKib: 65, peakKib: 131, cpuSeconds: 2.25 })
-  expect(() => parseProcesses('')).toThrow('no process')
+  expect(parseMemory(text)).toEqual({ rssKib: 110, pssKib: 65, peakKib: 131 })
+  expect(() => parseMemory('')).toThrow('no memory')
+})
+
+test('reads the CPU time of both cgroup versions', () => {
+  expect(parseCpuSeconds('usage_usec 2500000\nuser_usec 2000000\nsystem_usec 500000')).toBe(2.5)
+  expect(parseCpuSeconds('usage_nsec 2500000000')).toBe(2.5)
+  expect(() => parseCpuSeconds('')).toThrow('no CPU time')
+})
+
+test('notices an app that did not keep up', () => {
+  // 1000 messages at 2000/s are due within half a second.
+  expect(overloaded({ rate: 2000, sessions: 1, messages: 1000, seconds: 1.2 })).toBe(true)
+  expect(overloaded({ rate: 100, sessions: 1, messages: 3000, seconds: 32.5 })).toBe(true)
+  expect(overloaded({ rate: 100, sessions: 1, messages: 3000, seconds: 30.01 })).toBe(false)
+  // The sessions are spread over the first interval, so the last of 10 starts 0.9 intervals after the first.
+  expect(overloaded({ rate: 0.2, sessions: 10, messages: 20, seconds: 9.55 })).toBe(false)
+  expect(overloaded({ rate: 0, sessions: 1, messages: 10, seconds: 100 })).toBe(false)
 })
 
 test('median and spread', () => {
@@ -37,7 +49,9 @@ test('alternates the first app', () => {
 
 test('refuses numbers that make no sense', () => {
   expect(numbers('0,0.5', 'rate', 0)).toEqual([0, 0.5])
-  for (const bad of ['', '1,', 'x', '-1']) expect(() => whole(bad, 'sessions', 1)).toThrow('--sessions')
+  for (const bad of ['', 'x', '-1']) expect(() => whole(bad, 'sessions', 1)).toThrow('--sessions')
+  // An empty part would be 0, which is the highest speed.
+  for (const bad of ['', '1,', ',1', '1, ,2']) expect(() => numbers(bad, 'rate', 0)).toThrow('--rate')
   expect(() => whole('1.5', 'sessions', 1)).toThrow('whole')
 })
 

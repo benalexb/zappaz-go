@@ -5,7 +5,20 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { alternate, numbers, type Processes, parseProcesses, procScript, slope, spread, table, whole } from './lib.ts'
+import {
+  alternate,
+  cpuScript,
+  type Memory,
+  numbers,
+  overloaded,
+  parseCpuSeconds,
+  parseMemory,
+  procScript,
+  slope,
+  spread,
+  table,
+  whole,
+} from './lib.ts'
 
 const root = resolve(import.meta.dir, '../..')
 const usage = `usage: bun tools/bench/run.ts footprint|replay [options]
@@ -19,7 +32,7 @@ const usage = `usage: bun tools/bench/run.ts footprint|replay [options]
 footprint:
   --idle 600           seconds that each app idles before the last measurement
 replay:
-  --sessions 1,10,100  simulated sessions
+  --sessions 1,10,50,100  simulated sessions
   --rate 1             messages per second for each session; 0 is as fast as possible
   --messages 120       measured messages for each session
   --warmup 20          messages for each session before the measurement`
@@ -51,6 +64,7 @@ if (positionals.length !== 1 || (command !== 'footprint' && command !== 'replay'
 }
 const apps = opt.apps.split(',') as App[]
 if (apps.some((app) => app !== 'go' && app !== 'lite')) throw new Error('--apps must be go, lite or go,lite')
+const [idle] = numbers(opt.idle, 'idle', 0)
 const [repeat] = whole(opt.repeat ?? (command === 'footprint' ? '20' : '5'), 'repeat', 1)
 
 const image = { go: 'zappaz-go:bench', lite: 'zappaz-lite:bench' }
@@ -60,18 +74,25 @@ const postgres = 'postgres:17-alpine'
 const secret = randomBytes(32).toString('hex')
 const files = await mkdtemp(join(tmpdir(), 'zappaz-bench-'))
 
-async function sh(cmd: string[], input?: string): Promise<string> {
+// After a signal, nothing new may start: cleanup is removing the containers.
+let stopping = false
+
+async function sh(cmd: string[], input?: string, always = false): Promise<string> {
+  if (stopping && !always) throw new Error('stopped')
   const child = Bun.spawn(cmd, { stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: 'pipe', stderr: 'pipe' })
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
   if (code !== 0) throw new Error(`${cmd.slice(0, 4).join(' ')} … exited with ${code}: ${err.trim() || out.trim()}`)
   return out.trim()
 }
 const docker = (...args: string[]) => sh(['docker', ...args])
+const dockerAlways = (...args: string[]) => sh(['docker', ...args], undefined, true)
 const sql = (database: string, query: string) =>
   sh(['docker', 'exec', '-i', db, 'psql', '-U', 'postgres', '-d', database, '-v', 'ON_ERROR_STOP=1', '-qAt'], query)
 
 function limits(): string[] {
   return [
+    // Only the image of zappaz-go has a health check. It starts a process every 15 s, which is not work of the server.
+    '--no-healthcheck',
     ...(opt['app-cpus'] ? ['--cpuset-cpus', opt['app-cpus']] : []),
     ...(opt['app-memory'] ? ['--memory', opt['app-memory'], '--memory-swap', opt['app-memory']] : []),
   ]
@@ -90,9 +111,9 @@ function env(app: App, database: string): string[] {
   return Object.entries(vars).flatMap(([name, value]) => ['-e', `${name}=${value}`])
 }
 
-async function processes(container: string): Promise<Processes> {
-  return parseProcesses(await docker('exec', container, 'sh', '-c', procScript))
-}
+const memory = async (container: string) => parseMemory(await docker('exec', container, 'sh', '-c', procScript))
+// The commands of this tool in the container count too, so read this last before a measurement and first after it.
+const cpuSeconds = async (container: string) => parseCpuSeconds(await docker('exec', container, 'sh', '-c', cpuScript))
 
 async function setup() {
   await docker('network', 'create', '--internal', run)
@@ -115,7 +136,7 @@ async function setup() {
   for (const app of apps) {
     await sql('postgres', `CREATE DATABASE template_${app}`)
     const migrate = app === 'go' ? ['migrate'] : ['bun', 'run', 'db:migrate:deploy']
-    const once = ['run', '--rm', '--network', run, ...env(app, `template_${app}`)]
+    const once = ['run', '--rm', '--name', `${run}-setup`, '--network', run, ...env(app, `template_${app}`)]
     await docker(...once, image[app], ...migrate)
     // Neither app starts without an administrator. Made here, no measured start has to hash a password.
     const admin = ['-e', 'ADMIN_EMAIL=bench@bench.test', '-e', `ADMIN_PASSWORD=${secret}`]
@@ -123,12 +144,23 @@ async function setup() {
   }
 }
 
+// cleanup removes what this process made: the names have the process id. A container that was just starting can appear
+// after the list, and then the network is still in use, so it tries again.
 async function cleanup() {
-  // All of these are ours: the name has the process id. A container that is gone already is fine.
-  const ours = (await docker('ps', '-aq', '--filter', `name=^${run}-`)).split('\n').filter(Boolean)
-  if (ours.length) await docker('rm', '-f', '-v', ...ours).catch(console.error)
-  await docker('network', 'rm', run).catch(console.error)
+  stopping = true
   await rm(files, { recursive: true, force: true })
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const ours = (await dockerAlways('ps', '-aq', '--filter', `name=^${run}-`)).split('\n').filter(Boolean)
+      if (ours.length) await dockerAlways('rm', '-f', '-v', ...ours)
+      const network = await dockerAlways('network', 'ls', '-q', '--filter', `name=^${run}$`)
+      if (network) await dockerAlways('network', 'rm', run)
+      return
+    } catch (error) {
+      if (attempt === 20) throw error
+      await Bun.sleep(500)
+    }
+  }
 }
 
 async function environment() {
@@ -150,17 +182,33 @@ async function environment() {
 
 // ---- footprint
 
-async function healthy(container: string): Promise<number> {
-  const started = JSON.parse(await docker('inspect', container))[0]
-  const address = started.NetworkSettings.Networks[run].IPAddress
-  // Docker writes the time just before the process starts, on the clock of this machine.
-  const since = Date.parse(started.State.StartedAt)
-  for (;;) {
-    const ok = await fetch(`http://${address}:3001/health`, { signal: AbortSignal.timeout(500) }).then((r) => r.ok, () => false)
-    if (ok) return (Date.now() - since) / 1000
-    if (Date.now() - since > 60_000) throw new Error(`not healthy after 60 s: ${await docker('logs', '--tail', '20', container)}`)
-    await Bun.sleep(2)
-  }
+// startApp starts a container and returns the seconds until /health answers. Both times come from the machine that runs
+// Docker, which on a Mac is a virtual machine that this process cannot reach. So the container of PostgreSQL asks, and
+// it starts to ask before the app starts. The app shares its network, because the name of a container that does not run
+// yet takes half a second to look up.
+async function startApp(name: string, args: string[]): Promise<number> {
+  const ask = `i=0; until wget -q -T 1 -O /dev/null http://127.0.0.1:3001/health 2>/dev/null; do
+    i=$((i + 1)); [ $i -gt 30000 ] && exit 1; usleep 2000; done
+    psql -U postgres -qAtc 'SELECT extract(epoch FROM clock_timestamp())'`
+  const answered = docker('exec', db, 'sh', '-c', ask)
+  answered.catch(() => {}) // reported below, unless the start fails first
+  await docker('run', '-d', '--name', name, '--network', `container:${db}`, ...args)
+  const exited = docker('wait', name).then(async () => {
+    throw new Error(`the app stopped: ${await docker('logs', '--tail', '20', name)}`)
+  })
+  exited.catch(() => {})
+  const at = Number(await Promise.race([answered, exited]))
+  return at - Date.parse(await docker('inspect', '--format', '{{.State.StartedAt}}', name)) / 1000
+}
+
+// imageBytes is the size of the image after gzip.
+async function imageBytes(name: string): Promise<number> {
+  const save = Bun.spawn(['docker', 'save', name], { stdout: 'pipe', stderr: 'inherit' })
+  const gzip = Bun.spawn(['gzip', '-c'], { stdin: save.stdout, stdout: 'pipe', stderr: 'inherit' })
+  let bytes = 0
+  for await (const chunk of gzip.stdout) bytes += chunk.length
+  if ((await save.exited) !== 0 || (await gzip.exited) !== 0) throw new Error(`could not save the image ${name}`)
+  return bytes
 }
 
 async function footprint(save: (part: object) => Promise<void>) {
@@ -176,14 +224,14 @@ async function footprint(save: (part: object) => Promise<void>) {
   )
   const start = async (v: Variant) => {
     const name = `${run}-app`
-    await docker('run', '-d', '--name', name, '--network', run, ...limits(), ...env(v.app, `template_${v.app}`), image[v.app], ...v.cmd)
-    return { name, seconds: await healthy(name), at: await processes(name) }
+    const seconds = await startApp(name, [...limits(), ...env(v.app, `template_${v.app}`), image[v.app], ...v.cmd])
+    return { name, seconds, at: await memory(name) }
   }
   const stop = (name: string) => docker('rm', '-f', '-v', name)
   const results = variants.map((v) => ({
     name: v.name,
     starts: [] as { seconds: number; pssKib: number; rssKib: number }[],
-    idle: null as null | (Processes & { idleCpuSeconds: number }),
+    idle: null as null | (Memory & { idleCpuSeconds: number }),
   }))
   for (let round = -1; round < repeat; round++) {
     for (const i of alternate([...variants.keys()], round + 1)) {
@@ -194,17 +242,17 @@ async function footprint(save: (part: object) => Promise<void>) {
     }
     console.error(round < 0 ? 'warm-up done' : `start ${round + 1} of ${repeat} done`)
   }
-  const [idle] = numbers(opt.idle, 'idle', 0)
   for (const [i, v] of variants.entries()) {
     if (v.cmd.length) continue
-    const { name, at } = await start(v)
+    const { name } = await start(v)
+    const before = await cpuSeconds(name)
     await Bun.sleep(idle * 1000)
-    const end = await processes(name)
-    results[i].idle = { ...end, idleCpuSeconds: end.cpuSeconds - at.cpuSeconds }
+    const idleCpuSeconds = (await cpuSeconds(name)) - before
+    results[i].idle = { ...(await memory(name)), idleCpuSeconds }
     await stop(name)
   }
   const sizes: Record<string, number> = {}
-  for (const app of apps) sizes[app] = Number(await sh(['sh', '-c', 'docker save "$1" | gzip | wc -c', 'sh', image[app]]))
+  for (const app of apps) sizes[app] = await imageBytes(image[app])
 
   const mib = (kib: number) => kib / 1024
   console.log(
@@ -265,6 +313,7 @@ async function replayOnce(app: App, sessions: number, rate: number, warmup: numb
   await sql(database, `CREATE EXTENSION IF NOT EXISTS pg_stat_statements; ${insertSessions[app](sessions)} ANALYZE; CHECKPOINT;`)
   const name = `${run}-app`
   const args = ['--corpus', '/bench/corpus.jsonl', '--sessions', sessions, '--rate', rate, '--warmup', warmup, '--messages', messages]
+  if (stopping) throw new Error('stopped')
   const child = Bun.spawn(
     [
       ...['docker', 'run', '-i', '--rm', '--name', name, '--network', run, ...limits(), ...env(app, database)],
@@ -309,14 +358,16 @@ async function replayOnce(app: App, sessions: number, rate: number, warmup: numb
   }
 
   await expectEvent('loaded')
-  const loaded = await processes(name)
+  const loaded = await memory(name)
   go()
   await expectEvent('warm')
   await sql(database, 'SELECT pg_stat_statements_reset(); CHECKPOINT;')
-  const [before, appBefore, dbBefore] = [await counters(database), await processes(name), await processes(db)]
+  const before = await counters(database)
+  const [dbBefore, appBefore] = [await cpuSeconds(db), await cpuSeconds(name)]
   go()
   const result: ReplayResult = await expectEvent('result')
-  const [appAfter, dbAfter, after] = [await processes(name), await processes(db), await counters(database)]
+  const [appCpu, dbCpu] = [(await cpuSeconds(name)) - appBefore, (await cpuSeconds(db)) - dbBefore]
+  const [memoryAfter, after] = [await memory(name), await counters(database)]
   go()
   child.stdin.end()
   // The rest of the log, which the container must be able to write.
@@ -335,19 +386,13 @@ async function replayOnce(app: App, sessions: number, rate: number, warmup: numb
     digest,
     ...result,
     loaded,
-    after: appAfter,
-    cpuSeconds: appAfter.cpuSeconds - appBefore.cpuSeconds,
-    databaseCpuSeconds: dbAfter.cpuSeconds - dbBefore.cpuSeconds,
+    after: memoryAfter,
+    cpuSeconds: appCpu,
+    databaseCpuSeconds: dbCpu,
     statements: after.statements - before.statements,
     walBytes: after.walBytes - before.walBytes,
     databaseBytes: after.databaseBytes - before.databaseBytes,
   }
-}
-
-// keptUp says whether the app stored the messages about as fast as they were due. One that did not is overloaded, and
-// then its memory says nothing about one more session.
-function keptUp(r: { rate: number; sessions: number; messages: number; seconds: number }): boolean {
-  return r.rate === 0 || r.seconds <= (r.messages / r.sessions / r.rate) * 1.05 + 1
 }
 
 async function replay(save: (part: object) => Promise<void>) {
@@ -355,7 +400,10 @@ async function replay(save: (part: object) => Promise<void>) {
   const [warmup] = whole(opt.warmup, 'warmup', 0)
   const sessionCounts = whole(opt.sessions, 'sessions', 1)
   const rates = numbers(opt.rate, 'rate', 0)
-  await Bun.write(join(files, 'corpus.jsonl'), await sh([join(root, 'bin/bench/replay'), 'corpus', '--messages', String(warmup + messages)]))
+  // In a container, because the program is built for Linux.
+  const replayProgram = ['-v', `${root}/bin/bench/replay:/bench/replay:ro`, '--entrypoint', '/bench/replay', image.go]
+  const corpus = await docker('run', '--rm', '--name', `${run}-corpus`, ...replayProgram, 'corpus', '-messages', String(warmup + messages))
+  await Bun.write(join(files, 'corpus.jsonl'), corpus)
   await sh(['chmod', '-R', 'a+rX', files])
   const runs: Awaited<ReturnType<typeof replayOnce>>[] = []
   for (let round = 0; round < repeat; round++)
@@ -376,9 +424,9 @@ async function replay(save: (part: object) => Promise<void>) {
         const set = runs.filter((r) => r.app === app && r.sessions === sessions && r.rate === rate)
         const show = (digits: number, pick: (r: (typeof runs)[number]) => number) => spread(set.map(pick), digits)
         return [
-          ...[`zappaz-${app}`, String(sessions) + (set.every(keptUp) ? '' : ' (overloaded)'), rate ? String(rate) : 'max'],
+          ...[`zappaz-${app}`, String(sessions) + (set.some(overloaded) ? ' (overloaded)' : ''), rate ? String(rate) : 'max'],
           show(0, (r) => r.messages / r.seconds),
-          ...[show(1, (r) => r.scheduleMs.p50), show(1, (r) => r.scheduleMs.p99)],
+          ...[show(1, (r) => r.handlerMs.p50), show(1, (r) => r.scheduleMs.p50), show(1, (r) => r.scheduleMs.p99)],
           ...[show(1, (r) => r.loaded.pssKib / 1024), show(1, (r) => r.after.pssKib / 1024), show(1, (r) => r.after.peakKib / 1024)],
           ...[show(2, (r) => (r.cpuSeconds * 1000) / r.messages), show(2, (r) => (r.databaseCpuSeconds * 1000) / r.messages)],
           ...[show(1, (r) => r.statements / r.messages), show(1, (r) => r.walBytes / r.messages / 1024)],
@@ -387,14 +435,14 @@ async function replay(save: (part: object) => Promise<void>) {
     ),
   )
   const header = [
-    ...['App', 'Sessions', 'Rate for each', 'Messages/s', 'p50 ms', 'p99 ms', 'MiB before', 'MiB after', 'MiB peak'],
+    ...['App', 'Sessions', 'Rate for each', 'Messages/s', 'Handler p50 ms', 'Delay p50 ms', 'Delay p99 ms', 'MiB before', 'MiB after', 'MiB peak'],
     ...['App CPU ms/message', 'Database CPU ms/message', 'SQL/message', 'WAL KiB/message'],
   ]
   console.log(table(header, rows))
   // At the highest speed, the memory depends on the load and not on the number of sessions.
   for (const app of apps)
     for (const rate of rates.filter((r) => r > 0)) {
-      const set = runs.filter((r) => r.app === app && r.rate === rate && keptUp(r))
+      const set = runs.filter((r) => r.app === app && r.rate === rate && !overloaded(r))
       const before = slope(set.map((r) => ({ x: r.sessions, y: r.loaded.pssKib })))
       const after = slope(set.map((r) => ({ x: r.sessions, y: r.after.pssKib })))
       if (before === null || after === null) continue
@@ -402,11 +450,7 @@ async function replay(save: (part: object) => Promise<void>) {
     }
 }
 
-let failed = false
-const stopEarly = () => void cleanup().finally(() => process.exit(130))
-process.on('SIGINT', stopEarly)
-process.on('SIGTERM', stopEarly)
-try {
+async function main() {
   const about = await environment()
   await setup()
   const out = opt.out
@@ -416,10 +460,23 @@ try {
     if (out) await Bun.write(out, `${JSON.stringify({ command, environment: about, ...part }, null, 2)}\n`)
   }
   await (command === 'footprint' ? footprint(save) : replay(save))
+}
+
+const stopped = new Promise<never>((_, reject) => {
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.on(signal, () => {
+      stopping = true
+      reject(new Error('stopped'))
+    })
+})
+let failed = false
+const work = main()
+work.catch(() => {}) // after a signal, it fails later than the race
+try {
+  await Promise.race([work, stopped])
 } catch (error) {
   failed = true
   console.error(error instanceof Error ? error.message : error)
-} finally {
-  await cleanup()
 }
+await cleanup()
 process.exit(failed ? 1 : 0)

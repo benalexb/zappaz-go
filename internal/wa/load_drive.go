@@ -72,7 +72,7 @@ func (le *LoadEngine) adopt(id string) (*LoadSession, error) {
 }
 
 // OpenReplay builds the engine of a real server, except that no session can reach WhatsApp: each one gets a paired fake
-// client. It has the signature that app.serve wants.
+// client.
 func OpenReplay(db Store, sink MessageSink) *Engine {
 	return NewWith(Deps{Store: db, Opener: loadOpener{}, Sink: sink})
 }

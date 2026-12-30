@@ -1,36 +1,44 @@
 // The parts of run.ts that need no Docker.
 
-export type Processes = { rssKib: number; pssKib: number; peakKib: number; cpuSeconds: number }
+export type Memory = { rssKib: number; pssKib: number; peakKib: number }
 
-// procScript prints the state of every process in a container except itself. It runs with sh in both images.
+// procScript prints the memory of every process in a container except itself. It runs with sh in both images.
 // A process can end while it runs, so a failed read is not an error.
 export const procScript = `for p in /proc/[0-9]*; do
   [ "$p" = "/proc/$$" ] && continue
-  stat=$(cat $p/stat 2>/dev/null) || continue
-  echo "stat $stat"
   grep -E '^(Rss|Pss):' $p/smaps_rollup 2>/dev/null
   grep -E '^VmHWM:' $p/status 2>/dev/null
 done; true`
 
-const ticksPerSecond = 100 // USER_HZ of Linux on x86-64 and arm64
+// cpuScript prints the CPU time of a container, in microseconds (cgroup v2) or nanoseconds (v1). Unlike the times in
+// /proc, it has the processes that ended, such as closed database connections.
+export const cpuScript = `if [ -f /sys/fs/cgroup/cpu.stat ]; then cat /sys/fs/cgroup/cpu.stat
+else echo "usage_nsec $(cat /sys/fs/cgroup/cpuacct/cpuacct.usage)"; fi`
 
-// parseProcesses adds up the output of procScript. The peak is the sum of the peaks of the processes.
-export function parseProcesses(text: string): Processes {
-  const sum = { rssKib: 0, pssKib: 0, peakKib: 0, cpuSeconds: 0 }
-  let processes = 0
+export function parseCpuSeconds(text: string): number {
+  const found = /^usage_(usec|nsec) (\d+)$/m.exec(text)
+  if (!found) throw new Error(`no CPU time in: ${text.slice(0, 200)}`)
+  return Number(found[2]) / (found[1] === 'usec' ? 1e6 : 1e9)
+}
+
+// overloaded says whether the app finished later than the last message was due, by more than one slow message explains.
+// Then the delay only shows how long the run was, and the memory says nothing about one more session.
+export function overloaded(r: { rate: number; sessions: number; messages: number; seconds: number }): boolean {
+  if (r.rate === 0) return false
+  const lastDue = (r.messages / r.sessions - 1 / r.sessions) / r.rate
+  return r.seconds > lastDue * 1.01 + 0.1
+}
+
+// parseMemory adds up the output of procScript. The peak is the sum of the peaks of the processes.
+export function parseMemory(text: string): Memory {
+  const sum = { rssKib: 0, pssKib: 0, peakKib: 0 }
   for (const line of text.split('\n')) {
-    if (line.startsWith('stat ')) {
-      // The name of the process is in parentheses and can contain spaces. utime and stime are the 14th and 15th field.
-      const fields = line.slice(line.lastIndexOf(')') + 2).split(' ')
-      sum.cpuSeconds += (Number(fields[11]) + Number(fields[12])) / ticksPerSecond
-      processes++
-    }
     const memory = /^(Rss|Pss|VmHWM):\s+(\d+) kB/.exec(line)
     if (memory?.[1] === 'Rss') sum.rssKib += Number(memory[2])
     if (memory?.[1] === 'Pss') sum.pssKib += Number(memory[2])
     if (memory?.[1] === 'VmHWM') sum.peakKib += Number(memory[2])
   }
-  if (!processes || Number.isNaN(sum.cpuSeconds)) throw new Error(`no process in: ${text.slice(0, 200)}`)
+  if (!sum.pssKib || !sum.peakKib) throw new Error(`no memory in: ${text.slice(0, 200)}`)
   return sum
 }
 
@@ -57,8 +65,9 @@ export function alternate<T>(apps: readonly T[], round: number): T[] {
 }
 
 export function numbers(text: string, name: string, min: number): number[] {
-  const out = text.split(',').map(Number)
-  if (!text || out.some((n) => !Number.isFinite(n) || n < min)) throw new Error(`--${name} must be numbers from ${min}`)
+  const parts = text.split(',')
+  const out = parts.map(Number)
+  if (parts.some((part) => !part.trim()) || out.some((n) => !Number.isFinite(n) || n < min)) throw new Error(`--${name} must be numbers from ${min}`)
   return out
 }
 
