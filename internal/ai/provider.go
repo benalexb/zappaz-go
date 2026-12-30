@@ -50,8 +50,10 @@ var _ Doer = (*outbound.Client)(nil)
 
 // NewClient returns the client for the providers. It reaches only public addresses, so a model on the local network
 // does not work.
-func NewClient() *outbound.Client {
-	return outbound.New(outbound.Options{
+func NewClient() *outbound.Client { return outbound.New(clientOptions()) }
+
+func clientOptions() outbound.Options {
+	return outbound.Options{
 		Timeout:         requestTimeout,
 		HeaderTimeout:   requestTimeout,
 		MaxRequestBytes: maxRequestBytes,
@@ -62,7 +64,7 @@ func NewClient() *outbound.Client {
 			}
 			return release, nil
 		},
-	})
+	}
 }
 
 // target is one model with the key for it.
@@ -200,14 +202,32 @@ func text(s string) (string, error) {
 	return s, nil
 }
 
-// failure is what a provider says about an error. The message is left out on purpose: it can repeat the text that was
-// sent, or a part of the key.
+// failure is what a provider says about an error. The message can repeat the text that was sent, or a part of the key,
+// so it is only compared and never shown or logged.
 type failure struct {
 	Type    string          `json:"type"`
 	Code    json.RawMessage `json:"code"` // OpenAI sends text and OpenRouter a number
+	Message string          `json:"message"`
 	Details struct {
 		ErrorCode string `json:"error_code"`
 	} `json:"details"`
+	Metadata struct {
+		LimitSource string `json:"limit_source"` // OpenRouter: which budget is used up
+	} `json:"metadata"`
+}
+
+// spent are the codes and types with which OpenAI and Anthropic say that the money is used up.
+var spent = []string{
+	"insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded",
+	"api_key_spend_limit_exceeded", "organization_usage_limit_exceeded",
+	"billing_error", "enforced_spend_limit_reached", "contract_spend_limit_reached",
+}
+
+// noCredit also knows the two cases in which Anthropic answers a plain 400: a spending limit that the customer has set,
+// also for a workspace, and prepaid credit that is used up. Only the message tells them from a wrong request.
+func (f failure) noCredit() bool {
+	return f.is(spent...) || f.Metadata.LimitSource != "" ||
+		strings.HasPrefix(f.Message, "You have reached your specified ") || strings.HasPrefix(f.Message, "Your credit balance is too low")
 }
 
 func readFailure(raw []byte) failure {
@@ -250,8 +270,7 @@ func providerError(status int, raw []byte) error {
 	said := readFailure(raw)
 	out := unavailable()
 	switch {
-	case status == http.StatusPaymentRequired,
-		said.is("insufficient_quota", "credit_balance_exhausted", "billing_error", "enforced_spend_limit_reached"):
+	case status == http.StatusPaymentRequired, said.noCredit():
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAINoCredit, "The account at the AI provider has no credit left or has reached its spending limit")
 	case status == http.StatusUnauthorized:
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIKeyRefused, "The AI provider does not accept this key")

@@ -8,7 +8,7 @@ A person can connect their own account at an AI provider to Zappaz, in **AI prov
 | --- | --- | --- |
 | OpenRouter | an API key | `anthropic/claude-haiku-5.5` |
 | OpenAI | an API key of the API platform | `gpt-6-luna` |
-| Anthropic | an API key of the Claude Console | `claude-haiku-5-5` |
+| Anthropic | an API key of the Claude Console that belongs to one workspace | `claude-haiku-5-5` |
 | Other, compatible with OpenAI | the address of the API, such as `https://api.example.com/v1`, and an API key | none; every service has its own |
 
 The suggested models are small and cheap, and any other model of the provider can be entered. A subscription to ChatGPT or Claude is not an API account and does not work.
@@ -21,7 +21,7 @@ A compatible service has to answer `POST {address}/chat/completions` as OpenAI d
 
 - The provider gets the text that it has to work on, under its own terms. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
 - The provider charges the person whose key it is. Zappaz neither measures nor limits the spending; set a limit at the provider. The **Test** button is also a small paid request.
-- A connection belongs to one Zappaz account. Nobody else sees or uses it, administrators included. It is deleted with the account.
+- A connection belongs to one Zappaz account. No other account can see or use it, and that includes the accounts of administrators. An administrator can set a new password for an account and sign in with it, though: the key stays hidden then, but it can be used. The connection is deleted with the account.
 
 ## The stored key
 
@@ -32,7 +32,7 @@ A compatible service has to answer `POST {address}/chat/completions` as OpenAI d
 
 ## Several connections
 
-An account can have up to 20 connections, also several of the same provider. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
+An account can have up to 20 connections, also several of the same provider, and up to 4 requests running at once. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
 
 ## Routes
 
@@ -70,7 +70,10 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
+| `AI_BUSY` | 429 | Four requests of this account are already running |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
+
+A `RATE_LIMITED` means that all 16 requests to providers that the server allows at once were taken for 20 seconds.
 
 The server logs the status and the kind of an error, and never the text of the provider, which can repeat a part of the key or of the message.

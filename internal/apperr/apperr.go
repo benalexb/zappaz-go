@@ -73,6 +73,7 @@ const (
 	CodeAIModelNotFound          Code = "AI_MODEL_NOT_FOUND"
 	CodeAIRequestRefused         Code = "AI_REQUEST_REFUSED"
 	CodeAIRateLimited            Code = "AI_RATE_LIMITED"
+	CodeAIBusy                   Code = "AI_BUSY"
 	CodeAIUnavailable            Code = "AI_UNAVAILABLE"
 	CodeAIAddressNotPermitted    Code = "AI_ADDRESS_NOT_PERMITTED"
 )

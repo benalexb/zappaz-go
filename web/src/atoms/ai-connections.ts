@@ -2,7 +2,7 @@ import type { Getter } from 'jotai'
 import { atomWithMutation, atomWithQuery, queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import type { AiConnection, AiConnectionChanges } from '@/lib/ai-connections'
+import { type AiConnection, type AiConnectionChanges, aiProviderName } from '@/lib/ai-connections'
 import { errorText } from '@/lib/error-text'
 import {
   createAiConnection,
@@ -56,9 +56,9 @@ export const testAiConnectionAtom = atomWithMutation((get) => ({
     return connection
   },
   // The answer can come after the person left the page, so the text names the provider.
-  onSuccess: ({ provider, model }: AiConnection) => {
+  onSuccess: (connection: AiConnection) => {
     toast.success(
-      t('account:ai.testDone', { provider: t(`account:ai.providers.${provider}`), model }),
+      t('account:ai.testDone', { provider: aiProviderName(connection), model: connection.model }),
     )
   },
   onError: (error: Error) => {

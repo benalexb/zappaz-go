@@ -64,6 +64,7 @@
     "AI_REQUEST_REFUSED": "El proveedor rechazó la solicitud. El nombre del modelo puede estar mal, la clave puede no tener acceso a él o el contenido fue bloqueado.",
     "AI_RATE_LIMITED": "El proveedor está limitando tus solicitudes. Espera un poco e inténtalo de nuevo.",
     "AI_UNAVAILABLE": "El proveedor no dio una respuesta utilizable. Inténtalo más tarde, y revisa la dirección si ingresaste una.",
+    "AI_BUSY": "Varias de tus solicitudes a la IA siguen en curso. Espera a que termine una.",
     "AI_ADDRESS_NOT_PERMITTED": "Esta dirección no es pública. Un modelo en tu computadora o en la red local no funciona."
   }
 }

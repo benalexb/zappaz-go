@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/ai"
+	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -72,7 +73,11 @@ func TestAIConnectionRoutes(t *testing.T) {
 
 	call(ada, http.MethodPost, one+"/test", "", 200, `{"data":{"connectionId":"`+created.Data.ID+`"},"status":"success"}`)
 	accept = false
+	logs := logging.Capture(t)
 	call(ada, http.MethodPost, one+"/test", "", 400, `"code":"AI_KEY_REFUSED"`)
+	if got := logs.String(); !strings.Contains(got, "the AI provider answered 401") || strings.Contains(got, key) {
+		t.Fatalf("log: %s", got)
+	}
 	call(ada, http.MethodPatch, one, `{"model":"c/d"}`, 200, `"model":"c/d"`)
 
 	call(ada, http.MethodPost, "", `{"provider":"openrouter"}`, 400, `"code":"VALIDATION_ERROR"`)

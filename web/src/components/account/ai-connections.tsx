@@ -1,6 +1,6 @@
 import { useAtomValue } from 'jotai'
 import { PlusIcon } from 'lucide-react'
-import { useState } from 'react'
+import { type MouseEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   aiConnectionsAtom,
@@ -21,7 +21,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useErrorText } from '@/hooks/use-error-text'
-import type { AiConnection } from '@/lib/ai-connections'
+import { type AiConnection, aiConnectionDetail, aiProviderName } from '@/lib/ai-connections'
 import AiConnectionDialog from './ai-connection-dialog'
 
 function AiConnectionRow({
@@ -30,16 +30,16 @@ function AiConnectionRow({
   onRemove,
 }: {
   connection: AiConnection
-  onEdit: () => void
-  onRemove: () => void
+  onEdit: (event: MouseEvent<HTMLElement>) => void
+  onRemove: (event: MouseEvent<HTMLElement>) => void
 }) {
   const { t } = useTranslation('account')
   const update = useAtomValue(updateAiConnectionAtom)
   const test = useAtomValue(testAiConnectionAtom)
   const testing = test.isPending && test.variables.id === connection.id
   const { model, baseUrl, keyHint } = connection
-  // Two connections can have the same provider, so the names of the buttons need the model too.
-  const name = { provider: t(`ai.providers.${connection.provider}`), model }
+  // Two connections can have the same provider, so its name alone does not tell the buttons apart.
+  const name = { provider: aiProviderName(connection), model: aiConnectionDetail(connection) }
 
   return (
     <li className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
@@ -70,13 +70,21 @@ function AiConnectionRow({
         <Button
           variant="outline"
           size="sm"
-          disabled={test.isPending || connection.needsKey}
-          aria-label={t('ai.testFor', name)}
-          onClick={() => test.mutate(connection)}
+          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          disabled={connection.needsKey}
+          // A disabled button would lose the focus during the test.
+          aria-disabled={test.isPending}
+          aria-label={testing ? undefined : t('ai.testFor', name)}
+          onClick={() => {
+            if (!test.isPending) test.mutate(connection)
+          }}
         >
           {testing && <Spinner aria-hidden="true" />}
           {testing ? t('ai.testing') : t('ai.test')}
         </Button>
+        <span role="status" className="sr-only">
+          {testing && t('ai.testing')}
+        </span>
         <Button variant="outline" size="sm" aria-label={t('ai.editFor', name)} onClick={onEdit}>
           {t('ai.edit')}
         </Button>
@@ -91,9 +99,11 @@ function AiConnectionRow({
 function RemoveDialog({
   connection,
   onClose,
+  onCloseAutoFocus,
 }: {
   connection: AiConnection | null
   onClose: () => void
+  onCloseAutoFocus: (event: Event) => void
 }) {
   const { t } = useTranslation(['account', 'common'])
   const remove = useAtomValue(deleteAiConnectionAtom)
@@ -104,14 +114,14 @@ function RemoveDialog({
         if (!open && !remove.isPending) onClose()
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t('ai.removeTitle')}</DialogTitle>
           <DialogDescription>
             {connection &&
               t('ai.removeConfirm', {
-                provider: t(`ai.providers.${connection.provider}`),
-                model: connection.model,
+                provider: aiProviderName(connection),
+                model: aiConnectionDetail(connection),
               })}
           </DialogDescription>
         </DialogHeader>
@@ -148,6 +158,17 @@ export default function AiConnections() {
   const connections = useAtomValue(aiConnectionsAtom)
   const [form, setForm] = useState<AiConnection | 'new' | null>(null)
   const [removing, setRemoving] = useState<AiConnection | null>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLElement>(null)
+  const openFrom = (event: MouseEvent<HTMLElement>) => {
+    opener.current = event.currentTarget
+  }
+  // Without a trigger of its own, a dialog leaves the focus nowhere. The button of a removed connection is gone.
+  const returnFocus = (event: Event) => {
+    event.preventDefault()
+    const target = opener.current?.isConnected ? opener.current : addButton.current
+    target?.focus()
+  }
 
   return (
     <section
@@ -163,7 +184,14 @@ export default function AiConnections() {
           <p className="mt-1 text-sm text-muted-foreground">{t('ai.description')}</p>
         </div>
         {connections.data && (
-          <Button variant="outline" onClick={() => setForm('new')}>
+          <Button
+            ref={addButton}
+            variant="outline"
+            onClick={(event) => {
+              openFrom(event)
+              setForm('new')
+            }}
+          >
             <PlusIcon aria-hidden="true" />
             {t('ai.add')}
           </Button>
@@ -194,15 +222,29 @@ export default function AiConnections() {
               <AiConnectionRow
                 key={connection.id}
                 connection={connection}
-                onEdit={() => setForm(connection)}
-                onRemove={() => setRemoving(connection)}
+                onEdit={(event) => {
+                  openFrom(event)
+                  setForm(connection)
+                }}
+                onRemove={(event) => {
+                  openFrom(event)
+                  setRemoving(connection)
+                }}
               />
             ))}
           </ul>
         </>
       )}
-      <AiConnectionDialog target={form} onClose={() => setForm(null)} />
-      <RemoveDialog connection={removing} onClose={() => setRemoving(null)} />
+      <AiConnectionDialog
+        target={form}
+        onClose={() => setForm(null)}
+        onCloseAutoFocus={returnFocus}
+      />
+      <RemoveDialog
+        connection={removing}
+        onClose={() => setRemoving(null)}
+        onCloseAutoFocus={returnFocus}
+      />
     </section>
   )
 }

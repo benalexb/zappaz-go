@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -19,6 +20,8 @@ import (
 
 const (
 	maxConnections = 20
+	// maxAtOnce keeps one user from taking all the slots of limits.AcquireAI with a provider that does not answer.
+	maxAtOnce = 4
 
 	hintLength = 4
 	// minKeyForHint keeps the hint a small part of the key.
@@ -43,6 +46,10 @@ type Service struct {
 	pool   *pgxpool.Pool
 	doer   Doer
 	sealer *sealer
+
+	serving context.Context // see StopWith
+	mu      sync.Mutex
+	running map[string]int // requests to providers for each user
 }
 
 // New takes CLIENT_SECRET, from which the key for the stored keys is derived.
@@ -51,7 +58,45 @@ func New(pool *pgxpool.Pool, secret string, doer Doer) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pool: pool, doer: doer, sealer: seal}, nil
+	return &Service{pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{}}, nil
+}
+
+// StopWith ends the requests to providers when serving ends, because one can take longer than the shutdown. Call it
+// before the first request.
+func (s *Service) StopWith(serving context.Context) { s.serving = serving }
+
+// ask sends one prompt for a user.
+func (s *Service) ask(ctx context.Context, userID string, to target, prompt string) (string, error) {
+	done, ok := s.begin(userID)
+	if !ok {
+		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d AI requests of one user can run at once; retry later", maxAtOnce))
+	}
+	defer done()
+	running, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.serving, cancel)()
+	answer, err := complete(running, s.doer, to, prompt)
+	if err != nil && ctx.Err() != nil { // the browser has left, which says nothing about the provider
+		return "", apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request was cancelled")
+	}
+	return answer, err
+}
+
+func (s *Service) begin(userID string) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running[userID] >= maxAtOnce {
+		return nil, false
+	}
+	s.running[userID]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.running[userID]--
+		if s.running[userID] == 0 {
+			delete(s.running, userID)
+		}
+	}, true
 }
 
 // List returns the oldest connection first.
@@ -145,14 +190,16 @@ func (s *Service) Update(ctx context.Context, userID, id string, in Changes) (Co
 // Delete removes a connection. If it was the one that translates, the user has to choose another: the next one could
 // send the messages to a provider that the user does not expect.
 func (s *Service) Delete(ctx context.Context, userID, id string) error {
-	n, err := dbq.New(s.pool).DeleteAIConnection(ctx, dbq.DeleteAIConnectionParams{ID: id, UserID: userID})
-	if err != nil {
-		return fmt.Errorf("delete AI connection: %w", err)
-	}
-	if n == 0 {
-		return notFound()
-	}
-	return nil
+	return s.change(ctx, userID, func(q *dbq.Queries) error {
+		n, err := q.DeleteAIConnection(ctx, dbq.DeleteAIConnectionParams{ID: id, UserID: userID})
+		if err != nil {
+			return fmt.Errorf("delete AI connection: %w", err)
+		}
+		if n == 0 {
+			return notFound()
+		}
+		return nil
+	})
 }
 
 // Test asks the model for one word, which the provider charges like any other request.
@@ -168,7 +215,7 @@ func (s *Service) Test(ctx context.Context, userID, id string) error {
 		return out
 	}
 	to := target{provider: Provider(row.Provider), baseURL: baseOf(row), key: key, model: row.Model}
-	_, err = complete(ctx, s.doer, to, testPrompt)
+	_, err = s.ask(ctx, userID, to, testPrompt)
 	return err
 }
 

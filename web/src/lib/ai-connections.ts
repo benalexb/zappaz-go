@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { t } from '@/i18n'
 // Several chunks import this file, and one of them can run before main.tsx.
 import '@/configure-zod'
 
@@ -27,6 +28,14 @@ export const aiConnectionSchema = z.object({
   needsKey: z.boolean(),
 })
 export type AiConnection = z.infer<typeof aiConnectionSchema>
+
+/** How a sentence names the provider. Another service has no name of its own, so it goes by its host. */
+export const aiProviderName = ({ provider, baseUrl }: AiConnection) =>
+  baseUrl ? baseUrl.replace(/^https:\/\/|\/.*$/g, '') : t(`account:ai.providers.${provider}`)
+
+/** The model and the end of the key, because two connections can differ only in the key. */
+export const aiConnectionDetail = ({ model, keyHint }: AiConnection) =>
+  keyHint ? `${model}, …${keyHint}` : model
 
 export type NewAiConnection = {
   provider: AiProvider

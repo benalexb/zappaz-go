@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -210,5 +212,62 @@ func TestCreatePrivateAddress(t *testing.T) {
 	}
 	if list, err := svc.List(t.Context(), ada); err != nil || len(list) != 0 {
 		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+// doerFunc is a provider in one function.
+type doerFunc func(context.Context) (*outbound.Response, error)
+
+func (f doerFunc) Do(ctx context.Context, _ *http.Request, _ int64) (*outbound.Response, error) {
+	return f(ctx)
+}
+
+// A provider that never answers must hold up neither the other users nor the shutdown.
+func TestSlowProvider(t *testing.T) {
+	pool := testdb.New(t)
+	ada := fixtures.User(t, pool, fixtures.UserOpts{Email: "ada@example.com"}).ID
+	eve := fixtures.User(t, pool, fixtures.UserOpts{Email: "eve@example.com"}).ID
+	started := make(chan struct{}, 10)
+	svc := newService(t, pool, "secret", doerFunc(func(ctx context.Context) (*outbound.Response, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}))
+	serving, stop := context.WithCancel(t.Context())
+	svc.StopWith(serving)
+	ids := map[string]string{}
+	for _, user := range []string{ada, eve} {
+		made, err := svc.Create(t.Context(), user, openAIConnection(testKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[user] = made.ID
+	}
+	leaving, leave := context.WithCancel(t.Context())
+	left := make(chan error, 1)
+	go func() { left <- svc.Test(leaving, ada, ids[ada]) }()
+	stopped := make(chan error, maxAtOnce)
+	for range maxAtOnce - 1 {
+		go func() { stopped <- svc.Test(t.Context(), ada, ids[ada]) }()
+	}
+	for range maxAtOnce {
+		<-started
+	}
+	wantCode(t, svc.Test(t.Context(), ada, ids[ada]), apperr.CodeAIBusy)
+	go func() { stopped <- svc.Test(t.Context(), eve, ids[eve]) }()
+	<-started
+
+	// The person who left makes room for one more.
+	leave()
+	wantCode(t, <-left, apperr.CodeRequestTimeout)
+	go func() { stopped <- svc.Test(t.Context(), ada, ids[ada]) }()
+	<-started
+
+	stop()
+	for range maxAtOnce + 1 {
+		wantCode(t, <-stopped, apperr.CodeAIUnavailable)
+	}
+	if len(svc.running) != 0 {
+		t.Fatalf("%v", svc.running)
 	}
 }

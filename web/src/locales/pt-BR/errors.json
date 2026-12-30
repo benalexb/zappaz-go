@@ -63,7 +63,8 @@
     "AI_MODEL_NOT_FOUND": "O provedor não conhece este modelo. Confira o nome, e o endereço se você informou um.",
     "AI_REQUEST_REFUSED": "O provedor recusou a solicitação. O nome do modelo pode estar errado, a chave pode não ter acesso a ele ou o conteúdo foi bloqueado.",
     "AI_RATE_LIMITED": "O provedor está limitando as suas solicitações. Aguarde um pouco e tente novamente.",
-    "AI_UNAVAILABLE": "O provedor não deu uma resposta que se possa usar. Tente mais tarde, e confira o endereço se você informou um.",
+    "AI_UNAVAILABLE": "O provedor não deu uma resposta utilizável. Tente mais tarde, e confira o endereço se você informou um.",
+    "AI_BUSY": "Várias das suas solicitações à IA ainda estão em andamento. Aguarde uma delas terminar.",
     "AI_ADDRESS_NOT_PERMITTED": "Este endereço não é público. Um modelo no seu computador ou na rede local não funciona."
   }
 }

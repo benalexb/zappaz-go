@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 )
@@ -129,6 +131,17 @@ func TestProviderFailures(t *testing.T) {
 		{"no credit by code", OpenAI, 429, `{"error":{"type":"other","code":"credit_balance_exhausted"}}`, nil, apperr.CodeAINoCredit},
 		{"no credit", Anthropic, 402, `{"error":{"type":"billing_error"}}`, nil, apperr.CodeAINoCredit},
 		{"spending limit", Anthropic, 429, `{"error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}`, nil, apperr.CodeAINoCredit},
+		{"own spending limit", Anthropic, 400, `{"error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2027-01-01."}}`, nil, apperr.CodeAINoCredit},
+		{"workspace limit", Anthropic, 400, `{"error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits."}}`, nil, apperr.CodeAINoCredit},
+		{"prepaid credit", Anthropic, 400, `{"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`, nil, apperr.CodeAINoCredit},
+		{"contract limit", Anthropic, 429, `{"error":{"type":"rate_limit_error","details":{"error_code":"contract_spend_limit_reached"}}}`, nil, apperr.CodeAINoCredit},
+		{"other bad request", Anthropic, 400, `{"error":{"type":"invalid_request_error","message":"model: Field required"}}`, nil, apperr.CodeAIRequestRefused},
+		{"budget", OpenRouter, 403, `{"error":{"code":403,"message":"m","metadata":{"limit_source":"openrouter_guardrail_budget"}}}`, nil, apperr.CodeAINoCredit},
+		{"moderation", OpenRouter, 403, `{"error":{"code":403,"metadata":{"reasons":["x"]}}}`, nil, apperr.CodeAIRequestRefused},
+		{"key limit", OpenAI, 429, `{"error":{"type":"other","code":"api_key_spend_limit_exceeded"}}`, nil, apperr.CodeAINoCredit},
+		{"project limit", OpenAI, 429, `{"error":{"code":"project_spend_limit_exceeded"}}`, nil, apperr.CodeAINoCredit},
+		{"organization limit", OpenAI, 429, `{"error":{"code":"organization_spend_limit_exceeded"}}`, nil, apperr.CodeAINoCredit},
+		{"usage limit", OpenAI, 429, `{"error":{"code":"organization_usage_limit_exceeded"}}`, nil, apperr.CodeAINoCredit},
 		{"too many requests", Anthropic, 429, `{"error":{"type":"rate_limit_error"}}`, nil, apperr.CodeAIRateLimited},
 		{"unknown model", Anthropic, 404, `{"error":{"type":"not_found_error"}}`, nil, apperr.CodeAIModelNotFound},
 		{"unknown model as 400", OpenAI, 400, `{"error":{"code":"model_not_found"}}`, nil, apperr.CodeAIModelNotFound},
@@ -194,6 +207,39 @@ func TestProviderTextStaysOut(t *testing.T) {
 	}
 	if !strings.Contains(app.Cause.Error(), "answered 400") {
 		t.Fatal(app.Cause)
+	}
+}
+
+// The answer comes only when the whole text is ready, and many slow ones must not take the slots of link previews.
+func TestClientOptions(t *testing.T) {
+	opts := clientOptions()
+	if opts.AllowPrivate || opts.Timeout != time.Minute || opts.HeaderTimeout != time.Minute || opts.MaxRequestBytes != 1<<20 {
+		t.Fatalf("%+v", opts)
+	}
+	var releases []func()
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		release, ok := limits.AcquireAI(ctx)
+		cancel()
+		if !ok {
+			break
+		}
+		releases = append(releases, release)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err := opts.Acquire(ctx)
+	wantCode(t, err, apperr.CodeRateLimited)
+	releases[0]()
+	release, err := opts.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release(); len(releases) < 2 {
+		t.Fatalf("%d slots", len(releases))
+	}
+	for _, release := range releases[1:] {
+		release()
 	}
 }
 

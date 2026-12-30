@@ -35,7 +35,7 @@ const data = new Set([
   'Maria Silva', 'maria@example.com', 'messages.update', 'Call', 'https://example.com/hook', 'https://example.com/webhook', 'zappaz_AbC…',
   // The language picker names each language in itself.
   ...locales.map(({ name }) => name),
-  'anthropic/claude-haiku-5.5', 'small', 'https://ai.example.com/v1',
+  'anthropic/claude-haiku-5.5', 'small', 'https://ai.example.com/v1', 'ai.example.com',
   'BR', 'w1', 'x-api-key', 'list', 'one', 'a', 'status', 'data', 'ok', 'headers',
   // @base-ui/react gives its hidden close button this label and has no option to change it.
   'Dismiss',
@@ -295,12 +295,14 @@ test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is on
     await onlyActive()
     await closeDialog()
     const named = (text: string) => text.replace('{{provider}}', 'OpenRouter').replace('{{model}}', 'anthropic/claude-haiku-5.5')
-    await dialog(named(ai.editFor), named(ai.editTitle))
+    // The buttons also name the end of the key.
+    const exact = (text: string) => named(text.replace('{{model}}', '{{model}}, …9f2c'))
+    await dialog(exact(ai.editFor), named(ai.editTitle))
     await closeDialog()
-    await dialog(named(ai.removeFor), ai.removeTitle)
-    await sees([named(ai.removeConfirm), ai.removeTranslates])
+    await dialog(exact(ai.removeFor), ai.removeTitle)
+    await sees([exact(ai.removeConfirm), ai.removeTranslates])
     await closeDialog()
-    await press(named(ai.testFor))
+    await press(exact(ai.testFor))
     await sees([named(ai.testDone)])
     await onlyActive()
 

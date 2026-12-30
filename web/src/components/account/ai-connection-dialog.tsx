@@ -31,7 +31,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useServerIssues } from '@/hooks/use-server-issues'
-import { type AiConnection, aiProviders, defaultAiModels } from '@/lib/ai-connections'
+import {
+  type AiConnection,
+  aiProviderName,
+  aiProviders,
+  defaultAiModels,
+} from '@/lib/ai-connections'
 import { aiConnectionFormSchema } from './form-schemas'
 
 type AiConnectionValues = z.infer<ReturnType<typeof aiConnectionFormSchema>>
@@ -87,7 +92,7 @@ function AiConnectionForm({
       <DialogHeader>
         <DialogTitle>
           {connection
-            ? t('ai.editTitle', { provider: t(`ai.providers.${connection.provider}`) })
+            ? t('ai.editTitle', { provider: aiProviderName(connection) })
             : t('ai.addTitle')}
         </DialogTitle>
         <DialogDescription>
@@ -229,9 +234,11 @@ function AiConnectionForm({
 export default function AiConnectionDialog({
   target,
   onClose,
+  onCloseAutoFocus,
 }: {
   target: AiConnection | 'new' | null
   onClose: () => void
+  onCloseAutoFocus: (event: Event) => void
 }) {
   const create = useAtomValue(createAiConnectionAtom)
   const update = useAtomValue(updateAiConnectionAtom)
@@ -248,7 +255,7 @@ export default function AiConnectionDialog({
         if (!open && !create.isPending && !update.isPending) close()
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         {target && (
           <AiConnectionForm connection={target === 'new' ? null : target} onClose={close} />
         )}

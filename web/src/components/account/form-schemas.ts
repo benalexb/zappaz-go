@@ -36,10 +36,15 @@ export const passwordSchema = z
     error: () => t('account:password.mismatch'),
   })
 
+// The server accepts only these characters.
+const visibleAscii = /^[!-~]*$/
+
 const isAiAddress = (value: string) => {
+  // `URL` repairs what the server refuses, such as a missing slash or an accent in the host.
+  if (!/^https:\/\/[^/]/i.test(value) || !visibleAscii.test(value)) return false
   try {
-    const { protocol, username, password } = new URL(value)
-    return protocol === 'https:' && !username && !password && !/[?#]/.test(value)
+    const { username, password } = new URL(value)
+    return !username && !password && !/[?#]/.test(value)
   } catch {
     return false
   }
@@ -59,13 +64,13 @@ export const aiConnectionFormSchema = (keyRequired: boolean) =>
         .trim()
         .min(keyRequired ? 1 : 0, { error: () => t('account:ai.keyRequired') })
         .max(512, { error: () => t('tooLong', { max: 512 }) })
-        .regex(/^[!-~]*$/, { error: () => t('account:ai.keyInvalid') }),
+        .regex(visibleAscii, { error: () => t('account:ai.keyInvalid') }),
       model: z
         .string()
         .trim()
         .min(1, { error: () => t('account:ai.modelRequired') })
         .max(200, { error: () => t('tooLong', { max: 200 }) })
-        .regex(/^\S*$/, { error: () => t('account:ai.modelInvalid') }),
+        .regex(visibleAscii, { error: () => t('account:ai.modelInvalid') }),
     })
     .refine(({ provider, baseUrl }) => provider !== 'compatible' || isAiAddress(baseUrl), {
       path: ['baseUrl'],

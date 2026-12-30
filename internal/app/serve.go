@@ -154,6 +154,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	if err != nil {
 		return err
 	}
+	aiSvc.StopWith(ctx)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
 		httpapi.WithChat(store),

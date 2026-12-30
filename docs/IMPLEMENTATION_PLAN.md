@@ -923,7 +923,7 @@ Port Hono's `cors()` behaviour with these options; implement it in ~80 lines, no
 
 ### 8.12 Graceful shutdown
 
-On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), release the lock of §12.16, stop the webhook dispatcher after draining (max 10 s), close the DB pool. The dispatcher comes after WhatsApp, so that an event that arrives until then is still delivered, and a webhook that does not answer cannot delay the server that waits for the sessions. A server that still waits for that lock stops waiting. A disable that waits for WhatsApp to unlink the device cannot use up the 20 s (§14.10). One that waits for a dial or another logout can, and so can a logout, archive or delete that gets no answer; the later steps are then skipped. A send, an edit or a deletion that WhatsApp does not answer cannot: from the signal it has 5 s left, plus the typing delay of a send (at most 10 s). Sessions that are still waiting for their first connection stop waiting at the signal (§12.16). Exit 0. A second signal exits immediately with code 1.
+On `SIGINT`/`SIGTERM`: stop accepting connections (`srv.Shutdown` with a 20 s deadline), close realtime sockets with code 1001, stop jobs, disconnect every whatsmeow client (`cli.Disconnect()`, **not** `Logout`), release the lock of §12.16, stop the webhook dispatcher after draining (max 10 s), close the DB pool. The dispatcher comes after WhatsApp, so that an event that arrives until then is still delivered, and a webhook that does not answer cannot delay the server that waits for the sessions. A server that still waits for that lock stops waiting. A disable that waits for WhatsApp to unlink the device cannot use up the 20 s (§14.10). One that waits for a dial or another logout can, and so can a logout, archive or delete that gets no answer; the later steps are then skipped. A send, an edit or a deletion that WhatsApp does not answer cannot: from the signal it has 5 s left, plus the typing delay of a send (at most 10 s). A request to an AI provider ends at the signal (§9.9). Sessions that are still waiting for their first connection stop waiting at the signal (§12.16). Exit 0. A second signal exits immediately with code 1.
 
 ---
 
@@ -1105,8 +1105,8 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 
 - **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
 - **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
-- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
-- **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientRefusesPrivateAddress`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 running, and all end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
 
 ---
 
@@ -4548,6 +4548,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
+| `AI_BUSY` | 429 | `At most 4 AI requests of one user can run at once; retry later` | §9.9 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |

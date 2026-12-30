@@ -14,7 +14,8 @@ type Call = { method: string; path: string; body: unknown }
 let output = ''
 let server: ReturnType<typeof Bun.serve>
 let connections: AiConnection[] = []
-let fails: Record<string, { status: number; code: string }> = {}
+/** What fails, and the connections that are left then, as after a change in another window. */
+let fails: Record<string, { status: number; code: string; issues?: { path: string }[]; left?: AiConnection[] }> = {}
 let hold: Promise<void> | undefined
 let calls: Call[] = []
 
@@ -22,10 +23,13 @@ let calls: Call[] = []
 async function reply(method: string, path: string, body: Record<string, any> | null) {
   const failure = fails[`${method} ${path}`]
   const [, id, action] = path.match(/^\/api\/ai\/connections(?:\/([^/]+))?(?:\/(test))?$/) ?? []
-  if (method !== 'GET') calls.push({ method, path, body })
-  if (failure) return Response.json({ message: 'technical text', code: failure.code }, { status: failure.status })
-  if (method === 'POST' && action) await hold
-  else if (method === 'POST')
+  if (method !== 'GET') {
+    calls.push({ method, path, body })
+    await hold
+  }
+  if (failure?.left) connections = failure.left
+  if (failure) return Response.json({ message: 'technical text', code: failure.code, issues: failure.issues }, { status: failure.status })
+  if (method === 'POST' && !action)
     connections = [...connections, { id: `new${connections.length}`, provider: body!.provider, baseUrl: body!.baseUrl ?? null, keyHint: body!.apiKey.slice(-4), model: body!.model, translates: !connections.length, needsKey: false }]
   else if (method === 'DELETE') connections = connections.filter((item) => item.id !== id)
   else if (method === 'PATCH')
@@ -64,12 +68,19 @@ beforeEach(() => {
   calls = []
 })
 
+/** Keeps the answers to every change back until the returned function is called. */
+function holdAnswers() {
+  let release = () => {}
+  hold = new Promise((resolve) => { release = () => { hold = undefined; resolve() } })
+  return release
+}
+
 async function open(width = 1280) {
   const page = await openBrowser()
   const section = `document.querySelector('section[aria-labelledby="ai-title"]')`
   const dialog = `document.querySelector('[role="dialog"]')`
   /** The enabled button with this text or label: in the dialog when one is open. */
-  const button = (name: string) => `[...(${dialog} ?? ${section})?.querySelectorAll('button') ?? []].find((item) => !item.disabled && !item.matches(':disabled') && [item.textContent, item.getAttribute('aria-label')].includes(${JSON.stringify(name)}))`
+  const button = (name: string) => `[...(${dialog} ?? ${section})?.querySelectorAll('button') ?? []].find((item) => !item.disabled && !item.matches(':disabled') && item.getAttribute('aria-disabled') !== 'true' && [item.textContent, item.getAttribute('aria-label')].includes(${JSON.stringify(name)}))`
   const input = (name: string) => `${dialog}?.querySelector('input[name="${name}"]')`
   const sees = (text: string) => page.until(`!!document.body && document.body.innerText.includes(${JSON.stringify(text)})`)
   const press = async (name: string) => {
@@ -86,6 +97,11 @@ async function open(width = 1280) {
     section,
     sees,
     press,
+    /** The text or the label of the button that has the focus. */
+    focused: (name: string) => page.until(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-label')].includes(${JSON.stringify(name)})`),
+    listOf: (length: number) => page.until(`${section}.querySelectorAll('li').length === ${length}`),
+    /** The fields that are marked as wrong. */
+    refused: () => page.evaluate<string[]>(`[...${dialog}.querySelectorAll('input[aria-invalid="true"]')].map((input) => input.name)`),
     value: (name: string) => page.evaluate<string | undefined>(`${input(name)}?.value`),
     closed: () => page.until(`!${dialog}`),
     enabled: (name: string) => page.evaluate<boolean>(`!!${button(name)}`),
@@ -136,18 +152,24 @@ test.skipIf(!chrome)('a person adds a provider with the suggested model and test
     await page.closed()
     await page.sees('AI provider added.')
     await page.sees('Key ending in 1234')
-    await page.sees('Used for translation')
+    await page.sees('Chosen for translation')
     expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/ai/connections', body: { provider: 'openai', apiKey: secret, model: 'gpt-6-luna' } })
     expect(await page.evaluate(`document.documentElement.innerHTML.includes(${JSON.stringify(secret)})`)).toBe(false)
 
-    let answer = () => {}
-    hold = new Promise((resolve) => { answer = resolve })
-    await page.press('Test OpenAI (gpt-6-luna)')
-    await page.sees('Testing…')
-    expect(await page.enabled('Test OpenAI (gpt-6-luna)')).toBe(false)
+    await page.focused('Add provider')
+
+    const answer = holdAnswers()
+    await page.evaluate(`(${page.section}.querySelector('button[aria-label^="Test"]').focus(), true)`)
+    await page.press('Test OpenAI (gpt-6-luna, …1234)')
+    await page.until(`${page.section}.querySelector('span[role="status"]').textContent === 'Testing…'`)
+    // The button keeps the focus, but does not start a second test.
+    await page.focused('Testing…')
+    await page.evaluate('(document.activeElement.click(), true)')
     answer()
     await page.sees('OpenAI answered with the model gpt-6-luna. The connection works.')
-    expect(await page.enabled('Test OpenAI (gpt-6-luna)')).toBe(true)
+    await page.focused('Test OpenAI (gpt-6-luna, …1234)')
+    expect(await page.enabled('Test OpenAI (gpt-6-luna, …1234)')).toBe(true)
+    expect(calls.filter(({ path }) => path.endsWith('/test'))).toHaveLength(1)
   } finally { await page.close() }
 }, 30000)
 
@@ -176,7 +198,17 @@ test.skipIf(!chrome)('another service needs a public address and a model', async
     await page.press('Add')
     await page.closed()
     await page.sees('https://ai.example.com/v1')
-    expect(calls.at(-1)?.body).toEqual({ provider: 'compatible', apiKey: secret, model: 'small', baseUrl: 'https://ai.example.com/v1' })
+    // It goes by its host, because "Other, compatible with OpenAI" does not fit into a sentence.
+    await page.press('Test ai.example.com (small, …1234)')
+    await page.sees('ai.example.com answered with the model small.')
+    await page.press('Edit ai.example.com (small, …1234)')
+    await page.sees('Edit ai.example.com')
+    await page.press('Cancel')
+    await page.closed()
+    await page.press('Remove ai.example.com (small, …1234)')
+    await page.sees('Zappaz deletes the key of ai.example.com (small, …1234).')
+    expect(await page.evaluate(`document.body.innerText.includes('Other, compatible')`)).toBe(false)
+    expect(calls.at(-2)?.body).toEqual({ provider: 'compatible', apiKey: secret, model: 'small', baseUrl: 'https://ai.example.com/v1' })
   } finally { await page.close() }
 }, 30000)
 
@@ -184,32 +216,32 @@ test.skipIf(!chrome)('a person chooses which provider translates, changes one an
   connections = [router, openai]
   // The size of a small phone.
   const page = await open(320)
-  const chosen = () => page.evaluate(`[...${page.section}.querySelectorAll('li')].filter((item) => item.innerText.includes('Used for translation')).map((item) => item.querySelector('h3').textContent)`)
+  const chosen = () => page.evaluate(`[...${page.section}.querySelectorAll('li')].filter((item) => item.innerText.includes('Chosen for translation')).map((item) => item.querySelector('h3').textContent)`)
   try {
     await page.sees('Key ending in z1y2')
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
     expect(await chosen()).toEqual(['OpenRouter'])
-    await page.press('Use OpenAI (gpt-6-luna) for translation')
-    await page.until(`!!${page.section}.querySelector('button[aria-label^="Use OpenRouter"]')`)
+    await page.press('Use for translation: OpenAI (gpt-6-luna, …z1y2)')
+    await page.until(`!!${page.section}.querySelector('button[aria-label^="Use for translation: OpenRouter"]')`)
     expect(await chosen()).toEqual(['OpenAI'])
     expect(calls).toEqual([{ method: 'PATCH', path: '/api/ai/connections/a2', body: { translates: true } }])
 
     // Only what changed is sent, and saving without a change sends nothing.
     calls = []
-    await page.press('Edit OpenAI (gpt-6-luna)')
+    await page.press('Edit OpenAI (gpt-6-luna, …z1y2)')
     await page.press('Save')
     await page.closed()
     expect(calls).toEqual([])
-    await page.press('Edit OpenAI (gpt-6-luna)')
+    await page.press('Edit OpenAI (gpt-6-luna, …z1y2)')
     await page.fill('model', 'gpt-6.1-terra')
     await page.press('Save')
     await page.closed()
     await page.sees('gpt-6.1-terra')
-    await page.press('Edit OpenAI (gpt-6.1-terra)')
+    await page.press('Edit OpenAI (gpt-6.1-terra, …z1y2)')
     await page.fill('apiKey', secret)
     await page.press('Cancel')
     await page.closed()
-    await page.press('Edit OpenAI (gpt-6.1-terra)')
+    await page.press('Edit OpenAI (gpt-6.1-terra, …z1y2)')
     await page.until(`!!document.querySelector('[role="dialog"] input[name="apiKey"]')`)
     expect(await page.value('apiKey')).toBe('')
     await page.fill('apiKey', secret)
@@ -219,18 +251,21 @@ test.skipIf(!chrome)('a person chooses which provider translates, changes one an
     expect(calls.map(({ body }) => body)).toEqual([{ model: 'gpt-6.1-terra' }, { apiKey: secret }])
 
     calls = []
-    await page.press('Remove OpenAI (gpt-6.1-terra)')
-    await page.sees('Translation stops until you choose another provider.')
+    await page.press('Remove OpenAI (gpt-6.1-terra, …1234)')
+    await page.sees('No provider is chosen for translation then, until you choose another.')
     await page.press('Cancel')
     await page.closed()
+    await page.focused('Remove OpenAI (gpt-6.1-terra, …1234)')
     expect(calls).toEqual([])
-    await page.press('Remove OpenAI (gpt-6.1-terra)')
+    await page.press('Remove OpenAI (gpt-6.1-terra, …1234)')
     fails = { 'DELETE /api/ai/connections/a2': { status: 500, code: 'OTHER' } }
     await page.press('Remove')
     await page.sees('Could not remove the AI provider.')
     fails = {}
     await page.press('Remove')
     await page.closed()
+    // The button that opened the dialog is gone.
+    await page.focused('Add provider')
     await page.sees('None of these providers is chosen for translation.')
     expect(await page.evaluate(`${page.section}.innerText.includes('gpt-6.1-terra')`)).toBe(false)
   } finally { await page.close() }
@@ -247,26 +282,26 @@ test.skipIf(!chrome)('a failed test says what to do, and an unreadable key has t
       ['OTHER', 500, 'Could not test the connection.'],
     ] as const) {
       fails = { 'POST /api/ai/connections/a1/test': { status, code } }
-      await page.press('Test OpenRouter (anthropic/claude-haiku-5.5)')
+      await page.press('Test OpenRouter (anthropic/claude-haiku-5.5, …9f2c)')
       await page.sees(text)
     }
     expect(await page.evaluate(`document.body.innerText.includes('technical text')`)).toBe(false)
 
     await page.sees('The server can no longer read this key, because its secret changed.')
-    expect(await page.enabled('Test OpenAI (gpt-6-luna)')).toBe(false)
-    await page.press('Edit OpenAI (gpt-6-luna)')
+    expect(await page.enabled('Test OpenAI (gpt-6-luna, …z1y2)')).toBe(false)
+    await page.press('Edit OpenAI (gpt-6-luna, …z1y2)')
     await page.press('Save')
     await page.sees('Enter the API key.')
     await page.fill('apiKey', secret)
     await page.press('Save')
     await page.closed()
     await page.until(`!${page.section}.innerText.includes('can no longer read')`)
-    expect(await page.enabled('Test OpenAI (gpt-6-luna)')).toBe(true)
+    expect(await page.enabled('Test OpenAI (gpt-6-luna, …1234)')).toBe(true)
 
     // Removed in another window: the list follows.
     connections = [router]
     fails = { 'POST /api/ai/connections/a2/test': { status: 404, code: 'AI_CONNECTION_NOT_FOUND' } }
-    await page.press('Test OpenAI (gpt-6-luna)')
+    await page.press('Test OpenAI (gpt-6-luna, …1234)')
     await page.sees('This AI provider is no longer connected.')
     await page.until(`${page.section}.querySelectorAll('li').length === 1`)
   } finally { await page.close() }
@@ -281,5 +316,116 @@ test.skipIf(!chrome)('a list that does not load can be loaded again', async () =
     fails = {}
     await page.press('Try again')
     await page.sees('No AI provider connected yet.')
+  } finally { await page.close() }
+}, 30000)
+
+// After every failure, the list shows what the server has.
+const gone = { status: 404, code: 'AI_CONNECTION_NOT_FOUND', left: [router] }
+
+test.skipIf(!chrome)('choosing a provider can fail', async () => {
+  connections = [router, openai]
+  const use = 'Use for translation: OpenAI (gpt-6-luna, …z1y2)'
+  const page = await open()
+  try {
+    fails = { 'PATCH /api/ai/connections/a2': { status: 500, code: 'OTHER' } }
+    await page.press(use)
+    await page.sees('Could not update the AI provider.')
+    fails = { 'PATCH /api/ai/connections/a2': gone }
+    await page.press(use)
+    await page.sees('This AI provider is no longer connected.')
+    await page.listOf(1)
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('saving a change can fail, also because of one field', async () => {
+  connections = [router, openai]
+  fails = { 'PATCH /api/ai/connections/a1': { status: 400, code: 'VALIDATION_ERROR', issues: [{ path: 'model' }], left: [router] } }
+  const page = await open()
+  try {
+    await page.press('Edit OpenRouter (anthropic/claude-haiku-5.5, …9f2c)')
+    await page.fill('model', 'new')
+    await page.press('Save')
+    await page.sees('The server did not accept this value.')
+    expect(await page.refused()).toEqual(['model'])
+    await page.until(`!!document.querySelector('[data-sonner-toast][data-type="error"]')`)
+    await page.listOf(1)
+    expect(await page.value('model')).toBe('new')
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('adding a provider can fail because of one field', async () => {
+  connections = [router]
+  fails = { 'POST /api/ai/connections': { status: 400, code: 'VALIDATION_ERROR', issues: [{ path: 'apiKey' }], left: [router, openai] } }
+  const page = await open()
+  try {
+    await page.press('Add provider')
+    await page.fill('apiKey', secret)
+    await page.press('Add')
+    await page.sees('The server did not accept this value.')
+    expect(await page.refused()).toEqual(['apiKey'])
+    await page.listOf(2)
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('removing a provider can fail', async () => {
+  connections = [router, openai]
+  fails = { 'DELETE /api/ai/connections/a2': gone }
+  const page = await open()
+  try {
+    await page.press('Remove OpenAI (gpt-6-luna, …z1y2)')
+    await page.press('Remove')
+    await page.sees('This AI provider is no longer connected.')
+    await page.listOf(1)
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('nothing is sent twice or interrupted while a change runs', async () => {
+  connections = [router, openai]
+  const page = await open()
+  // A dialog that closes stays in the page until its animation ends.
+  const dialogOpen = () => page.evaluate<boolean>(`!!document.querySelector('[role="dialog"][data-state="open"]')`)
+  const escape = async () => {
+    for (const type of ['keyDown', 'keyUp']) await page.command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await Bun.sleep(100)
+  }
+  /** Presses a button of the dialog, and then tries to press it again and to close the dialog. */
+  const insist = async (name: string, pending: string) => {
+    calls = []
+    const answer = holdAnswers()
+    await page.press(name)
+    await page.sees(pending)
+    expect(await page.enabled(pending)).toBe(false)
+    expect(await page.enabled('Cancel')).toBe(false)
+    await page.evaluate(`([...document.querySelectorAll('[role="dialog"] button')].find((item) => item.textContent === ${JSON.stringify(pending)}).click(), true)`)
+    await escape()
+    expect(await dialogOpen()).toBe(true)
+    answer()
+    await page.closed()
+    expect(calls).toHaveLength(1)
+  }
+  try {
+    const answer = holdAnswers()
+    const use = 'Use for translation: OpenAI (gpt-6-luna, …z1y2)'
+    await page.press(use)
+    await page.until(`${page.section}.querySelector('button[aria-label^="Use for"]').disabled`)
+    await page.evaluate(`(${page.section}.querySelector('button[aria-label^="Use for"]').click(), true)`)
+    answer()
+    await page.until(`!!${page.section}.querySelector('button[aria-label^="Use for translation: OpenRouter"]:not(:disabled)')`)
+    expect(calls).toHaveLength(1)
+
+    await page.press('Add provider')
+    await page.fill('apiKey', secret)
+    await insist('Add', 'Adding…')
+    await page.press('Edit OpenAI (gpt-6-luna, …z1y2)')
+    await page.fill('model', 'new')
+    await insist('Save', 'Saving…')
+    await page.press('Remove OpenAI (new, …z1y2)')
+    await insist('Remove', 'Removing…')
+
+    // Escape does close it when nothing runs.
+    await page.press('Add provider')
+    await page.until(`!!document.querySelector('[role="dialog"]')`)
+    await escape()
+    await page.closed()
   } finally { await page.close() }
 }, 30000)
