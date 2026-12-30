@@ -92,7 +92,7 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
-| `AI_BUSY` | 429 | Four tests, sign-ins, drafts or suggestions of a language of this account are already running. The translation of received messages and the voice messages wait instead |
+| `AI_BUSY` | 429 | Four tests, sign-ins, drafts or suggestions of a language of this account are already running. Also when 20 voice messages of this account already wait. The translation of received messages always waits instead |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
 | `AI_SIGN_IN_EXPIRED` | 409 | The return from OpenRouter came too late or a second time, or has no matching start |
@@ -101,6 +101,6 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_NO_TRANSCRIPTION` | 409 | No connection is chosen for [voice messages](chat/translation.md#voice-messages), or the one to choose has no model for them |
 | `AI_AUDIO_TOO_LONG` | 400 | The recording has more than 15 minutes |
 
-A `RATE_LIMITED` means that all 16 requests to providers that the server allows at once were taken for 20 seconds.
+A `RATE_LIMITED` means that all 16 requests to providers that the server allows at once were taken for 20 seconds. For a voice message, it can also mean that the server was busy with converting other recordings, of which it does 2 at once.
 
 The server logs the status and the kind of an error, and never the text of the provider, which can repeat a part of the key or of the message.

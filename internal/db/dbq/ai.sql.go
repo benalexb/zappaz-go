@@ -189,6 +189,8 @@ const getMessageToTranscribe = `-- name: GetMessageToTranscribe :one
 SELECT m.id, f.id AS media_id, r.text AS transcript
 FROM wa_messages m
 JOIN wa_message_media f ON f.message_id = m.id
+JOIN wa_sessions s ON s.id = m.session_id
+JOIN users u ON u.id = $1 AND NOT u.banned AND (u.role = 'ADMIN' OR s.user_id = u.id)
 LEFT JOIN ai_transcripts r ON r.message_id = m.id AND r.user_id = $1
 WHERE m.id = $2 AND m.session_id = $3 AND m.conversation_id = $4
   AND m.type = 'audio' AND m.deleted_at IS NULL
@@ -207,7 +209,8 @@ type GetMessageToTranscribeRow struct {
 	Transcript *string
 }
 
-// A message with a recording, and with the text that the user has already.
+// A message with a recording, and with the text that the user has already. The work can begin long after the request,
+// so the user and the session are checked here too, as auth.canAccess does.
 func (q *Queries) GetMessageToTranscribe(ctx context.Context, arg GetMessageToTranscribeParams) (GetMessageToTranscribeRow, error) {
 	row := q.db.QueryRow(ctx, getMessageToTranscribe,
 		arg.UserID,

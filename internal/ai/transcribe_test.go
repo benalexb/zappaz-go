@@ -1,15 +1,20 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/events"
@@ -163,7 +168,7 @@ func TestTranscribe(t *testing.T) {
 	want(t, len(c.transcripts(c.user, c.session, c.c, received, sent)), 2)
 
 	// Only for the person who paid, and only in this chat.
-	other := fixtures.User(t, c.pool, fixtures.UserOpts{Email: "eve@example.com"}).ID
+	other := fixtures.User(t, c.pool, fixtures.UserOpts{Email: "eve@example.com", Role: "ADMIN"}).ID
 	otherChat := c.otherChat()
 	want(t, has(other, c.c), false)
 	want(t, has(c.user, otherChat), false)
@@ -177,6 +182,11 @@ func TestTranscribe(t *testing.T) {
 	_, err = c.svc.Transcribe(t.Context(), c.user, "another session", c.c, received)
 	wantCode(t, err, apperr.CodeMessageNotFound)
 	_, err = c.transcribe(c.message("ana", "a text"))
+	wantCode(t, err, apperr.CodeMessageNotFound)
+	// A film has a recording too, but no button.
+	film := c.voice("ana")
+	c.exec("UPDATE wa_messages SET type = 'video' WHERE id = $1", film)
+	_, err = c.transcribe(film)
 	wantCode(t, err, apperr.CodeMessageNotFound)
 	want(t, len(opened), 2)
 
@@ -230,12 +240,15 @@ func TestTranscribeFailures(t *testing.T) {
 		{200, `{"text":null}`, apperr.CodeAIUnavailable},
 		{200, `{}`, apperr.CodeAIUnavailable},
 		{200, `bom dia`, apperr.CodeAIUnavailable},
+		{405, ``, apperr.CodeAIRequestRefused},
+		{415, ``, apperr.CodeAIRequestRefused},
+		{200, `{"text":"` + strings.Repeat("á", maxTranscript+1) + `"}`, apperr.CodeAIUnavailable},
 	} {
 		provider.says(tc.status, tc.answer)
 		_, err := c.transcribe(id)
 		wantCode(t, err, tc.code)
 	}
-	want(t, len(provider.take()), 9)
+	want(t, len(provider.take()), 12)
 	provider.says(200, `{"error":null,"text":"bom dia"}`)
 
 	// What is wrong with the file is told as it is, and costs nothing.
@@ -265,8 +278,9 @@ func TestTranscribeFailures(t *testing.T) {
 		c.exec("ALTER TABLE ai_transcripts RENAME TO away")
 		return []byte("audio"), nil
 	}
-	if _, err := c.transcribe(id); err == nil {
-		t.Fatal("no error without the table")
+	// The person still gets what is paid.
+	if text, err := c.transcribe(id); err != nil || text != "bom dia" {
+		t.Fatal(text, err)
 	}
 	if _, err := c.transcribe(id); err == nil {
 		t.Fatal("no error without the table")
@@ -381,6 +395,187 @@ func TestTranscribeTwoTabsAndOneLeaves(t *testing.T) {
 	close(provider.open)
 	want(t, <-second, "bom dia")
 	want(t, len(provider.take()), 1)
+}
+
+// waiting tells how many voice messages of the user run or wait.
+func (c *aiChat) waiting() int {
+	c.svc.voiceTurns.mu.Lock()
+	defer c.svc.voiceTurns.mu.Unlock()
+	if item := c.svc.voiceTurns.users[c.user]; item != nil {
+		return item.users
+	}
+	return 0
+}
+
+func (c *aiChat) waitFor(what string, done func() bool) {
+	c.Helper()
+	for end := time.Now().Add(10 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			c.Fatal("timed out: " + what)
+		}
+	}
+}
+
+func TestTranscribeGoesOnAlone(t *testing.T) {
+	provider := newHeldEar()
+	c := newVoiceChat(t, provider)
+	id := c.voice("ana")
+	ctx, leave := context.WithCancel(t.Context())
+	first := make(chan error)
+	go func() {
+		_, err := c.svc.Transcribe(ctx, c.user, c.session, c.c, id)
+		first <- err
+	}()
+	<-provider.started
+	leave()
+	wantCode(t, <-first, apperr.CodeRequestTimeout)
+	close(provider.open)
+	c.waitFor("the text", func() bool { return len(c.transcripts(c.user, c.session, c.c, id)) == 1 })
+	want(t, len(provider.take()), 1)
+}
+
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *safeBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestTranscribeFailureIsLoggedWithoutBrowser(t *testing.T) {
+	var log safeBuffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	provider := newHeldEar()
+	provider.says(401, ``)
+	c := newVoiceChat(t, provider)
+	ctx, leave := context.WithCancel(t.Context())
+	first := make(chan error)
+	id := c.voice("ana")
+	go func() {
+		_, err := c.svc.Transcribe(ctx, c.user, c.session, c.c, id)
+		first <- err
+	}()
+	<-provider.started
+	leave()
+	wantCode(t, <-first, apperr.CodeRequestTimeout)
+	close(provider.open)
+	c.waitFor("the log", func() bool { return strings.Contains(log.String(), "after the browser had left") })
+	if strings.Contains(log.String(), testKey) {
+		t.Fatal("the key is in the log")
+	}
+}
+
+// Two people with the same message pay for their own.
+func TestTranscribeForTwoPeople(t *testing.T) {
+	provider := newHeldEar()
+	c := newVoiceChat(t, provider)
+	other := fixtures.User(t, c.pool, fixtures.UserOpts{Email: "eve@example.com", Role: "ADMIN"}).ID
+	in := openAIConnection(testKey)
+	in.TranscriptionModel = new("theirs")
+	if _, err := c.svc.Create(t.Context(), other, in); err != nil {
+		t.Fatal(err)
+	}
+	id := c.voice("ana")
+	done := make(chan error)
+	for _, user := range []string{c.user, other} {
+		go func() {
+			_, err := c.svc.Transcribe(t.Context(), user, c.session, c.c, id)
+			done <- err
+		}()
+	}
+	<-provider.started
+	<-provider.started
+	close(provider.open)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	models := []string{}
+	for _, heard := range provider.take() {
+		models = append(models, heard["model"])
+	}
+	slices.Sort(models)
+	want(t, models, []string{"listener", "theirs"})
+}
+
+func TestTranscribeLooksAgainAfterTheWait(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change string // $1 is the message
+		code   apperr.Code
+	}{
+		"the message is deleted": {"UPDATE wa_messages SET deleted_at = now() WHERE id = $1", apperr.CodeMessageNotFound},
+		"the person is blocked":  {"UPDATE users SET banned = true WHERE $1 <> '' AND email = 'ada@example.com'", apperr.CodeMessageNotFound},
+		"the session is given away": {
+			"UPDATE wa_sessions SET user_id = NULL WHERE id = (SELECT session_id FROM wa_messages WHERE id = $1)", apperr.CodeMessageNotFound,
+		},
+		"the text is there": {"INSERT INTO ai_transcripts (message_id, user_id, conversation_id, text) SELECT m.id, u.id, m.conversation_id, 'bom dia' FROM wa_messages m, users u WHERE m.id = $1", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider := newHeldEar()
+			c := newVoiceChat(t, provider)
+			done, last := make(chan error), make(chan error)
+			ask := func(id string, to chan error) {
+				_, err := c.transcribe(id)
+				to <- err
+			}
+			for range maxTranscriptionsAtOnce {
+				go ask(c.voice("ana"), done)
+				<-provider.started
+			}
+			id := c.voice("ana")
+			go ask(id, last)
+			c.waitFor("the last one", func() bool { return c.waiting() == maxTranscriptionsAtOnce+1 })
+			c.exec(tc.change, id)
+			close(provider.open)
+			for range maxTranscriptionsAtOnce {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+			err := <-last
+			if tc.code == "" && err != nil {
+				t.Fatal(err)
+			} else if tc.code != "" {
+				wantCode(t, err, tc.code)
+			}
+			want(t, len(provider.take()), maxTranscriptionsAtOnce)
+		})
+	}
+}
+
+func TestTranscribeQueueIsFull(t *testing.T) {
+	provider := newHeldEar()
+	c := newVoiceChat(t, provider)
+	done := make(chan error)
+	for range maxTranscriptionsWaiting {
+		id := c.voice("ana")
+		go func() {
+			_, err := c.transcribe(id)
+			done <- err
+		}()
+	}
+	c.waitFor("a full queue", func() bool { return c.waiting() == maxTranscriptionsWaiting })
+	_, err := c.transcribe(c.voice("ana"))
+	wantCode(t, err, apperr.CodeAIBusy)
+	close(provider.open)
+	for range maxTranscriptionsWaiting {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, c.waiting(), 0)
 }
 
 func TestTranscribeTakesTurns(t *testing.T) {

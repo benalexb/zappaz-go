@@ -76,7 +76,7 @@ func New(pool *pgxpool.Pool, secret string, doer Doer, speech SpeechFunc) (*Serv
 	return &Service{
 		pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{},
 		turns: turns{size: maxTranslationsAtOnce, users: map[string]*turn{}}, flights: flights{open: map[flightKey]*flight{}},
-		speech: speech, voiceTurns: turns{size: maxTranscriptionsAtOnce, users: map[string]*turn{}},
+		speech: speech, voiceTurns: turns{size: maxTranscriptionsAtOnce, most: maxTranscriptionsWaiting, users: map[string]*turn{}},
 		signIns: signIns{users: map[string]signIn{}},
 	}, nil
 }

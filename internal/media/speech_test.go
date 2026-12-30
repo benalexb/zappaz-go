@@ -3,16 +3,20 @@ package media
 import (
 	"bytes"
 	"context"
-	"errors"
+	"encoding/binary"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
+	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/gabriel-vasile/mimetype"
 )
@@ -90,6 +94,7 @@ func TestSpeechRefused(t *testing.T) {
 	for name, recording := range map[string][]byte{
 		"text":           []byte("not audio"),
 		"nothing":        nil,
+		"no samples":     record(t, "sine=duration=0", "-t", "0", "note.wav"),
 		"only a picture": record(t, "color=size=32x32:duration=1", "-c:v", "mpeg4", "film.mp4"),
 		// Files that make ffmpeg open another file.
 		"a playlist":      []byte("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n" + dir + "/secret.wav\n#EXT-X-ENDLIST\n"),
@@ -111,64 +116,77 @@ func TestSpeechRefused(t *testing.T) {
 	assertVoice(t, err, http.StatusServiceUnavailable, apperr.CodeInternalServerError, "Voice recording requires FFmpeg on the server")
 }
 
-func TestSpeechWaitsForASlot(t *testing.T) {
-	releases := fillMedia(t)
-	recording := record(t, "sine=duration=1", "note.ogg")
-	path := filepath.Join(t.TempDir(), "recording")
-	if err := os.WriteFile(path, recording, 0o600); err != nil {
+// mp4 announces many samples in a few bytes, with a table for each track.
+func mp4(tracks, samples uint32) []byte {
+	box := func(kind string, parts ...any) []byte {
+		body := []byte(kind)
+		for _, part := range parts {
+			switch part := part.(type) {
+			case []byte:
+				body = append(body, part...)
+			case int: // zeros
+				body = append(body, make([]byte, part)...)
+			case uint32:
+				body = binary.BigEndian.AppendUint32(body, part)
+			}
+		}
+		return append(binary.BigEndian.AppendUint32(nil, uint32(len(body)+4)), body...) //nolint:gosec // G115: small
+	}
+	one := uint32(1)
+	ftyp := box("ftyp", []byte("M4A "), 4, []byte("M4A mp42isom"))
+	mdat := box("mdat", bytes.Repeat([]byte{0xd5}, 4000))
+	offset := uint32(len(ftyp) + 8) //nolint:gosec // G115: small
+	moov := [][]byte{box("mvhd", 12, uint32(8000), 4, uint32(0x10000), 76, tracks+1)}
+	for id := range tracks {
+		sound := box("alaw", 6, []byte{0, 1}, 8, []byte{0, 1, 0, 16}, 4, uint32(8000<<16))
+		table := box("stbl",
+			box("stsd", 4, one, sound), box("stts", 4, one, samples, uint32(2)), box("stsc", 4, one, one, samples, one),
+			box("stsz", 4, one, samples), box("stco", 4, one, offset))
+		media := box("minf", box("smhd", 8), box("dinf", box("dref", 4, one, box("url ", one))), table)
+		moov = append(moov, box("trak",
+			box("tkhd", uint32(7), 8, id+1, 68),
+			box("mdia", box("mdhd", 12, uint32(8000), 8), box("hdlr", 8, []byte("soun"), 13), media)))
+	}
+	return slices.Concat(ftyp, mdat, box("moov", bytes.Join(moov, nil)))
+}
+
+func TestSpeechMemory(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	// The file is one that ffmpeg reads, so that the others end because of the limits.
+	if out, err := speechOf(t, mp4(1, 4000)); err != nil || len(out) == 0 {
+		t.Fatal(len(out), err)
+	}
+	// Without a limit for one allocation, ffmpeg hangs on the first. Without one for all of them, the second takes 0.9 GB.
+	for name, recording := range map[string][]byte{"a long table": mp4(1, 10_000_000), "many tables": mp4(20, 1_900_000)} {
+		started := time.Now()
+		_, _ = speechOf(t, recording) // some versions convert the start
+		if took := time.Since(started); took > 20*time.Second {
+			t.Errorf("%s: %s", name, took)
+		}
+	}
+	var used syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &used); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if _, err := encodeSpeech(ctx, path); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
-	}
-	done := make(chan error)
-	go func() {
-		_, err := encodeSpeech(t.Context(), path)
-		done <- err
-	}()
-	releases[0]()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "linux" && used.Maxrss > 800_000 {
+		t.Fatalf("ffmpeg took %d KB", used.Maxrss)
 	}
 }
 
-func TestSpeechOfAMessage(t *testing.T) {
-	recording := record(t, "sine=duration=1", "-c:a", "libopus", "note.ogg")
-	row := insertMedia(t, "audio", nil, strPtr("local"), strPtr("k1"))
-	store := newMemStore("local")
-	store.objs = map[string][]byte{"k1": recording}
-	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
-		return Payload{}, apperr.New(http.StatusNotFound, apperr.CodeMediaUnavailable, "gone")
-	})
-	out, err := svc.Speech(t.Context(), row.sessionID, row.conversationID, row.mediaID)
-	if err != nil || mimetype.Detect(out).String() != "audio/mpeg" {
-		t.Fatal(err, len(out))
-	}
-	if row.callers() != 0 {
-		t.Fatal("the file is still held")
-	}
-	left, err := filepath.Glob(filepath.Join(os.TempDir(), "zappaz", "media-*"))
-	if err != nil {
+func TestSpeechTakesTooLong(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexec sleep 20\n"), 0o700); err != nil { //nolint:gosec // G306: it has to run
 		t.Fatal(err)
 	}
-	for _, path := range left {
-		if body, err := os.ReadFile(path); err == nil && bytes.Equal(body, recording) { //nolint:gosec // G304: only this test writes this recording
-			t.Fatal("the temporary file is still there")
-		}
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = svc.Speech(ctx, row.sessionID, row.conversationID, row.mediaID)
-	mustApp(t, err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
-
-	// WhatsApp does not keep a file for ever.
-	delete(store.objs, "k1")
-	row.openSession(t)
-	_, err = svc.Speech(t.Context(), row.sessionID, row.conversationID, row.mediaID)
-	mustApp(t, err, http.StatusNotFound, apperr.CodeMediaUnavailable, "gone")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := toolTimeout
+	toolTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { toolTimeout = before })
+	// Another try can work, which the code for a wrong file would not say.
+	_, err := speechOf(t, nil)
+	assertVoice(t, err, http.StatusTooManyRequests, apperr.CodeRateLimited, "Resource capacity exceeded; retry later")
 }
 
 func TestSpeechArguments(t *testing.T) {
@@ -177,4 +195,88 @@ func TestSpeechArguments(t *testing.T) {
 	if input := strings.Index(args, "-i the-file"); input < strings.Index(args, "-protocol_whitelist") || input < strings.Index(args, "-format_whitelist") {
 		t.Fatal(args)
 	}
+}
+
+// These need the database, and the ones above also run in the Docker image.
+
+func TestMessageSpeech(t *testing.T) {
+	recording := record(t, "sine=duration=1", "-c:a", "libopus", "note.ogg")
+	row := insertMedia(t, "audio", nil, strPtr("local"), strPtr("k1"))
+	store := newMemStore("local")
+	store.objs = map[string][]byte{"k1": recording}
+	var fromWhatsApp *Payload
+	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		if fromWhatsApp == nil {
+			return Payload{}, apperr.New(http.StatusNotFound, apperr.CodeMediaUnavailable, "gone")
+		}
+		return *fromWhatsApp, nil
+	})
+	speech := func(ctx context.Context) ([]byte, error) {
+		return svc.Speech(ctx, row.sessionID, row.conversationID, row.mediaID)
+	}
+	temporary := func() int {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(os.TempDir(), "zappaz", "media-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, path := range files {
+			if body, err := os.ReadFile(path); err == nil && bytes.Equal(body, recording) { //nolint:gosec // G304: only this test writes this recording
+				count++
+			}
+		}
+		return count
+	}
+	out, err := speech(t.Context())
+	if err != nil || mimetype.Detect(out).String() != "audio/mpeg" {
+		t.Fatal(err, len(out))
+	}
+
+	// All slots are taken: the recording waits, and it is not on the disk yet.
+	first, _ := limits.AcquireSpeech(t.Context())
+	second, _ := limits.AcquireSpeech(t.Context())
+	defer second()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err = speech(ctx)
+	mustApp(t, err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+	done := make(chan error)
+	go func() {
+		_, err := speech(t.Context())
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if n := temporary(); n != 0 {
+		t.Errorf("%d copies wait", n)
+	}
+	// Other work with media does not wait for recordings.
+	if release, ok := limits.TryMedia(); ok {
+		release()
+	} else {
+		t.Error("the media slots are taken")
+	}
+	first()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	// WhatsApp still has a file that the storage lost, and does not keep it for ever.
+	delete(store.objs, "k1")
+	svc.Store = nil
+	row.openSession(t)
+	payload, path := tempPayloadPath(t, recording)
+	fromWhatsApp = &payload
+	if _, err := speech(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if row.callers() != 0 || temporary() != 0 {
+		t.Fatalf("%d callers and %d temporary files are left", row.callers(), temporary())
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the downloaded file is still there: %v", err)
+	}
+	fromWhatsApp = nil
+	_, err = speech(t.Context())
+	mustApp(t, err, http.StatusNotFound, apperr.CodeMediaUnavailable, "gone")
 }

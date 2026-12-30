@@ -15,12 +15,13 @@ import {
   selectedChatAtom,
 } from '../../src/atoms/chat-cache'
 import { chatTranscriptsEffectAtom } from '../../src/atoms/chat-stored'
-import { applyTranscriptsAtom, chatTranscriptsAtom } from '../../src/atoms/chat-transcripts'
-import { chatTranslationEffectAtom, chatTranslationsAtom, updateChatTranslationSettingsAtom } from '../../src/atoms/chat-translation'
+import { applyTranscriptsAtom, chatTranscriptsAtom, spokenMessageAtom } from '../../src/atoms/chat-transcripts'
+import { chatEarlierTranslationAtom, chatTranslationEffectAtom, chatTranslationsAtom, updateChatTranslationSettingsAtom } from '../../src/atoms/chat-translation'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
+import { useChatTranslationEffects } from '../../src/hooks/use-chat-translation-effects'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
 import type { TranslationSettings } from '../../src/lib/chat/translation'
@@ -59,6 +60,7 @@ const image = at(636, { type: 'image', text: 'una foto' })
 const messages = [stored, old, ...received, first, sent, silent, failing, late, deleted, image]
 
 let settings: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false, hasTranscripts: true }
+let storedTexts: Record<string, string> = { [stored.id]: 'lo de ayer' }
 const loads: string[][] = []
 const asks: { messageId: string; answer: (text: string) => void; refuse: (code: string | null) => void }[] = []
 const translated: string[][] = []
@@ -73,7 +75,8 @@ api.defaults.adapter = async (config) => {
   if (url.endsWith('/transcripts')) {
     const { messageIds } = JSON.parse(config.data) as { messageIds: string[] }
     loads.push(messageIds)
-    return reply(messageIds.includes(stored.id) ? [{ messageId: stored.id, text: 'lo de ayer' }] : [])
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    return reply(messageIds.filter((id) => id in storedTexts).map((messageId) => ({ messageId, text: storedTexts[messageId] })))
   }
   if (url.includes('/transcripts/')) {
     const messageId = url.split('/').at(-1)!
@@ -90,11 +93,10 @@ api.defaults.adapter = async (config) => {
   if (url.endsWith('/translations')) {
     const ask = JSON.parse(config.data) as { language: string; messageIds: string[] }
     translated.push(ask.messageIds)
-    const transcripts = store.get(chatTranscriptsAtom)
     return reply({
       translations: ask.messageIds.map((messageId) => {
-        const entry = transcripts[messageId]
-        const source = entry?.state === 'done' ? entry.text : (messages.find((item) => item.id === messageId)?.text ?? '')
+        const entry = store.get(chatTranscriptsAtom)[messageId]
+        const source = entry?.state === 'done' ? entry.text : (storedTexts[messageId] ?? messages.find((item) => item.id === messageId)?.text ?? '')
         return { messageId, source, text: `${source} (${ask.language})` }
       }),
       failures: [],
@@ -107,21 +109,25 @@ api.defaults.adapter = async (config) => {
 }
 
 const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, transcriptionModel: 'gpt-transcribe', transcribes: true, needsKey: false }
-const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } })
-client.setQueryData(quickMessageKeys.list(mockSessionId), [])
-client.setQueryData(mediaKeys.limits, { maxFileSizeMb: 10, maxFileSizeBytes: 10 * 1024 * 1024 })
-client.setQueryData(aiConnectionKeys.all, [connection])
-const store = createStore()
-store.set(queryClientAtom, client)
-store.set(chatSessionIdAtom, mockSessionId)
-store.set(chatSubscribedSessionIdAtom, mockSessionId)
-store.set(chatSubscribedAtom, true)
-store.set(chatSessionStateAtom, { connected: true, enabled: true, syncStatus: 'idle' })
-store.set(selectedChatIdAtom, chat.id)
+/** The state of a page that has just been loaded. */
+function newStore() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } })
+  client.setQueryData(quickMessageKeys.list(mockSessionId), [])
+  client.setQueryData(mediaKeys.limits, { maxFileSizeMb: 10, maxFileSizeBytes: 10 * 1024 * 1024 })
+  client.setQueryData(aiConnectionKeys.all, [connection])
+  const store = createStore()
+  store.set(queryClientAtom, client)
+  store.set(chatSessionIdAtom, mockSessionId)
+  store.set(chatSubscribedSessionIdAtom, mockSessionId)
+  store.set(chatSubscribedAtom, true)
+  store.set(chatSessionStateAtom, { connected: true, enabled: true, syncStatus: 'idle' })
+  store.set(selectedChatIdAtom, chat.id)
+  return store
+}
+const store = newStore()
 
 function Page() {
-  useAtomValue(chatTranslationEffectAtom)
-  useAtomValue(chatTranscriptsEffectAtom)
+  useChatTranslationEffects()
   return <ConversationPanel conversation={useAtomValue(selectedChatAtom)} onBack={() => {}} onSend={() => true} />
 }
 const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -213,6 +219,11 @@ await check('a failure says why, and a click asks again', async () => {
   await click('Tentar novamente', failing)
   await refuse(failing, 'AI_AUDIO_TOO_LONG')
   equal(shown(failing), 'Esta gravação é longa demais para transcrever. O limite é de 15 minutos.', 'too long, without a button')
+  // Whether another try can work depends on the reason.
+  for (const [code, again] of [['MEDIA_UNAVAILABLE', true], ['RATE_LIMITED', true], ['PAYLOAD_TOO_LARGE', false], ['UNSUPPORTED_MEDIA_TYPE', false]] as const) {
+    await act(async () => store.set(chatTranscriptsAtom, (all) => ({ ...all, [failing.id]: { state: 'failed', code } })))
+    equal(box(failing)?.querySelectorAll('button').length, again ? 1 : 0, code)
+  }
 })
 await check('the text from the other tab comes first, and a lost answer does not undo it', async () => {
   equal(shown(late), 'Transcrevendo…', 'pending')
@@ -220,6 +231,14 @@ await check('the text from the other tab comes first, and a lost answer does not
   equal(shown(late), 'Transcriçãollego tarde', 'event')
   await refuse(late, 'AI_UNAVAILABLE')
   equal(shown(late), 'Transcriçãollego tarde', 'after the failure')
+  // Or the answer is lost first, for example at a proxy.
+  const lost = voice(639)
+  await act(async () => store.set(applyChatMessagesAtom, [lost]))
+  await settle()
+  await click('Transcrever', lost)
+  await refuse(lost, null)
+  await act(async () => store.set(applyTranscriptsAtom, [{ messageId: lost.id, text: 'perdido' }]))
+  equal([shown(lost), spoken(lost)], ['Transcriçãoperdido', 'A transcrição está pronta.'], 'lost answer')
   // Also for one that this tab did not ask for.
   const other = voice(640)
   await act(async () => store.set(applyChatMessagesAtom, [other]))
@@ -245,6 +264,8 @@ await check('the translation covers received voice messages, also an old one tha
   await settle()
   equal([shown(old), line(old)], ['Transcriçãohace mucho (pt-BR)', 'TraduzidaVer original'], 'old')
   equal(translated.flat().includes(stored.id), false, 'the other old one')
+  // The bubble has the translation once.
+  equal(bubble(old).textContent?.split('hace mucho').length, 2, 'once')
   equal([shown(sent), line(sent)], ['Transcriçãoya te mando (pt-BR)', 'TraduzidaVer original'], 'a sent voice message')
 })
 await check('a deleted voice message loses its text', async () => {
@@ -262,11 +283,57 @@ await check('an answer after the person left the session brings nothing back', a
   await answer(a, 'tarde')
   await refuse(b, 'AI_UNAVAILABLE')
   equal([asks.length, [a, b, c].map(shown)], [before, Array(3).fill('Transcrever')], 'left')
-  // The next one does not wait for those that were left.
+  // The next one does not wait for those that were left, and an old request that fails says nothing about it.
   await click('Transcrever', c)
-  await answer(c, 'ahora sí')
+  await act(async () => { store.set(chatTranscriptsAtom, {}) })
+  await settle()
+  await click('Transcrever', c)
+  const [old, now] = asks.filter((ask) => ask.messageId === c.id)
+  old.refuse('AI_UNAVAILABLE')
+  await settle()
+  equal(shown(c), 'Transcrevendo…', 'after the old one failed')
+  now.answer('ahora sí')
+  await settle()
   assert(shown(c)?.startsWith('Transcriçãoahora sí'), `next: ${shown(c)}`)
 })
+await check('the transcript of one message does not render the others', async () => {
+  let changes = 0
+  await act(async () => store.set(applyTranscriptsAtom, [{ messageId: sent.id, text: 'ya te mando' }]))
+  const stop = store.sub(spokenMessageAtom(sent), () => { changes++ })
+  await act(async () => store.set(applyTranscriptsAtom, [{ messageId: 'another', text: 'x' }]))
+  stop()
+  equal(changes, 0, 'changes')
+})
+await check('after a reload, the stored texts count for what is translated', async () => {
+  // Five voice messages and a newer text. Before, only the text was translated.
+  const voices = Array.from({ length: 5 }, (_, index) => voice(650 + index))
+  const text = at(660, { text: 'un texto' })
+  messages.splice(0, messages.length, ...voices, text)
+  storedTexts = Object.fromEntries(voices.map(({ id }, index) => [id, `voz ${index}`]))
+  settings = { ...settings, translateIncoming: true, hasTranscripts: true }
+  const reloaded = newStore()
+  const stops = [reloaded.sub(selectedChatAtom, () => {}), reloaded.sub(chatTranslationEffectAtom, () => {}), reloaded.sub(chatTranscriptsEffectAtom, () => {})]
+  await settle()
+  await settle()
+  const entries = Object.values(reloaded.get(chatTranslationsAtom)).map((entry) => entry.state === 'done' ? entry.text : entry.state)
+  equal(entries.sort(), ['un texto (pt-BR)', ...voices.map((_, index) => `voz ${index} (pt-BR)`)], 'translated')
+  equal(reloaded.get(chatEarlierTranslationAtom), null, 'nothing earlier')
+  for (const stop of stops) stop()
+})
+await check('an old voice message that was asked for leaves nothing earlier to translate', async () => {
+  const [first, ...texts] = [voice(670), ...Array.from({ length: 20 }, (_, index) => at(671 + index, { text: `t ${index}` }))]
+  messages.splice(0, messages.length, first, ...texts)
+  settings = { ...settings, translateIncoming: true, hasTranscripts: false }
+  const page = newStore()
+  const stops = [page.sub(selectedChatAtom, () => {}), page.sub(chatTranslationEffectAtom, () => {})]
+  await settle()
+  await settle()
+  storedTexts = { [first.id]: 'viejo' }
+  await act(async () => page.set(chatTranscriptsAtom, { [first.id]: { state: 'done', text: 'viejo', asked: true } }))
+  await settle()
+  equal([translated.at(-1), page.get(chatEarlierTranslationAtom)], [[first.id], null], 'translated, and no button')
+  for (const stop of stops) stop()
+})
 await act(async () => root.unmount())
-client.clear()
+store.get(queryClientAtom).clear()
 document.body.textContent = JSON.stringify(results)

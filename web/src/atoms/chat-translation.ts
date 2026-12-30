@@ -23,7 +23,7 @@ import {
   updateTranslationSettings,
 } from '@/services/chat-translation'
 import { chatMessagePagesAtom, chatReadsEnabledAtom, retryRead, retryReadDelay } from './chat-cache'
-import { type SpokenMessage, spokenMessagesAtom } from './chat-transcripts'
+import { awaitsTranscriptsAtom, type SpokenMessage, spokenMessagesAtom } from './chat-transcripts'
 import { chatSessionIdAtom, selectedChatIdAtom } from './ui'
 
 /** `null` for a chat without settings, for example because it is gone. After any other failure they are only unknown. */
@@ -114,6 +114,8 @@ function entryOf(
 /** What the person asked for by hand is translated also when it is older than the rest. */
 const isDue = (message: SpokenMessage, start: TranslationStart) =>
   message.asked || !isBeforeStart(message, start)
+
+const notAsked = (message: SpokenMessage) => !message.asked
 
 const waiting: TranslationEntry = { state: 'pending' }
 export const messageTranslationAtom = (message: SpokenMessage) =>
@@ -237,6 +239,7 @@ export const chatTranslationEffectAtom = atomEffect((get, set) => {
   if (start?.chat !== chat) {
     // What is here can be from an earlier visit, and the latest messages are still on their way.
     if (pages.isFetching) return
+    if (get(chatTranslationSettingsAtom).data?.hasTranscripts && get(awaitsTranscriptsAtom)) return
     start = { chat, from: translationStart(messages) ?? messages[messages.length - 1] }
     set(startAtom, start)
   }
@@ -257,14 +260,14 @@ export const chatEarlierTranslationAtom = atom((get) => {
   const messages = get(spokenMessagesAtom)
   if (!run || !messages || start?.chat !== get(openChatAtom)) return null
   const { from } = start
-  if (!translationStart(messages, from)) return null
+  if (!translationStart(messages.filter(notAsked), from)) return null
   return messages.find((message) => !isBeforeStart(message, from))?.id ?? null
 })
 
 export const translateEarlierAtom = atom(null, (get, set) => {
   const start = get(startAtom)
   const messages = get(spokenMessagesAtom)
-  const from = start && messages && translationStart(messages, start.from)
+  const from = start && messages && translationStart(messages.filter(notAsked), start.from)
   if (from) set(startAtom, { ...start, from })
 })
 

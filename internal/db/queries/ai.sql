@@ -151,10 +151,13 @@ WHERE o.user_id = sqlc.arg(user_id) AND m.session_id = sqlc.arg(session_id) AND 
   AND o.message_id = ANY(sqlc.arg(ids)::text[]);
 
 -- name: GetMessageToTranscribe :one
--- A message with a recording, and with the text that the user has already.
+-- A message with a recording, and with the text that the user has already. The work can begin long after the request,
+-- so the user and the session are checked here too, as auth.canAccess does.
 SELECT m.id, f.id AS media_id, r.text AS transcript
 FROM wa_messages m
 JOIN wa_message_media f ON f.message_id = m.id
+JOIN wa_sessions s ON s.id = m.session_id
+JOIN users u ON u.id = sqlc.arg(user_id) AND NOT u.banned AND (u.role = 'ADMIN' OR s.user_id = u.id)
 LEFT JOIN ai_transcripts r ON r.message_id = m.id AND r.user_id = sqlc.arg(user_id)
 WHERE m.id = sqlc.arg(message_id) AND m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id)
   AND m.type = 'audio' AND m.deleted_at IS NULL;

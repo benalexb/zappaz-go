@@ -10,12 +10,12 @@ import { Toaster } from 'sonner'
 import { aiConnectionKeys } from '../../src/atoms/ai-connections'
 import { applyChatMessagesAtom, chatConnectionStatusAtom, chatSessionStateAtom, chatSubscribedAtom, chatSubscribedSessionIdAtom, selectedChatAtom } from '../../src/atoms/chat-cache'
 import { sendApiChatTextAtom } from '../../src/atoms/chat-send'
-import { chatOriginalsEffectAtom } from '../../src/atoms/chat-stored'
-import { applyOriginalsAtom, lateOriginalsEffectAtom } from '../../src/atoms/chat-writing'
+import { applyOriginalsAtom } from '../../src/atoms/chat-writing'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatDraftsAtom, chatDraftTranslationsAtom, chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
+import { useChatTranslationEffects } from '../../src/hooks/use-chat-translation-effects'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
 import { chatKeys } from '../../src/lib/chat/merge'
@@ -111,8 +111,7 @@ let store: ReturnType<typeof createStore>
 let root: Root | undefined
 let client: QueryClient
 function Page() {
-  useAtomValue(lateOriginalsEffectAtom)
-  useAtomValue(chatOriginalsEffectAtom)
+  useChatTranslationEffects()
   const conversation = useAtomValue(selectedChatAtom)
   const send = useSetAtom(sendApiChatTextAtom)
   return (

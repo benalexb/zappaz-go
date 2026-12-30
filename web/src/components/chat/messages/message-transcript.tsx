@@ -11,7 +11,7 @@ import type { ChatMessage } from '@/lib/chat/types'
 import MessageText from './message-text'
 
 /** Asking again changes nothing for these. */
-const final = ['AI_AUDIO_TOO_LONG', 'MEDIA_UNAVAILABLE', 'UNSUPPORTED_MEDIA_TYPE']
+const final = ['AI_AUDIO_TOO_LONG', 'PAYLOAD_TOO_LARGE', 'UNSUPPORTED_MEDIA_TYPE']
 
 /** Turns a voice message into text, and shows it. */
 export default function MessageTranscript({

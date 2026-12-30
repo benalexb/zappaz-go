@@ -88,7 +88,10 @@ function AiConnectionRow({
             variant="outline"
             size="sm"
             disabled={update.isPending}
-            aria-label={t('ai.useForVoiceFor', name)}
+            aria-label={t('ai.useForVoiceFor', {
+              ...name,
+              model: aiConnectionDetail({ ...connection, model: connection.transcriptionModel }),
+            })}
             onClick={() => update.mutate({ id: connection.id, changes: { transcribes: true } })}
           >
             {t('ai.useForVoice')}

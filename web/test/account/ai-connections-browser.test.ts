@@ -315,8 +315,8 @@ test.skipIf(!chrome)('a person chooses which provider gets the voice messages', 
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
     expect(await chosen()).toEqual(['OpenRouter'])
     // Only a provider with a model for them can be chosen.
-    expect(await page.evaluate(`[...${page.section}.querySelectorAll('button[aria-label^="Use for voice messages"]')].map((item) => item.getAttribute('aria-label'))`)).toEqual(['Use for voice messages: OpenAI (gpt-6-luna, …z1y2)'])
-    await page.press('Use for voice messages: OpenAI (gpt-6-luna, …z1y2)')
+    expect(await page.evaluate(`[...${page.section}.querySelectorAll('button[aria-label^="Use for voice messages"]')].map((item) => item.getAttribute('aria-label'))`)).toEqual(['Use for voice messages: OpenAI (gpt-transcribe, …z1y2)'])
+    await page.press('Use for voice messages: OpenAI (gpt-transcribe, …z1y2)')
     await page.until(`!!${page.section}.querySelector('button[aria-label^="Use for voice messages: OpenRouter"]')`)
     expect(await chosen()).toEqual(['OpenAI'])
     expect(calls).toEqual([{ method: 'PATCH', path: '/api/ai/connections/a2', body: { transcribes: true } }])

@@ -52,11 +52,11 @@ Under a message that was sent as a translation, the person sees **Translated** a
 Every voice message and audio file of a chat has the button **Transcribe**, whether it was received or sent, and also when the translation is off. Nothing is transcribed without a click. The text then appears under the player as **Transcript**, and **Copy** copies it. WhatsApp's own transcripts cannot be used: they are made on the phone, and no other program gets them.
 
 - **It needs a provider that is chosen for voice messages** in **My account**. It can be another one than for translation, because Anthropic has no model for this. Without one, the message says so and links to the page.
-- **With Translate received messages on,** the transcript is translated like a text message, with **Show original** under it. That includes the voice messages that the person sent, because they asked for the text, and a message that is older than the translated ones.
-- **Up to 2 are transcribed at once,** and the others wait. The person can go on, and also leave the chat: the text is there when they come back.
+- **With Translate received messages on,** the transcript is translated like a text message, with **Show original** under it. That includes the voice messages that the person sent, because they asked for the text, and at first also a message that is older than the translated ones. After a reload, that one counts as an earlier message. A transcript of more than 12,000 characters, about 12 minutes of speech, is not translated, as any other text.
+- **Up to 2 are transcribed at once,** and the others wait in the tab. The person can go on, and also open another chat. When they leave the chat page, the ones that have started are still finished, and their text is there when the person comes back. The ones that waited have to be asked for again.
 - **A recording can have up to 15 minutes.** A longer one answers that it is too long.
 - **A recording without speech** says that no speech was found. Models can also invent words in silence or noise, and get names and numbers wrong, so listen to the recording when it matters.
-- **When it fails,** the message says why. **Try again** asks once more, and nothing is repeated without a click.
+- **When it fails,** the message says why. **Try again** asks once more when that can help: not for a recording that is too long, too large or not readable. Nothing is repeated without a click.
 - The file has to be available, as for playing it: Zappaz has it, or WhatsApp still does.
 
 Only the account that asked sees the transcript, in all of its tabs. The conversation list, quotes and the search do not have it.
@@ -117,7 +117,9 @@ For the web interface only, like the [connections](../ai-providers.md#routes): t
 
 `PUT …/originals/{messageId}` answers `MESSAGE_NOT_FOUND` for a message that is not a sent text of the chat, or that was edited after it was sent. In the list, `text` is what the person typed and `sent` is the text of the message.
 
-`POST …/transcripts/{messageId}` answers with an empty `text` when nobody speaks. It can take minutes, because it waits for its turn, the file and the provider. One account has 2 of them running, and the others wait. What has started goes on when the browser leaves, and two tabs that ask for the same message cause one request. Besides the [errors of a provider](../ai-providers.md#errors), it answers `MESSAGE_NOT_FOUND` for a message without a recording, `AI_NO_TRANSCRIPTION`, `AI_AUDIO_TOO_LONG`, and the errors of [the file](media.md), such as `MEDIA_UNAVAILABLE`. `UNSUPPORTED_MEDIA_TYPE` means that the file is not a recording that the server can read.
+`POST …/transcripts/{messageId}` answers with an empty `text` when nobody speaks. It can take minutes, because it waits for its turn, the file and the provider. One account has 2 of them running, and the others wait. With 20 of them, the next one answers `AI_BUSY`. What was asked for goes on when the browser leaves, unless the account is blocked or loses the session before its turn, and two tabs that ask for the same message cause one request.
+
+Besides the [errors of a provider](../ai-providers.md#errors), it answers `MESSAGE_NOT_FOUND` for a message without a recording, `AI_NO_TRANSCRIPTION`, `AI_AUDIO_TOO_LONG`, and the errors of [the file](media.md), such as `MEDIA_UNAVAILABLE`. `UNSUPPORTED_MEDIA_TYPE` means that the file is not a recording that the server can read, and `RATE_LIMITED` that the server has too much to convert at the moment. A text of more than 50,000 characters counts as an answer that cannot be used.
 
 The answer of `/translations`:
 

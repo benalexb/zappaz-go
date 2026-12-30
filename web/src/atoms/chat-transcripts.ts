@@ -22,12 +22,30 @@ const withTranscript = (message: ChatMessage, entry: TranscriptEntry | null): Sp
     ? { ...message, text: entry.text, asked: entry.asked }
     : message
 
-export const spokenMessageAtom = (message: ChatMessage) =>
-  atom((get) => withTranscript(message, get(chatTranscriptsAtom)[message.id] ?? null))
+export const spokenMessageAtom = (message: ChatMessage) => {
+  // Of its own, so that the transcript of another message does not render this one.
+  const entryAtom = atom((get) => get(chatTranscriptsAtom)[message.id] ?? null)
+  return atom((get) => withTranscript(message, get(entryAtom)))
+}
 export const spokenMessagesAtom = atom((get): readonly SpokenMessage[] | undefined => {
   const messages: readonly ChatMessage[] | undefined = get(selectedChatAtom)?.messages
   const transcripts = get(chatTranscriptsAtom)
   return messages?.map((message) => withTranscript(message, transcripts[message.id] ?? null))
+})
+
+/** Whether the server can have something for it. */
+export const isStored = (message: ChatMessage) => !message.deletedAt && !message.localStatus
+export const transcriptKey = (message: ChatMessage) =>
+  message.type === 'audio' ? message.id : null
+export const transcriptsLoadingAtom = atom(0)
+/** While the stored transcripts of the open chat are on their way, it is not known what can be translated. */
+export const awaitsTranscriptsAtom = atom((get) => {
+  if (get(transcriptsLoadingAtom)) return true
+  const known = get(chatTranscriptsAtom)
+  const messages: readonly ChatMessage[] = get(selectedChatAtom)?.messages ?? []
+  return messages.some(
+    (message) => isStored(message) && message.type === 'audio' && !(message.id in known),
+  )
 })
 
 export const applyTranscriptsAtom = atom(null, (_get, set, transcripts: readonly Transcript[]) =>
@@ -35,7 +53,8 @@ export const applyTranscriptsAtom = atom(null, (_get, set, transcripts: readonly
     const next = { ...all }
     for (const { messageId, text } of transcripts) {
       const known = all[messageId]
-      const asked = known?.state === 'pending' || (known?.state === 'done' && known.asked)
+      // A failure can be an answer that was lost, for example at a proxy.
+      const asked = !!known && (known.state !== 'done' || known.asked)
       next[messageId] = { state: 'done', text, asked }
     }
     return next
@@ -45,31 +64,32 @@ export const applyTranscriptsAtom = atom(null, (_get, set, transcripts: readonly
 /** As for translations: more requests would take the few connections of the browser. The server has the same limit. */
 const maxRequests = 2
 const requestsAtom = atom(0)
-const queueAtom = atom<readonly MessageDTO[]>([])
+const queueAtom = atom<readonly { message: MessageDTO; entry: TranscriptEntry }[]>([])
 
 /** Turns a voice message into text. The person can go on, and also open another chat. */
 export const transcribeAtom = atom(null, (get, set, message: MessageDTO) => {
   const state = get(chatTranscriptsAtom)[message.id]?.state
   if (state === 'pending' || state === 'done') return
-  set(chatTranscriptsAtom, (all) => ({ ...all, [message.id]: { state: 'pending' } }))
-  set(queueAtom, (queue) => [...queue, message])
+  const entry: TranscriptEntry = { state: 'pending' }
+  set(chatTranscriptsAtom, (all) => ({ ...all, [message.id]: entry }))
+  set(queueAtom, (queue) => [...queue, { message, entry }])
   if (get(requestsAtom) < maxRequests) void set(workAtom)
 })
 
 /** Takes one message after the other, until none waits. */
 const workAtom = atom(null, async (get, set) => {
   set(requestsAtom, (count) => count + 1)
-  for (let [message] = get(queueAtom); message; [message] = get(queueAtom)) {
+  for (let [next] = get(queueAtom); next; [next] = get(queueAtom)) {
     set(queueAtom, (queue) => queue.slice(1))
-    await set(requestAtom, message)
+    await set(requestAtom, next.message, next.entry)
   }
   set(requestsAtom, (count) => count - 1)
 })
 
-const requestAtom = atom(null, async (get, set, message: MessageDTO) => {
+const requestAtom = atom(null, async (get, set, message: MessageDTO, entry: TranscriptEntry) => {
   const { sessionId, conversationId, id } = message
-  // Everything is forgotten when the person leaves the session.
-  const isPending = () => get(chatTranscriptsAtom)[id]?.state === 'pending'
+  // Everything is forgotten when the person leaves the session, and they can come back and ask again.
+  const isPending = () => get(chatTranscriptsAtom)[id] === entry
   if (!isPending()) return
   try {
     const transcript = await transcribeMessage(sessionId, conversationId, id)

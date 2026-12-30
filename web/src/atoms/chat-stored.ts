@@ -1,10 +1,16 @@
-import type { Atom, WritableAtom } from 'jotai'
+import type { Atom, PrimitiveAtom, WritableAtom } from 'jotai'
 import { atomEffect } from 'jotai-effect'
 import { storedBatch, type TranslationSettings } from '@/lib/chat/translation'
 import type { ChatMessage } from '@/lib/chat/types'
 import { getOriginals, getTranscripts } from '@/services/chat-translation'
 import { selectedChatAtom } from './chat-cache'
-import { applyTranscriptsAtom, chatTranscriptsAtom } from './chat-transcripts'
+import {
+  applyTranscriptsAtom,
+  chatTranscriptsAtom,
+  isStored,
+  transcriptKey,
+  transcriptsLoadingAtom,
+} from './chat-transcripts'
 import { chatTranslationSettingsAtom } from './chat-translation'
 import { applyOriginalsAtom, chatOriginalsAtom, originalKey } from './chat-writing'
 
@@ -14,6 +20,7 @@ type Known<T> = Record<string, T | null>
 function storedEffectAtom<T, Item>({
   knownAtom,
   applyAtom,
+  loadingAtom,
   exists,
   keyOf,
   load,
@@ -21,6 +28,8 @@ function storedEffectAtom<T, Item>({
   /** `null`: the server has nothing, or has not answered yet. */
   knownAtom: WritableAtom<Known<T>, [(all: Known<T>) => Known<T>], void>
   applyAtom: WritableAtom<unknown, [readonly Item[]], void>
+  /** How many requests are on their way. */
+  loadingAtom?: PrimitiveAtom<number>
   exists: (settings: TranslationSettings) => boolean
   /** `null` for a message that has nothing of this kind. */
   keyOf: (message: ChatMessage) => string | null
@@ -32,12 +41,15 @@ function storedEffectAtom<T, Item>({
     if (!chat || !settings || !exists(settings)) return
     const known = get.peek(knownAtom)
     const messages = chat.messages.flatMap((message: ChatMessage) => {
-      const key = message.deletedAt || message.localStatus ? null : keyOf(message)
+      const key = isStored(message) ? keyOf(message) : null
       return key === null ? [] : [{ id: message.id, key }]
     })
     const missing = messages.filter(({ key }) => !(key in known))
     if (!missing.length) return
+    const count = (change: number) => loadingAtom && set(loadingAtom, (all) => all + change)
     const read = () => {
+      // Before the keys, or they would look as if the server had answered.
+      count(Math.ceil(missing.length / storedBatch))
       set(knownAtom, (all) => ({
         ...Object.fromEntries(missing.map(({ key }) => [key, null])),
         ...all, // one can have arrived in the meantime
@@ -48,23 +60,27 @@ function storedEffectAtom<T, Item>({
           chat.sessionId,
           chat.id,
           batch.map(({ id }) => id),
-        ).then(
-          (items) => items.length && set(applyAtom, items),
-          (error: unknown) => {
-            console.error('Could not load what is stored for messages:', error)
-            // The next message after a while asks for them again.
-            const failed = new Set(batch.map(({ key }) => key))
-            setTimeout(
-              () =>
-                set(knownAtom, (all) =>
-                  Object.fromEntries(
-                    Object.entries(all).filter(([key, item]) => item !== null || !failed.has(key)),
-                  ),
-                ),
-              10_000,
-            )
-          },
         )
+          .then(
+            (items) => items.length && set(applyAtom, items),
+            (error: unknown) => {
+              console.error('Could not load what is stored for messages:', error)
+              // The next message after a while asks for them again.
+              const failed = new Set(batch.map(({ key }) => key))
+              setTimeout(
+                () =>
+                  set(knownAtom, (all) =>
+                    Object.fromEntries(
+                      Object.entries(all).filter(
+                        ([key, item]) => item !== null || !failed.has(key),
+                      ),
+                    ),
+                  ),
+                10_000,
+              )
+            },
+          )
+          .finally(() => count(-1))
       }
     }
     // Messages that arrive one after the other go together.
@@ -91,7 +107,8 @@ export const chatOriginalsEffectAtom = storedEffectAtom({
 export const chatTranscriptsEffectAtom = storedEffectAtom({
   knownAtom: chatTranscriptsAtom,
   applyAtom: applyTranscriptsAtom,
+  loadingAtom: transcriptsLoadingAtom,
   exists: (settings) => settings.hasTranscripts,
-  keyOf: (message) => (message.type === 'audio' ? message.id : null),
+  keyOf: transcriptKey,
   load: getTranscripts,
 })

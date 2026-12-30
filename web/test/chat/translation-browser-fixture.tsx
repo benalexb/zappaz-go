@@ -14,12 +14,12 @@ import {
   chatSubscribedSessionIdAtom,
   selectedChatAtom,
 } from '../../src/atoms/chat-cache'
-import { chatTranslationEffectAtom } from '../../src/atoms/chat-translation'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationList from '../../src/components/chat/conversation-list'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
+import { useChatTranslationEffects } from '../../src/hooks/use-chat-translation-effects'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
 import type { TranslationSettings } from '../../src/lib/chat/translation'
@@ -94,7 +94,7 @@ store.set(chatSessionStateAtom, { connected: true, enabled: true, syncStatus: 'i
 store.set(selectedChatIdAtom, chat.id)
 
 function Page() {
-  useAtomValue(chatTranslationEffectAtom)
+  useChatTranslationEffects()
   const conversation = useAtomValue(selectedChatAtom)
   return (
     <>

@@ -298,7 +298,8 @@ func providerError(status int, raw []byte) error {
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIModelNotFound, "The AI provider does not know this model")
 	case status == http.StatusTooManyRequests:
 		out = apperr.New(http.StatusTooManyRequests, apperr.CodeAIRateLimited, "The AI provider limits the number of requests; retry later")
-	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusRequestEntityTooLarge, status == http.StatusUnprocessableEntity:
+	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusMethodNotAllowed,
+		status == http.StatusRequestEntityTooLarge, status == http.StatusUnsupportedMediaType, status == http.StatusUnprocessableEntity:
 		out = refused("")
 	}
 	out.Cause = fmt.Errorf("the AI provider answered %d %s %s %s", status, word(said.Type), word(said.code()), word(said.Details.ErrorCode))

@@ -67,4 +67,32 @@ func TestTranscriptionMigration(t *testing.T) {
 	if got != want || rows.Err() != nil {
 		t.Fatalf("%s %v", got, rows.Err())
 	}
+
+	exec := func(sql string, args ...any) error {
+		_, err := pool.Exec(t.Context(), sql, args...)
+		return err
+	}
+	if err := exec("UPDATE ai_connections SET transcribes = true WHERE id = '1'"); err == nil {
+		t.Fatal("two connections of one person are chosen")
+	}
+	// After the way back, an edit still removes the translation, and does not look for the table that is gone.
+	session := fixtures.Session(t, pool, fixtures.SessionOpts{UserID: ada}).ID
+	chat := fixtures.Conversation(t, pool, session).ID
+	message := fixtures.Message(t, pool, session, chat).ID
+	if err := exec("INSERT INTO ai_translations (message_id, user_id, language, text) VALUES ($1, $2, 'en', 'hi')", message, ada); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec("INSERT INTO ai_transcripts (message_id, user_id, conversation_id, text) VALUES ($1, $2, $3, 'hi')", message, ada, chat); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.DownTo(t.Context(), 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec("UPDATE wa_messages SET text = 'another' WHERE id = $1", message); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM ai_translations").Scan(&left); err != nil || left != 0 {
+		t.Fatal(left, err)
+	}
 }

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
@@ -19,7 +21,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const maxTranscriptionsAtOnce = 2 // for one user
+const (
+	maxTranscriptionsAtOnce  = 2  // for one user
+	maxTranscriptionsWaiting = 20 // with those that run. A tab asks for 2 at once.
+
+	// maxTranscript is far more than anyone says in media.MaxSpeech.
+	maxTranscript = 50_000
+)
 
 // SpeechFunc returns the recording of a message as an MP3 file, as media.Service.Speech does.
 type SpeechFunc func(ctx context.Context, sessionID, conversationID, mediaID string) ([]byte, error)
@@ -56,6 +64,11 @@ func (s *Service) Transcribe(ctx context.Context, userID, sessionID, conversatio
 		}
 		return Transcript{MessageID: messageID, Text: done.Val.(string)}, nil
 	case <-ctx.Done():
+		go func() { // nobody else tells about it
+			if done := <-result; done.Err != nil && s.serving.Err() == nil {
+				slog.Warn("A voice message was not transcribed after the browser had left", "err", done.Err)
+			}
+		}()
 		return Transcript{}, cancelled()
 	}
 }
@@ -75,11 +88,14 @@ func (s *Service) messageToTranscribe(ctx context.Context, userID, sessionID, co
 
 func (s *Service) transcribe(ctx context.Context, userID, sessionID, conversationID, messageID string) (string, error) {
 	release, err := s.voiceTurns.wait(ctx, userID)
+	if errors.Is(err, errTooManyWait) {
+		return "", apperr.New(http.StatusTooManyRequests, apperr.CodeAIBusy, fmt.Sprintf("At most %d voice messages of one user can wait at once; retry later", maxTranscriptionsWaiting))
+	}
 	if err != nil {
 		return "", cancelled()
 	}
 	defer release()
-	// The wait can be long, and another request can have ended right before this one began.
+	// The wait can be long: the message or the access can be gone, or another request can have stored the text.
 	row, err := s.messageToTranscribe(ctx, userID, sessionID, conversationID, messageID)
 	if err != nil {
 		return "", err
@@ -107,10 +123,9 @@ func (s *Service) transcribe(ctx context.Context, userID, sessionID, conversatio
 	n, err := dbq.New(s.pool).InsertAITranscript(ctx, dbq.InsertAITranscriptParams{
 		UserID: userID, ConversationID: conversationID, Text: text, Now: clock.Now(), MessageID: messageID, SessionID: sessionID,
 	})
-	if err != nil {
-		return "", fmt.Errorf("store the text of a voice message: %w", err)
-	}
-	if n == 0 { // deleted in the meantime
+	if err != nil { // the person still gets what is paid
+		slog.Error("Failed to store the text of a voice message", "err", err)
+	} else if n == 0 { // deleted in the meantime
 		return "", messageNotFound()
 	}
 	events.PublishChat(events.ChatChange{SessionID: sessionID, ForUser: &events.ForUser{
@@ -174,7 +189,11 @@ func hear(ctx context.Context, doer Doer, to target, audio []byte) (string, erro
 	if answer.Text == nil {
 		return "", unusable("a transcription without text")
 	}
-	return strings.TrimSpace(*answer.Text), nil
+	text := strings.TrimSpace(*answer.Text)
+	if utf8.RuneCountInString(text) > maxTranscript {
+		return "", unusable("a transcription that is too long")
+	}
+	return text, nil
 }
 
 // newSpeechRequest is the form that OpenAI, OpenRouter and the services like them take.

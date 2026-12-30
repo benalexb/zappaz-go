@@ -15,6 +15,7 @@ const (
 	searchSize   = 4 // of the 20 database connections
 	viewSize     = 1 // one large image can need a few hundred megabytes
 	aiSize       = 16
+	speechSize   = 2 // of the cores
 )
 
 var (
@@ -24,6 +25,7 @@ var (
 	search   = newSem(searchSize)
 	view     = newSem(viewSize)
 	ai       = newSem(aiSize)
+	speech   = newSem(speechSize)
 )
 
 // TryOutbound takes one outbound slot. The release function is idempotent.
@@ -32,14 +34,11 @@ func TryOutbound() (func(), bool) { return outbound.tryAcquire() }
 // TryMedia takes one media-processing slot. The release function is idempotent.
 func TryMedia() (func(), bool) { return media.tryAcquire() }
 
-// AcquireMedia waits for one of the slots of TryMedia.
-func AcquireMedia(ctx context.Context) (func(), bool) { return media.acquireSoon(ctx) }
-
 // AcquireWebhook waits for a delivery slot. The release function is idempotent.
 // Webhook workers use this instead of TryOutbound so a burst does not fail link previews.
 func AcquireWebhook(ctx context.Context) (func(), error) { return webhook.acquire(ctx) }
 
-// slotWait is how long a search, an image or a request to an AI provider waits for its turn, so that calls do not pile up. Tests shorten it.
+// slotWait is how long a search, an image, a recording or a request to an AI provider waits for its turn, so that calls do not pile up. Tests shorten it.
 var slotWait = 20 * time.Second
 
 // AcquireSearch waits for one of the slots of the message search. False means that none was free for 20 seconds.
@@ -48,6 +47,10 @@ func AcquireSearch(ctx context.Context) (func(), bool) { return search.acquireSo
 // AcquireView waits for the slot in which an image is prepared for an agent. It is not one of the media slots, which
 // other work gives up on when they are taken.
 func AcquireView(ctx context.Context) (func(), bool) { return view.acquireSoon(ctx) }
+
+// AcquireSpeech waits for one of the slots in which a recording is prepared for a provider. A long one takes seconds, so
+// they are not the media slots either.
+func AcquireSpeech(ctx context.Context) (func(), bool) { return speech.acquireSoon(ctx) }
 
 // AcquireAI waits for one of the slots of the requests to AI providers. A provider can take a minute to answer, so these
 // requests do not take the slots of TryOutbound.
