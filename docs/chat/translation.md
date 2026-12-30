@@ -49,7 +49,7 @@ Under a message that was sent as a translation, the person sees **Translated** a
 
 ### Voice messages
 
-Every voice message and audio file of a chat has the button **Transcribe**, whether it was received or sent, and also when the translation is off. Nothing is transcribed without a click. The text then appears under the player as **Transcript**, and **Copy** copies it. WhatsApp's own transcripts cannot be used: they are made on the phone, and no other program gets them.
+Every voice message and audio file of a chat has the button **Transcribe**, whether it was received or sent, and also when the translation is off. Nothing is transcribed without a click, or a request of an agent that the person connected through [MCP](../mcp.md#reading-a-voice-message). The text then appears under the player as **Transcript**, and **Copy** copies it. WhatsApp's own transcripts cannot be used: they are made on the phone, and no other program gets them.
 
 - **It needs a provider that is chosen for voice messages** in **My account**. It can be another one than for translation, because Anthropic has no model for this. Without one, the message says so and links to the page.
 - **With Translate received messages on,** the transcript is translated like a text message, with **Show original** under it. That includes the voice messages that the person sent, because they asked for the text, and at first also a message that is older than the translated ones. After a reload, that one counts as an earlier message. A transcript of more than 12,000 characters, about 12 minutes of speech, is not translated, as any other text.
@@ -59,7 +59,7 @@ Every voice message and audio file of a chat has the button **Transcribe**, whet
 - **When it fails,** the message says why. **Try again** asks once more when that can help: not for a recording that is too long, too large or not readable. Nothing is repeated without a click.
 - The file has to be available, as for playing it: Zappaz has it, or WhatsApp still does.
 
-Only the account that asked sees the transcript, in all of its tabs. The conversation list, quotes and the search do not have it.
+Only the account that asked sees the transcript, in all of its tabs. The conversation list, quotes and the search do not have it. Over [MCP](../mcp.md#reading-a-voice-message), an agent of that account gets it when it asks for that message.
 
 ## What the provider gets
 

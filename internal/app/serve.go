@@ -180,7 +180,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		httpapi.WithWebhooks(hooks, disp),
 		httpapi.WithActions(actions),
 		httpapi.WithAI(aiSvc),
-		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, uploads: uploads, appURL: cfg.AppURL, secret: cfg.ClientSecret}),
+		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, ai: aiSvc, uploads: uploads, appURL: cfg.AppURL, secret: cfg.ClientSecret}),
 		httpapi.WithUploads(uploads),
 	)
 	defer api.Close()

@@ -63,9 +63,18 @@ type turn struct {
 }
 
 func (t *turns) wait(ctx context.Context, userID string) (func(), error) {
+	return t.enter(ctx, userID, t.most)
+}
+
+// now takes a slot only when it is free at once.
+func (t *turns) now(ctx context.Context, userID string) (func(), error) {
+	return t.enter(ctx, userID, t.size)
+}
+
+func (t *turns) enter(ctx context.Context, userID string, most int) (func(), error) {
 	t.mu.Lock()
 	item := t.users[userID]
-	if t.most > 0 && item != nil && item.users >= t.most {
+	if most > 0 && item != nil && item.users >= most {
 		t.mu.Unlock()
 		return nil, errTooManyWait
 	}

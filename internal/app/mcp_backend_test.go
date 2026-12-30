@@ -546,12 +546,14 @@ func (g mcpGate) LoadSession(context.Context, string) (auth.WASession, bool, err
 	return g.session, true, nil
 }
 
-func (g mcpGate) AuthorizeSession(*http.Request, auth.WASession) (bool, error) { return true, nil }
+func (g mcpGate) AuthorizeSession(*http.Request, auth.WASession) (*auth.Principal, error) {
+	return &auth.Principal{User: g.user}, nil
+}
 
 func (g mcpGate) SessionAllowed(*auth.Principal, auth.WASession) bool { return true }
 
-func (g mcpGate) OAuthSession(context.Context, string) (auth.WASession, bool, error) {
-	return g.session, true, nil
+func (g mcpGate) OAuthSession(context.Context, string) (auth.WASession, *auth.Principal, error) {
+	return g.session, &auth.Principal{User: g.user}, nil
 }
 
 func mcpClient(t *testing.T, backend mcpserver.Backend, gate mcpserver.Gate, headers map[string]string) *mcp.ClientSession {

@@ -131,6 +131,11 @@ func (b *actionBackend) CreateMediaDownload(_ context.Context, sessionID, conver
 	return b.result, b.err
 }
 
+func (b *actionBackend) TranscribeVoiceMessage(_ context.Context, userID, sessionID, conversationID, messageID string) (any, error) {
+	b.call = actionCall{method: "TranscribeVoiceMessage", sessionID: sessionID, identifier: conversationID, messageID: messageID, data: map[string]any{"user": userID}}
+	return b.result, b.err
+}
+
 func (b *actionBackend) SendReaction(_ context.Context, sessionID, conversationID, messageID, emoji string) (any, error) {
 	b.call = actionCall{method: "SendReaction", sessionID: sessionID, identifier: conversationID, messageID: messageID, data: map[string]any{"emoji": emoji}}
 	return b.result, b.err
@@ -261,7 +266,7 @@ func callAction(t *testing.T, b Backend, name string, args map[string]any) (any,
 	if fn == nil {
 		t.Fatalf("%s not registered", name)
 	}
-	return fn(t.Context(), b, actionSessionID, args)
+	return fn(withAccess(t.Context(), &accessState{user: caller}), b, actionSessionID, args)
 }
 
 func assertCall(t *testing.T, b *actionBackend, want actionCall) {
@@ -524,6 +529,11 @@ func TestActionToolCalls(t *testing.T) {
 			name: "create_media_download",
 			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1"},
 			want: actionCall{method: "CreateMediaDownload", identifier: "chat-1", messageID: "wa-1"},
+		},
+		{
+			name: "transcribe_voice_message",
+			args: map[string]any{"conversationId": "chat-1", "messageId": "wa-1"},
+			want: actionCall{method: "TranscribeVoiceMessage", identifier: "chat-1", messageID: "wa-1", data: map[string]any{"user": "caller-1"}},
 		},
 		{
 			name: "send_reaction",

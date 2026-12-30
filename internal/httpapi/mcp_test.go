@@ -154,6 +154,10 @@ func (mcpStub) SearchMessages(context.Context, string, map[string]any) (any, err
 func (mcpStub) GetMessageMedia(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }
+func (mcpStub) TranscribeVoiceMessage(context.Context, string, string, string, string) (any, error) {
+	return nil, nil
+}
+
 func (mcpStub) CreateMediaDownload(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }

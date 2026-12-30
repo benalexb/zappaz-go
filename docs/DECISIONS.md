@@ -729,3 +729,17 @@ The part of the translation for voice messages ([#136](https://github.com/benale
 - **A sent voice message is translated too,** unlike a sent text. The person asked for its text, and other people in the session can have recorded it.
 - **No filter for invented words.** Models can write a sentence for silence. A rule for it would also remove real ones, so the documentation says it.
 - **Not tested with a real key or with real recordings of WhatsApp.** The issue stays open for that.
+
+## 2026-12-30 — Voice messages as text over MCP (§9.10, §20.2, §20.3, §29.7)
+
+The last part of [#143](https://github.com/benalexb/zappaz-go/issues/143), which asked for it only when a service for it is configured.
+
+- **A tool of its own.** `get_message_media` is read-only and free, so clients call it without asking. A transcription costs money, and an agent must not cause it by looking at a chat.
+- **Not marked as read-only,** for the same reason: many clients ask the person before they call such a tool.
+- **The AI provider that the user chose for voice messages is the switch.** There is no second one for MCP. It is a choice for voice messages, not for one place that uses it, and a key could already send the same recording anywhere. The documentation says that every key and app of the user can use it.
+- **The caller pays, not the owner of the session.** An administrator who works in the session of somebody else would otherwise spend the credit of a person who did not ask, and read what their provider wrote. So the session preset now also stores who calls.
+- **The same transcript as in the chat.** It stays the property of the user who asked. The other tools do not show it, so `list_messages` and `search_messages` give everybody in a session the same.
+- **A call waits for the provider, but not for its turn.** With two at work it answers `AI_BUSY`. An agent can ask for 20 at once, and what waits would still be sent and charged after the person has disconnected it. It would also come before the clicks of the person.
+- **Text for the model, not a switch.** The page that connects an app and the form of a provider now say that agents can use the provider. Emptying the model for voice messages turns it off, together with the button in the chat.
+- **No job to ask about.** An answer with a job to ask about would need a second tool. A client that gives up calls again and gets the stored text, because the work goes on.
+- **Not tested with a real provider or with real recordings,** as in the entry above.

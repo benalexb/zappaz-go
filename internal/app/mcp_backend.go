@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 
+	"github.com/benalexb/zappaz-go/internal/ai"
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/httpapi"
@@ -27,6 +28,7 @@ type mcpBackend struct {
 	chats    *chat.Store
 	older    chat.OlderSource
 	files    *media.Service
+	ai       *ai.Service
 	uploads  *media.Uploads
 	appURL   string // where the download and upload links point
 	secret   string // signs the history cursors

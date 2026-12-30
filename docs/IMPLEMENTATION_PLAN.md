@@ -1117,7 +1117,7 @@ Not in TS ([#138](https://github.com/benalexb/zappaz-go/issues/138), §29.7). Re
 - **Tables** (`00010_translations.sql`): `ai_conversation_settings` for each user and conversation, and `ai_translations` for each message, user and language. Both cascade. A trigger on `wa_messages` deletes the translations when `text` or `deleted_at` changes, whatever code changes it. The insert locks the message and compares its text, so an answer for an older text is not stored.
 - **What the user writes** (`00011_outgoing_translation.sql`, `outgoing.go`): two more settings, and `ai_originals` with what a user typed for a message that was sent as a translation. The same trigger deletes it. The server translates a draft and stores nothing; the message goes out through the normal route, and then the browser stores the original. The request has only the draft, without other messages. It takes one of the 4 places of §9.9 and does not wait for the received messages.
 - **Requests** carry the messages of one sender, up to 4,000 characters, newest first; a message without a known sender goes alone. One user has 3 at the provider at once, besides the tests of §9.9, and the rest wait. Two calls for the same message, user and language share one request. A request at the provider outlives the browser that asked for it. A failure ends the requests that wait, except `AI_REQUEST_REFUSED` and an answer that cannot be used, which can be about the text, and `AI_UNAVAILABLE` for the messages of only one sender.
-- **Voice messages** ([#141](https://github.com/benalexb/zappaz-go/issues/141), `00012_transcription.sql`, `transcribe.go`): `ai_transcripts` for each message and user, which cascades and which the same trigger clears when the message is deleted. `media.Service.Speech` gets the file as for playing it (§16.5) and converts it (§16.6). The request is the form of `POST /audio/transcriptions` that OpenAI and OpenRouter share. One user has 2 running, and up to 20 with those that wait. The work goes on when the browser leaves, also before the request, because the user pressed the button for it. After the wait, the message, the ban and the access to the session are checked again. A failure that no browser hears about is logged. A text over 50,000 characters is not used. The translation takes the transcript as the text of the message.
+- **Voice messages** ([#141](https://github.com/benalexb/zappaz-go/issues/141), `00012_transcription.sql`, `transcribe.go`): `ai_transcripts` for each message and user, which cascades and which the same trigger clears when the message is deleted. `media.Service.Speech` gets the file as for playing it (§16.5) and converts it (§16.6). The request is the form of `POST /audio/transcriptions` that OpenAI and OpenRouter share. One user has 2 running, and up to 20 with those that wait. The work goes on when the browser leaves, also before the request, because the user pressed the button for it. After the wait, the message, the ban and the access to the session are checked again. A failure that no browser hears about is logged. A text over 50,000 characters is not used. The translation takes the transcript as the text of the message. The MCP tool `transcribe_voice_message` (§20.3) makes and returns the same transcript, but takes one of the 2 places only when it is free at once, and otherwise answers `AI_BUSY`: requests that wait would go to the provider after the user has disconnected the app or deleted the key, and would come before the clicks of the user.
 - **Answers** are checked: an entry with an unknown or repeated id, without text, with a link or mention that was lost or added, or with more than ten times the length plus 200 characters is not used.
 - **Tests:** `internal/ai/translate_test.go`, `outgoing_test.go`, `transcribe_test.go`, `prompt_test.go` and `input_test.go`, `internal/media/speech_test.go`, `internal/db/transcription_test.go`, `TestTranslationRoutes`, `TestRealtimeEventForUser`; `web/test/chat/translation*.test.ts`, `web/test/chat/writing-browser.test.ts`, `web/test/chat/transcript-browser.test.ts` and `web/test/i18n/chat-browser.test.ts`.
 
@@ -3230,7 +3230,7 @@ Port of TS `requireMcpAccess`, with two steps added (§29.7, entries 89 and 97).
 - no `Authorization: Bearer` → 401 "Access denied" with `WWW-Authenticate: Bearer resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/mcp"`;
 - a token without access → the same, with `error="invalid_token"`;
 - a database error → 500, because a 401 would make the app start a new sign-in;
-- otherwise store the session, with a mark that takes the seven webhook tools out of the `session` preset. They show the secrets of the webhooks, and a webhook that a misled agent creates would keep sending messages after the app is disconnected.
+- otherwise store the session and the user who connected the app, with a mark that takes the seven webhook tools out of the `session` preset. They show the secrets of the webhooks, and a webhook that a misled agent creates would keep sending messages after the app is disconnected.
 
 **Any other request** goes through these steps, and `Authorization` has no meaning there:
 
@@ -3238,7 +3238,7 @@ Port of TS `requireMcpAccess`, with two steps added (§29.7, entries 89 and 97).
    - `RequestUser`, which counts the one request; its errors are answered as they are (401, or 429 for a rate-limited key), and nil → 401 "Access denied";
    - a key that is not restricted to a session → 400 "Send x-zappaz-preset, or use an API key restricted to one session";
    - load the session of the key; missing (a key outlives its session), or not allowed by `canAccessSession` (§9.5) → 401 "Access denied".
-   Store the session, as in step 4. No origin check follows, because the key is the credential even when the request has a cookie.
+   Store the session and the caller, as in step 4. No origin check follows, because the key is the credential even when the request has a cookie.
 1. `preset := header("x-zappaz-preset")`; not `user` or `session` → 400 "Invalid MCP preset".
 2. A `sessionId` query parameter → 400 "Use x-zappaz-session-id instead".
 3. **user** preset:
@@ -3253,13 +3253,13 @@ Port of TS `requireMcpAccess`, with two steps added (§29.7, entries 89 and 97).
    - neither a `Cookie` nor an `X-Api-Key` header → 401 "Access denied";
    - load the session; missing, or `auth.AuthorizeSession` fails (`RequestUser`, which counts one request, then `canAccessSession`, §9.5; a rate-limited key also fails) → 401 "Access denied";
    - `Cookie` present → `requireTrustedOrigin`.
-   Store the session.
+   Store the session and the caller.
 
-The handler takes the preset from what is stored: a session → `session`, a user → `user`, neither → 401 "Access denied". It does not read the header again, as TS did, because a key alone has none.
+The handler takes the preset from what is stored: a session → `session`, only a user → `user`, neither → 401 "Access denied". It does not read the header again, as TS did, because a key alone has none.
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94, 98 and 99, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94, 98, 99 and 108, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3273,7 +3273,7 @@ Then:
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`). Rewrite every whole number in plain digits (`50.0` and `5e1` become `50`, `-0` becomes `0`): JavaScript has one number type, so TS accepts every form, and later code parses the digits or passes them on as text.
 2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character). Without a usable one the call ends here, with the problems of step 5 for all the arguments. Only then are the arguments validated before steps 3 and 4.
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
-4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `create_media_download`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `create_media_download`, `transcribe_voice_message`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
 6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`). An image result has that text first, then an `ImageContent`. A link result has that text first, then a `ResourceLink` when the client declares protocol version 2025-06-18 or later.
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`. A panic is logged as `MCP tool panic` and gives the same text, because the SDK runs tools outside the recover of the HTTP server.
@@ -3304,6 +3304,7 @@ Then:
 | `search_messages` | `SearchMessages` `{query, conversationId, since, until, fromMe, limit, cursor}` | offline, read-only | `limit` 1..100, default 20. Below |
 | `get_message_media` | message by its WhatsApp ID, then `media.View` `{conversationId, messageId}` | offline, read-only | the download of a file that is not stored needs a connected session (§16.5). Below |
 | `create_media_download` | message by its WhatsApp ID, then `media.CreateDownload` `{conversationId, messageId}` | offline | not marked as read-only, because it makes a credential. A file that is not stored needs a connected session, as above. Below |
+| `transcribe_voice_message` | message by its WhatsApp ID, then `ai.Transcribe` (§9.10) for the caller `{conversationId, messageId}` | offline | not marked as read-only, because the provider of the caller charges for it. Another type than `audio` → 400 "Only voice messages and audio messages can be transcribed, not audio that was sent as a document". Result `{messageId, description, text, note?}`. It does not wait for a turn (§9.10) |
 | `fetch_older_messages` | §12.10 older messages `{conversationId}` | connected | result `{imported, hasMore}` |
 | `mark_conversation` | §14.8 read state `{conversationId, read}` | offline | result = the short conversation |
 | `list_labels` | §14.7 label list | offline, read-only | result `{data: [{labelId, name, description?}]}` |
@@ -3346,7 +3347,7 @@ Then:
 - The four media send tools take `upload:<id>` as `source`, only for the same session and kind. The type is found as for base64 (§15.7), except that audio and video keep the prefix of their kind, and an unknown document is `application/octet-stream`. A send uses the file up, a failed one does not, and two at once get 409.
 - The links and files are in the memory and on the disk of one server, so a restart ends them. The job `remove-uploads` (§22.2) and each new link remove the expired ones.
 
-The session preset has the 48 tools from `send_text_message` onwards; the user preset has all 55. There are no privacy tools (TS parity).
+The session preset has the 49 tools from `send_text_message` onwards; the user preset has all 56. There are no privacy tools (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
@@ -3359,6 +3360,7 @@ The session preset has the 48 tools from `send_text_message` onwards; the user p
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - The chat tools on a real database: a private chat, a group, a hidden group, search by name, number and JID, paging both ways, an unknown chat, a chat of another session, an empty page, a page that ends early, every message type in short form, and the walk from finding a chat to answering with a quote.
 - Download links: from the tool to the bytes over the route, the uses also at once, the expiry, a deleted message, a file that is not stored, and that the token is not in the log. PDFs: text, pages, a cut text, a scan, a password, a damaged file, one that needs too much memory, and a server without the tools.
+- Voice messages: from the credential to the provider, for a key, a key of one session, an app, an administrator in the session of somebody else and both presets, with whose key it was asked. A text that is stored, silence, and every refusal.
 - Search, files, contacts, labels, read state, older messages and reactions on a real database, with their errors and a disconnected session.
 - Uploads through the real route: each kind from the link to the sent message, a failed send that is repeated, a second upload and a second send, another session, a wrong kind, an expired link, a broken and a stalled body, the limits, and that the token is not in the log.
 - Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
@@ -4401,6 +4403,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 105 | — | **Connect with OpenRouter** gets a key without copying one ([#140](https://github.com/benalexb/zappaz-go/issues/140)) | Product | §9.9 |
 | 106 | — | What a user writes can be sent in the language of the other person, after a preview, for each user and chat ([#139](https://github.com/benalexb/zappaz-go/issues/139)) | Product | §9.10, §11.7 |
 | 107 | — | A voice message can be turned into text on request, with the user's own AI provider, and then be translated ([#141](https://github.com/benalexb/zappaz-go/issues/141)) | Product | §9.10, §16.6 |
+| 108 | MCP only described a voice message | `transcribe_voice_message` returns what is said, through the AI provider of the caller ([#143](https://github.com/benalexb/zappaz-go/issues/143)) | Product | §9.10, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4610,7 +4613,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 tests, sign-ins and drafts of one user can run at once; retry later`, `At most 20 voice messages of one user can run or wait at once; retry later` | §9.9, §9.10 |
+| `AI_BUSY` | 429 | `At most 4 tests, sign-ins and drafts of one user can run at once; retry later`, `At most 20 voice messages of one user can run or wait at once; retry later`, over MCP `2 voice messages of this user are already being transcribed; ask again when one is done` | §9.9, §9.10 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `AI_SIGN_IN_EXPIRED` | 409 | `This sign-in at OpenRouter is no longer valid; start again` | §9.9 |

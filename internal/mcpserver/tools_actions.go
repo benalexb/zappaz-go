@@ -27,6 +27,7 @@ func init() {
 	actionTools["search_messages"] = searchMessages
 	actionTools["get_message_media"] = getMessageMedia
 	actionTools["create_media_download"] = createMediaDownload
+	actionTools["transcribe_voice_message"] = transcribeVoiceMessage
 	actionTools["send_reaction"] = sendReaction
 	actionTools["fetch_older_messages"] = fetchOlderMessages
 	actionTools["mark_conversation"] = markConversation
@@ -162,6 +163,18 @@ func createMediaDownload(ctx context.Context, b Backend, sessionID string, args 
 		return nil, err
 	}
 	return b.CreateMediaDownload(ctx, sessionID, conversationID, messageID)
+}
+
+func transcribeVoiceMessage(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	userID, _, err := callerUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.TranscribeVoiceMessage(ctx, userID, sessionID, conversationID, messageID)
 }
 
 func sendReaction(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
