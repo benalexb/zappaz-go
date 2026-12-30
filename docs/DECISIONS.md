@@ -671,6 +671,19 @@ The second step of the translation ([#136](https://github.com/benalexb/zappaz-go
 - **The reading language `null` follows the interface.** The choice of the interface language is in the browser, so the browser sends the language with each request.
 - **Not tested with a real key or with real messages,** as for the connections. The issue stays open for that.
 
+## 2026-12-30 — OpenRouter with one button (§9.9, §29.7)
+
+The part of the translation in the chat that saves copying a key ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#140](https://github.com/benalexb/zappaz-go/issues/140)). What a user sees is in [AI providers](ai-providers.md#openrouter-with-one-button).
+
+- **A page of the interface is the way back, and not a route of the server.** The page can say in the right language what happened, and takes the code out of the address at once. A proxy can have the code in its log, but it is of no use without the verifier, which never leaves the server except to OpenRouter.
+- **The start is kept in memory, one for each user.** Zappaz runs as one process, and a restart in the middle only means pressing the button again. A second start ends the first one.
+- **An hour to come back.** A new user opens an account and buys credit at OpenRouter first.
+- **A return with a wrong state does not end the start.** Otherwise a link from somebody else could cancel it.
+- **The exchange goes on when the browser leaves,** and does not begin when there is no room for another connection. The code works once, and OpenRouter would have a key that nobody knows.
+- **The sign-in page brings the person back only for this return.** A login lasts 24 hours, and it can end while the person is at OpenRouter.
+- **The button always adds a connection.** It does not replace the key of an existing one, because an account can have several at OpenRouter.
+- **Not tried with a real account.** The addresses, fields and errors come from the documentation of OpenRouter. It says that a cancel comes back without `state`, but not what it has instead, so every return without a code or a state counts as one. The issue stays open for that.
+
 ## 2026-12-30 — Files that take long to store (§7.4, §8.12, §16.2, §16.4, §16.5)
 
 - **An upload to S3 ends when S3 stops taking data, not after 60 seconds.** A large file on a slow connection was never saved, and every request downloaded it from WhatsApp again ([#151](https://github.com/benalexb/zappaz-go/issues/151)). Listing and deleting many files follow the same rule. Deleting a chat or a session still has 90 seconds in all, because it holds a transaction. Repeating it goes on where it stopped.

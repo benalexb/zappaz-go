@@ -37,7 +37,7 @@ The runtime image includes `ffmpeg` and `ffprobe` because the server converts vo
 
 ## Production
 
-Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins, and users have to enter the keys of their [AI providers](ai-providers.md#the-stored-key) again. API keys and connected apps keep working.
+Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins, and users have to enter the keys of their [AI providers](ai-providers.md#the-stored-key) again, or connect again with the OpenRouter button. API keys and connected apps keep working.
 
 The proxy must pass every path to the server unchanged, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` included, and must keep the `WWW-Authenticate` header of the answers. ChatGPT and Claude on the web need them for [the sign-in](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). Changing `APP_URL` ends every connected app, because its tokens are for the old address: connect it again with the new one.
 

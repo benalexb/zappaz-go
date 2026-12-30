@@ -1106,8 +1106,9 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 
 - **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
 - **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
-- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
-- **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests and sign-ins running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **OpenRouter with one button** ([#140](https://github.com/benalexb/zappaz-go/issues/140), `signin.go`): PKCE with `S256`. The state and the verifier are in memory, one start per user, for an hour. The code is exchanged on the server and used up by the first return with the right state; the browser that leaves does not cancel it.
+- **Tests:** `TestSignIn`, `TestSignInFailures`, `TestSignInBrowserLeaves`, `TestSignInRoutes`, `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
 
 ### 9.10 Chat translation (`internal/ai`)
 
@@ -3060,6 +3061,7 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | GET, POST | `/api/ai/connections` | `Rate > Auth > Role(u,a) > Login`, `Body(16 KiB)` (global rule) | §9.9 |
 | PATCH, DELETE | `/api/ai/connections/{connectionId}` | as above | §9.9 |
 | POST | `/api/ai/connections/{connectionId}/test` | as above | §9.9 |
+| POST | `/api/ai/openrouter/start`, `/api/ai/openrouter/finish` | as above | §9.9 |
 | GET, PATCH | `/api/ai/session/{sessionId}/conversations/{conversationId}/settings` | `Rate > Sess > SAuth > Login`, `Body(16 KiB)` (global rule) | §9.10 |
 | POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/translations` | as above | §9.10 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
@@ -4387,6 +4389,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 102 | A paired session whose first connection failed stayed closed in Go. zappaz-lite was not checked | it dials again after 1, 2, 4, 8, 16 and 32 min and then each hour, up to 10 times ([#114](https://github.com/benalexb/zappaz-go/issues/114)). A `ConnectFailure` still ends the connection | Fix | §12.7, §12.16 |
 | 103 | One script that does not load leaves a blank page. The Go version had it too | the failed page or part of the chat shows a message and a reload button, and the rest goes on. A failed start also shows a message ([#155](https://github.com/benalexb/zappaz-go/issues/155)) | Fix | — |
 | 104 | — | Received text messages can be read in another language, for each user and chat, with the user's own AI provider ([#138](https://github.com/benalexb/zappaz-go/issues/138)) | Product | §9.10, §11.7 |
+| 105 | — | **Connect with OpenRouter** gets a key without copying one ([#140](https://github.com/benalexb/zappaz-go/issues/140)) | Product | §9.9 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4596,9 +4599,10 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 tests of AI connections of one user can run at once; retry later` | §9.9 |
+| `AI_BUSY` | 429 | `At most 4 tests and sign-ins of one user can run at once; retry later` | §9.9 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
+| `AI_SIGN_IN_EXPIRED` | 409 | `This sign-in at OpenRouter is no longer valid; start again` | §9.9 |
 | `AI_NOT_CONNECTED` | 409 | `No AI provider is set up for translation` | §9.10 |
 | `AI_TEXT_TOO_LONG` | — (in the `failures` of an answer) | — | §9.10 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import SignInForm from '@/components/auth/sign-in-form'
 import { LanguagePicker } from '@/components/language-picker'
 import { Logo } from '@/components/logo'
@@ -15,6 +15,7 @@ import {
 export default function SignInPage() {
   const { t } = useTranslation('auth')
   const navigate = useNavigate()
+  const { state } = useLocation()
   return (
     <div className="flex flex-col gap-6 w-full max-w-sm">
       <Card className="py-10 dark:bg-background/5 dark:border-secondary">
@@ -26,7 +27,9 @@ export default function SignInPage() {
           <CardDescription className="text-center">{t('signIn.description')}</CardDescription>
         </CardHeader>
         <CardContent>
-          <SignInForm onSignedIn={() => navigate('/sessions')} />
+          <SignInForm
+            onSignedIn={() => navigate(state?.back ?? '/sessions', { replace: !!state?.back })}
+          />
         </CardContent>
         <CardFooter className="justify-center">
           <LanguagePicker />

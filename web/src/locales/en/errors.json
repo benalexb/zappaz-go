@@ -58,7 +58,7 @@
     "OAUTH_CONNECTION_NOT_FOUND": "This app is no longer connected.",
     "AI_CONNECTION_NOT_FOUND": "This AI provider is no longer connected.",
     "AI_CONNECTION_LIMIT_REACHED": "You have reached the limit of 20 AI providers. Remove one first.",
-    "AI_KEY_UNREADABLE": "The server can no longer read this key, because its secret changed. Enter the key again.",
+    "AI_KEY_UNREADABLE": "The server can no longer read this key, because its secret changed. Enter a key again in My account.",
     "AI_KEY_REFUSED": "The provider did not accept the key. Check it, or create a new one at the provider.",
     "AI_NO_CREDIT": "Your account at the provider has no credit left, or reached its spending limit.",
     "AI_MODEL_NOT_FOUND": "The provider does not know this model. Check its name, and the address if you entered one.",
@@ -68,6 +68,7 @@
     "AI_BUSY": "Several of your AI requests are still running. Wait for one to finish.",
     "AI_ADDRESS_NOT_PERMITTED": "This address is not public. A model on your own computer or on the local network does not work.",
     "AI_NOT_CONNECTED": "No AI provider is chosen for translation. Connect or choose one in My account.",
-    "AI_TEXT_TOO_LONG": "This message is too long to translate."
+    "AI_TEXT_TOO_LONG": "This message is too long to translate.",
+    "AI_SIGN_IN_EXPIRED": "OpenRouter no longer accepts this sign-in. Click “Connect with OpenRouter” again."
   }
 }
