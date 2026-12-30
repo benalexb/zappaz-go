@@ -156,7 +156,7 @@ The 1,000/s target is for the process. `TestInboundHandleSessions` opens four se
 - **`Form` validates again on a language change.** React Hook Form stores the message as text, so the fields that show an error would keep the old language. This covers top-level fields. An error from `setError` without a `type` stays as it is, because only the caller knows how to build it again.
 - **English text that `pt-BR` users already saw is now Portuguese** on the converted screens: country names, "Select a country", and the labels that screen readers announce for notifications, the mobile sidebar and spinners. The message for a name or password that is too long was Zod's English one and now has its own text. The rest of the wording did not change.
 - **Spanish formats use `es-419`**, so 1,234.5 as in Latin America, not 1234,5 as in Spain.
-- **A language that cannot load at startup** leaves one English message on the page, since no catalog arrived. After the first visit the service worker has the three chunks.
+- **A language that cannot load at startup** leaves one English message on the page, since no catalog arrived (the same message as [any failed start](#2026-12-30--a-script-that-does-not-load-no-section)). After the first visit the service worker has the three chunks.
 - **Hard-coded `pt-BR` formats stayed** in the 14 files that had them until their screens were converted (#29, #30). An English date such as 12/5 inside a Portuguese page would be read as 12 May.
 
 ## 2026-12-25 — Text for messages that WhatsApp sends without one (§13.4, §13.5, §13.7, §29.7)
@@ -631,6 +631,16 @@ whatsmeow repeats a first connection by itself after a network error, but not wh
 - **A session in a pause is `connecting`, like one that waits for its turn in the startup.** It connects by itself, and a connect dials at once. Each failed dial sends the webhook `close` and then `connecting`, like a dropped connection.
 - **A `ConnectFailure` is still not repeated.** There WhatsApp answers over the open connection. whatsmeow repeats the temporary codes (500 and 503) by itself. The others have no known meaning or say that the request is wrong, so repeating them could do harm and would hardly help. The same goes for 401, 402, 403, 405, 406 and 440, which end the session for a known reason.
 - **The attempts are counted in memory.** Another restart starts from the beginning, with a dial at once, as every restart does.
+
+## 2026-12-30 — A script that does not load (no section)
+
+One script that failed emptied the whole page, because React removes an app whose error nobody catches ([#155](https://github.com/benalexb/zappaz-go/issues/155)).
+
+- **`LazyContent` holds everything that `lazy()` loads:** the pages, the emoji picker, the image editor and the PDF views. Only the failed part shows an error, so the menu and the chat stay. It also catches an error of the code inside it, with the same message.
+- **No automatic reload.** A reload loses files and recordings that wait to be sent, and it can repeat without end while the file is missing. The person presses the button.
+- **No new attempt without a reload.** `lazy()` keeps the failure, and a file of an older version never comes back.
+- **A failed start** has its message in `index.html`, in English only, because no catalog is there. `web/public/load-error.js` shows it on the first error or unhandled rejection of the page, because WebKit reports a failed top-level await only as a rejection. A failed preload or stylesheet does not count: the app can still start. It is a classic script of its own: the CSP forbids inline scripts, and the app's modules may be what failed. React removes the message when it renders. The service worker stores the file, because the page waits for it.
+- **In WebKit, a reload may not help after a bad connection.** It keeps the failure of a file with a `modulepreload` link, also for the browser's own reload, and only a new window tried again. The page went blank before in the same case. Builds without these links recovered, but opened the first page slower in Chrome (2.9 s instead of 2.6 s on a slow connection), so the links stay for now ([#157](https://github.com/benalexb/zappaz-go/issues/157)).
 
 ## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
 

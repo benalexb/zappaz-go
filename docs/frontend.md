@@ -44,13 +44,19 @@ When an action fails, the message depends on the `code` that the API answered. A
 
 To add a string or a language, follow [`web/src/AGENTS.md`](../web/src/AGENTS.md#interface-text).
 
+## When a file does not load
+
+The code of each page loads when it is opened, and so does the code of the emoji picker, the image editor and the PDF views. If a file does not arrive, for example on a bad connection or because a new version replaced it, that part shows a message and a **Reload** button. The rest of the app still works, unless the file with the menu itself is missing. The app never reloads by itself.
+
+If a file of the start fails, the page shows a message in English with a link to reload. In Safari, a reload may not be enough after a bad connection: close the tab or the app and open it again.
+
 ## PWA and installation
 
 The build generates `manifest.webmanifest`, `sw.js` and the Workbox runtime with `vite-plugin-pwa`. Install the app from the Chrome or Edge menu, or in Safari on an iPhone or iPad with **Share → Add to Home Screen**. It opens in its own window at `/`, which goes to `/sessions`, and keeps the normal login. The icon uses the favicon's mark, with 192 px and 512 px PNGs, a maskable icon and a 180 px Apple Touch Icon in `web/public/icons/`.
 
 Service workers need HTTPS in production (localhost is allowed for tests). There is no extra environment configuration. In development (`bun run dev`) the service worker is off. To test the installation locally, use `bun run build` and `bun run preview`. The preview does not run the API, so test login and chat with the Go server serving the build, or on the published HTTPS environment.
 
-The precache holds only the build's JS, CSS and fonts, the icons, the manifest, `web/public/offline.html` and `web/public/offline.js`. The SPA's HTML is not cached: navigations use the network and show the offline page when it fails. The offline page has the three languages in the HTML, and `offline.js` chooses one with the same rules as the app. The manifest is a single static file, in English. There is no cache of the API, authentication, conversations, contacts or media, no offline send queue and no push notifications. The service worker does not download themes that are not selected. Existing local preferences and drafts are not touched.
+The precache holds only the build's JS, CSS and fonts, the icons, the manifest, `web/public/offline.html`, `web/public/offline.js` and `web/public/load-error.js`. The SPA's HTML is not cached: navigations use the network and show the offline page when it fails. The offline page has the three languages in the HTML, and `offline.js` chooses one with the same rules as the app. The manifest is a single static file, in English. There is no cache of the API, authentication, conversations, contacts or media, no offline send queue and no push notifications. The service worker does not download themes that are not selected. Existing local preferences and drafts are not touched.
 
 Updates wait for the user. A notice offers to update now, which reloads the page, or later, so the chat is never interrupted on its own. The old static cache is cleared when the new version activates. The server sends the worker and the manifest with `Cache-Control: no-cache`, so they are revalidated after a deploy. When the brand changes, regenerate the PNGs from the favicon and keep the safe area of the `maskable` icon.
 

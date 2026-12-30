@@ -4368,6 +4368,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 100 | — | **AI providers** on the Account page: OpenRouter, OpenAI, Anthropic and compatible services with the user's own key, encrypted in the database ([#137](https://github.com/benalexb/zappaz-go/issues/137)) | Product | §9.9 |
 | 101 | A connect during a logout answered 200 without a QR code after 30 s in Go. zappaz-lite was not checked | the connect waits for the logout, 30 s at most, and then connects, or answers 503 `SESSION_LOGGING_OUT` ([#113](https://github.com/benalexb/zappaz-go/issues/113)) | Fix | §12.7 |
 | 102 | A paired session whose first connection failed stayed closed in Go. zappaz-lite was not checked | it dials again after 1, 2, 4, 8, 16 and 32 min and then each hour, up to 10 times ([#114](https://github.com/benalexb/zappaz-go/issues/114)). A `ConnectFailure` still ends the connection | Fix | §12.7, §12.16 |
+| 103 | One script that does not load leaves a blank page. The Go version had it too | the failed page or part of the chat shows a message and a reload button, and the rest goes on. A failed start also shows a message ([#155](https://github.com/benalexb/zappaz-go/issues/155)) | Fix | — |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

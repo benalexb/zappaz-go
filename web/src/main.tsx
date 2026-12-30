@@ -12,16 +12,8 @@ import '@/global.css'
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element not found')
 
-try {
-  await startI18n()
-} catch (error) {
-  // No catalog arrived, so this is the one message that cannot be translated.
-  const message = document.createElement('p')
-  message.role = 'alert'
-  message.textContent = 'Zappaz could not load. Check your connection and reload the page.'
-  root.append(message)
-  throw error
-}
+// When it fails, public/load-error.js shows the message of index.html.
+await startI18n()
 
 createRoot(root).render(
   <StrictMode>

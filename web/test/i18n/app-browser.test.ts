@@ -8,7 +8,7 @@ import { chrome } from '../support/chrome'
 let output = ''
 let server: ReturnType<typeof Bun.serve>
 let signedIn = false
-// Paths of locale chunks that the server delays or refuses.
+// Paths of files that the server delays or refuses.
 let slow: string | undefined
 let broken: string | undefined
 beforeAll(async () => {
@@ -47,7 +47,15 @@ async function chunkOf(locale: Locale) {
   throw new Error(`No chunk for ${locale}`)
 }
 
+// The file that starts with this name, such as the code of one page.
+async function assetOf(name: string) {
+  const file = (await readdir(join(output, 'assets'))).find((item) => item.startsWith(`${name}-`) && item.endsWith('.js'))
+  if (!file) throw new Error(`No file for ${name}`)
+  return `/assets/${file}`
+}
+
 const heading = (text: string) => `document.querySelector('h1')?.textContent === ${JSON.stringify(text)}`
+const startFailed = `document.querySelector('[role="alert"]')?.checkVisibility() && document.body.innerText.trim() === 'Zappaz could not load. Check your connection and reload the page.'`
 const visible = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`
 const click = (selector: string) => `(document.querySelector(${JSON.stringify(selector)}).click(), true)`
 const fill = (name: string, value: string) => `(() => {
@@ -225,7 +233,57 @@ test.skipIf(!chrome)('a language that cannot load at startup leaves a message, n
   const page = await open('en')
   try {
     await page.goto('/sign-in')
-    await page.until(`document.querySelector('[role="alert"]')?.textContent === 'Zappaz could not load. Check your connection and reload the page.'`)
+    await page.until(startFailed)
+  } finally {
+    broken = undefined
+    await page.close()
+  }
+}, 60000)
+
+test.skipIf(!chrome)('a page that cannot load says so, and the rest of the app goes on', async () => {
+  signedIn = true
+  broken = await assetOf('settings-page')
+  const failed = visible('This content could not be loaded. Check your connection and reload the page.')
+  const page = await open('en')
+  try {
+    await page.goto('/sessions')
+    await page.until(`!!document.querySelector('a[href="/account"]')`)
+    await page.evaluate(click('a[href="/account"]'))
+    await page.until(failed)
+    expect(await page.evaluate(`document.querySelectorAll('main [role="alert"]').length`)).toBe(1)
+    await page.evaluate(click('a[href="/api-keys"]'))
+    await page.until(`location.pathname === '/api-keys' && !!document.querySelector('main h1') && !${failed}`)
+    await page.evaluate(click('a[href="/account"]'))
+    await page.until(failed)
+    broken = undefined
+    await page.evaluate(click('main [role="alert"] button'))
+    await page.until(`location.pathname === '/account' && !!document.querySelector('main h1') && !${failed}`)
+  } finally {
+    broken = undefined
+    await page.close()
+  }
+}, 60000)
+
+test.skipIf(!chrome)('an app that cannot start leaves a message and a way to reload', async () => {
+  signedIn = false
+  broken = (await Bun.file(join(output, 'index.html')).text()).match(/type="module"[^>]* src="([^"]+)"/)?.[1]
+  expect(broken).toBeDefined()
+  const page = await open('en')
+  try {
+    await page.goto('/sign-in')
+    await page.until(startFailed)
+    // Safari reports a failed module like this. A failed preload does not stop the app.
+    const shownAfter = (event: string) => page.evaluate(`(() => {
+      const message = document.getElementById('load-error')
+      message.hidden = true
+      ${event}
+      return !message.hidden })()`)
+    expect(await shownAfter(`document.head.appendChild(document.createElement('link')).dispatchEvent(new Event('error'))`)).toBe(false)
+    expect(await shownAfter(`dispatchEvent(new Event('unhandledrejection'))`)).toBe(true)
+    broken = undefined
+    await page.evaluate(click('[role="alert"] a'))
+    await page.until(heading(signInTitle.en))
+    expect(await page.evaluate(`document.querySelector('#load-error')`)).toBeNull()
   } finally {
     broken = undefined
     await page.close()

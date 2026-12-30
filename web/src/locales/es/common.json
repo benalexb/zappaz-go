@@ -7,6 +7,7 @@
     "loadFailed": "No se pudo cargar el idioma. Inténtalo de nuevo."
   },
   "tooLong": "Usa como máximo {{max}} caracteres.",
+  "back": "Volver",
   "cancel": "Cancelar",
   "save": "Guardar",
   "pagination": {

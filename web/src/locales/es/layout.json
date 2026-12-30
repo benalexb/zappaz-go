@@ -26,6 +26,8 @@
     "appearance": "Cargando apariencia"
   },
   "error": {
+    "content": "No se pudo cargar este contenido. Revisa tu conexión y recarga la página.",
+    "reload": "Recargar",
     "session": "No se pudo verificar tu sesión.",
     "permissions": "No se pudieron verificar tus permisos.",
     "themeCatalog": "No se pudo cargar el catálogo de temas. Inténtalo de nuevo en Mi cuenta."

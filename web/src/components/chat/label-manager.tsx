@@ -133,7 +133,7 @@ function LabelForm({ label, onBack }: { label: ChatLabel | null; onBack: () => v
       </fieldset>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
-          {t('back')}
+          {t('common:back')}
         </Button>
         <Button type="submit" disabled={pending}>
           {pending ? t('saving') : t('labels.save')}

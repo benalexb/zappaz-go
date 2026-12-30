@@ -43,17 +43,36 @@ const text = (value: string) => `document.body?.innerText.includes(${JSON.string
 const attribute = (name: string, value: string) => `!!document.querySelector('[${name}=' + JSON.stringify(${JSON.stringify(value)}) + ']')`
 const buttonWith = (part: string) => `[...document.querySelectorAll('button')].find((item) => item.textContent.includes(${JSON.stringify(part)}))`
 
-async function openChat(language: string) {
+const attach = (content: string, name = 'notes.txt', type = 'text/plain') => `(() => {
+  const files = new DataTransfer()
+  files.items.add(new File([${content}], '${name}', { type: '${type}' }))
+  const input = document.querySelector('input[type="file"]')
+  input.files = files.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  return true })()`
+const image = `Uint8Array.from(atob('${pixel}'), (item) => item.charCodeAt(0))`
+
+async function openChat(language: string, origin = server.url.origin) {
   const browser = await openBrowser()
   await browser.command('Page.enable')
   await browser.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await browser.command('Emulation.setUserAgentOverride', { userAgent: 'zappaz-test Chrome', acceptLanguage: language })
-  await browser.command('Page.navigate', { url: `${server.url.origin}/chat` })
+  await browser.command('Page.navigate', { url: `${origin}/chat` })
   const click = async (label: string) => {
     await browser.until(`!!${button(label)}`)
     await browser.evaluate(`(${button(label)}.click(), true)`)
   }
-  return { ...browser, click }
+  /** Opens the first session. */
+  const openSession = async (label: string) => {
+    await browser.until(text(label))
+    // A menu opens on a pointer press, not on click().
+    await browser.evaluate(`(${buttonWith(label)}.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true })), true)`)
+    await browser.until(`!!document.querySelector('[role="menuitem"]')`)
+    await browser.evaluate(`(document.querySelector('[role="menuitem"]').click(), true)`)
+    await browser.until(text('Rafael Almeida'))
+    await browser.until(`!document.querySelector('[role="menu"]')`)
+  }
+  return { ...browser, click, openSession }
 }
 
 test.skipIf(!chrome).each([
@@ -98,21 +117,8 @@ test.skipIf(!chrome).each([
     expect(found.filter((value) => portuguese.has(value) && !own.has(value))).toEqual([])
     return found
   }
-  const attach = (content: string, name = 'notes.txt', type = 'text/plain') => `(() => {
-    const files = new DataTransfer()
-    files.items.add(new File([${content}], '${name}', { type: '${type}' }))
-    const input = document.querySelector('input[type="file"]')
-    input.files = files.files
-    input.dispatchEvent(new Event('change', { bubbles: true }))
-    return true })()`
   try {
-    await page.until(text(chat.session.select))
-    // A menu opens on a pointer press, not on click().
-    await page.evaluate(`(${buttonWith(chat.session.select)}.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', bubbles: true })), true)`)
-    await page.until(`!!document.querySelector('[role="menuitem"]')`)
-    await page.evaluate(`(document.querySelector('[role="menuitem"]').click(), true)`)
-    await page.until(text('Rafael Almeida'))
-    await page.until(`!document.querySelector('[role="menu"]')`)
+    await page.openSession(chat.session.select)
     await reads([...expected.list, ...expected.filters])
 
     await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
@@ -148,7 +154,7 @@ test.skipIf(!chrome).each([
     await page.click(chat.attachments.cancel)
     await page.click(chat.attachments.discard)
 
-    await page.evaluate(attach(`Uint8Array.from(atob('${pixel}'), (item) => item.charCodeAt(0))`, 'pixel.png', 'image/png'))
+    await page.evaluate(attach(image, 'pixel.png', 'image/png'))
     await page.click(chat.attachments.edit)
     await page.until(`!!document.querySelector('.iu-rail__label')`)
     await reads(expected.tools)
@@ -163,5 +169,42 @@ test.skipIf(!chrome).each([
     await reads(expected.gallery)
   } finally {
     await page.close()
+  }
+}, 60000)
+
+test.skipIf(!chrome)('a part of the chat that cannot load leaves the rest of the chat in use', async () => {
+  const { chat, layout } = en.catalog
+  const failing = serveChat(output, /\/assets\/(emoji-picker-panel|attachment-image-editor|pdf-document)-/)
+  const page = await openChat('en', failing.url.origin)
+  const failed = text(layout.error.content)
+  try {
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.click(chat.emoji.select)
+    await page.until(failed)
+    await page.click(chat.emoji.select)
+    await page.until(`!${failed} && !!document.querySelector('textarea')`)
+
+    // The file is still there after a failed editor, so the person can send it as it is.
+    await page.evaluate(attach(image, 'pixel.png', 'image/png'))
+    await page.click(chat.attachments.edit)
+    await page.until(failed)
+    await page.click(en.catalog.common.back)
+    await page.until(`!${failed} && ${attribute('placeholder', chat.attachments.captionPlaceholder)}`)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+
+    await page.evaluate(attach(`'%PDF-1.4'`, 'order.pdf', 'application/pdf'))
+    await page.until(`${failed} && ${text(chat.pdf.preview.canSend)} && ${attribute('placeholder', chat.attachments.captionPlaceholder)}`)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+
+    await page.click(chat.file.openNamed.replace('{{name}}', 'exemplo.pdf'))
+    await page.until(`!!document.querySelector('[data-slot="pdf-viewer"]') && ${failed}`)
+    await page.click(chat.pdf.close)
+    await page.until(`!${failed} && !!document.querySelector('textarea')`)
+  } finally {
+    await page.close()
+    failing.stop(true)
   }
 }, 60000)
