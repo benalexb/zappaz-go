@@ -439,7 +439,7 @@ type slowPut struct {
 func (s *slowPut) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	buf := make([]byte, 1<<20)
 	for i := 0; ; i++ {
-		if s.stall != nil && i == 2 {
+		if s.stall != nil && i == 1 {
 			<-s.stall
 			return
 		}
@@ -460,7 +460,7 @@ func (s *slowPut) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // An upload takes as long as it needs. Only an S3 that stands still ends it.
 func TestS3PutLongerThanTimeout(t *testing.T) {
 	t.Parallel()
-	const size = 12 << 20 // more than the buffers of the sockets
+	const size = 15 << 20 // more than the buffers of the sockets, and still one request
 	put := func(t *testing.T, s3 *slowPut) (time.Duration, error) {
 		store := newS3Server(t, s3, false)
 		store.(*s3Storage).timeout = time.Second
@@ -495,10 +495,84 @@ func TestS3PutLongerThanTimeout(t *testing.T) {
 		stall := make(chan struct{})
 		defer close(stall)
 		took, err := put(t, &slowPut{stall: stall})
-		if err == nil || !strings.Contains(err.Error(), "s3 stood still") || took > 10*time.Second {
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still") || took > 4*time.Second {
 			t.Fatal(took, err)
 		}
 	})
+}
+
+func TestS3TransportWaitsForAnswer(t *testing.T) {
+	t.Parallel()
+	transport, err := s3Transport(true)
+	if err != nil || transport.ResponseHeaderTimeout != 0 {
+		t.Fatal(transport, err)
+	}
+}
+
+// When minio-go sends a file again, the limit is the short one again.
+func TestS3PutStallsAtSecondTry(t *testing.T) {
+	t.Parallel()
+	const size = 15 << 20 // more than the buffers of the sockets, and still one request
+	stall := make(chan struct{})
+	defer close(stall)
+	var tries atomic.Int32
+	store := newS3Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tries.Add(1) == 1 {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		<-stall // the sockets take the first megabytes
+	}), false)
+	store.(*s3Storage).timeout = time.Second
+	start := time.Now()
+	err := store.Put(t.Context(), "a/b/c", bytes.NewReader(make([]byte, size)), size, "video/mp4")
+	if took := time.Since(start); err == nil || !strings.Contains(err.Error(), "s3 stood still") || tries.Load() != 2 || took > 4*time.Second {
+		t.Fatal(took, tries.Load(), err)
+	}
+}
+
+// A large file goes in parts, several at a time, and S3 can need long to put them together.
+func TestS3PutParts(t *testing.T) {
+	t.Parallel()
+	const size = 40 << 20
+	var got atomic.Int64
+	store := newS3Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Query().Has("uploads"):
+			_, _ = io.WriteString(w, `<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>`)
+		case r.Method == http.MethodPut:
+			n, _ := io.Copy(io.Discard, r.Body)
+			got.Add(n)
+			w.Header().Set("ETag", `"abc"`)
+		default:
+			_, _ = io.Copy(io.Discard, r.Body)
+			time.Sleep(2 * time.Second)
+			_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><Bucket>media-bucket</Bucket><ETag>"abc"</ETag></CompleteMultipartUploadResult>`)
+		}
+	}), false)
+	store.(*s3Storage).timeout = time.Second
+	if err := store.Put(t.Context(), "a/b/c", bytes.NewReader(make([]byte, size)), size, "video/mp4"); err != nil || got.Load() < size {
+		t.Fatal(got.Load(), err)
+	}
+}
+
+// The log must say why the files could not be deleted. What was listed before is deleted.
+func TestS3DeletePrefixListingFails(t *testing.T) {
+	t.Parallel()
+	s3 := &pagedS3{pages: 3, stall: -1}
+	store := newS3Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("continuation-token") == "1" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>No access</Message></Error>`)
+			return
+		}
+		s3.ServeHTTP(w, r)
+	}), false)
+	err := store.DeletePrefix(t.Context(), "a/")
+	if err == nil || !strings.Contains(err.Error(), "No access") || s3.deleted.Load() != 1 {
+		t.Fatal(s3.deleted.Load(), err)
+	}
 }
 
 // pagedS3 lists one object for each page, with a pause before each answer. It never answers for the page stall.
@@ -777,7 +851,13 @@ func newS3At(t *testing.T, endpoint string, acl bool) Storage {
 
 func newS3Server(t *testing.T, h http.Handler, acl bool) Storage {
 	t.Helper()
-	srv := httptest.NewServer(h)
+	srv := httptest.NewUnstartedServer(h)
+	// Small, or the sockets could take a whole file that the server does not read.
+	srv.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+		_ = conn.(*net.TCPConn).SetReadBuffer(256 << 10)
+		return ctx
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return newS3At(t, srv.URL, acl)
 }

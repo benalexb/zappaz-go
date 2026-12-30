@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,7 +48,12 @@ func newS3(cfg config.MediaStorage) (Storage, error) {
 	if cfg.ForcePathStyle {
 		lookup = minio.BucketLookupPath
 	}
+	transport, err := s3Transport(secure)
+	if err != nil {
+		return nil, fmt.Errorf("s3 transport: %w", err)
+	}
 	client, err := minio.New(host, &minio.Options{
+		Transport:    uploadTransport{transport},
 		Creds:        credentials.NewStaticV4(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
 		Secure:       secure,
 		Region:       cfg.Region,
@@ -84,8 +91,8 @@ func (s *s3Storage) call(ctx context.Context) (context.Context, context.CancelFu
 func (s *s3Storage) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
 	ctx, p := s.watch(ctx)
 	defer p.stop()
-	p.left.Store(size)
-	opts := minio.PutObjectOptions{ContentType: contentType, Progress: p}
+	ctx = context.WithValue(ctx, uploadKey{}, p)
+	opts := minio.PutObjectOptions{ContentType: contentType}
 	if s.supportsACL {
 		// minio-go copies an x-amz-* metadata entry onto the request as a header.
 		opts.UserMetadata = map[string]string{"x-amz-acl": "private"}
@@ -160,7 +167,6 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 			if object.Err != nil {
 				// ListObjects reports a failure as an object. RemoveObjects would try to delete that key.
 				listErr <- object.Err
-				p.cancel()
 				for range listed {
 				}
 				return
@@ -239,7 +245,9 @@ type progress struct {
 	timer   *time.Timer
 	cancel  context.CancelFunc
 	stalled atomic.Bool
-	left    atomic.Int64 // bytes of an upload
+
+	mu      sync.Mutex
+	sending int // requests of an upload that S3 does not have in full yet
 }
 
 func (p *progress) moved() { p.timer.Reset(p.timeout) }
@@ -251,14 +259,16 @@ func (p *progress) stop() {
 	p.cancel()
 }
 
-// Read is how minio-go reports the bytes of an upload: it gives them to PutObjectOptions.Progress.
-func (p *progress) Read(b []byte) (int, error) {
-	if p.left.Add(-int64(len(b))) > 0 {
-		p.moved()
-	} else {
+// send counts the requests of an upload. When S3 has all of them, it gets the longer limit to finish its work.
+func (p *progress) send(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sending += n
+	if p.sending == 0 {
 		p.timer.Reset(s3FinishTimeouts * p.timeout)
+	} else {
+		p.moved()
 	}
-	return len(b), nil
 }
 
 func (p *progress) explain(err error) error {
@@ -267,6 +277,71 @@ func (p *progress) explain(err error) error {
 	}
 	return err
 }
+
+// s3Transport is the one of minio-go without its limit for an answer, because every call has its own. With it, minio-go
+// sends an upload again when S3 needs more than a minute to answer.
+func s3Transport(secure bool) (*http.Transport, error) {
+	transport, err := minio.DefaultTransport(secure)
+	if err != nil {
+		return nil, err
+	}
+	transport.ResponseHeaderTimeout = 0
+	return transport, nil
+}
+
+type uploadKey struct{}
+
+// uploadTransport reports what an upload sends to the progress in the context of its requests. It counts for each
+// request, because minio-go sends the parts of a file in parallel, and sends a part again when it fails.
+type uploadTransport struct{ http.RoundTripper }
+
+func (t uploadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p, _ := req.Context().Value(uploadKey{}).(*progress)
+	if p == nil || req.Body == nil || req.Body == http.NoBody {
+		return t.RoundTripper.RoundTrip(req)
+	}
+	watched := func(body io.ReadCloser) io.ReadCloser {
+		p.send(1)
+		return &uploadBody{ReadCloser: body, p: p, left: req.ContentLength}
+	}
+	out := req.Clone(req.Context())
+	out.Body = watched(req.Body)
+	if req.GetBody != nil {
+		out.GetBody = func() (io.ReadCloser, error) {
+			body, err := req.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			return watched(body), nil
+		}
+	}
+	return t.RoundTripper.RoundTrip(out)
+}
+
+type uploadBody struct {
+	io.ReadCloser
+	p    *progress
+	left int64
+	sent sync.Once
+}
+
+func (b *uploadBody) Read(buf []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buf)
+	b.left -= int64(n)
+	if err != nil || b.left == 0 {
+		b.end()
+	} else {
+		b.p.moved()
+	}
+	return n, err
+}
+
+func (b *uploadBody) Close() error {
+	b.end()
+	return b.ReadCloser.Close()
+}
+
+func (b *uploadBody) end() { b.sent.Do(func() { b.p.send(-1) }) }
 
 func isNoSuchKey(err error) bool {
 	return minio.ToErrorResponse(err).Code == minio.NoSuchKey

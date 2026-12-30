@@ -680,8 +680,57 @@ func TestStoringLeavesConnections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Previews are written under the same lock.
+	hold(func(fn func(context.Context, pgx.Tx) error) error {
+		return svc.chatTx(t.Context(), first.sessionID, fn)
+	}, func() {
+		for _, row := range rows {
+			go func() {
+				_, err := svc.writeThumb(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, Thumb{Base64: "eA==", MIME: "image/jpeg"})
+				settled <- err
+			}()
+		}
+	})
+	for range rows {
+		if err := <-settled; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if len(storingTx) != 0 {
 		t.Fatal(len(storingTx))
+	}
+}
+
+// The process ends only when all database connections are back, so a canceled copy cannot wait for a lock for long.
+func TestStopStoringBehindLock(t *testing.T) {
+	row := insertMedia(t, "video", nil, nil, nil)
+	row.openSession(t)
+	store := newGatedStore()
+	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("the video")), nil
+	})
+	got := <-row.retrieve(t.Context(), svc)
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	got.file.Release()
+	<-store.entered
+	err := WithConversationMediaLock(t.Context(), row.pool, row.sessionID, row.conversationID, func(context.Context, pgx.Tx) error {
+		close(store.gate)
+		waitUntil(t, func() bool { return len(storingTx) == 1 && store.putCount() == 1 })
+		start := time.Now()
+		const grace = settleTimeout + time.Second
+		StopStoring(grace)
+		if took := time.Since(start); took < grace+settleTimeout || took > 2*grace-100*time.Millisecond || !row.stored() {
+			t.Error(took, row.stored())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := row.storageStatus(t); status != "failed" {
+		t.Fatal(status)
 	}
 }
 
@@ -847,7 +896,7 @@ func TestPersistFailedKeepsOthers(t *testing.T) {
 		row := insertMedia(t, "document", nil, nil, nil)
 		row.setStatus(t, status)
 		svc := row.service(newMemStore("local"), 8<<20, nil)
-		svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("commit: canceled"))
+		svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("disk full"))
 		if got := row.storageStatus(t); got != status {
 			t.Fatal(got)
 		}

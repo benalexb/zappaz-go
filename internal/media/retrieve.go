@@ -110,9 +110,10 @@ var storingPlaces = make(chan struct{}, maxStoring)
 
 // storingPlaceTimeout is how long a client waits for its file when there is no place to store it. This is the brake for a
 // client that asks for files faster than the storage takes them.
-var storingPlaceTimeout = 30 * time.Second
+// It is shorter than the time that the requests have when the server stops.
+var storingPlaceTimeout = 10 * time.Second
 
-// storingTx limits the database connections of the files that are being stored. Each of them can wait for a lock of its
+// storingTx limits the database connections that write about files. Each of them can wait for a lock of its
 // session for long, as during the deletion of old messages, and would leave no connection for anybody else.
 var storingTx = make(chan struct{}, 4)
 
@@ -142,6 +143,9 @@ type fileShare struct {
 
 // storeTxTimeout is long for one short transaction, because the retention job can hold the lock of a session.
 var storeTxTimeout = 90 * time.Second
+
+// settleTimeout is what a canceled upload has left for each of its last two transactions, so that the process can end.
+const settleTimeout = 2 * time.Second
 
 type mediaRow struct {
 	id           string
@@ -417,8 +421,7 @@ func (m *Service) persist(ctx context.Context, sessionID, conversationID string,
 	change := chatChange(sessionID, conversationID, row)
 	events.PublishChat(change)
 	putErr := m.put(ctx, key, row, payload)
-	// Also when ctx has ended: the copy can be complete, and must not outlive the message.
-	err = m.settle(context.WithoutCancel(ctx), sessionID, conversationID, func(ctx context.Context, tx pgx.Tx) error {
+	err = m.settle(ctx, sessionID, conversationID, func(ctx context.Context, tx pgx.Tx) error {
 		live, err := mediaLive(ctx, tx, sessionID, conversationID, row.id)
 		if err != nil {
 			return err
@@ -460,12 +463,14 @@ func (m *Service) discardCopy(ctx context.Context, q rowQueryer, sessionID, conv
 	return m.Store.Delete(ctx, key)
 }
 
-// persistFailed also runs when ctx has ended, or the row would say pending until somebody opens the file again.
+// persistFailed keeps the row from saying pending until somebody opens the file again.
 func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID string, row mediaRow, cause error) {
 	if ctx.Err() == nil {
 		slog.Error("Media persistence failed", "err", cause, "sessionId", sessionID, "mediaId", row.id)
 	}
-	err := m.storeTx(context.WithoutCancel(ctx), sessionID, func(ctx context.Context, tx pgx.Tx) error {
+	ctx, cancel := outlive(ctx)
+	defer cancel()
+	err := m.storeTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		return markFailed(ctx, tx, sessionID, conversationID, row)
 	})
 	if err != nil {
@@ -475,8 +480,25 @@ func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID s
 	events.PublishChat(chatChange(sessionID, conversationID, row))
 }
 
+// outlive returns a context that ends a moment after ctx.
+func outlive(ctx context.Context) (context.Context, context.CancelFunc) {
+	after, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(settleTimeout, cancel) })
+	return after, func() {
+		stop()
+		cancel()
+	}
+}
+
+// settle also runs after a canceled upload, which can still have left the object. That must not outlive the message.
 func (m *Service) settle(ctx context.Context, sessionID, conversationID string, fn func(context.Context, pgx.Tx) error) error {
-	storingTx <- struct{}{}
+	ctx, cancel := outlive(ctx)
+	defer cancel()
+	select {
+	case storingTx <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	defer func() { <-storingTx }()
 	return WithConversationMediaLock(ctx, m.Pool, sessionID, conversationID, fn)
 }
@@ -558,7 +580,7 @@ func (m *Service) saveMissingThumbnail(ctx context.Context, sessionID, conversat
 
 func (m *Service) writeThumb(ctx context.Context, sessionID, conversationID string, row mediaRow, thumb Thumb) (bool, error) {
 	var updated bool
-	err := m.chatTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
+	err := m.storeTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		now := clock.Now()
 		tag, err := tx.Exec(ctx, `
 			UPDATE wa_message_media
