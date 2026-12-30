@@ -14,21 +14,22 @@ import (
 
 // Engine owns one runtime per enabled session.
 type Engine struct {
-	mu         sync.RWMutex
-	runtimes   map[string]*Runtime
-	store      Store
-	devices    Devices
-	opener     Opener
-	sink       MessageSink
-	forward    Forwarder
-	onLoad     func(context.Context, string)
-	onUnload   func(string)
-	ctx        context.Context
-	cancel     context.CancelFunc
-	stopping   bool
-	startup    sync.WaitGroup  // the connections that Start left running
-	serving    context.Context // see Start
-	logoutWait time.Duration
+	mu          sync.RWMutex
+	runtimes    map[string]*Runtime
+	store       Store
+	devices     Devices
+	opener      Opener
+	sink        MessageSink
+	forward     Forwarder
+	onLoad      func(context.Context, string)
+	onUnload    func(string)
+	ctx         context.Context
+	cancel      context.CancelFunc
+	stopping    bool
+	startup     sync.WaitGroup  // the connections that Start left running
+	serving     context.Context // see Start
+	logoutWait  time.Duration
+	redialPause time.Duration
 }
 
 // startupDials is how many sessions the startup connects at a time.
@@ -41,16 +42,17 @@ func NewWith(deps Deps) *Engine {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Engine{
-		runtimes:   map[string]*Runtime{},
-		store:      deps.Store,
-		devices:    deps.Devices,
-		opener:     deps.Opener,
-		sink:       deps.Sink,
-		forward:    deps.Forward,
-		ctx:        ctx,
-		cancel:     cancel,
-		serving:    context.Background(),
-		logoutWait: logoutWait,
+		runtimes:    map[string]*Runtime{},
+		store:       deps.Store,
+		devices:     deps.Devices,
+		opener:      deps.Opener,
+		sink:        deps.Sink,
+		forward:     deps.Forward,
+		ctx:         ctx,
+		cancel:      cancel,
+		serving:     context.Background(),
+		logoutWait:  logoutWait,
+		redialPause: redialPause,
 	}
 }
 
@@ -89,17 +91,22 @@ func (e *Engine) Start(ctx, serving context.Context) error {
 	for range startupDials {
 		e.startup.Go(func() {
 			for rt := range queue {
-				if serving.Err() != nil {
-					return
-				}
-				// An error after Stop comes from the interruption.
-				if err := rt.connectQueued(e.ctx); err != nil && e.ctx.Err() == nil {
-					slog.Error("connect session", "sessionId", rt.id, "err", err)
-				}
+				e.takeTurn(e.ctx, rt)
 			}
 		})
 	}
 	return nil
+}
+
+// takeTurn dials a queued session, unless the server is stopping.
+func (e *Engine) takeTurn(ctx context.Context, rt *Runtime) {
+	if e.serving.Err() != nil {
+		return
+	}
+	// An error after Stop comes from the interruption.
+	if err := rt.connectQueued(ctx); err != nil && e.ctx.Err() == nil {
+		slog.Error("connect session", "sessionId", rt.id, "err", err)
+	}
 }
 
 // RepairStatus stores the state of each session whose row says another status than its runtime. That happens when a

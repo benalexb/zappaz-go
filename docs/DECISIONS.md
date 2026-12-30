@@ -621,6 +621,17 @@ An app that asked for a new QR code as soon as it got the 401 webhook met the cl
 - **A row never gives a number or a device back to a session that is loaded.** After a logout that could not be saved, the row still named the old login, and the connect opened it again.
 - **A cleanup that fails does not stop the connect.** The session is logged out, and a second call connected it before too.
 
+## 2026-12-30 — A refused connection is repeated (§12.7, §12.16)
+
+whatsmeow repeats a first connection by itself after a network error, but not when WhatsApp answers the websocket request with a status such as HTTP 403 or 429. After a restart, such a session stayed disconnected until someone pressed **Connect** ([#114](https://github.com/benalexb/zappaz-go/issues/114)). It has not been seen in production.
+
+- **The pauses are 1, 2, 4, 8, 16 and 32 minutes and then an hour, each up to half longer at random.** Quick attempts could make WhatsApp refuse for longer. The random part spreads the sessions that a restart connected together.
+- **After 10 more attempts, 5 to 8 hours in all, the session stays closed.** A refusal that lasts longer needs a person to look at it.
+- **Every failed dial of a paired session counts, whatever the error and whoever started it.** The dial of a restart can also fail because the database does not answer. A connect that a person asked for reports its error and is then repeated too. Otherwise, pressing **Connect** during a pause would end the attempts.
+- **A session in a pause is `connecting`, like one that waits for its turn in the startup.** It connects by itself, and a connect dials at once. Each failed dial sends the webhook `close` and then `connecting`, like a dropped connection.
+- **A `ConnectFailure` is still not repeated.** There WhatsApp answers over the open connection. whatsmeow repeats the temporary codes (500 and 503) by itself. The others have no known meaning or say that the request is wrong, so repeating them could do harm and would hardly help. The same goes for 401, 402, 403, 405, 406 and 440, which end the session for a known reason.
+- **The attempts are counted in memory.** Another restart starts from the beginning, with a dial at once, as every restart does.
+
 ## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
 
 - **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).

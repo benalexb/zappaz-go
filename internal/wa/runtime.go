@@ -64,7 +64,8 @@ type Runtime struct {
 	connected    *time.Time
 	disconnected *time.Time
 	client       Client
-	queued       bool // the startup has not connected this session yet; status is already connecting
+	queued       bool // the next dial comes by itself, in the startup queue or after a pause. status is connecting
+	redials      int  // the dials since the last one that someone asked for
 	dialing      bool
 	dialDone     chan struct{} // closed when the running beginConnect returns; nil when none runs
 	gen          uint64
@@ -324,7 +325,6 @@ func (rt *Runtime) claimLogout() (op *logoutOp, mine bool) {
 		return rt.logout, false
 	}
 	rt.logout = &logoutOp{done: make(chan struct{})}
-	rt.queued = false // the session stays closed until someone connects it again
 	return rt.logout, true
 }
 
@@ -458,6 +458,7 @@ func (rt *Runtime) forget(cli Client) time.Time {
 	rt.mu.Lock()
 	rt.client = nil
 	rt.gen++
+	rt.queued = false // the session stays closed until someone connects it again
 	rt.endLoginLocked()
 	rt.status = "close"
 	rt.picture = ""

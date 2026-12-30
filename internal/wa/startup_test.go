@@ -469,6 +469,7 @@ type boot struct {
 	devices *bootDevices
 	fwd     *recForward
 	openErr error
+	refuse  func(id string) error // the answer to a connect, nil for none
 
 	mu       sync.Mutex
 	inOpen   bool // block in Open instead of in Connect
@@ -707,6 +708,11 @@ func (c *bootClient) Connect() error {
 	defer c.socket.Unlock()
 	if !c.boot.inOpen {
 		c.boot.block(c.id)
+	}
+	if c.boot.refuse != nil {
+		if err := c.boot.refuse(c.id); err != nil {
+			return err
+		}
 	}
 	c.set(true)
 	return nil
