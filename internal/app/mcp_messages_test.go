@@ -5,16 +5,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
+	"github.com/benalexb/zappaz-go/internal/config"
+	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/google/uuid"
@@ -80,11 +87,18 @@ func TestMCPSearchMessages(t *testing.T) {
 	}
 }
 
-func TestMCPGetMessageMedia(t *testing.T) {
-	c := newChatTools(t)
-	dir := t.TempDir()
+// mcpFiles is a chat whose files are not stored, so that every call gets them from WhatsApp.
+type mcpFiles struct {
+	tools *chatTools
+	dir   string
+	chat  string
+}
+
+func newMCPFiles(t *testing.T, c *chatTools) mcpFiles {
+	t.Helper()
+	f := mcpFiles{tools: c, dir: t.TempDir(), chat: c.addChat(t, c.session, "5511988887777@s.whatsapp.net", "Ana", "5511988887777")}
 	c.backend.files = &media.Service{Pool: c.pool, MaxBytes: 1 << 20, Download: func(_ context.Context, _ string, env *normalize.Envelope, _ int64) (media.Payload, error) {
-		path := filepath.Join(dir, env.Key().ID)
+		path := filepath.Join(f.dir, env.Key().ID)
 		info, err := os.Stat(path)
 		if err != nil {
 			return media.Payload{}, errors.New("410 from WhatsApp")
@@ -92,22 +106,39 @@ func TestMCPGetMessageMedia(t *testing.T) {
 		return media.Payload{Path: path, Size: info.Size(), Remove: func() {}}, nil
 	}}
 	c.exec(t, `UPDATE wa_sessions SET enabled = true, status = 'open' WHERE id = $1`, c.session)
-	ana := c.addChat(t, c.session, "5511988887777@s.whatsapp.net", "Ana", "5511988887777")
+	return f
+}
+
+// add stores a message with a file. WhatsApp no longer has a file without a body.
+func (f mcpFiles) add(t *testing.T, messageID, kind, mime, name string, body []byte) {
+	t.Helper()
+	c := f.tools
+	c.addMessage(t, c.session, f.chat, messageID, "")
+	c.exec(t, `UPDATE wa_messages SET type = $2, raw_content = $3 WHERE message_id = $1`, messageID, kind, rawEnvelope(t, messageID))
+	c.exec(t, `INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind, mime_type, file_name, size)
+		SELECT $1, session_id, conversation_id, id, $3, $4, $5, 1500 FROM wa_messages WHERE message_id = $2`, uuid.NewString(), messageID, kind, mime, name)
+	if body != nil {
+		if err := os.WriteFile(filepath.Join(f.dir, messageID), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (f mcpFiles) ask(messageID string) map[string]any {
+	return map[string]any{"conversationId": f.chat, "messageId": messageID}
+}
+
+func TestMCPGetMessageMedia(t *testing.T) {
+	c := newChatTools(t)
+	f := newMCPFiles(t, c)
 	var photo bytes.Buffer
 	if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 30, 20))); err != nil {
 		t.Fatal(err)
 	}
+	ana, ask := f.chat, f.ask
 	add := func(messageID, kind, mime, name string, body []byte) {
 		t.Helper()
-		c.addMessage(t, c.session, ana, messageID, "")
-		c.exec(t, `UPDATE wa_messages SET type = $2, raw_content = $3 WHERE message_id = $1`, messageID, kind, rawEnvelope(t, messageID))
-		c.exec(t, `INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind, mime_type, file_name, size)
-			SELECT $1, session_id, conversation_id, id, $3, $4, $5, 1500 FROM wa_messages WHERE message_id = $2`, uuid.NewString(), messageID, kind, mime, name)
-		if body != nil {
-			if err := os.WriteFile(filepath.Join(dir, messageID), body, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		f.add(t, messageID, kind, mime, name, body)
 	}
 	add("photo", "image", "image/jpeg", "", photo.Bytes())
 	add("sticker", "sticker", "image/webp", "", []byte("RIFF, but not an image"))
@@ -115,10 +146,10 @@ func TestMCPGetMessageMedia(t *testing.T) {
 	add("long", "document", "text/plain", "long.txt", []byte(strings.Repeat("a", 70_000)))
 	add("empty", "document", "text/plain", "empty.txt", []byte{})
 	add("feed", "document", "text/plain", "feed.txt", []byte("a\fb"))
-	add("report", "document", "application/pdf", "report.pdf", nil)
+	add("report", "document", "application/pdf", "report.pdf", []byte("not a PDF"))
+	add("clip", "video", "video/mp4", "", nil)
 	add("gone", "image", "image/jpeg", "", nil)
 	c.addMessage(t, c.session, ana, "text", "oi")
-	ask := func(id string) map[string]any { return map[string]any{"conversationId": ana, "messageId": id} }
 
 	res, err := c.client.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_message_media", Arguments: ask("photo")})
 	if err != nil || res.IsError || len(res.Content) != 2 {
@@ -138,8 +169,9 @@ func TestMCPGetMessageMedia(t *testing.T) {
 		"table":   `{"messageId":"table","type":"document","description":"Document, \"prices.csv\", \"text/csv\", 1.5 kB","shown":true,"content":"item;price\nbolt;1"}`,
 		"empty":   `{"messageId":"empty","type":"document","description":"Document, \"empty.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is empty."}`,
 		"feed":    `{"messageId":"feed","type":"document","description":"Document, \"feed.txt\", \"text/plain\", 1.5 kB","shown":true,"content":"a b"}`,
-		"report":  `{"messageId":"report","type":"document","description":"Document, \"report.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"This kind of file cannot be opened here. The user can open it in Zappaz or on the phone."}`,
-		"sticker": `{"messageId":"sticker","type":"sticker","description":"Sticker, 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, in an unusual text encoding, or of another type than its name says."}`,
+		"report":  `{"messageId":"report","type":"document","description":"Document, \"report.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."}`,
+		"clip":    `{"messageId":"clip","type":"video","description":"Video, 1.5 kB","shown":false,"note":"This kind of file cannot be opened here. create_media_download gives a link to it."}`,
+		"sticker": `{"messageId":"sticker","type":"sticker","description":"Sticker, 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."}`,
 		"long":    `{"messageId":"long","type":"document","description":"Document, \"long.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is longer. This is its start.","content":"` + strings.Repeat("a", 65_536) + `…"}`,
 	} {
 		if text, isErr := c.call(t, "get_message_media", ask(id)); isErr || text != want {
@@ -154,6 +186,85 @@ func TestMCPGetMessageMedia(t *testing.T) {
 	c.refused(t, "get_message_media", ask("photo"), "The message was deleted")
 	c.exec(t, `UPDATE wa_sessions SET status = 'close' WHERE id = $1`, c.session)
 	c.refused(t, "get_message_media", ask("table"), "Session is disconnected")
+}
+
+func TestMCPGetPDF(t *testing.T) {
+	for _, bin := range []string{"pdftotext", "pdfinfo"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " is not installed")
+		}
+	}
+	c := newChatTools(t)
+	f := newMCPFiles(t, c)
+	pdf := func(content string) []byte {
+		return fmt.Appendf(nil, "%%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n"+
+			"3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents 4 0 R>>\nendobj\n"+
+			"4 0 obj\n<</Length %d>>stream\n%s\nendstream\nendobj\ntrailer<</Root 1 0 R>>\n%%%%EOF", len(content), content)
+	}
+	f.add(t, "invoice", "document", "application/pdf", "invoice.pdf", pdf("BT /F1 12 Tf 72 700 Td (Total: 10) Tj ET"))
+	f.add(t, "scan", "document", "application/pdf", "scan.pdf", pdf("0 0 100 100 re f"))
+	for id, want := range map[string]string{
+		"invoice": `{"messageId":"invoice","type":"document","description":"Document, \"invoice.pdf\", \"application/pdf\", 1.5 kB","pages":1,"shown":true,"content":"Total: 10"}`,
+		"scan":    `{"messageId":"scan","type":"document","description":"Document, \"scan.pdf\", \"application/pdf\", 1.5 kB","pages":1,"shown":false,"note":"The PDF has no text. It may be a scan. create_media_download gives a link to it."}`,
+	} {
+		if text, isErr := c.call(t, "get_message_media", f.ask(id)); isErr || text != want {
+			t.Errorf("%s: %s", id, text)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	want := `{"messageId":"invoice","type":"document","description":"Document, \"invoice.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"This server cannot read PDF files, because poppler-utils is not installed. create_media_download gives a link to the file."}`
+	if text, isErr := c.call(t, "get_message_media", f.ask("invoice")); isErr || text != want {
+		t.Error(text)
+	}
+}
+
+// From the tool to the file, as an agent does it.
+func TestMCPCreateMediaDownload(t *testing.T) {
+	c := newChatTools(t)
+	f := newMCPFiles(t, c)
+	srv := httpapi.New(&config.Config{AppURL: "https://zappaz.test"}, c.pool, httpapi.WithMedia(c.backend.files))
+	t.Cleanup(srv.Close)
+	c.backend.appURL = "https://zappaz.test"
+	f.add(t, "clip", "video", "video/mp4", "", []byte("the video"))
+	f.add(t, "report", "document", "application/pdf", "../\x1breport.pdf", []byte("the report"))
+	c.addMessage(t, c.session, f.chat, "text", "oi")
+
+	for id, want := range map[string]struct{ body, name, mime, fileName string }{
+		"clip":   {"the video", "video", "video/mp4", ""},
+		"report": {"the report", "../ report.pdf", "application/pdf", "../ report.pdf"},
+	} {
+		res, err := c.client.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_media_download", Arguments: f.ask(id)})
+		if err != nil || res.IsError || len(res.Content) != 2 {
+			t.Fatalf("%s: %v %+v", id, err, res)
+		}
+		var got mcpDownload
+		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &got); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Until(got.ExpiresAt)
+		if got.MessageID != id || got.FileName != want.fileName || got.MimeType != want.mime || got.Downloads != 3 || left < 4*time.Minute || left > 5*time.Minute {
+			t.Errorf("%s: %+v", id, got)
+		}
+		link, ok := res.Content[1].(*mcp.ResourceLink)
+		if !ok || link.URI != got.URL || link.Name != want.name || link.MIMEType != want.mime {
+			t.Errorf("%s: %+v", id, res.Content[1])
+		}
+		path, ok := strings.CutPrefix(got.URL, "https://zappaz.test")
+		if !ok {
+			t.Fatal(got.URL)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != want.body {
+			t.Errorf("%s: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	c.refused(t, "create_media_download", f.ask("text"), "The message has no file")
+	c.refused(t, "create_media_download", f.ask("absent"), "Message not found")
+	c.exec(t, `UPDATE wa_messages SET deleted_at = now() WHERE message_id = 'clip'`)
+	c.refused(t, "create_media_download", f.ask("clip"), "The message was deleted")
+	c.exec(t, `UPDATE wa_sessions SET status = 'close' WHERE id = $1`, c.session)
+	c.refused(t, "create_media_download", f.ask("report"), "Session is disconnected")
 }
 
 func TestMCPSendReaction(t *testing.T) {
@@ -203,12 +314,15 @@ func rawEnvelope(t *testing.T, id string) []byte {
 func TestMCPChatToolsInUserPreset(t *testing.T) {
 	c := newChatTools(t)
 	c.exec(t, `UPDATE wa_sessions SET enabled = true, status = 'open', jid = '5511000000000@s.whatsapp.net' WHERE id = $1`, c.session)
-	ana := c.addChat(t, c.session, "5511988887777@s.whatsapp.net", "Ana", "5511988887777")
+	files := newMCPFiles(t, c)
+	files.add(t, "photo", "image", "image/jpeg", "", nil)
+	ana := files.chat
 	c.addMessage(t, c.session, ana, "hello", "oi")
 	c.client = mcpClient(t, connectedBackend{c.backend}, mcpGate{user: auth.User{ID: "admin", Role: "ADMIN"}, session: auth.WASession{ID: c.session, Enabled: true}}, map[string]string{
 		"X-Zappaz-Preset": "user",
 	})
 	for tool, args := range map[string]map[string]any{
+		"create_media_download":   {"conversationId": ana, "messageId": "photo"},
 		"search_messages":         {"query": "oi"},
 		"send_reaction":           {"conversationId": ana, "messageId": "hello", "emoji": "👍"},
 		"mark_conversation":       {"conversationId": ana, "read": true},

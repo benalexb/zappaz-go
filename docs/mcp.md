@@ -308,12 +308,12 @@ The Codex and OpenCode V2 instructions were checked against the official sources
 
 ## Tools
 
-The `session` preset exposes 46 WhatsApp and webhook tools, and 39 for an app that signed in, without the webhook tools. The `user` preset adds seven session management tools, 53 in total; see `tools/list` for the input schemas.
+The `session` preset exposes 47 WhatsApp and webhook tools, and 40 for an app that signed in, without the webhook tools. The `user` preset adds seven session management tools, 54 in total; see `tools/list` for the input schemas.
 
 | Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |
 | Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message`, `send_reaction` | Yes | Yes |
-| Chats | `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `fetch_older_messages`, `mark_conversation` | Yes | Yes |
+| Chats | `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `create_media_download`, `fetch_older_messages`, `mark_conversation` | Yes | Yes |
 | Labels and contacts | `list_labels`, `set_conversation_labels`, `list_contacts`, `save_contact` | Yes | Yes |
 | Groups | `list_groups`, `get_group_participants`, `list_group_messages`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
 | WhatsApp actions | `get_display_picture`, `update_display_picture`, `update_profile_status`, `update_profile_name`, `is_on_whatsapp`, `get_about`, `block_contact`, `unblock_contact` | Yes | Yes |
@@ -399,11 +399,41 @@ A message has only what an agent needs. Fields without a value are left out.
 
 - **A photo or a sticker** is in the result as an image that the model can see. It is a JPEG of at most 1,568 pixels, made smaller until claude.ai can take it, and has no metadata such as the place where the photo was taken. Of an animated sticker you get a picture only when it can be read as one.
 - **A text file**, such as `.txt`, `.csv` or JSON that was sent as a document, is in `content`, up to 65,536 characters.
-- **Anything else**, such as a PDF, an image over 24 megapixels, a video or a voice message, is only described. `shown` is then `false` and `note` says why.
+- **A PDF** gives its text in `content`, up to the same 65,536 characters, and the number of its pages in `pages`. There is no text in a scan, and a PDF that needs a password cannot be read.
+- **Anything else**, such as an image over 24 megapixels, a video or a voice message, is only described. `shown` is then `false` and `note` says why. [`create_media_download`](#downloading-a-file) gives a link to the file.
 
 The first part of the result is always text that describes the file, also for an image. It is all that a client without images shows. OpenAI's forum has reports that ChatGPT did not show the images of a custom connector.
 
 A file that Zappaz has not stored yet is downloaded from WhatsApp. This needs a connected session, and WhatsApp deletes old files.
+
+### Downloading a file
+
+`create_media_download` with a `conversationId` and a `messageId` makes a link to the file of a message, of any kind and in its original size. An agent that can run commands saves the file with it and opens it with its own tools, without an API key in its environment:
+
+```json
+{
+  "messageId": "3EB0C767D097E9ECFE8A",
+  "type": "document",
+  "description": "Document, \"offer.pdf\", \"application/pdf\", 1.2 MB",
+  "fileName": "offer.pdf",
+  "mimeType": "application/pdf",
+  "url": "https://zappaz.example.com/api/mcp/download/zappaz_dl_…",
+  "expiresAt": "2026-12-30T12:05:00Z",
+  "downloads": 3
+}
+```
+
+```bash
+curl -fsS -o offer.pdf "$URL"
+```
+
+- **The link works for 5 minutes and 3 downloads**, so that a client can try again. Every `GET` counts, also one for a part of the file (`Range`) and one that fails. After that the answer is `404`, and the tool makes a new link. `-f` keeps `curl` from saving an error as the file.
+- **Whoever has the link can download that one file**, and nothing else. Links are kept in memory, so they also end when the server restarts.
+- **The network of the agent must reach `APP_URL`.** In a Claude Code cloud environment, add the host to the allowed domains.
+- **The file stays in Zappaz as it was.** A file that Zappaz has not stored yet is downloaded from WhatsApp when the link is used, which needs a connected session. Without one, the tool answers `Session is disconnected`. If WhatsApp no longer has the file, only the link says so, with `MEDIA_UNAVAILABLE`.
+- **The sender chose `fileName`.** Save the file under a name of your own.
+
+Clients that use MCP 2025-06-18 or later get the link also as a `resource_link`.
 
 ### Older messages
 
@@ -551,7 +581,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` and `create_media_download` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image, and `create_media_download` a resource link. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

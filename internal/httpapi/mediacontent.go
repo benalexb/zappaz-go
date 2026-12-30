@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/benalexb/zappaz-go/internal/auth"
@@ -41,20 +40,5 @@ func (h mediaContentAPI) content(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	defer file.Release()
-	obj, err := file.Open()
-	if err != nil {
-		WriteError(w, r, fmt.Errorf("open media content: %w", err))
-		return
-	}
-	defer func() { _ = obj.Close() }()
-	mimeType := ""
-	if file.MimeType != nil {
-		mimeType = *file.MimeType
-	}
-	fileName := ""
-	if file.FileName != nil {
-		fileName = *file.FileName
-	}
-	media.ServeMedia(w, r, obj, file.Size, mimeType, fileName)
+	serveFile(w, r, file)
 }

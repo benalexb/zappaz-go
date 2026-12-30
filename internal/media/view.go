@@ -38,17 +38,19 @@ var viewEncodings = [...]struct{ size, quality int }{
 	{1568, 80}, {1568, 60}, {1280, 60}, {1024, 60}, {1024, 40}, {768, 40}, {512, 40}, {256, 40},
 }
 
-// View is what a person sees when they open a file: an image, or the start of a text.
+// View is what a person sees when they open a file: an image, or the start of a text or of the text of a PDF.
 type View struct {
 	Image         []byte // ViewMIME
 	Width, Height int
 	Text          string
 	Truncated     bool // the text goes on
+	PDF           bool
+	Pages         int // of a PDF; 0 when it does not say
 }
 
 // CanView reports whether View can show a file of this kind and type, before anything is downloaded.
 func CanView(kind string, mimeType *string) bool {
-	return viewsImage(kind, mimeType) || viewsText(kind, mimeType)
+	return viewsImage(kind, mimeType) || viewsText(kind, mimeType) || viewsPDF(kind, mimeType)
 }
 
 func viewsImage(kind string, mimeType *string) bool {
@@ -93,6 +95,9 @@ func (m *Service) View(ctx context.Context, sessionID, conversationID, mediaID, 
 			return View{}, fmt.Errorf("view media: %w", err)
 		}
 		return viewText(head)
+	}
+	if viewsPDF(kind, file.MimeType) {
+		return viewPDF(ctx, object)
 	}
 	release, ok := limits.AcquireView(ctx)
 	if !ok {

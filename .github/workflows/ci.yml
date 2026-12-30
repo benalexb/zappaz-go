@@ -27,8 +27,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27.5"
-      - name: ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: ffmpeg and poppler
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils
       - name: modules
         run: go mod verify
       - name: sqlc
@@ -84,16 +84,18 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27.5"
-      - name: ffmpeg in the image
+      - name: ffmpeg and poppler in the image
         run: |
-          # The go job uses the runner's ffmpeg. The image has the one of
+          # The go job uses the tools of the runner. The image has the ones of
           # Alpine, and a new base image can bring a new major version.
-          # These tests skip without ffmpeg, so the version calls come first.
+          # These tests skip without them, so the version calls come first.
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/media-tests/" ./internal/media ./internal/wa
           docker run --rm -v "$RUNNER_TEMP/media-tests":/tests:ro --entrypoint sh zappaz:ci -ec '
             ffmpeg -version
             ffprobe -version
-            /tests/media.test -test.v -test.run "^TestEncodeVoice"
+            pdftotext -v
+            pdfinfo -v
+            /tests/media.test -test.v -test.run "^(TestEncodeVoice|TestViewPDF)"
             /tests/wa.test -test.v -test.run "^TestBuildMedia"'
       - name: binary size
         run: |

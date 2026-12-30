@@ -24,9 +24,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94), and whether each only reads.
+// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94 and 98), and whether each only reads.
 var addedTools = map[string]bool{
-	"search_messages": true, "get_message_media": true, "send_reaction": false,
+	"search_messages": true, "get_message_media": true, "create_media_download": true, "send_reaction": false,
 	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
 	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
 }
@@ -144,8 +144,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 53)
-	assertPresetList(t, session, sessionToolsJSON, 46)
+	assertPresetList(t, user, userToolsJSON, 54)
+	assertPresetList(t, session, sessionToolsJSON, 47)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -1141,6 +1141,11 @@ func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string
 
 func (f *fakeBackend) SearchMessages(_ context.Context, sessionID string, args map[string]any) (any, error) {
 	f.note(recordedCall{method: "SearchMessages", sessionID: sessionID, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateMediaDownload(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	f.note(recordedCall{method: "CreateMediaDownload", sessionID: sessionID, ids: []string{conversationID, messageID}})
 	return f.outcome()
 }
 

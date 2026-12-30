@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     -o /out/zappaz ./cmd/zappaz
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
-RUN apk add --no-cache ffmpeg ca-certificates tzdata \
+RUN apk add --no-cache ffmpeg poppler-utils ca-certificates tzdata \
  && addgroup -S zappaz && adduser -S -G zappaz -u 10001 zappaz \
  && mkdir -p /app/storage/media && chown -R zappaz:zappaz /app
 WORKDIR /app

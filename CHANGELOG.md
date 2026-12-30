@@ -4,6 +4,15 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+### Upgrading
+
+- Without the Docker image, install `poppler-utils` on the server, so that MCP can read PDF files. (#PRNUM)
+
+### Added
+
+- MCP tool `create_media_download`: a link to the file of a message, for 5 minutes and 3 downloads and without an API key, so that an agent can save a PDF, a video or a voice message. See [downloading a file](docs/mcp.md#downloading-a-file). (#PRNUM)
+- `get_message_media` returns the text and the number of pages of a PDF. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#PRNUM)
+
 ## v0.3.0 (2026-12-29)
 
 ### Upgrading

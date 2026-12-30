@@ -562,3 +562,16 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 - **The tools work with a real WhatsApp account:** listing, reading and searching chats, the last photo, a message and a reaction, older messages from the phone, read state, labels and contacts.
 - **API keys keep working:** Claude on the web with a key for one session, and another client with the key and its headers.
 - **Not recorded:** the plans of ChatGPT and Claude, and whether ChatGPT showed the photo itself or only its description.
+
+## 2026-12-30 — Download links and PDF text over MCP (§16.6, §20.3, §29.7)
+
+- **A tool of its own makes the link.** An agent that opens ten photos does not need ten links, and a link is a credential that should exist only when somebody asked for it ([#143](https://github.com/benalexb/zappaz-go/issues/143)).
+- **The links are in memory.** They live for five minutes, and after a restart the agent asks for another one. A table would need a migration and a job that empties it.
+- **Three downloads, and one that fails counts.** One would leave no second try after a broken connection. Counting only what succeeded would let one link make the server ask WhatsApp without end.
+- **The tool checks what it can without downloading the file:** the message, the stored copy and the connection of the session. The agent then reads the reason in the answer of the tool and not in a file that `curl` saved.
+- **`pdftotext` and not a Go library.** A library would read a hostile file in the process that holds the WhatsApp sessions; a tool can be ended by a time or memory limit without harm. The image already has `ffmpeg` in the same way.
+- **512 MB for a PDF tool.** Ordinary files took under 30 MB. A file of 3.6 MB with 15 million letters on one page took over 1 GB in the first second.
+- **The reading order of `pdftotext`, without `-layout`.** Keeping the columns fills the text with spaces, which an agent pays for. A table can come out column by column; the agent can download the file then.
+- **A resource link only for MCP 2025-06-18 and later.** A client of an older version can refuse a result with a type that it does not know. The text has the link anyway.
+- **Voice messages are not transcribed.** That needs a service or a model, and the issue leaves it for later. An agent can download the voice message.
+- **Not tested with a real WhatsApp account.**

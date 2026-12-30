@@ -74,6 +74,8 @@ type Service struct {
 	Store    Storage
 	MaxBytes int64
 	Download DownloadFunc
+
+	downloads downloadLinks
 }
 
 // errStoredTooLarge is a Stat size that was within the cap but a bounded read was not.
