@@ -81,6 +81,12 @@ func (f *recForward) connections() []string {
 func TestRefusedSessionConnectsLater(t *testing.T) {
 	t.Parallel()
 	b := newRefused(t, time.Millisecond, 3)
+	b.fwd.on = func() { // global webhooks carry the status of this moment
+		sent := b.fwd.connections()
+		if status, _ := b.eng.Status("s0"); status != sent[len(sent)-1] {
+			t.Errorf("%s was sent with the status %s", sent[len(sent)-1], status)
+		}
+	}
 	b.start(t)
 	eventually(t, "the session connects", func() bool { return len(b.live()) == 1 })
 	b.client("s0").emit(&events.Connected{}) // an old client changes nothing
@@ -107,11 +113,8 @@ func TestRefusedSessionGivesUp(t *testing.T) {
 	t.Parallel()
 	b := newRefused(t, time.Microsecond, 1000)
 	b.start(t)
-	closed := func() bool {
-		status, _ := b.eng.Status("s0")
-		return status == "close"
-	}
-	eventually(t, "it gives up", closed)
+	dialed := func(times int) func() bool { return func() bool { return b.opened("s0") >= times } }
+	eventually(t, "it gives up", dialed(1+redialLimit))
 	b.wantClients(t, 1+redialLimit)
 	b.wantStatus(t, "close")
 	if got := b.fwd.connections(); len(got) != 2*redialLimit+1 || got[len(got)-1] != "close" {
@@ -120,7 +123,7 @@ func TestRefusedSessionGivesUp(t *testing.T) {
 	if err := b.eng.Connect(t.Context(), "s0"); err == nil {
 		t.Fatal("the connect did not report the refusal")
 	}
-	eventually(t, "it gives up again", closed)
+	eventually(t, "it gives up again", dialed(2*(1+redialLimit)))
 	b.wantClients(t, 2*(1+redialLimit))
 }
 
@@ -213,6 +216,46 @@ func TestLogoutDuringRefusal(t *testing.T) {
 	}
 }
 
+// The request of an archive can end while the failed dial stores its state. Then the session stays as it was, and it has
+// to dial again.
+func TestArchiveGivesUpDuringRefusal(t *testing.T) {
+	t.Parallel()
+	for nth, event := range []string{"close", "connecting"} {
+		t.Run(event, func(t *testing.T) {
+			t.Parallel()
+			b := newRefused(t, time.Millisecond, 1)
+			archived := make(chan error, 1)
+			events := 0
+			b.fwd.on = func() {
+				if events++; events != nth+1 {
+					return
+				}
+				rt := b.eng.runtime("s0")
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan error, 1)
+				go func() {
+					done <- b.eng.Archive(ctx, "s0", func(context.Context) error { return errors.New("marked") })
+				}()
+				eventually(t, "the archive waits for the dial", func() bool {
+					rt.mu.Lock()
+					defer rt.mu.Unlock()
+					return rt.logout != nil
+				})
+				cancel()
+				archived <- <-done
+			}
+			b.start(t)
+			eventually(t, "the session connects", func() bool { return len(b.live()) == 1 })
+			if err := <-archived; !errors.Is(err, context.Canceled) {
+				t.Fatalf("archive %v", err)
+			}
+			if got := b.opened("s0"); got != 2 {
+				t.Fatalf("%d clients", got)
+			}
+		})
+	}
+}
+
 // The shutdown signal and Stop end the wait. The row stays connecting: the next server connects the session.
 func TestStopRefusedSession(t *testing.T) {
 	t.Parallel()
@@ -278,12 +321,18 @@ func TestFinalRefusalsAreNotRepeated(t *testing.T) {
 
 func TestRedialDelay(t *testing.T) {
 	t.Parallel()
+	seen := map[time.Duration]bool{}
 	for failed, minutes := range []int{1, 2, 4, 8, 16, 32, 60, 60, 60, 60} {
 		least := time.Duration(minutes) * time.Minute
 		for range 100 {
 			if got := redialDelay(redialPause, failed); got < least || got > least*3/2 {
 				t.Fatalf("after %d failed dials: %s", failed, got)
+			} else if failed == 0 {
+				seen[got] = true
 			}
 		}
+	}
+	if len(seen) < 2 {
+		t.Fatal("the pause has no random part")
 	}
 }

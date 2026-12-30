@@ -23,7 +23,7 @@ func (rt *Runtime) connectQueued(ctx context.Context) error { return rt.dial(ctx
 
 func (rt *Runtime) dial(ctx context.Context, turn bool) error {
 	rt.mu.Lock()
-	if turn && (!rt.queued || ctx.Err() != nil) {
+	if turn && (!rt.queued || rt.logout != nil || ctx.Err() != nil) {
 		rt.mu.Unlock()
 		return nil
 	}
@@ -160,11 +160,8 @@ func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reas
 	}
 	rt.client = nil
 	rt.gen++
-	pause, again := rt.redialLocked()
+	gen = rt.gen
 	rt.status = "close"
-	if again {
-		rt.status = "connecting" // it connects by itself, as in the startup queue
-	}
 	rt.qrCode = ""
 	rt.qrB64 = nil
 	rt.disconnected = &now
@@ -172,10 +169,16 @@ func (rt *Runtime) failConnect(ctx context.Context, cli Client, gen uint64, reas
 	rt.mu.Unlock()
 	rt.persist(ctx)
 	rt.forwardConnection("close", nil, false, &lastDisconnect{Reason: reason, Date: iso(now)})
-	if again {
-		slog.Warn("WhatsApp connection failed; trying again later", "sessionId", rt.id, "in", pause.Round(time.Second).String())
-		rt.forwardConnection("connecting", nil, false, nil)
+	rt.publishState()
+	rt.mu.Lock()
+	pause, again := rt.redialLocked(gen)
+	rt.mu.Unlock()
+	if !again {
+		return
 	}
+	slog.Info("The session connects again later", "sessionId", rt.id, "in", pause.Round(time.Second).String())
+	rt.persist(ctx)
+	rt.forwardConnection("connecting", nil, false, nil)
 	rt.publishState()
 }
 
@@ -192,32 +195,30 @@ func redialDelay(base time.Duration, failed int) time.Duration {
 	return pause + rand.N(pause/2+1) //nolint:gosec // spreads the load, needs no secrecy
 }
 
-// redialLocked queues a paired session for another dial, unless that was the last one or a logout is running. whatsmeow
-// repeats a first connection only after errors that it takes for temporary, and HTTP 403 and 429 are not among them.
-// An unpaired session needs a person for the QR code anyway.
-func (rt *Runtime) redialLocked() (pause time.Duration, ok bool) {
-	if rt.deviceJID == "" || rt.logout != nil || rt.redials >= redialLimit {
+// redialLocked queues a paired session for another dial, unless that was the last one or something else ended the
+// session since gen. whatsmeow repeats a first connection only after errors that it takes for temporary, and HTTP 403
+// and 429 are not among them. An unpaired session needs a person for the QR code anyway.
+func (rt *Runtime) redialLocked(gen uint64) (pause time.Duration, ok bool) {
+	if rt.abandonedLocked(gen) || rt.deviceJID == "" || rt.redials >= redialLimit {
 		return 0, false
 	}
 	pause = redialDelay(rt.engine.redialPause, rt.redials)
 	rt.redials++
 	rt.queued = true
-	rt.pending.Add(1)
+	rt.status = "connecting"
+	rt.changedLocked()
 	go rt.redial(rt.bg, rt.dialDone, pause)
 	return pause, true
 }
 
-// redial waits and takes the session's turn. ctx is the context of the failed connection: another dial and a logout
-// end it. dialed is closed when the failed dial has returned, because until then no other one can start.
+// redial waits and takes the session's turn. ctx is the context of the failed connection: another dial, a logout and
+// Stop end it. dialed is closed when the failed dial has returned, because until then no other one can start.
 func (rt *Runtime) redial(ctx context.Context, dialed <-chan struct{}, pause time.Duration) {
-	defer rt.pending.Done()
 	timer := time.NewTimer(pause)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
 	case <-ctx.Done():
-		return
-	case <-rt.engine.serving.Done():
 		return
 	}
 	<-dialed
