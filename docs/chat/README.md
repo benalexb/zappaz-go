@@ -10,7 +10,7 @@ The chat is Zappaz's private interface for talking through a WhatsApp session. I
 | [Conversations](conversations.md) | Visibility, search, opening, pagination, read state and deletion |
 | [Labels](labels.md) | Catalog, links, filters and batch operations |
 | [Messages](messages.md) | History, DTOs, quotes, sending, quick messages and deletion in WhatsApp |
-| [Translation](translation.md) | Reading and writing in another language, what the provider gets, storage and routes |
+| [Translation](translation.md) | Reading and writing in another language, the text of voice messages, what the provider gets, storage and routes |
 | [Media](media.md) | Upload, recording, thumbnails, downloads, gallery and persistence |
 | [Realtime and sync](realtime.md) | Subscriptions, revisions, reconnection, progress and sync diagnostics |
 

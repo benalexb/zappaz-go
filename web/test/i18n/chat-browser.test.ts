@@ -210,11 +210,17 @@ test.skipIf(!chrome).each([
     await page.click(chat.writing.showTyped)
     await page.until(`document.querySelector('[data-slot="message-original"]').closest('[data-message-id]').innerText.includes('Hello') && !${text('[fr] Hello')}`)
     await reads([chat.writing.typed, chat.writing.showSent])
+    // The text of a voice message is there, also after a reload.
+    await page.click(chat.transcript.start)
+    await page.until(text('Olá de viva voz'))
+    await reads([chat.transcript.title, chat.transcript.ready])
     await page.command('Page.reload')
     await page.openSession(chat.session.select)
     await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
     await page.click(chat.writing.showTyped)
     await page.until(text(chat.writing.typed))
+    await page.until(text('Olá de viva voz'))
+    await reads([chat.transcript.title])
     // The draft of another person who used this tab is gone, and so is what they typed.
     await page.evaluate(`(() => {
       const key = '${mockSessionId}/${mockConversations[0].id}'

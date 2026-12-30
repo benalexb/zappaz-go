@@ -50,8 +50,17 @@ function AiConnectionRow({
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-medium">{name.provider}</h3>
           {connection.translates && <Badge variant="outline">{t('ai.translates')}</Badge>}
+          {connection.transcribes && <Badge variant="outline">{t('ai.transcribes')}</Badge>}
         </div>
         <p className="break-all font-mono text-xs">{model}</p>
+        {connection.transcriptionModel && (
+          <p className="break-words text-muted-foreground">
+            {t('ai.voiceModel')}{' '}
+            <span className="break-all font-mono text-xs text-foreground">
+              {connection.transcriptionModel}
+            </span>
+          </p>
+        )}
         {baseUrl && <p className="break-all text-muted-foreground">{baseUrl}</p>}
         <p className="text-muted-foreground">
           {keyHint ? t('ai.keyEnding', { hint: keyHint }) : t('ai.keySaved')}
@@ -72,6 +81,17 @@ function AiConnectionRow({
             onClick={() => update.mutate({ id: connection.id, changes: { translates: true } })}
           >
             {t('ai.use')}
+          </Button>
+        )}
+        {connection.transcriptionModel && !connection.transcribes && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={update.isPending}
+            aria-label={t('ai.useForVoiceFor', name)}
+            onClick={() => update.mutate({ id: connection.id, changes: { transcribes: true } })}
+          >
+            {t('ai.useForVoice')}
           </Button>
         )}
         <Button
@@ -133,6 +153,7 @@ function RemoveDialog({
           </DialogDescription>
         </DialogHeader>
         {connection?.translates && <p className="text-sm">{t('ai.removeTranslates')}</p>}
+        {connection?.transcribes && <p className="text-sm">{t('ai.removeTranscribes')}</p>}
         <DialogFooter>
           <Button variant="ghost" disabled={remove.isPending} onClick={onClose}>
             {t('common:cancel')}
@@ -268,6 +289,11 @@ export default function AiConnections() {
           {!connections.data.some(({ translates }) => translates) && (
             <p role="status" className="mb-4 text-sm">
               {t('ai.noneTranslates')}
+            </p>
+          )}
+          {!connections.data.some(({ transcribes }) => transcribes) && (
+            <p role="status" className="mb-4 text-sm">
+              {t('ai.noneTranscribes')}
             </p>
           )}
           <ul aria-labelledby="ai-title" className="divide-y rounded-lg border">

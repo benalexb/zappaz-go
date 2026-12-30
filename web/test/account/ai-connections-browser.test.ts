@@ -6,8 +6,8 @@ import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
 
 const secret = 'sk-or-v1-abcdefgh1234'
-const router: AiConnection = { id: 'a1', provider: 'openrouter', baseUrl: null, keyHint: '9f2c', model: 'anthropic/claude-haiku-5.5', translates: true, needsKey: false }
-const openai: AiConnection = { ...router, id: 'a2', provider: 'openai', keyHint: 'z1y2', model: 'gpt-6-luna', translates: false }
+const router: AiConnection = { id: 'a1', provider: 'openrouter', baseUrl: null, keyHint: '9f2c', model: 'anthropic/claude-haiku-5.5', translates: true, transcriptionModel: 'openai/gpt-transcribe', transcribes: true, needsKey: false }
+const openai: AiConnection = { ...router, id: 'a2', provider: 'openai', keyHint: 'z1y2', model: 'gpt-6-luna', translates: false, transcriptionModel: 'gpt-transcribe', transcribes: false }
 
 type Call = { method: string; path: string; body: unknown }
 
@@ -41,14 +41,16 @@ async function reply(method: string, path: string, body: Record<string, any> | n
   if (failure?.left) connections = failure.left
   if (failure) return Response.json({ message: 'technical text', code: failure.code, issues: failure.issues }, { status: failure.status })
   if (path === '/api/ai/openrouter/start') return Response.json({ status: 'success', data: { url: signInUrl } })
-  if (signIn) connections = [...connections, { ...router, id: 'or', model: body!.model, translates: !connections.length }]
+  // The first connection that can do it is chosen for voice messages.
+  const voice = { transcriptionModel: body?.transcriptionModel ?? null, transcribes: !!body?.transcriptionModel && !connections.some((item) => item.transcribes) }
+  if (signIn) connections = [...connections, { ...router, ...voice, id: 'or', model: body!.model, translates: !connections.length }]
   else if (method === 'POST' && !action)
-    connections = [...connections, { id: `new${connections.length}`, provider: body!.provider, baseUrl: body!.baseUrl ?? null, keyHint: body!.apiKey.slice(-4), model: body!.model, translates: !connections.length, needsKey: false }]
+    connections = [...connections, { id: `new${connections.length}`, provider: body!.provider, baseUrl: body!.baseUrl ?? null, keyHint: body!.apiKey.slice(-4), model: body!.model, translates: !connections.length, ...voice, needsKey: false }]
   else if (method === 'DELETE') connections = connections.filter((item) => item.id !== id)
   else if (method === 'PATCH')
     connections = connections.map((item) => item.id === id
-      ? { ...item, ...(body!.model && { model: body!.model }), ...(body!.apiKey && { keyHint: body!.apiKey.slice(-4), needsKey: false }), ...(body!.translates && { translates: true }) }
-      : { ...item, translates: body!.translates ? false : item.translates })
+      ? { ...item, ...(body!.transcriptionModel !== undefined && { transcriptionModel: body!.transcriptionModel, transcribes: item.transcribes && !!body!.transcriptionModel }), ...(body!.transcribes && { transcribes: true }), ...(body!.model && { model: body!.model }), ...(body!.apiKey && { keyHint: body!.apiKey.slice(-4), needsKey: false }), ...(body!.translates && { translates: true }) }
+      : { ...item, translates: body!.translates ? false : item.translates, transcribes: body!.transcribes ? false : item.transcribes })
   return Response.json({ status: 'success', data: method === 'GET' ? connections : { connectionId: id } })
 }
 
@@ -153,12 +155,16 @@ test.skipIf(!chrome)('a person adds a provider with the suggested model and test
   try {
     await page.sees('No AI provider connected yet.')
     await page.press('Add provider')
-    await page.sees('the provider charges you. Zappaz neither measures nor limits what you spend.')
+    await page.sees('The provider charges you. Zappaz neither measures nor limits what you spend.')
     expect(await page.value('model')).toBe('anthropic/claude-haiku-5.5')
+    expect(await page.value('transcriptionModel')).toBe('openai/gpt-transcribe')
     await page.chooseProvider('Anthropic')
     expect(await page.value('model')).toBe('claude-haiku-5-5')
+    // It has no model for voice messages.
+    expect(await page.value('transcriptionModel')).toBeUndefined()
     await page.chooseProvider('OpenAI')
     expect(await page.value('model')).toBe('gpt-6-luna')
+    expect(await page.value('transcriptionModel')).toBe('gpt-transcribe')
     // Not a password for the browser to save, and still not readable on the screen.
     expect(await page.evaluate(`(({ type, autocomplete }) => [type, autocomplete])(document.querySelector('input[name="apiKey"]'))`)).toEqual(['text', 'off'])
     expect(await page.evaluate(`getComputedStyle(document.querySelector('input[name="apiKey"]')).webkitTextSecurity`)).toBe('disc')
@@ -177,7 +183,8 @@ test.skipIf(!chrome)('a person adds a provider with the suggested model and test
     await page.sees('AI provider added.')
     await page.sees('Key ending in 1234')
     await page.sees('Chosen for translation')
-    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/ai/connections', body: { provider: 'openai', apiKey: secret, model: 'gpt-6-luna' } })
+    await page.sees('Chosen for voice messages')
+    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/ai/connections', body: { provider: 'openai', apiKey: secret, model: 'gpt-6-luna', transcriptionModel: 'gpt-transcribe' } })
     expect(await page.evaluate(`document.documentElement.innerHTML.includes(${JSON.stringify(secret)})`)).toBe(false)
 
     await page.focused('Add provider')
@@ -204,6 +211,7 @@ test.skipIf(!chrome)('another service needs a public address and a model', async
     await page.chooseProvider('Other, compatible with OpenAI')
     await page.sees('A model on your own computer or on the local network does not work.')
     expect(await page.value('model')).toBe('')
+    expect(await page.value('transcriptionModel')).toBe('')
     await page.fill('baseUrl', 'http://localhost:11434/v1')
     await page.press('Add')
     await page.sees('Enter an address that starts with https://')
@@ -232,7 +240,7 @@ test.skipIf(!chrome)('another service needs a public address and a model', async
     await page.press('Remove ai.example.com (small, …1234)')
     await page.sees('Zappaz deletes the key of ai.example.com (small, …1234).')
     expect(await page.evaluate(`document.body.innerText.includes('Other, compatible')`)).toBe(false)
-    expect(calls.at(-2)?.body).toEqual({ provider: 'compatible', apiKey: secret, model: 'small', baseUrl: 'https://ai.example.com/v1' })
+    expect(calls.at(-2)?.body).toEqual({ provider: 'compatible', apiKey: secret, model: 'small', transcriptionModel: null, baseUrl: 'https://ai.example.com/v1' })
   } finally { await page.close() }
 }, 30000)
 
@@ -292,6 +300,63 @@ test.skipIf(!chrome)('a person chooses which provider translates, changes one an
     await page.focused('Add provider')
     await page.sees('None of these providers is chosen for translation.')
     expect(await page.evaluate(`${page.section}.innerText.includes('gpt-6.1-terra')`)).toBe(false)
+  } finally { await page.close() }
+}, 30000)
+
+test.skipIf(!chrome)('a person chooses which provider gets the voice messages', async () => {
+  const anthropic: AiConnection = { ...openai, id: 'a3', provider: 'anthropic', keyHint: 'x1x1', model: 'claude-haiku-5-5', transcriptionModel: null }
+  connections = [router, openai, anthropic]
+  // The size of a small phone.
+  const page = await open(320)
+  const chosen = () => page.evaluate(`[...${page.section}.querySelectorAll('li')].filter((item) => item.innerText.includes('Chosen for voice messages')).map((item) => item.querySelector('h3').textContent)`)
+  const edit = 'Edit OpenAI (gpt-6-luna, …z1y2)'
+  try {
+    await page.sees('Key ending in x1x1')
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+    expect(await chosen()).toEqual(['OpenRouter'])
+    // Only a provider with a model for them can be chosen.
+    expect(await page.evaluate(`[...${page.section}.querySelectorAll('button[aria-label^="Use for voice messages"]')].map((item) => item.getAttribute('aria-label'))`)).toEqual(['Use for voice messages: OpenAI (gpt-6-luna, …z1y2)'])
+    await page.press('Use for voice messages: OpenAI (gpt-6-luna, …z1y2)')
+    await page.until(`!!${page.section}.querySelector('button[aria-label^="Use for voice messages: OpenRouter"]')`)
+    expect(await chosen()).toEqual(['OpenAI'])
+    expect(calls).toEqual([{ method: 'PATCH', path: '/api/ai/connections/a2', body: { transcribes: true } }])
+
+    calls = []
+    await page.press(edit)
+    await page.fill('transcriptionModel', 'two words')
+    await page.press('Save')
+    await page.sees('The name of the model cannot contain spaces')
+    expect(await page.refused()).toEqual(['transcriptionModel'])
+    await page.fill('transcriptionModel', 'gpt-transcribe-2')
+    await page.press('Save')
+    await page.closed()
+    await page.sees('gpt-transcribe-2')
+    expect(await chosen()).toEqual(['OpenAI'])
+
+    await page.press('Remove OpenAI (gpt-6-luna, …z1y2)')
+    await page.sees('No provider is chosen for voice messages then, until you choose another.')
+    expect(await page.evaluate(`document.body.innerText.includes('No provider is chosen for translation then')`)).toBe(false)
+    await page.press('Cancel')
+    await page.closed()
+
+    // Without a model, it is no longer the one for voice messages.
+    await page.press(edit)
+    await page.fill('transcriptionModel', '')
+    await page.press('Save')
+    await page.closed()
+    await page.sees('None of these providers is chosen for voice messages.')
+    expect(await chosen()).toEqual([])
+    expect(calls.map(({ body }) => body)).toEqual([{ transcriptionModel: 'gpt-transcribe-2' }, { transcriptionModel: null }])
+
+    // The one that has no model can still be edited, and gets none.
+    calls = []
+    await page.press('Edit Anthropic (claude-haiku-5-5, …x1x1)')
+    await page.until(`!!document.querySelector('[role="dialog"] input[name="model"]')`)
+    expect(await page.value('transcriptionModel')).toBeUndefined()
+    await page.fill('model', 'claude-sonnet-5-5')
+    await page.press('Save')
+    await page.closed()
+    expect(calls.map(({ body }) => body)).toEqual([{ model: 'claude-sonnet-5-5' }])
   } finally { await page.close() }
 }, 30000)
 
@@ -466,7 +531,7 @@ test.skipIf(!chrome)('OpenRouter opens in the same tab, after the notice', async
     // Only the way back from OpenRouter goes to the section.
     expect(await page.evaluate('[scrollY, document.activeElement.tagName]')).toEqual([0, 'BODY'])
     const describedBy = `document.getElementById([...${page.section}.querySelectorAll('button')].find((item) => item.textContent === 'Connect with OpenRouter').getAttribute('aria-describedby')).textContent`
-    expect(await page.evaluate(describedBy)).toContain('OpenRouter charges you. Zappaz neither measures nor limits what you spend.')
+    expect(await page.evaluate(describedBy)).toContain('and charges you. Zappaz neither measures nor limits what you spend.')
     fails = { 'POST /api/ai/openrouter/start': { status: 409, code: 'AI_CONNECTION_LIMIT_REACHED' } }
     await page.press('Connect with OpenRouter')
     await page.sees('You have reached the limit of 20 AI providers. Remove one first.')
@@ -511,7 +576,7 @@ test.skipIf(!chrome)('OpenRouter opens in the same tab, after the notice', async
   } finally { await page.close() }
 }, 30000)
 
-const finished = [{ method: 'POST', path: '/api/ai/openrouter/finish', body: { code: 'c0de', state: 's1', model: 'anthropic/claude-haiku-5.5' } }]
+const finished = [{ method: 'POST', path: '/api/ai/openrouter/finish', body: { code: 'c0de', state: 's1', model: 'anthropic/claude-haiku-5.5', transcriptionModel: 'openai/gpt-transcribe' } }]
 
 test.skipIf(!chrome)('the way back from OpenRouter connects it', async () => {
   const answer = holdAnswers()

@@ -816,6 +816,14 @@
     "failed": "Algumas mensagens não foram traduzidas",
     "tryLater": "Tente novamente mais tarde."
   },
+  "transcript": {
+    "start": "Transcrever",
+    "running": "Transcrevendo…",
+    "ready": "A transcrição está pronta.",
+    "title": "Transcrição",
+    "nothing": "Nenhuma fala foi encontrada nesta gravação.",
+    "failed": "Não foi possível transcrever esta mensagem. Tente novamente mais tarde."
+  },
   "writing": {
     "switch": "Traduzir o que eu escrevo",
     "hint": "Você vê cada tradução antes de enviar. O idioma fica acima do campo de mensagem.",

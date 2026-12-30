@@ -22,13 +22,8 @@ import {
   translateMessages,
   updateTranslationSettings,
 } from '@/services/chat-translation'
-import {
-  chatMessagePagesAtom,
-  chatReadsEnabledAtom,
-  retryRead,
-  retryReadDelay,
-  selectedChatAtom,
-} from './chat-cache'
+import { chatMessagePagesAtom, chatReadsEnabledAtom, retryRead, retryReadDelay } from './chat-cache'
+import { type SpokenMessage, spokenMessagesAtom } from './chat-transcripts'
 import { chatSessionIdAtom, selectedChatIdAtom } from './ui'
 
 /** `null` for a chat without settings, for example because it is gone. After any other failure they are only unknown. */
@@ -116,8 +111,12 @@ function entryOf(
   return !entry || (entry.state === 'pending' && entry.run !== run) ? null : entry
 }
 
+/** What the person asked for by hand is translated also when it is older than the rest. */
+const isDue = (message: SpokenMessage, start: TranslationStart) =>
+  message.asked || !isBeforeStart(message, start)
+
 const waiting: TranslationEntry = { state: 'pending' }
-export const messageTranslationAtom = (message: ChatMessage) =>
+export const messageTranslationAtom = (message: SpokenMessage) =>
   atom((get) => {
     const run = get(chatTranslationRunAtom)
     if (!run || !isTranslatable(message)) return null
@@ -125,7 +124,7 @@ export const messageTranslationAtom = (message: ChatMessage) =>
     if (entry) return entry
     // It is asked for when a request is free.
     const start = get(startAtom)
-    return start?.chat === get(openChatAtom) && !isBeforeStart(message, start.from) ? waiting : null
+    return start?.chat === get(openChatAtom) && isDue(message, start.from) ? waiting : null
   })
 
 export const applyTranslationsAtom = atom(
@@ -230,7 +229,7 @@ export const chatTranslationEffectAtom = atomEffect((get, set) => {
   const run = get(chatTranslationRunAtom)
   const pages = get(chatMessagePagesAtom)
   if (!run || !pages.data) return
-  const messages = get(selectedChatAtom)?.messages
+  const messages = get(spokenMessagesAtom)
   // An empty chat starts with its first messages.
   if (!messages?.length) return
   const chat = get(openChatAtom)
@@ -244,8 +243,7 @@ export const chatTranslationEffectAtom = atomEffect((get, set) => {
   const { from } = start
   const entries = get.peek(chatTranslationsAtom)
   const missing = messages.filter(
-    (message) =>
-      isTranslatable(message) && !isBeforeStart(message, from) && !entryOf(entries, run, message),
+    (message) => isTranslatable(message) && isDue(message, from) && !entryOf(entries, run, message),
   )
   // The newest first, because they are on the screen.
   for (let i = 0; i < free && missing.length; i++)
@@ -256,7 +254,7 @@ export const chatTranslationEffectAtom = atomEffect((get, set) => {
 export const chatEarlierTranslationAtom = atom((get) => {
   const run = get(chatTranslationRunAtom)
   const start = get(startAtom)
-  const messages = get(selectedChatAtom)?.messages
+  const messages = get(spokenMessagesAtom)
   if (!run || !messages || start?.chat !== get(openChatAtom)) return null
   const { from } = start
   if (!translationStart(messages, from)) return null
@@ -265,7 +263,7 @@ export const chatEarlierTranslationAtom = atom((get) => {
 
 export const translateEarlierAtom = atom(null, (get, set) => {
   const start = get(startAtom)
-  const messages = get(selectedChatAtom)?.messages
+  const messages = get(spokenMessagesAtom)
   const from = start && messages && translationStart(messages, start.from)
   if (from) set(startAtom, { ...start, from })
 })
@@ -276,11 +274,11 @@ export const translateAgainAtom = atom(null, (get, set, message: ChatMessage) =>
   if (!run) return
   const next = { ...get(chatTranslationsAtom) }
   const start = get(startAtom)
-  for (const other of get(selectedChatAtom)?.messages ?? []) {
+  for (const other of get(spokenMessagesAtom) ?? []) {
     const entry = entryOf(next, run, other)
     // The effect asks for nothing before the start.
     if (entry?.state !== 'failed' || entry.code === tooLong || !start) continue
-    if (!isBeforeStart(other, start.from)) delete next[entryKey(run.language, other.id, other.text)]
+    if (isDue(other, start.from)) delete next[entryKey(run.language, other.id, other.text)]
   }
   set(chatTranslationsAtom, next)
   // Alone, because the provider can refuse a request for one of the messages in it. It also wakes the effect for the

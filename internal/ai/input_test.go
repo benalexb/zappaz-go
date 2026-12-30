@@ -34,6 +34,12 @@ func TestParseNew(t *testing.T) {
 	if got, err := ParseNew(map[string]any{"provider": "openai", "apiKey": "key", "model": "m"}); err != nil || got.BaseURL != "" {
 		t.Fatalf("%+v %v", got, err)
 	}
+	if got, err := ParseNew(map[string]any{"provider": "openai", "apiKey": "key", "model": "m", "transcriptionModel": " t "}); err != nil || *got.TranscriptionModel != "t" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err := ParseNew(map[string]any{"provider": "anthropic", "apiKey": "key", "model": "m", "transcriptionModel": nil}); err != nil || got.TranscriptionModel != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
 	cases := []struct {
 		name   string
 		change map[string]any
@@ -49,6 +55,11 @@ func TestParseNew(t *testing.T) {
 		{"empty model", map[string]any{"model": ""}, "[model]"},
 		{"model with a space", map[string]any{"model": "gpt 6"}, "[model]"},
 		{"long model", map[string]any{"model": strings.Repeat("m", maxModel+1)}, "[model]"},
+		{"empty transcription model", map[string]any{"transcriptionModel": " "}, "[transcriptionModel]"},
+		{"transcription model with a space", map[string]any{"transcriptionModel": "a b"}, "[transcriptionModel]"},
+		{"long transcription model", map[string]any{"transcriptionModel": strings.Repeat("m", maxModel+1)}, "[transcriptionModel]"},
+		{"transcription model as number", map[string]any{"transcriptionModel": 5}, "[transcriptionModel]"},
+		{"transcription at Anthropic", map[string]any{"provider": "anthropic", "transcriptionModel": "m"}, "[transcriptionModel]"},
 		{"address of another provider", map[string]any{"baseUrl": "https://ai.example.com"}, "[baseUrl]"},
 		{"no address", map[string]any{"provider": "compatible"}, "[baseUrl]"},
 		{"http", map[string]any{"provider": "compatible", "baseUrl": "http://ai.example.com"}, "[baseUrl]"},
@@ -79,11 +90,21 @@ func TestParseChanges(t *testing.T) {
 	if err != nil || got != (Changes{APIKey: "key", Model: "m", Translates: true}) {
 		t.Fatalf("%+v %v", got, err)
 	}
+	got, err = ParseChanges(map[string]any{"transcriptionModel": " t ", "transcribes": true})
+	if err != nil || !got.SetTranscriptionModel || *got.TranscriptionModel != "t" || !got.Transcribes || got.Translates {
+		t.Fatalf("%+v %v", got, err)
+	}
+	got, err = ParseChanges(map[string]any{"transcriptionModel": nil})
+	if err != nil || !got.SetTranscriptionModel || got.TranscriptionModel != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
 	for want, body := range map[string]map[string]any{
-		"[]":           {},
-		"[apiKey]":     {"apiKey": ""},
-		"[model]":      {"model": nil},
-		"[translates]": {"translates": false},
+		"[]":                   {},
+		"[apiKey]":             {"apiKey": ""},
+		"[model]":              {"model": nil},
+		"[translates]":         {"translates": false},
+		"[transcribes]":        {"transcribes": false},
+		"[transcriptionModel]": {"transcriptionModel": ""},
 	} {
 		if _, err := ParseChanges(body); issuePaths(t, err) != want {
 			t.Errorf("%v: %v", body, err)
@@ -178,20 +199,20 @@ func TestParseDraft(t *testing.T) {
 	}
 }
 
-func TestParseOriginals(t *testing.T) {
+func TestParseStored(t *testing.T) {
 	t.Parallel()
 	const a = "018f0000-0000-7000-8000-000000000001"
-	most := make([]any, maxOriginals)
+	most := make([]any, maxStored)
 	for i := range most {
 		most[i] = a
 	}
-	if ids, err := ParseOriginals(map[string]any{"messageIds": most}); err != nil || !slices.Equal(ids, []string{a}) {
+	if ids, err := ParseStored(map[string]any{"messageIds": most}); err != nil || !slices.Equal(ids, []string{a}) {
 		t.Fatalf("%v %v", ids, err)
 	}
 	for name, body := range map[string]map[string]any{
 		"nothing": {}, "too many": {"messageIds": append(most, a)}, "not an id": {"messageIds": []any{"x"}}, "unknown": {"messageIds": []any{a}, "x": 1},
 	} {
-		if _, err := ParseOriginals(body); err == nil {
+		if _, err := ParseStored(body); err == nil {
 			t.Errorf("%s passed", name)
 		}
 	}

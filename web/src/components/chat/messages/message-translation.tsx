@@ -1,8 +1,8 @@
 import { useSetAtom } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { SpokenMessage } from '@/atoms/chat-transcripts'
 import { type TranslationEntry, tooLong, translateAgainAtom } from '@/atoms/chat-translation'
-import type { ChatMessage } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 
 const action = (label: string, onClick: () => void) => (
@@ -45,7 +45,7 @@ export default function MessageTranslation({
   onOriginalChange,
   className,
 }: {
-  message: ChatMessage
+  message: SpokenMessage
   translation: TranslationEntry
   original: boolean
   onOriginalChange: (original: boolean) => void

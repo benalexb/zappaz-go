@@ -24,6 +24,7 @@ import {
 } from '@/lib/chat/schemas'
 import {
   originalEventSchema,
+  transcriptEventSchema,
   translationSettingsEventSchema,
   translationUpdateEventSchema,
 } from '@/lib/chat/translation'
@@ -45,6 +46,7 @@ import {
   isTemporaryReadError,
   selectedChatIsGroupAtom,
 } from './chat-cache'
+import { applyTranscriptsAtom, chatTranscriptsAtom } from './chat-transcripts'
 import { applyTranslationsAtom, chatTranslationsAtom } from './chat-translation'
 import { chatTypingAtom } from './chat-typing'
 import { applyOriginalsAtom, chatOriginalsAtom } from './chat-writing'
@@ -100,6 +102,7 @@ const messageEvent = chatEventSchema(
 const mediaEvent = chatEventSchema(z.object({ media: mediaSchema, message: messageSchema }))
 const translationSettingsEvent = chatEventSchema(translationSettingsEventSchema)
 const originalEvent = chatEventSchema(originalEventSchema)
+const transcriptEvent = chatEventSchema(transcriptEventSchema)
 const translationUpdateEvent = chatEventSchema(translationUpdateEventSchema)
 const stateEvent = chatEventSchema(
   z.object({
@@ -261,6 +264,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     set(chatOptimisticMessagesAtom, [])
     set(chatTranslationsAtom, {})
     set(chatOriginalsAtom, {})
+    set(chatTranscriptsAtom, {})
     if (code === 'UNAUTHORIZED') set(chatDraftsAtom, {})
     else set(clearChatSessionDraftsAtom, sessionId)
     set(chatContactFormAtom, null)
@@ -539,6 +543,11 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     const result = originalEvent.safeParse(raw)
     if (result.success && accept(result.data)) set(applyOriginalsAtom, [result.data.data.original])
   })
+  on('chat.translation.transcript', (raw: unknown) => {
+    const result = transcriptEvent.safeParse(raw)
+    if (result.success && accept(result.data))
+      set(applyTranscriptsAtom, [result.data.data.transcript])
+  })
   on('chat.session.state', (raw: unknown) => {
     const result = stateEvent.safeParse(raw)
     if (!result.success || !accept(result.data) || result.data.data.sessionId !== sessionId) return
@@ -584,6 +593,7 @@ export const realtimeChatEffectAtom = atomEffect((get, set) => {
     set(chatOptimisticMessagesAtom, [])
     set(chatTranslationsAtom, {})
     set(chatOriginalsAtom, {})
+    set(chatTranscriptsAtom, {})
     set(chatContactFormAtom, null)
     set(chatContactPanelAtom, null)
     set(chatDeleteContactAtom, null)

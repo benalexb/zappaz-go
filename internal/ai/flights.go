@@ -46,8 +46,9 @@ func (f *flights) land(userID, language, id string, item *flight, code apperr.Co
 	close(item.done)
 }
 
-// turns limits how many translations of one user run at once. The others wait.
+// turns limits how many requests of one kind run at once for one user. The others wait.
 type turns struct {
+	size  int
 	mu    sync.Mutex
 	users map[string]*turn
 }
@@ -61,7 +62,7 @@ func (t *turns) wait(ctx context.Context, userID string) (func(), error) {
 	t.mu.Lock()
 	item := t.users[userID]
 	if item == nil {
-		item = &turn{slots: make(chan struct{}, maxTranslationsAtOnce)}
+		item = &turn{slots: make(chan struct{}, t.size)}
 		t.users[userID] = item
 	}
 	item.users++

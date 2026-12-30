@@ -4,6 +4,7 @@ import { successSchema } from '@/lib/chat/schemas'
 import {
   originalSchema,
   type TranslationChanges,
+  transcriptSchema,
   translationSettingsSchema,
   translationsSchema,
 } from '@/lib/chat/translation'
@@ -92,6 +93,32 @@ export async function keepOriginal(
     await request<unknown>(
       `${base(sessionId, conversationId)}/originals/${encodeURIComponent(messageId)}`,
       { method: 'PUT', body: { text } },
+    ),
+  ).data
+}
+/** The stored text of those of the messages that have one. */
+export async function getTranscripts(
+  sessionId: string,
+  conversationId: string,
+  messageIds: string[],
+) {
+  return successSchema(z.array(transcriptSchema)).parse(
+    await request<unknown>(`${base(sessionId, conversationId)}/transcripts`, {
+      method: 'POST',
+      body: { messageIds },
+    }),
+  ).data
+}
+/** Answers with what is stored, or asks the provider. It can take a minute or more. */
+export async function transcribeMessage(
+  sessionId: string,
+  conversationId: string,
+  messageId: string,
+) {
+  return successSchema(transcriptSchema).parse(
+    await request<unknown>(
+      `${base(sessionId, conversationId)}/transcripts/${encodeURIComponent(messageId)}`,
+      { method: 'POST' },
     ),
   ).data
 }

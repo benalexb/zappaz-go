@@ -36,6 +36,7 @@ import {
   aiProviderName,
   aiProviders,
   defaultAiModels,
+  defaultTranscriptionModels,
 } from '@/lib/ai-connections'
 import { aiConnectionFormSchema } from './form-schemas'
 
@@ -59,26 +60,37 @@ function AiConnectionForm({
       baseUrl: connection?.baseUrl ?? '',
       apiKey: '',
       model: connection?.model ?? defaultAiModels.openrouter,
+      transcriptionModel: connection
+        ? (connection.transcriptionModel ?? '')
+        : defaultTranscriptionModels.openrouter,
     },
   })
   useServerIssues(form, connection ? update.error : create.error)
   const provider = useWatch({ control: form.control, name: 'provider' })
 
-  async function onSubmit({ provider, baseUrl, apiKey, model }: AiConnectionValues) {
+  async function onSubmit({ provider, baseUrl, apiKey, model, ...values }: AiConnectionValues) {
+    const transcriptionModel = values.transcriptionModel || null
     try {
       if (!connection)
         await create.mutateAsync({
           provider,
           apiKey,
           model,
+          transcriptionModel,
           baseUrl: provider === 'compatible' ? baseUrl : undefined,
         })
-      else if (apiKey || model !== connection.model)
+      else if (
+        apiKey ||
+        model !== connection.model ||
+        transcriptionModel !== connection.transcriptionModel
+      )
         await update.mutateAsync({
           id: connection.id,
           changes: {
             apiKey: apiKey || undefined,
             model: model === connection.model ? undefined : model,
+            transcriptionModel:
+              transcriptionModel === connection.transcriptionModel ? undefined : transcriptionModel,
           },
         })
       onClose()
@@ -117,6 +129,7 @@ function AiConnectionForm({
                         field.onChange(value)
                         // Each provider has its own names for the models.
                         form.setValue('model', defaultAiModels[value])
+                        form.setValue('transcriptionModel', defaultTranscriptionModels[value])
                         form.clearErrors()
                       }}
                     >
@@ -209,6 +222,28 @@ function AiConnectionForm({
                 </FormItem>
               )}
             />
+            {provider !== 'anthropic' && (
+              <FormField
+                control={form.control}
+                name="transcriptionModel"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('ai.transcriptionModel')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>{t('ai.transcriptionModelHelp')}</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
           </fieldset>
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={isPending} onClick={onClose}>

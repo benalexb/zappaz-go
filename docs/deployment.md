@@ -33,7 +33,7 @@ MEDIA_STORAGE_PATH=/app/storage/media
 
 `zappaz serve` applies the migrations before it accepts traffic. `.env` does not go into the image. Secrets come from the orchestrator's environment.
 
-The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media. It includes `pdftotext` and `pdfinfo` from `poppler-utils` for [the text of a PDF over MCP](mcp.md#opening-photos-and-files). `poppler-data` is for Chinese, Japanese and Korean files. A server without the tools still runs, and says there that it cannot read PDF files.
+The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, also for [the text of a voice message](chat/translation.md#voice-messages), makes video thumbnails and reads audio durations when it sends media. It includes `pdftotext` and `pdfinfo` from `poppler-utils` for [the text of a PDF over MCP](mcp.md#opening-photos-and-files). `poppler-data` is for Chinese, Japanese and Korean files. A server without the tools still runs, and says there that it cannot read PDF files.
 
 ## Production
 
@@ -41,7 +41,7 @@ Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `
 
 The proxy must pass every path to the server unchanged, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` included, and must keep the `WWW-Authenticate` header of the answers. ChatGPT and Claude on the web need them for [the sign-in](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). Changing `APP_URL` ends every connected app, because its tokens are for the old address: connect it again with the new one.
 
-Give the proxy a read timeout of several minutes for paths that end in `/translations`, and at least 90 seconds for `/draft` and `/suggested-language`. The answer waits for the [AI provider](chat/translation.md#routes), which has a minute for each request, and Zappaz sends nothing before that. With a shorter timeout, the interface shows the messages as not translated. The ones that are at the provider by then still arrive over the WebSocket, and the others are not sent.
+Give the proxy a read timeout of several minutes for paths that end in `/translations` or have `/transcripts/`, and at least 90 seconds for `/draft` and `/suggested-language`. The answer waits for the [AI provider](chat/translation.md#routes), which has a minute for each request, and Zappaz sends nothing before that. With a shorter timeout, the interface shows the messages as not translated. The ones that are at the provider by then still arrive over the WebSocket, and the others are not sent. A voice message always arrives, also when it was still waiting.
 
 The [download links of MCP](mcp.md#downloading-a-file) have their token in the path, under `/api/mcp/download/`. Zappaz keeps it out of its own log. The access log of a proxy has it, but the link stops working after five minutes.
 

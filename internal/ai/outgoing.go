@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/db/dbq"
 	"github.com/benalexb/zappaz-go/internal/events"
@@ -18,8 +16,8 @@ import (
 )
 
 const (
-	maxDraft     = 4096 // as for a message that the interface sends
-	maxOriginals = 100  // in one call
+	maxDraft  = 4096 // as for a message that the interface sends
+	maxStored = 100  // originals or transcripts in one call
 
 	suggestFrom     = 10   // messages
 	maxSuggestChars = 1000 // of each message
@@ -124,7 +122,7 @@ func (s *Service) KeepOriginal(ctx context.Context, userID, sessionID, conversat
 		Text: pgtext.Clean(text), Now: clock.Now(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Original{}, apperr.New(http.StatusNotFound, apperr.CodeMessageNotFound, "Message not found")
+		return Original{}, messageNotFound()
 	}
 	if err != nil {
 		return Original{}, fmt.Errorf("store the original of a message: %w", err)

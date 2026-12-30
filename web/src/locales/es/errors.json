@@ -69,6 +69,8 @@
     "AI_ADDRESS_NOT_PERMITTED": "Esta dirección no es pública. Un modelo en tu computadora o en la red local no funciona.",
     "AI_NOT_CONNECTED": "Ningún proveedor de IA está elegido para la traducción. Conecta o elige uno en Mi cuenta.",
     "AI_TEXT_TOO_LONG": "Este mensaje es demasiado largo para traducirlo.",
+    "AI_NO_TRANSCRIPTION": "Ningún proveedor de IA está elegido para los mensajes de voz. Elige uno que tenga un modelo para ellos en Mi cuenta.",
+    "AI_AUDIO_TOO_LONG": "Esta grabación es demasiado larga para transcribirla. El límite es de 15 minutos.",
     "AI_SIGN_IN_EXPIRED": "OpenRouter ya no acepta esta autorización. Haz clic en “Conectar con OpenRouter” de nuevo."
   }
 }

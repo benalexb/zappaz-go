@@ -35,6 +35,7 @@ type Settings struct {
 	TranslateOutgoing bool    `json:"translateOutgoing"`
 	WritingLanguage   *string `json:"writingLanguage"` // null: not chosen yet
 	HasOriginals      bool    `json:"hasOriginals"`    // KeepOriginal stored something for this chat
+	HasTranscripts    bool    `json:"hasTranscripts"`  // so did Transcribe
 }
 
 // Translated is one message. A null text means that the reader can read the message as it is. Source is the text that
@@ -51,7 +52,8 @@ type Failure struct {
 	Code      apperr.Code `json:"code"`
 }
 
-// Translations is the answer to one call. A message that is not a received text message is in neither list.
+// Translations is the answer to one call. A message that has nothing to translate is in neither list: only received
+// text messages, and voice messages after Transcribe, have a text for it.
 type Translations struct {
 	Translations []Translated `json:"translations"`
 	Failures     []Failure    `json:"failures"`

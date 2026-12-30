@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai'
 import { type ComponentProps, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { spokenMessageAtom } from '@/atoms/chat-transcripts'
 import { messageTranslationAtom } from '@/atoms/chat-translation'
 import { messageOriginalAtom } from '@/atoms/chat-writing'
 import type { OpenChatMedia } from '@/lib/chat/media-library'
@@ -14,6 +15,7 @@ import MessageFrame from './messages/message-frame'
 import MessageMetadata from './messages/message-metadata'
 import MessageReactions from './messages/message-reactions'
 import MessageReply from './messages/message-reply'
+import MessageTranscript from './messages/message-transcript'
 import MessageTranslation, { MessageOriginal } from './messages/message-translation'
 
 export default function MessageBubble({
@@ -39,7 +41,8 @@ export default function MessageBubble({
 }) {
   const { t } = useTranslation('chat')
   const { t: tMessage } = useTranslation('message')
-  const translation = useAtomValue(useMemo(() => messageTranslationAtom(message), [message]))
+  const spoken = useAtomValue(useMemo(() => spokenMessageAtom(message), [message]))
+  const translation = useAtomValue(useMemo(() => messageTranslationAtom(spoken), [spoken]))
   const typed = useAtomValue(useMemo(() => messageOriginalAtom(message), [message]))
   // For a received message what the person wrote, and for a sent one what this person typed.
   const [original, setOriginal] = useState(false)
@@ -61,6 +64,7 @@ export default function MessageBubble({
   const contactCard =
     message.type === 'contact' && message.contacts.length > 0 && !message.deletedAt
   const interactiveCard = !!message.interactive && !message.deletedAt
+  const voice = message.type === 'audio' && !!message.media && !message.localStatus
   const other =
     translation?.state === 'done' && !original ? translation.text : original ? typed : null
   const shown = other === null ? message : { ...message, text: other }
@@ -93,7 +97,7 @@ export default function MessageBubble({
             onNavigate={onNavigateReply}
           />
           <MessageContent
-            message={shown}
+            message={voice ? message : shown}
             onOpenMedia={onOpenMedia}
             tile={grouped}
             mediaOverlay={
@@ -108,9 +112,12 @@ export default function MessageBubble({
               }
             }
           />
+          {voice && message.messageId && (
+            <MessageTranscript message={message} text={other ?? spoken.text} />
+          )}
           {translation && (
             <MessageTranslation
-              message={message}
+              message={spoken}
               translation={translation}
               original={original}
               onOriginalChange={setOriginal}
@@ -126,7 +133,7 @@ export default function MessageBubble({
           )}
           <MessageReactions reactions={message.reactions} />
           {!message.localStatus && message.messageId && (
-            <MessageActions message={message} copyText={other} />
+            <MessageActions message={message} copyText={other ?? (voice ? spoken.text : null)} />
           )}
         </>
       )}

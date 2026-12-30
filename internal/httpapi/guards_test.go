@@ -77,13 +77,15 @@ var routeGuards = map[string]guardStack{
 	"POST /api/ai/openrouter/start":                stackLogin,
 	"POST /api/ai/openrouter/finish":               stackLogin,
 
-	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":              stackChatLogin,
-	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":            stackChatLogin,
-	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/translations":         stackChatLogin,
-	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/draft":                stackChatLogin,
-	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language":   stackChatLogin,
-	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/originals":            stackChatLogin,
-	"PUT /api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}": stackChatLogin,
+	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":                 stackChatLogin,
+	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":               stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/translations":            stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/draft":                   stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language":      stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/originals":               stackChatLogin,
+	"PUT /api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}":    stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/transcripts":             stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/transcripts/{messageId}": stackChatLogin,
 
 	// §19.2
 	"GET /admin/session":                                   stackAuthAdmin,
@@ -232,7 +234,7 @@ func TestRouteGuards(t *testing.T) {
 	adminCookie := guardSignIn(t, srv, "guard-admin@example.com")
 	ownerCookie := guardSignIn(t, srv, "guard-owner@example.com")
 	// An admin's key: the admin may open every session, so a refusal on foreign comes from the scope alone.
-	scopedKey := guardScopedKey(t, srv, adminCookie, own.ID)
+	var scopedKey string
 	globalKey := fixtures.APIKey(t, pool, accountID(t, pool, "guard-admin@example.com")).Plaintext
 
 	routes := map[string]guardStack{}
@@ -277,6 +279,9 @@ func TestRouteGuards(t *testing.T) {
 		method, pattern, _ := strings.Cut(key, " ")
 		at := func(sessionID string) string { return guardPath(pattern, sessionID) }
 		t.Run(key, func(t *testing.T) {
+			if checked%100 == 0 { // a key can make 120 requests in a minute
+				scopedKey = guardScopedKey(t, srv, adminCookie, own.ID)
+			}
 			checked++
 			// Anonymous: Sess-first stacks answer "Unknown session" before they look at the caller.
 			res := guardCall(srv, method, at(own.ID), nil, "", true)

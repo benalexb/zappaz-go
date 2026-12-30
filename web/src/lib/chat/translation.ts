@@ -11,9 +11,13 @@ export const translationSettingsSchema = z.object({
   writingLanguage: z.string().nullable(),
   /** Whether the person sent translations in this chat, so that what they typed can be loaded. */
   hasOriginals: z.boolean(),
+  /** The same for voice messages that they turned into text. */
+  hasTranscripts: z.boolean(),
 })
 export type TranslationSettings = z.infer<typeof translationSettingsSchema>
-export type TranslationChanges = Partial<Omit<TranslationSettings, 'hasOriginals'>>
+export type TranslationChanges = Partial<
+  Omit<TranslationSettings, 'hasOriginals' | 'hasTranscripts'>
+>
 
 /** `source` is the text that was translated. A `null` text needs no translation. */
 const translatedSchema = z.object({
@@ -38,6 +42,14 @@ export const originalSchema = z.object({
 export type Original = z.infer<typeof originalSchema>
 export const originalEventSchema = z.object({ conversationId: z.uuid(), original: originalSchema })
 
+/** What a voice message says. An empty text means that nobody speaks. */
+export const transcriptSchema = z.object({ messageId: z.uuid(), text: z.string() })
+export type Transcript = z.infer<typeof transcriptSchema>
+export const transcriptEventSchema = z.object({
+  conversationId: z.uuid(),
+  transcript: transcriptSchema,
+})
+
 export const translationSettingsEventSchema = z.object({
   conversationId: z.uuid(),
   settings: translationSettingsSchema,
@@ -51,8 +63,8 @@ export const translationUpdateEventSchema = z.object({
 /** How many messages one request can have, and how many are translated when a chat opens. */
 export const translationBatch = 20
 export const maxLanguageLength = 100
-/** How many messages one request for originals can have. */
-export const originalsBatch = 100
+/** How many messages one request for originals or transcripts can have. */
+export const storedBatch = 100
 
 /** The languages to pick from. A person can also describe any other in their own words. */
 export const commonLanguages = [
@@ -78,10 +90,9 @@ export function languageName(language: string, locale: string): string {
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1)
 }
 
-/** Only text that was received. The server applies the same rule. */
+/** Only text that was received, and voice messages with a transcript. The server applies the same rule. */
 export const isTranslatable = (message: ChatMessage) =>
-  !message.fromMe &&
-  message.type === 'text' &&
+  (message.type === 'audio' || (message.type === 'text' && !message.fromMe)) &&
   !message.deletedAt &&
   !message.interactive &&
   !!message.text?.trim()

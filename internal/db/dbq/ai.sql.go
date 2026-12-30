@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const clearAITranscriber = `-- name: ClearAITranscriber :exec
+UPDATE ai_connections
+SET transcribes = false
+WHERE user_id = $1 AND transcribes
+`
+
+func (q *Queries) ClearAITranscriber(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, clearAITranscriber, userID)
+	return err
+}
+
 const clearAITranslator = `-- name: ClearAITranslator :exec
 UPDATE ai_connections
 SET translates = false
@@ -52,7 +63,7 @@ func (q *Queries) DeleteAIConnection(ctx context.Context, arg DeleteAIConnection
 }
 
 const getAIConnection = `-- name: GetAIConnection :one
-SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at FROM ai_connections
+SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model FROM ai_connections
 WHERE id = $1 AND user_id = $2
 `
 
@@ -75,6 +86,8 @@ func (q *Queries) GetAIConnection(ctx context.Context, arg GetAIConnectionParams
 		&i.Translates,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Transcribes,
+		&i.TranscriptionModel,
 	)
 	return i, err
 }
@@ -85,7 +98,11 @@ SELECT coalesce(s.translate_incoming, false)::boolean AS translate_incoming, s.r
   EXISTS (
     SELECT 1 FROM ai_originals o
     WHERE o.user_id = $1 AND o.conversation_id = $2
-  )::boolean AS has_originals
+  )::boolean AS has_originals,
+  EXISTS (
+    SELECT 1 FROM ai_transcripts r
+    WHERE r.user_id = $1 AND r.conversation_id = $2
+  )::boolean AS has_transcripts
 FROM (SELECT 1) one
 LEFT JOIN ai_conversation_settings s ON s.conversation_id = $2 AND s.user_id = $1
 `
@@ -101,6 +118,7 @@ type GetAIConversationSettingsRow struct {
 	TranslateOutgoing bool
 	WritingLanguage   *string
 	HasOriginals      bool
+	HasTranscripts    bool
 }
 
 func (q *Queries) GetAIConversationSettings(ctx context.Context, arg GetAIConversationSettingsParams) (GetAIConversationSettingsRow, error) {
@@ -112,12 +130,38 @@ func (q *Queries) GetAIConversationSettings(ctx context.Context, arg GetAIConver
 		&i.TranslateOutgoing,
 		&i.WritingLanguage,
 		&i.HasOriginals,
+		&i.HasTranscripts,
+	)
+	return i, err
+}
+
+const getAITranscriber = `-- name: GetAITranscriber :one
+SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model FROM ai_connections
+WHERE user_id = $1 AND transcribes
+`
+
+func (q *Queries) GetAITranscriber(ctx context.Context, userID string) (AiConnection, error) {
+	row := q.db.QueryRow(ctx, getAITranscriber, userID)
+	var i AiConnection
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Provider,
+		&i.BaseUrl,
+		&i.EncryptedKey,
+		&i.KeyHint,
+		&i.Model,
+		&i.Translates,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Transcribes,
+		&i.TranscriptionModel,
 	)
 	return i, err
 }
 
 const getAITranslator = `-- name: GetAITranslator :one
-SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at FROM ai_connections
+SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model FROM ai_connections
 WHERE user_id = $1 AND translates
 `
 
@@ -135,27 +179,82 @@ func (q *Queries) GetAITranslator(ctx context.Context, userID string) (AiConnect
 		&i.Translates,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Transcribes,
+		&i.TranscriptionModel,
 	)
 	return i, err
 }
 
+const getMessageToTranscribe = `-- name: GetMessageToTranscribe :one
+SELECT m.id, f.id AS media_id, r.text AS transcript
+FROM wa_messages m
+JOIN wa_message_media f ON f.message_id = m.id
+LEFT JOIN ai_transcripts r ON r.message_id = m.id AND r.user_id = $1
+WHERE m.id = $2 AND m.session_id = $3 AND m.conversation_id = $4
+  AND m.type = 'audio' AND m.deleted_at IS NULL
+`
+
+type GetMessageToTranscribeParams struct {
+	UserID         string
+	MessageID      string
+	SessionID      string
+	ConversationID string
+}
+
+type GetMessageToTranscribeRow struct {
+	ID         string
+	MediaID    string
+	Transcript *string
+}
+
+// A message with a recording, and with the text that the user has already.
+func (q *Queries) GetMessageToTranscribe(ctx context.Context, arg GetMessageToTranscribeParams) (GetMessageToTranscribeRow, error) {
+	row := q.db.QueryRow(ctx, getMessageToTranscribe,
+		arg.UserID,
+		arg.MessageID,
+		arg.SessionID,
+		arg.ConversationID,
+	)
+	var i GetMessageToTranscribeRow
+	err := row.Scan(&i.ID, &i.MediaID, &i.Transcript)
+	return i, err
+}
+
+const hasAITranscriptionModel = `-- name: HasAITranscriptionModel :one
+SELECT EXISTS (
+  SELECT 1 FROM ai_connections
+  WHERE user_id = $1 AND transcription_model IS NOT NULL
+)
+`
+
+func (q *Queries) HasAITranscriptionModel(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAITranscriptionModel, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertAIConnection = `-- name: InsertAIConnection :one
-INSERT INTO ai_connections (id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at)
+INSERT INTO ai_connections (id, user_id, provider, base_url, encrypted_key, key_hint, model, translates,
+  transcription_model, transcribes, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5,
-  $6, $7, $8, $9, $9)
-RETURNING id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at
+  $6, $7, $8, $9, $10,
+  $11, $11)
+RETURNING id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model
 `
 
 type InsertAIConnectionParams struct {
-	ID           string
-	UserID       string
-	Provider     string
-	BaseUrl      *string
-	EncryptedKey []byte
-	KeyHint      string
-	Model        string
-	Translates   bool
-	Now          time.Time
+	ID                 string
+	UserID             string
+	Provider           string
+	BaseUrl            *string
+	EncryptedKey       []byte
+	KeyHint            string
+	Model              string
+	Translates         bool
+	TranscriptionModel *string
+	Transcribes        bool
+	Now                time.Time
 }
 
 func (q *Queries) InsertAIConnection(ctx context.Context, arg InsertAIConnectionParams) (AiConnection, error) {
@@ -168,6 +267,8 @@ func (q *Queries) InsertAIConnection(ctx context.Context, arg InsertAIConnection
 		arg.KeyHint,
 		arg.Model,
 		arg.Translates,
+		arg.TranscriptionModel,
+		arg.Transcribes,
 		arg.Now,
 	)
 	var i AiConnection
@@ -182,6 +283,8 @@ func (q *Queries) InsertAIConnection(ctx context.Context, arg InsertAIConnection
 		&i.Translates,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Transcribes,
+		&i.TranscriptionModel,
 	)
 	return i, err
 }
@@ -225,11 +328,50 @@ func (q *Queries) InsertAIOriginal(ctx context.Context, arg InsertAIOriginalPara
 	return sent, err
 }
 
+const insertAITranscript = `-- name: InsertAITranscript :execrows
+INSERT INTO ai_transcripts (message_id, user_id, conversation_id, text, created_at)
+SELECT m.id, $1, $2, $3, $4
+FROM wa_messages m
+WHERE m.id = $5 AND m.session_id = $6 AND m.conversation_id = $2
+  AND m.deleted_at IS NULL
+FOR SHARE OF m
+ON CONFLICT (message_id, user_id) DO UPDATE SET text = EXCLUDED.text
+`
+
+type InsertAITranscriptParams struct {
+	UserID         string
+	ConversationID string
+	Text           string
+	Now            time.Time
+	MessageID      string
+	SessionID      string
+}
+
+// FOR SHARE, as in InsertAITranslation.
+func (q *Queries) InsertAITranscript(ctx context.Context, arg InsertAITranscriptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertAITranscript,
+		arg.UserID,
+		arg.ConversationID,
+		arg.Text,
+		arg.Now,
+		arg.MessageID,
+		arg.SessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertAITranslation = `-- name: InsertAITranslation :exec
 INSERT INTO ai_translations (message_id, user_id, language, text, created_at)
 SELECT m.id, $1, $2, $3::text, $4
 FROM wa_messages m
-WHERE m.id = $5 AND m.text = $6::text AND m.deleted_at IS NULL
+WHERE m.id = $5 AND m.deleted_at IS NULL
+  AND (m.text = $6::text OR EXISTS (
+    SELECT 1 FROM ai_transcripts r
+    WHERE r.message_id = m.id AND r.user_id = $1 AND r.text = $6::text
+  ))
 FOR SHARE OF m
 ON CONFLICT (message_id, user_id, language) DO UPDATE SET text = EXCLUDED.text, created_at = EXCLUDED.created_at
 `
@@ -258,7 +400,7 @@ func (q *Queries) InsertAITranslation(ctx context.Context, arg InsertAITranslati
 }
 
 const listAIConnections = `-- name: ListAIConnections :many
-SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at FROM ai_connections
+SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model FROM ai_connections
 WHERE user_id = $1
 ORDER BY created_at, id
 `
@@ -283,6 +425,8 @@ func (q *Queries) ListAIConnections(ctx context.Context, userID string) ([]AiCon
 			&i.Translates,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Transcribes,
+			&i.TranscriptionModel,
 		); err != nil {
 			return nil, err
 		}
@@ -340,6 +484,51 @@ func (q *Queries) ListAIOriginals(ctx context.Context, arg ListAIOriginalsParams
 	return items, nil
 }
 
+const listAITranscripts = `-- name: ListAITranscripts :many
+SELECT r.message_id, r.text
+FROM ai_transcripts r
+JOIN wa_messages m ON m.id = r.message_id
+WHERE r.user_id = $1 AND m.session_id = $2 AND m.conversation_id = $3
+  AND r.message_id = ANY($4::text[])
+`
+
+type ListAITranscriptsParams struct {
+	UserID         string
+	SessionID      string
+	ConversationID string
+	Ids            []string
+}
+
+type ListAITranscriptsRow struct {
+	MessageID string
+	Text      string
+}
+
+func (q *Queries) ListAITranscripts(ctx context.Context, arg ListAITranscriptsParams) ([]ListAITranscriptsRow, error) {
+	rows, err := q.db.Query(ctx, listAITranscripts,
+		arg.UserID,
+		arg.SessionID,
+		arg.ConversationID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAITranscriptsRow{}
+	for rows.Next() {
+		var i ListAITranscriptsRow
+		if err := rows.Scan(&i.MessageID, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLatestReceivedTexts = `-- name: ListLatestReceivedTexts :many
 SELECT m.text::text AS text
 FROM wa_messages m
@@ -377,11 +566,13 @@ func (q *Queries) ListLatestReceivedTexts(ctx context.Context, arg ListLatestRec
 }
 
 const listMessagesToTranslate = `-- name: ListMessagesToTranslate :many
-SELECT m.id, m.sender_jid, m.text::text AS source, (t.message_id IS NOT NULL)::boolean AS done, t.text AS translation
+SELECT m.id, m.sender_jid, coalesce(r.text, m.text)::text AS source, (t.message_id IS NOT NULL)::boolean AS done, t.text AS translation
 FROM wa_messages m
 LEFT JOIN ai_translations t ON t.message_id = m.id AND t.user_id = $1 AND t.language = $2
+LEFT JOIN ai_transcripts r ON r.message_id = m.id AND r.user_id = $1
 WHERE m.session_id = $3 AND m.conversation_id = $4 AND m.id = ANY($5::text[])
-  AND NOT m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL AND m.content ->> 'interactive' IS NULL
+  AND m.deleted_at IS NULL AND m.content ->> 'interactive' IS NULL
+  AND (r.text <> '' OR NOT m.from_me AND m.type = 'text' AND m.text IS NOT NULL)
 ORDER BY m.order_at, m.id
 `
 
@@ -401,7 +592,8 @@ type ListMessagesToTranslateRow struct {
 	Translation *string
 }
 
-// Only received text messages, with the translation that the user has already. The rest of the ids is left out.
+// Only received text messages, and voice messages that the user has as text, with the translation that the user has
+// already. The rest of the ids is left out.
 func (q *Queries) ListMessagesToTranslate(ctx context.Context, arg ListMessagesToTranslateParams) ([]ListMessagesToTranslateRow, error) {
 	rows, err := q.db.Query(ctx, listMessagesToTranslate,
 		arg.UserID,
@@ -454,19 +646,23 @@ SET encrypted_key = $1,
     key_hint = $2,
     model = $3,
     translates = $4,
-    updated_at = $5
-WHERE id = $6 AND user_id = $7
-RETURNING id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at
+    transcription_model = $5,
+    transcribes = $6,
+    updated_at = $7
+WHERE id = $8 AND user_id = $9
+RETURNING id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at, transcribes, transcription_model
 `
 
 type UpdateAIConnectionParams struct {
-	EncryptedKey []byte
-	KeyHint      string
-	Model        string
-	Translates   bool
-	Now          time.Time
-	ID           string
-	UserID       string
+	EncryptedKey       []byte
+	KeyHint            string
+	Model              string
+	Translates         bool
+	TranscriptionModel *string
+	Transcribes        bool
+	Now                time.Time
+	ID                 string
+	UserID             string
 }
 
 func (q *Queries) UpdateAIConnection(ctx context.Context, arg UpdateAIConnectionParams) (AiConnection, error) {
@@ -475,6 +671,8 @@ func (q *Queries) UpdateAIConnection(ctx context.Context, arg UpdateAIConnection
 		arg.KeyHint,
 		arg.Model,
 		arg.Translates,
+		arg.TranscriptionModel,
+		arg.Transcribes,
 		arg.Now,
 		arg.ID,
 		arg.UserID,
@@ -491,6 +689,8 @@ func (q *Queries) UpdateAIConnection(ctx context.Context, arg UpdateAIConnection
 		&i.Translates,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Transcribes,
+		&i.TranscriptionModel,
 	)
 	return i, err
 }

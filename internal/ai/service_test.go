@@ -18,7 +18,7 @@ import (
 
 func newService(t *testing.T, pool *pgxpool.Pool, secret string, doer Doer) *Service {
 	t.Helper()
-	svc, err := New(pool, secret, doer)
+	svc, err := New(pool, secret, doer, func(context.Context, string, string, string) ([]byte, error) { return []byte("audio"), nil })
 	if err != nil {
 		t.Fatal(err)
 	}

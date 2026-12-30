@@ -32,6 +32,9 @@ func TryOutbound() (func(), bool) { return outbound.tryAcquire() }
 // TryMedia takes one media-processing slot. The release function is idempotent.
 func TryMedia() (func(), bool) { return media.tryAcquire() }
 
+// AcquireMedia waits for one of the slots of TryMedia.
+func AcquireMedia(ctx context.Context) (func(), bool) { return media.acquireSoon(ctx) }
+
 // AcquireWebhook waits for a delivery slot. The release function is idempotent.
 // Webhook workers use this instead of TryOutbound so a burst does not fail link previews.
 func AcquireWebhook(ctx context.Context) (func(), error) { return webhook.acquire(ctx) }

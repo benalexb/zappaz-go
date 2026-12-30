@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { finishOpenRouterAtom } from '@/atoms/ai-connections'
 import { Spinner } from '@/components/ui/spinner'
-import { defaultAiModels } from '@/lib/ai-connections'
+import { defaultAiModels, defaultTranscriptionModels } from '@/lib/ai-connections'
 
 /** Where OpenRouter sends the browser. The account page shows the rest. */
 export default function OpenRouterReturnPage() {
@@ -20,7 +20,13 @@ export default function OpenRouterReturnPage() {
     const code = query.get('code')
     const state = query.get('state')
     // OpenRouter sends no code when the person cancels.
-    if (code && state) void finish({ code, state, model: defaultAiModels.openrouter })
+    if (code && state)
+      void finish({
+        code,
+        state,
+        model: defaultAiModels.openrouter,
+        transcriptionModel: defaultTranscriptionModels.openrouter,
+      })
     else toast.info(t('ai.openRouterCancelled'))
     // The code works once, so it must not stay in the address or in the history.
     void navigate('/account', { replace: true, state: { section: 'ai' } })

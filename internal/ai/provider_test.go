@@ -240,7 +240,7 @@ func TestProviderTextStaysOut(t *testing.T) {
 // The answer comes only when the whole text is ready, and many slow ones must not take the slots of link previews.
 func TestClientOptions(t *testing.T) {
 	opts := clientOptions()
-	if opts.AllowPrivate || opts.Timeout != time.Minute || opts.HeaderTimeout != time.Minute || opts.MaxRequestBytes != 1<<20 {
+	if opts.AllowPrivate || opts.Timeout != time.Minute || opts.HeaderTimeout != time.Minute || opts.MaxRequestBytes != 901*6000+1<<20 {
 		t.Fatalf("%+v", opts)
 	}
 	var releases []func()
