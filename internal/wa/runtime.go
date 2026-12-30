@@ -28,6 +28,11 @@ type logoutOp struct {
 	err  error
 }
 
+// loggingOutError says that a session cannot connect while op runs.
+type loggingOutError struct{ op *logoutOp }
+
+func (*loggingOutError) Error() string { return "the session is being logged out" }
+
 // errUnfinished is what the waiters of a logout get when it panicked.
 var errUnfinished = errors.New("the session cleanup did not finish")
 
@@ -196,12 +201,14 @@ func (rt *Runtime) adopt(cli Client, dial uint64) (gen uint64, ok bool) {
 // the dial that started at gen, because its request ended first. Nobody else would disconnect that dial's client.
 func (rt *Runtime) abandonedLocked(gen uint64) bool { return rt.stopping || rt.gen != gen }
 
-// needsDial reports whether a connect has work to do. An open session is an error. A queued one is connecting by
-// status only, so a connect takes its turn.
+// needsDial reports whether a connect has work to do. An open session is an error, and so is a running logout, as a
+// *loggingOutError. A queued one is connecting by status only, so a connect takes its turn.
 func (rt *Runtime) needsDial() (bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	switch {
+	case rt.logout != nil: // first, because the status is the one of the login that ends
+		return false, &loggingOutError{op: rt.logout}
 	case rt.queued:
 		return true, nil
 	case rt.status == "connecting":
