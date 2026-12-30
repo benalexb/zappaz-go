@@ -107,6 +107,16 @@ describe('WhatsApp formatting', () => {
     expect(html).toContain(`>${value}</a>).`)
   })
 
+  // Without regard to case, a long s (U+017F) is an s, but there is no such link.
+  test('leaves a link with a long s as text', () => {
+    expect(parseWhatsAppText('a http\u017F://x *b*')).toEqual([
+      { kind: 'text', offset: 0, value: 'a ' },
+      { kind: 'text', offset: 2, value: 'http\u017F://x' },
+      { kind: 'text', offset: 11, value: ' ' },
+      { kind: 'strong', offset: 12, children: [{ kind: 'text', offset: 0, value: 'b' }] },
+    ])
+  })
+
   test('handles long plain text without changing it', () => {
     const input = 'palavra '.repeat(20000)
     expect(parseWhatsAppText(input)).toEqual([{ kind: 'text', offset: 0, value: input }])

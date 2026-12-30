@@ -1,6 +1,7 @@
 import { Loader2, Pencil, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LazyContent } from '@/components/lazy-content'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -193,7 +194,8 @@ export default function AttachmentWorkspace({
             </p>
           )}
           {editing ? (
-            <Suspense
+            <LazyContent
+              onBack={() => setEditing(false)}
               fallback={
                 <p role="status" className="p-6 text-sm text-muted-foreground">
                   {t('attachments.editorLoading')}
@@ -209,7 +211,7 @@ export default function AttachmentWorkspace({
                 }}
                 onCancel={() => setDiscard('edit')}
               />
-            </Suspense>
+            </LazyContent>
           ) : (
             <>
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/20 p-3 md:p-6">

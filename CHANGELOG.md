@@ -14,7 +14,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - MCP tool `create_media_download`: a link to the file of a message, for 5 minutes and 3 downloads and without an API key, so that an agent can save a PDF, a video or a voice message. See [downloading a file](docs/mcp.md#downloading-a-file). (#145)
 - `get_message_media` returns the text and the number of pages of a PDF. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#145)
 - MCP tool `create_media_upload`: a one-time link to upload a file from the agent's own machine. The tools that send an image, a video, an audio or a document take it as `source`, so an agent no longer has to write the base64 of the file. See [sending a local file](docs/mcp.md#sending-a-local-file). (#146)
-- **AI providers** on the Account page: connect OpenRouter, OpenAI, Anthropic or another service with an OpenAI-compatible API with your own key, and test it. Translation in the chat will use it; nothing is translated yet. Only public addresses work, so a model on a local network does not. See [AI providers](docs/ai-providers.md). (#144)
+- **AI providers** on the Account page: connect OpenRouter, OpenAI, Anthropic or another service with an OpenAI-compatible API with your own key, and test it. Only public addresses work, so a model on a local network does not. See [AI providers](docs/ai-providers.md). (#144)
+- Translation of received messages in the chat, with the AI provider that you connected. It is off until you turn it on in a chat, and you can read in any language, also one that you describe in your own words. Text messages only. See [chat translation](docs/chat/translation.md). (#154)
 
 ### Changed
 
@@ -27,9 +28,11 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - A client that stopped in the middle of a request body kept one of the four places for reading bodies until it closed the connection. Such a request now ends with `408` after 15 seconds, as documented. One that is refused before its body arrived also gets its answer within 15 seconds. (#146)
 - A connect that comes while a logged-out session is still being cleaned up, as right after the `logged_out` webhook, waits and returns the QR code. It answered 200 without a code after 30 seconds. If the cleanup takes longer than 30 seconds, it answers 503 `SESSION_LOGGING_OUT`. (#152)
 - A session whose connection WhatsApp refuses after a restart, for example with HTTP 403 or 429, connects again by itself after a growing pause, up to 10 times. It stayed disconnected until someone pressed **Connect**. (#153)
+- When a script of the web app does not load, on a bad connection or after an update, the page shows a message and a **Reload** button, and the rest of the app still works. The whole app went blank before. (#159)
 - With S3 storage, a file that takes more than 60 seconds to download is no longer cut off, and one download needs one request to S3 instead of one for each 32 KB. (#149)
 - When two clients download the same file from WhatsApp and one disconnects, the other no longer gets "Media is no longer available". (#149)
 - A file no longer stays marked as `pending` when the client leaves while it is being stored. (#149)
+- A crafted text message no longer breaks the chat for everybody who opens it. (#160)
 - With S3 storage, a file that takes more than 60 seconds to upload is now saved. Listing and deleting many files are no longer cut off after 60 seconds either. (#156)
 - With S3 storage on AWS and no `S3_ENDPOINT`, removing or logging out a session no longer fails with "Could not remove all the media of the session". (#156)
 

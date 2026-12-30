@@ -6,7 +6,6 @@
   "saving": "Guardando…",
   "deleting": "Eliminando…",
   "loading": "Cargando…",
-  "back": "Volver",
   "sizeLimitUnavailable": "Límite de archivos no disponible. Recarga la página para intentarlo de nuevo.",
   "sent": "Mensaje aceptado para su envío",
   "sentUnconfirmed": "Envío no confirmado. Revisa el historial antes de reenviar.",
@@ -790,5 +789,29 @@
       "blocked": "El navegador bloqueó la reproducción. Haz clic en reproducir para intentarlo de nuevo.",
       "play": "No se pudo reproducir el video. Inténtalo de nuevo."
     }
+  },
+  "translation": {
+    "menu": "Traducción",
+    "menuOn": "Traducción: mensajes recibidos en {{language}}",
+    "incoming": "Traducir mensajes recibidos",
+    "incomingHint": "Los 20 más recientes, y los nuevos mientras esta conversación esté abierta.",
+    "connect": "Primero conecta un proveedor de IA y elígelo para la traducción, en Mi cuenta.",
+    "openAccount": "Abrir Mi cuenta",
+    "readIn": "Idioma de lectura",
+    "search": "Busca o describe un idioma",
+    "interface": "Idioma de la interfaz ({{language}})",
+    "custom": "Usar “{{language}}”",
+    "current": "Idioma actual",
+    "saveFailed": "No se pudo guardar la configuración de traducción.",
+    "running": "Traduciendo…",
+    "translated": "Traducido",
+    "showOriginal": "Ver original",
+    "showTranslation": "Ver traducción",
+    "notTranslated": "Sin traducir",
+    "tooLong": "Demasiado largo para traducir",
+    "again": "Intentar de nuevo",
+    "earlier": "Traducir mensajes anteriores",
+    "failed": "Algunos mensajes no se tradujeron",
+    "tryLater": "Inténtalo de nuevo más tarde."
   }
 }

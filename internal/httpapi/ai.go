@@ -20,7 +20,21 @@ func mountAI(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.Service) {
 	guard.Post("/api/ai/connections/{connectionId}/test", h.test)
 }
 
+// mountTranslation registers what a user does with their AI provider in one chat.
+func mountTranslation(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.Service, store *chat.Store) {
+	h := translationAPI{ai: svc, chat: store}
+	guard := r.With(lim.middleware, accounts.RequireSession, accounts.RequireSessionAuth, accounts.RequireLogin)
+	guard.Get("/api/ai/session/{sessionId}/conversations/{conversationId}/settings", h.settings)
+	guard.Patch("/api/ai/session/{sessionId}/conversations/{conversationId}/settings", h.changeSettings)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/translations", h.translate)
+}
+
 type aiAPI struct{ ai *ai.Service }
+
+type translationAPI struct {
+	ai   *ai.Service
+	chat *chat.Store
+}
 
 func (h aiAPI) list(w http.ResponseWriter, r *http.Request) {
 	data, err := h.ai.List(r.Context(), auth.PrincipalFrom(r.Context()).User.ID)
@@ -93,6 +107,72 @@ func (h aiAPI) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]string{"connectionId": id}})
+}
+
+func (h translationAPI) settings(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	data, err := h.ai.SettingsOf(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, conversationID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) changeSettings(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	input, err := ai.ParseSettings(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.ChangeSettings(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, input)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) translate(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	input, err := ai.ParseTranslate(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.Translate(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, input)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) conversation(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := chi.URLParam(r, "conversationId")
+	if err := h.chat.RequireListed(r.Context(), chi.URLParam(r, "sessionId"), id); err != nil {
+		WriteError(w, r, err)
+		return "", false
+	}
+	return id, true
 }
 
 func connectionID(w http.ResponseWriter, r *http.Request) (string, bool) {

@@ -50,6 +50,8 @@ export const chatKeys = {
     ['chat', sessionId, 'messages', conversationId] as const,
   members: (sessionId: string, conversationId: string) =>
     ['chat', sessionId, 'members', conversationId] as const,
+  translation: (sessionId: string, conversationId: string) =>
+    ['chat', sessionId, 'translation', conversationId] as const,
   contacts: (sessionId: string, q = '') => ['chat', sessionId, 'contacts', q] as const,
   avatar: (sessionId: string, contactId: string) =>
     ['chat', sessionId, 'avatar', contactId] as const,

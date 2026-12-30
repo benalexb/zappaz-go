@@ -66,6 +66,8 @@
     "AI_RATE_LIMITED": "O provedor está limitando as suas solicitações. Aguarde um pouco e tente novamente.",
     "AI_UNAVAILABLE": "O provedor não deu uma resposta utilizável. Tente mais tarde, e confira o endereço se você informou um.",
     "AI_BUSY": "Várias das suas solicitações à IA ainda estão em andamento. Aguarde uma delas terminar.",
-    "AI_ADDRESS_NOT_PERMITTED": "Este endereço não é público. Um modelo no seu computador ou na rede local não funciona."
+    "AI_ADDRESS_NOT_PERMITTED": "Este endereço não é público. Um modelo no seu computador ou na rede local não funciona.",
+    "AI_NOT_CONNECTED": "Nenhum provedor de IA está escolhido para a tradução. Conecte ou escolha um em Minha conta.",
+    "AI_TEXT_TOO_LONG": "Esta mensagem é longa demais para traduzir."
   }
 }

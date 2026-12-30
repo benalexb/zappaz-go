@@ -66,6 +66,8 @@
     "AI_RATE_LIMITED": "The provider is limiting your requests. Wait a little and try again.",
     "AI_UNAVAILABLE": "The provider did not give a usable answer. Try again later, and check the address if you entered one.",
     "AI_BUSY": "Several of your AI requests are still running. Wait for one to finish.",
-    "AI_ADDRESS_NOT_PERMITTED": "This address is not public. A model on your own computer or on the local network does not work."
+    "AI_ADDRESS_NOT_PERMITTED": "This address is not public. A model on your own computer or on the local network does not work.",
+    "AI_NOT_CONNECTED": "No AI provider is chosen for translation. Connect or choose one in My account.",
+    "AI_TEXT_TOO_LONG": "This message is too long to translate."
   }
 }

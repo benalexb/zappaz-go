@@ -1,6 +1,7 @@
 import { Download, Loader2, X } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LazyContent } from '@/components/lazy-content'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -106,9 +107,9 @@ export default function PdfViewer({
               </Button>
             </div>
           ) : blob ? (
-            <Suspense fallback={<PdfLoading />}>
+            <LazyContent fallback={<PdfLoading />}>
               <PdfDocument key={message.id} blob={blob} />
-            </Suspense>
+            </LazyContent>
           ) : (
             <PdfLoading />
           )}

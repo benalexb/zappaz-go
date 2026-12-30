@@ -44,7 +44,7 @@ export function parseWhatsAppText(text: string): WhatsAppTextPart[] {
       parts.push({ kind: 'text', offset: cursor, value: text.slice(cursor, offset) })
     const raw = match[0]
     cursor = offset + raw.length
-    if (/^https?:\/\//i.test(raw)) {
+    if (/^https?:\/\//iu.test(raw)) {
       const value = linkText(raw)
       let destination: URL | null = null
       try {

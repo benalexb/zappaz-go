@@ -135,7 +135,7 @@ The **Quick messages** button, next to attachments and audio, opens management, 
 
 ## Actions and deletion in WhatsApp
 
-Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption and, for your own messages, choose **Delete for everyone** and confirm.
+Confirmed messages that are not deleted have an actions arrow in the top right corner, visible on hover or focus and always available on touch. You can reply with a quote, copy the text or caption (the [translation](translation.md) while the bubble shows it) and, for your own messages, choose **Delete for everyone** and confirm.
 
 The quote appears above the composer, can be canceled, and goes with text, attachments and audio. It is separate for each session and conversation and survives failures.
 
@@ -156,5 +156,7 @@ There is a single modal instance, at the chat level. Menus only select the messa
 Opening a conversation, or finishing a text, audio or attachment send, goes to the last message, even after you were reading earlier ones. A send that finishes in another session or conversation does not move the current one.
 
 A ResizeObserver follows height changes (media and the return from attachments included) while you are at the end. Scrolling up stops the follow for received messages and updates; pagination keeps the position, except when a new send asks for the end. The history remembers its automatic position: a late scroll event at that position does not stop the follow when images make the content taller. Only a real change of position does.
+
+While you read earlier messages, the first message that begins in the visible part keeps its place when something above it changes its height, such as a [translation](translation.md) or an image. A message that fills the whole visible part keeps its place too.
 
 Scrolling does not mark messages as read; see [local read state](conversations.md#local-read-state).

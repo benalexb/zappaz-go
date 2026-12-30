@@ -3,9 +3,11 @@ package ai
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -295,6 +297,13 @@ func transportError(err error) error {
 	}
 	out := unavailable()
 	out.Cause = err
+	var network *net.OpError
+	var name *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) && !errors.As(err, &network) && !errors.As(err, &name) && !errors.As(err, &certificate) {
+		// net/http repeats what it cannot read, and the cause goes to the log.
+		out.Cause = errors.New("the connection to the AI provider was cut or is not valid HTTP")
+	}
 	return out
 }
 
@@ -308,9 +317,12 @@ func unavailable() *apperr.Error {
 	return apperr.New(http.StatusBadGateway, apperr.CodeAIUnavailable, "The AI provider did not answer or gave no usable answer")
 }
 
+// errUnusable tells an answer that makes no sense from a provider that does not answer.
+var errUnusable = errors.New("unusable answer of the AI provider")
+
 func unusable(why string) error {
 	out := unavailable()
-	out.Cause = errors.New("answer of the AI provider: " + why)
+	out.Cause = fmt.Errorf("%w: %s", errUnusable, why)
 	return out
 }
 
