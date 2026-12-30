@@ -38,9 +38,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - A crafted text message no longer breaks the chat for everybody who opens it. (#160)
 - With S3 storage, a file that takes more than 60 seconds to upload is now saved. Listing and deleting many files are no longer cut off after 60 seconds either. (#156)
 - With S3 storage on AWS and no `S3_ENDPOINT`, removing or logging out a session no longer fails with "Could not remove all the media of the session". (#156)
-- In browsers with WebKit, the engine of Safari, a reload brings the web app back after a script failed on a bad connection. Before, only a new window did. (#164)
+- In browsers with WebKit, the engine of Safari, a reload brings the web app back after a script failed on a bad connection. Before, only a new window did. The first visit on a slow connection takes up to a second longer. (#164)
 - The image editor can be closed while it loads, with **Back** or Escape, and the chosen files stay. (#164)
-- When the PDF reader itself does not load, the message no longer says that the PDF may be damaged. (#164)
+- When the PDF reader itself does not load, the message no longer says that the PDF may be damaged. After a first visit, the reader is also stored in the browser like the rest of the app. (#164)
 
 ## v0.3.0 (2026-12-29)
 

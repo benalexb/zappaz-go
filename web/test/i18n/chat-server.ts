@@ -94,6 +94,8 @@ export function serveChat(output: string, { broken, stuck }: { broken?: RegExp; 
   return Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
+    // Bun would close the `stuck` requests after 10 seconds.
+    idleTimeout: 0,
     async fetch(request, server) {
       const { pathname, searchParams } = new URL(request.url)
       if (pathname === '/api/ws') return server.upgrade(request) ? undefined : new Response('websocket only', { status: 400 })

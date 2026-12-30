@@ -75,7 +75,7 @@ export default defineConfig({
       },
       workbox: {
         // Never precache the app document or authenticated responses.
-        globPatterns: ['assets/**/*.{js,css,woff2}'],
+        globPatterns: ['assets/**/*.{js,mjs,css,woff2}'],
         navigateFallback: null,
         cleanupOutdatedCaches: true,
         runtimeCaching: [

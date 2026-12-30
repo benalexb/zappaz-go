@@ -34,19 +34,19 @@ function EditorLoading({ onBack }: { onBack: () => void }) {
   // The button that opened the editor is gone, and Escape needs the focus in here.
   useEffect(() => backRef.current?.focus(), [])
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-sm text-muted-foreground">
+    // tabIndex keeps the focus in here after a click next to the button.
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape is a shortcut for the button inside.
+    <div
+      tabIndex={-1}
+      className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-sm text-muted-foreground outline-none"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        onBack()
+      }}
+    >
       <p role="status">{t('attachments.editorLoading')}</p>
-      <Button
-        ref={backRef}
-        type="button"
-        variant="outline"
-        onClick={onBack}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          onBack()
-        }}
-      >
+      <Button ref={backRef} type="button" variant="outline" onClick={onBack}>
         {t('common:back')}
       </Button>
     </div>
@@ -144,7 +144,14 @@ export default function AttachmentWorkspace({
           className="flex min-h-0 flex-1 flex-col bg-background"
           aria-busy={queue.sending}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !editing && !queue.sending) {
+            if (
+              event.key === 'Escape' &&
+              // A key held down to leave the editor.
+              !event.repeat &&
+              !event.defaultPrevented &&
+              !editing &&
+              !queue.sending
+            ) {
               event.preventDefault()
               setDiscard('all')
             }
@@ -231,7 +238,7 @@ export default function AttachmentWorkspace({
                 file={selected.file}
                 onApply={(file) => {
                   queue.update(selected.id, { file })
-                  setEditing(false)
+                  leaveEditor()
                 }}
                 onCancel={() => setDiscard('edit')}
               />
@@ -405,7 +412,7 @@ export default function AttachmentWorkspace({
               variant="destructive"
               onClick={() => {
                 if (discard === 'all') queue.clear()
-                setEditing(false)
+                else leaveEditor()
                 setDiscard(null)
               }}
             >

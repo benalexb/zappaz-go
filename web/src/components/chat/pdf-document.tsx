@@ -22,20 +22,9 @@ const pdfOptions = {
   useWorkerFetch: false,
 }
 
-/** Tells a reader that cannot start, because its worker file did not load, from a file that it cannot open. */
-async function readerFailed() {
-  const worker = pdfjs.PDFWorker.create({})
-  try {
-    await worker.promise
-    return false
-  } catch {
-    return true
-  } finally {
-    worker.destroy()
-  }
-}
-
-// PDF.js keeps a failed start until the page reloads, so "try again" cannot help. LazyContent offers the reload.
+// PDF.js has no error type for a worker file that did not load, only this text. It keeps the failure until the page
+// reloads, so "try again" cannot help, and LazyContent offers the reload.
+const readerFailed = (error: Error) => error.message.startsWith('Setting up fake worker failed')
 const readerError = () => new Error('The PDF reader could not start')
 
 const MIN_ZOOM = 0.5
@@ -158,7 +147,7 @@ export default function PdfDocument({ blob }: { blob: Blob }) {
             loading={<PdfLoading />}
             error={<p role="alert">{t('pdf.openFailed')}</p>}
             onLoadSuccess={({ numPages }) => setPages(numPages)}
-            onLoadError={async () => setError((await readerFailed()) ? 'reader' : 'open')}
+            onLoadError={(cause) => setError(readerFailed(cause) ? 'reader' : 'open')}
             onSourceError={() => setError('read')}
             onPassword={() => setError('password')}
             externalLinkTarget="_blank"
@@ -401,7 +390,7 @@ export function PdfFirstPagePreview({
           loading={<PdfLoading />}
           error={<p role="alert">{t('pdf.preview.unavailable')}</p>}
           onLoadSuccess={({ numPages }) => onLoad?.(numPages)}
-          onLoadError={async () => setError((await readerFailed()) ? 'reader' : 'load')}
+          onLoadError={(cause) => setError(readerFailed(cause) ? 'reader' : 'load')}
           onSourceError={() => setError('read')}
           onPassword={() => setError('password')}
         >

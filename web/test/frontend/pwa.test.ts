@@ -41,7 +41,7 @@ test('production build provides an installable manifest, PNG icons and static-on
   expect(worker).toContain('SKIP_WAITING')
   expect(worker).toContain('NetworkOnly')
   expect(worker).not.toMatch(/url:\s*["'](?:\/?index\.html|\/?api\/|\/?themes\/)/)
-  const assets = (await readdir(join(output, 'assets'))).filter(name => /\.(js|css|woff2)$/.test(name))
+  const assets = (await readdir(join(output, 'assets'))).filter(name => /\.(m?js|css|woff2)$/.test(name))
   expect(assets.length).toBeGreaterThan(0)
   // What the PDF viewer needs, and not the part that runs the scripts of a PDF.
   const decoders = await readdir(join(output, 'pdfjs/wasm'))

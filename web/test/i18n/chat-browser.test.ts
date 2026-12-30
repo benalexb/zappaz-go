@@ -312,9 +312,15 @@ test.skipIf(!chrome)('the image editor can be left while it loads', async () => 
 
     await page.click(chat.attachments.edit)
     await page.until(`${loading} && document.activeElement?.textContent === ${JSON.stringify(common.back)}`)
-    for (const type of ['keyDown', 'keyUp']) await page.command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    // A click next to the button does not take Escape away, and a key held down does not also ask to discard the files.
+    const at = await page.evaluate<{ x: number; y: number }>(`(({ x, y }) => ({ x, y: y - 100 }))(document.activeElement.getBoundingClientRect())`)
+    for (const type of ['mousePressed', 'mouseReleased']) await page.command('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    expect(await page.evaluate(`document.activeElement?.textContent`)).not.toBe(common.back)
+    const escape = (type: string, autoRepeat = false) => page.command('Input.dispatchKeyEvent', { type, autoRepeat, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await escape('keyDown')
     await page.until(back)
-    // The same key press does not also ask to discard the files.
+    await escape('keyDown', true)
+    await escape('keyUp')
     expect(await page.evaluate(`!!document.querySelector('[role="dialog"]')`)).toBe(false)
     expect(await page.evaluate(text('pixel.png'))).toBe(true)
   } finally {
