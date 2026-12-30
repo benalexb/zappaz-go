@@ -37,6 +37,7 @@ Main packages in `internal/`:
 
 ```text
 internal/
+├── ai/          # connections to AI providers and requests to them
 ├── app/         # wiring and shutdown
 ├── auth/        # users, login sessions, API keys
 ├── chat/        # contacts, conversations, labels, messages

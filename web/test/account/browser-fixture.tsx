@@ -50,6 +50,7 @@ async function main() {
     const url = input instanceof Request ? input.url : String(input)
     const body = options?.body ? JSON.parse(String(options.body)) : undefined
     if (url.includes('/api/v1/session')) return Response.json({ data: url.includes('archived=true') ? [] : [{ id: 'session-a', displayName: 'Sessão de atendimento com um nome muito longo para testar os limites do formulário e do seletor' }], total: url.includes('archived=true') ? 0 : 1 })
+    if (url.includes('/api/ai/connections')) return Response.json({ status: 'success', data: [] })
     if (url.includes('/api/auth/api-key/list')) return Response.json({ apiKeys, total: apiKeys.length })
     if (url.includes('/api/auth/api-key/create')) {
       keyCreates.push(body)

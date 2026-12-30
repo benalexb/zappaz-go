@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/benalexb/zappaz-go/internal/ai"
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
@@ -45,6 +46,7 @@ type serverOptions struct {
 	retry     WebhookRetrier
 	actions   WhatsAppActions
 	mcp       mcpserver.Backend
+	ai        *ai.Service
 	uploads   *media.Uploads
 }
 
@@ -107,6 +109,11 @@ func WithActions(svc WhatsAppActions) Option {
 // WithMCP registers POST /mcp. Host and origin run before the rate limit and the preset guard.
 func WithMCP(backend mcpserver.Backend) Option {
 	return func(o *serverOptions) { o.mcp = backend }
+}
+
+// WithAI registers the connections to AI providers.
+func WithAI(svc *ai.Service) Option {
+	return func(o *serverOptions) { o.ai = svc }
 }
 
 // WithUploads registers the route of the links that the MCP tool create_media_upload gives.
@@ -203,6 +210,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 		if opt.chat != nil {
 			waapi.MountMedia(api, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
 		}
+	}
+	if opt.ai != nil {
+		mountAI(api, accounts, lim, opt.ai)
 	}
 	mountDocs(r, accounts, cfg)
 	r.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

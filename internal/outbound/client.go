@@ -34,6 +34,9 @@ type Options struct {
 	Acquire func(ctx context.Context) (release func(), err error)
 	// Timeout is the total deadline for Do and Stream. Zero means 15s. The media client has none.
 	Timeout time.Duration
+	// HeaderTimeout is how long the server may take to begin its answer. Zero means 15s. An AI provider needs more,
+	// because it answers only when the whole text is ready.
+	HeaderTimeout time.Duration
 	// MaxRequestBytes caps the request body. Zero loads config.MediaRequestBodyBytes at send time.
 	MaxRequestBytes int64
 }
@@ -66,14 +69,14 @@ func New(opts Options) *Client {
 		timeout:         opts.Timeout,
 		maxRequestBytes: opts.MaxRequestBytes,
 		dial:            dialer,
-		http:            newHTTPClient(dialer, 0),
+		http:            newHTTPClient(dialer, 0, opts.HeaderTimeout),
 	}
 }
 
 var defaultClient = sync.OnceValue(func() *Client { return New(Options{}) })
 
 var mediaHTTP = sync.OnceValue(func() *http.Client {
-	return newHTTPClient(&safeDialer{}, maxMediaRedirects)
+	return newHTTPClient(&safeDialer{}, maxMediaRedirects, 0)
 })
 
 // MediaHTTPClient is the shared whatsmeow download client.
@@ -88,13 +91,16 @@ func WhatsAppSocketHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Timeout: timeout}
 }
 
-func newHTTPClient(dialer *safeDialer, maxRedirects int) *http.Client {
+func newHTTPClient(dialer *safeDialer, maxRedirects int, headerTimeout time.Duration) *http.Client {
+	if headerTimeout <= 0 {
+		headerTimeout = responseHeaderTimeout
+	}
 	transport := &http.Transport{
 		Proxy:                 nil, // nil skips ProxyFromEnvironment; DefaultTransport is the one that reads it
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   tlsHandshakeTimeout,
-		ResponseHeaderTimeout: responseHeaderTimeout,
+		ResponseHeaderTimeout: headerTimeout,
 		MaxIdleConnsPerHost:   maxIdleConnsPerHost,
 		IdleConnTimeout:       idleConnTimeout,
 	}

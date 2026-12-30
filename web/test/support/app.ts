@@ -25,6 +25,7 @@ const session = { id: 's1', displayName: 'Store', status: 'open', jid: '55119999
 const webhook = { id: 'w1', url: 'https://example.com/hook', enabled: true, createdAt, events: { call: true }, waSessionId: 's1', headers: {}, secret: null, displayName: 'CRM' }
 const log = { id: 'l1', url: webhook.url, event: 'messages.update', payload: { list: [1, 2], one: { a: 1 } }, response: { status: 200, data: 'ok', headers: {} }, createdAt, webhookId: 'w1', sessionId: 's1', webhookDisplayName: 'CRM' }
 const key = { id: 'k1', name: 'Integra', start: 'zappaz_AbC', enabled: true, expiresAt: null, createdAt, lastRequest: null, permissions: { global: ['sessions'] }, metadata: { scope: 'global' } }
+const aiConnection = { id: 'a1', provider: 'openrouter', baseUrl: null, keyHint: '9f2c', model: 'anthropic/claude-haiku-5.5', translates: true, needsKey: false, createdAt, updatedAt: createdAt }
 const page = <T>(data: T[], total = data.length) => ({ status: 'success', data, page: 1, pageSize: 25, total })
 
 const replies: Record<string, unknown> = {
@@ -33,6 +34,7 @@ const replies: Record<string, unknown> = {
   'GET /api/auth/oauth/request': { app: { name: 'ChatGPT', host: 'chatgpt.com', company: 'OpenAI' }, user: appUser, sessions: [{ id: 's1', displayName: 'Store', jid: null }] },
   'GET /api/auth/oauth/list': { connections: [{ id: 'c1', app: { name: 'ChatGPT', host: 'chatgpt.com', company: 'OpenAI' }, sessionId: 's1', displayName: 'Store', jid: null, createdAt, lastUsedAt: createdAt }] },
   'GET /api/auth/admin/list-users': { users: [appUser, { ...appUser, id: 'u2', name: 'Ana', role: 'USER' }], total: 1234 },
+  'GET /api/ai/connections': { status: 'success', data: [aiConnection, { ...aiConnection, id: 'a2', provider: 'compatible', baseUrl: 'https://ai.example.com/v1', keyHint: '', model: 'small', translates: false, needsKey: true }] },
   'GET /api/v1/session': page([session, { ...session, id: 's2', displayName: 'Support', status: 'close' }]),
   'GET /api/v1/session/s1': session,
   'GET /api/v1/session/s1/webhook': page([webhook]),

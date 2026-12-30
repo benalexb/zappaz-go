@@ -2,6 +2,7 @@ import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 
 import { userAtom } from '@/atoms/auth'
+import AiConnections from '@/components/account/ai-connections'
 import AppearanceSettings from '@/components/account/appearance-settings'
 import LanguageSettings from '@/components/account/language-settings'
 import PasswordForm from '@/components/account/password-form'
@@ -50,6 +51,7 @@ export default function SettingsPage() {
       </section>
       <AppearanceSettings />
       <LanguageSettings />
+      <AiConnections />
       <section
         aria-labelledby="password-title"
         className="rounded-lg border bg-background p-4 sm:p-6"

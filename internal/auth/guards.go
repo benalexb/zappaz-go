@@ -121,6 +121,18 @@ func (a *Auth) RequireRole(roles ...string) func(http.Handler) http.Handler {
 	}
 }
 
+// RequireLogin refuses an API key. It is for what belongs to the person, and not to an integration. It runs after
+// Authenticate.
+func (a *Auth) RequireLogin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := PrincipalFrom(r.Context()); p == nil || p.Scope != nil {
+			a.writeErr(w, r, apperr.Forbidden("This needs a login; an API key does not work here"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequireEnabledSession rejects a missing or disabled session.
 func (a *Auth) RequireEnabledSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

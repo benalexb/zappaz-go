@@ -22,6 +22,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/db"
+	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/benalexb/zappaz-go/internal/wa"
 	"github.com/coder/websocket"
@@ -308,6 +309,9 @@ func TestServeListensWhileSessionsConnect(t *testing.T) {
 	waitHealthy(t, base, served)
 
 	cookie := serveSignIn(t, base)
+	if code, body := serveCall(t, http.MethodGet, base+"/api/ai/connections", cookie); code != http.StatusOK || !strings.Contains(body, `"data":[]`) {
+		t.Fatalf("AI connections: %d %s", code, body)
+	}
 	for n := range 6 {
 		id := fmt.Sprintf("s%d", n)
 		if code, body := serveCall(t, http.MethodGet, base+"/api/v1/session/"+id, cookie); code != http.StatusOK || !strings.Contains(body, `"status":"connecting"`) {
@@ -412,6 +416,75 @@ func TestServeShutdownDuringDisables(t *testing.T) {
 		t.Fatal("serve did not stop")
 	}
 	requests.Wait()
+	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
+		t.Fatal(logs.String())
+	}
+}
+
+// TestServeShutdownDuringAIRequest: a request to an AI provider can take longer than the shutdown. Here it waits for a
+// slot, so that nothing leaves the machine.
+func TestServeShutdownDuringAIRequest(t *testing.T) {
+	_, port, cfg := serveConfig(t)
+	logs := logging.Capture(t)
+	for {
+		ctx, done := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		release, ok := limits.AcquireAI(ctx)
+		done()
+		if !ok {
+			break
+		}
+		defer release()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, cfg, silentOpener{}.engine) }()
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	waitHealthy(t, base, served)
+	cookie := serveSignIn(t, base)
+	post := func(path, body string) (string, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+path, strings.NewReader(body))
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Origin", base)
+		req.Header.Set("Cookie", cookie)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = res.Body.Close() }()
+		raw, err := io.ReadAll(res.Body)
+		return string(raw), err
+	}
+	made, err := post("/api/ai/connections", `{"provider":"openai","apiKey":"key","model":"m"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, id, _ := strings.Cut(made, `"id":"`)
+	id, _, _ = strings.Cut(id, `"`)
+	answers := make(chan string, 1)
+	go func() {
+		answer, err := post("/api/ai/connections/"+id+"/test", "")
+		answers <- fmt.Sprint(answer, err)
+	}()
+	select {
+	case answer := <-answers:
+		t.Fatalf("did not wait: %s", answer)
+	case <-time.After(500 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	if answer := <-answers; !strings.Contains(answer, `"ok":false`) {
+		t.Fatal(answer)
+	}
 	if !strings.Contains(logs.String(), "WhatsApp sessions disconnected") {
 		t.Fatal(logs.String())
 	}

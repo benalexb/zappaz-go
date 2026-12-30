@@ -14,6 +14,7 @@ const (
 	webhookSize  = 16
 	searchSize   = 4 // of the 20 database connections
 	viewSize     = 1 // one large image can need a few hundred megabytes
+	aiSize       = 16
 )
 
 var (
@@ -22,6 +23,7 @@ var (
 	webhook  = newSem(webhookSize)
 	search   = newSem(searchSize)
 	view     = newSem(viewSize)
+	ai       = newSem(aiSize)
 )
 
 // TryOutbound takes one outbound slot. The release function is idempotent.
@@ -34,7 +36,7 @@ func TryMedia() (func(), bool) { return media.tryAcquire() }
 // Webhook workers use this instead of TryOutbound so a burst does not fail link previews.
 func AcquireWebhook(ctx context.Context) (func(), error) { return webhook.acquire(ctx) }
 
-// slotWait is how long a search or an image waits for its turn, so that calls do not pile up. Tests shorten it.
+// slotWait is how long a search, an image or a request to an AI provider waits for its turn, so that calls do not pile up. Tests shorten it.
 var slotWait = 20 * time.Second
 
 // AcquireSearch waits for one of the slots of the message search. False means that none was free for 20 seconds.
@@ -43,6 +45,10 @@ func AcquireSearch(ctx context.Context) (func(), bool) { return search.acquireSo
 // AcquireView waits for the slot in which an image is prepared for an agent. It is not one of the media slots, which
 // other work gives up on when they are taken.
 func AcquireView(ctx context.Context) (func(), bool) { return view.acquireSoon(ctx) }
+
+// AcquireAI waits for one of the slots of the requests to AI providers. A provider can take a minute to answer, so these
+// requests do not take the slots of TryOutbound.
+func AcquireAI(ctx context.Context) (func(), bool) { return ai.acquireSoon(ctx) }
 
 type sem struct{ slots chan struct{} }
 
