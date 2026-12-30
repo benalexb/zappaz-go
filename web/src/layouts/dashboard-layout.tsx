@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils'
 
 export function DashboardLayout() {
   const { t } = useTranslation(['layout', 'common'])
-  const isChat = useLocation().pathname === '/chat'
+  const { pathname, search } = useLocation()
+  const isChat = pathname === '/chat'
   const selectedChatId = useAtomValue(selectedChatIdAtom)
   const [navOpen, setNavOpen] = useState(true)
   const [{ data, isPending, isError, error, refetch }] = useAtom(sessionsAtom)
@@ -30,7 +31,9 @@ export function DashboardLayout() {
   }
 
   if (isError && error instanceof ApiError && error.status === 401) {
-    return <Navigate to="/sign-in" replace />
+    // The person was at OpenRouter for longer than the login lasted, and the code in the address still works.
+    const back = pathname === '/account/openrouter' ? pathname + search : null
+    return <Navigate to="/sign-in" replace state={{ back }} />
   }
 
   if (isError && !data) {

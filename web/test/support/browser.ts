@@ -49,6 +49,8 @@ export async function openBrowser() {
         // React mounts twice in the tests and cancels its first API calls.
         if (message.method === 'Network.loadingFailed' && type !== 'Fetch') problems.push(`${errorText} ${waiting.get(requestId)}`)
         if (message.method === 'Network.loadingFinished' || message.method === 'Network.loadingFailed') waiting.delete(requestId)
+        // Only after `Fetch.enable`. The browser stays on a page when the next one has no content.
+        if (message.method === 'Fetch.requestPaused') void command('Fetch.fulfillRequest', { requestId, responseCode: 204 })
         if (message.method === 'Runtime.exceptionThrown' && exceptionDetails) problems.push(exceptionDetails.exception?.description ?? exceptionDetails.text)
         return
       }

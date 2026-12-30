@@ -74,6 +74,8 @@ var routeGuards = map[string]guardStack{
 	"PATCH /api/ai/connections/{connectionId}":     stackLogin,
 	"DELETE /api/ai/connections/{connectionId}":    stackLogin,
 	"POST /api/ai/connections/{connectionId}/test": stackLogin,
+	"POST /api/ai/openrouter/start":                stackLogin,
+	"POST /api/ai/openrouter/finish":               stackLogin,
 
 	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":      stackChatLogin,
 	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":    stackChatLogin,
