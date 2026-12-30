@@ -5,6 +5,38 @@ import { type TranslationEntry, tooLong, translateAgainAtom } from '@/atoms/chat
 import type { ChatMessage } from '@/lib/chat/types'
 import { cn } from '@/lib/utils'
 
+const action = (label: string, onClick: () => void) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+  >
+    {label}
+  </button>
+)
+const lineClass = 'mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground outline-none'
+
+/** The line under a sent message that is a translation of what the person typed. */
+export function MessageOriginal({
+  original,
+  onOriginalChange,
+  className,
+}: {
+  original: boolean
+  onOriginalChange: (original: boolean) => void
+  className?: string
+}) {
+  const { t } = useTranslation('chat')
+  return (
+    <p data-slot="message-original" className={cn(lineClass, className)}>
+      <span>{t(original ? 'writing.typed' : 'translation.translated')}</span>
+      {action(t(original ? 'writing.showSent' : 'writing.showTyped'), () =>
+        onOriginalChange(!original),
+      )}
+    </p>
+  )
+}
+
 /** The line under a received message that says what is shown, and lets the person change it. */
 export default function MessageTranslation({
   message,
@@ -23,24 +55,12 @@ export default function MessageTranslation({
   const again = useSetAtom(translateAgainAtom)
   const line = useRef<HTMLParagraphElement>(null)
   if (translation.state === 'done' && translation.text === null) return null
-  const action = (label: string, onClick: () => void) => (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      {label}
-    </button>
-  )
   return (
     <p
       ref={line}
       tabIndex={-1}
       data-slot="message-translation"
-      className={cn(
-        'mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground outline-none',
-        className,
-      )}
+      className={cn(lineClass, className)}
     >
       {translation.state === 'pending' && t('translation.running')}
       {translation.state === 'done' && (

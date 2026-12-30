@@ -91,7 +91,7 @@ test('invalid stored drafts are rejected with explicit feedback', () => {
   const log = spyOn(console, 'error').mockImplementation(() => {})
   const notice = spyOn(toast, 'error').mockImplementation(() => 'error')
   try {
-    for (const value of ['{invalid', '{"s/a":123}', JSON.stringify({ 's/a': 'a'.repeat(4097) })]) {
+    for (const value of ['{invalid', '{"s/a":123}', JSON.stringify({ 's/a': 'a'.repeat(65_537) })]) {
       entries.set(chatDraftStorageKey, value)
       expect(chatDraftStorage.getItem(chatDraftStorageKey, {})).toEqual({})
     }

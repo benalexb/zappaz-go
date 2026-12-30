@@ -80,24 +80,39 @@ func (q *Queries) GetAIConnection(ctx context.Context, arg GetAIConnectionParams
 }
 
 const getAIConversationSettings = `-- name: GetAIConversationSettings :one
-SELECT translate_incoming, reading_language FROM ai_conversation_settings
-WHERE conversation_id = $1 AND user_id = $2
+SELECT coalesce(s.translate_incoming, false)::boolean AS translate_incoming, s.reading_language,
+  coalesce(s.translate_outgoing, false)::boolean AS translate_outgoing, s.writing_language,
+  EXISTS (
+    SELECT 1 FROM ai_originals o JOIN wa_messages m ON m.id = o.message_id
+    WHERE o.user_id = $1 AND m.conversation_id = $2
+  )::boolean AS has_originals
+FROM (SELECT 1) one
+LEFT JOIN ai_conversation_settings s ON s.conversation_id = $2 AND s.user_id = $1
 `
 
 type GetAIConversationSettingsParams struct {
-	ConversationID string
 	UserID         string
+	ConversationID string
 }
 
 type GetAIConversationSettingsRow struct {
 	TranslateIncoming bool
 	ReadingLanguage   *string
+	TranslateOutgoing bool
+	WritingLanguage   *string
+	HasOriginals      bool
 }
 
 func (q *Queries) GetAIConversationSettings(ctx context.Context, arg GetAIConversationSettingsParams) (GetAIConversationSettingsRow, error) {
-	row := q.db.QueryRow(ctx, getAIConversationSettings, arg.ConversationID, arg.UserID)
+	row := q.db.QueryRow(ctx, getAIConversationSettings, arg.UserID, arg.ConversationID)
 	var i GetAIConversationSettingsRow
-	err := row.Scan(&i.TranslateIncoming, &i.ReadingLanguage)
+	err := row.Scan(
+		&i.TranslateIncoming,
+		&i.ReadingLanguage,
+		&i.TranslateOutgoing,
+		&i.WritingLanguage,
+		&i.HasOriginals,
+	)
 	return i, err
 }
 
@@ -171,6 +186,44 @@ func (q *Queries) InsertAIConnection(ctx context.Context, arg InsertAIConnection
 	return i, err
 }
 
+const insertAIOriginal = `-- name: InsertAIOriginal :one
+WITH sent AS (
+  SELECT m.id, m.text::text AS text FROM wa_messages m
+  WHERE m.id = $1 AND m.session_id = $2 AND m.conversation_id = $3
+    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL
+  FOR SHARE OF m
+), stored AS (
+  INSERT INTO ai_originals (message_id, user_id, text, created_at)
+  SELECT sent.id, $4, $5, $6 FROM sent
+  ON CONFLICT (message_id, user_id) DO UPDATE SET text = EXCLUDED.text
+)
+SELECT sent.text::text AS sent FROM sent
+`
+
+type InsertAIOriginalParams struct {
+	MessageID      string
+	SessionID      string
+	ConversationID string
+	UserID         string
+	Text           string
+	Now            time.Time
+}
+
+// FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row.
+func (q *Queries) InsertAIOriginal(ctx context.Context, arg InsertAIOriginalParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertAIOriginal,
+		arg.MessageID,
+		arg.SessionID,
+		arg.ConversationID,
+		arg.UserID,
+		arg.Text,
+		arg.Now,
+	)
+	var sent string
+	err := row.Scan(&sent)
+	return sent, err
+}
+
 const insertAITranslation = `-- name: InsertAITranslation :exec
 INSERT INTO ai_translations (message_id, user_id, language, text, created_at)
 SELECT m.id, $1, $2, $3::text, $4
@@ -233,6 +286,88 @@ func (q *Queries) ListAIConnections(ctx context.Context, userID string) ([]AiCon
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAIOriginals = `-- name: ListAIOriginals :many
+SELECT m.id AS message_id, m.text::text AS sent, o.text
+FROM ai_originals o
+JOIN wa_messages m ON m.id = o.message_id
+WHERE o.user_id = $1 AND m.session_id = $2 AND m.conversation_id = $3
+  AND o.message_id = ANY($4::text[])
+`
+
+type ListAIOriginalsParams struct {
+	UserID         string
+	SessionID      string
+	ConversationID string
+	Ids            []string
+}
+
+type ListAIOriginalsRow struct {
+	MessageID string
+	Sent      string
+	Text      string
+}
+
+func (q *Queries) ListAIOriginals(ctx context.Context, arg ListAIOriginalsParams) ([]ListAIOriginalsRow, error) {
+	rows, err := q.db.Query(ctx, listAIOriginals,
+		arg.UserID,
+		arg.SessionID,
+		arg.ConversationID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAIOriginalsRow{}
+	for rows.Next() {
+		var i ListAIOriginalsRow
+		if err := rows.Scan(&i.MessageID, &i.Sent, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestReceivedTexts = `-- name: ListLatestReceivedTexts :many
+SELECT m.text::text AS text
+FROM wa_messages m
+WHERE m.session_id = $1 AND m.conversation_id = $2
+  AND NOT m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL AND m.content ->> 'interactive' IS NULL
+ORDER BY m.order_at DESC, m.id DESC
+LIMIT $3
+`
+
+type ListLatestReceivedTextsParams struct {
+	SessionID      string
+	ConversationID string
+	MaxRows        int32
+}
+
+// The newest first.
+func (q *Queries) ListLatestReceivedTexts(ctx context.Context, arg ListLatestReceivedTextsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLatestReceivedTexts, arg.SessionID, arg.ConversationID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		items = append(items, text)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -359,15 +494,18 @@ func (q *Queries) UpdateAIConnection(ctx context.Context, arg UpdateAIConnection
 	return i, err
 }
 
-const updateAIConversationSettings = `-- name: UpdateAIConversationSettings :one
-INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language, created_at, updated_at)
+const updateAIConversationSettings = `-- name: UpdateAIConversationSettings :exec
+INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language,
+  translate_outgoing, writing_language, created_at, updated_at)
 VALUES ($1, $2, coalesce($3::boolean, false),
-  $4, $5, $5)
+  $4, coalesce($5::boolean, false), $6,
+  $7, $7)
 ON CONFLICT (conversation_id, user_id) DO UPDATE SET
   translate_incoming = coalesce($3::boolean, s.translate_incoming),
-  reading_language = CASE WHEN $6::boolean THEN EXCLUDED.reading_language ELSE s.reading_language END,
+  reading_language = CASE WHEN $8::boolean THEN EXCLUDED.reading_language ELSE s.reading_language END,
+  translate_outgoing = coalesce($5::boolean, s.translate_outgoing),
+  writing_language = CASE WHEN $9::boolean THEN EXCLUDED.writing_language ELSE s.writing_language END,
   updated_at = EXCLUDED.updated_at
-RETURNING s.translate_incoming, s.reading_language
 `
 
 type UpdateAIConversationSettingsParams struct {
@@ -375,26 +513,25 @@ type UpdateAIConversationSettingsParams struct {
 	UserID             string
 	TranslateIncoming  *bool
 	ReadingLanguage    *string
+	TranslateOutgoing  *bool
+	WritingLanguage    *string
 	Now                time.Time
 	SetReadingLanguage bool
-}
-
-type UpdateAIConversationSettingsRow struct {
-	TranslateIncoming bool
-	ReadingLanguage   *string
+	SetWritingLanguage bool
 }
 
 // An argument that is NULL, or a set_ argument that is false, keeps what is stored.
-func (q *Queries) UpdateAIConversationSettings(ctx context.Context, arg UpdateAIConversationSettingsParams) (UpdateAIConversationSettingsRow, error) {
-	row := q.db.QueryRow(ctx, updateAIConversationSettings,
+func (q *Queries) UpdateAIConversationSettings(ctx context.Context, arg UpdateAIConversationSettingsParams) error {
+	_, err := q.db.Exec(ctx, updateAIConversationSettings,
 		arg.ConversationID,
 		arg.UserID,
 		arg.TranslateIncoming,
 		arg.ReadingLanguage,
+		arg.TranslateOutgoing,
+		arg.WritingLanguage,
 		arg.Now,
 		arg.SetReadingLanguage,
+		arg.SetWritingLanguage,
 	)
-	var i UpdateAIConversationSettingsRow
-	err := row.Scan(&i.TranslateIncoming, &i.ReadingLanguage)
-	return i, err
+	return err
 }

@@ -29,6 +29,10 @@ func mountTranslation(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.S
 	guard.Get("/api/ai/session/{sessionId}/conversations/{conversationId}/settings", h.settings)
 	guard.Patch("/api/ai/session/{sessionId}/conversations/{conversationId}/settings", h.changeSettings)
 	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/translations", h.translate)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/draft", h.translateDraft)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language", h.suggestLanguage)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/originals", h.originals)
+	guard.Put("/api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}", h.keepOriginal)
 }
 
 type aiAPI struct {
@@ -192,6 +196,89 @@ func (h translationAPI) translate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := h.ai.Translate(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, input)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) translateDraft(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.conversation(w, r); !ok {
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	input, err := ai.ParseDraft(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	text, err := h.ai.TranslateDraft(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, input)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]*string{"text": text}})
+}
+
+func (h translationAPI) suggestLanguage(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	language, err := h.ai.SuggestLanguage(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]*string{"language": language}})
+}
+
+func (h translationAPI) originals(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	ids, err := ai.ParseOriginals(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.Originals(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, ids)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) keepOriginal(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	messageID := chi.URLParam(r, "messageId")
+	if err := chat.RequireUUID("messageId", messageID); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	text, err := ai.ParseOriginal(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.KeepOriginal(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, messageID, text)
 	if err != nil {
 		WriteError(w, r, err)
 		return

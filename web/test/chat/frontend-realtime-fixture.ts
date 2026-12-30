@@ -1080,7 +1080,7 @@ if (scenario === 'subscription') {
   })
   const known = () => Object.values(store.get(chatTranslationsAtom))
   const key = cache.chatKeys.translation(sessionId, conversationId)
-  const on = { translateIncoming: true, readingLanguage: 'en' }
+  const on = { translateIncoming: true, readingLanguage: 'en', translateOutgoing: false, writingLanguage: null, hasOriginals: false }
 
   connect()
   success()

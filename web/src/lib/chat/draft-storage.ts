@@ -5,10 +5,25 @@ import type { Mention } from './mentions'
 
 export const chatDraftStorageKey = 'zappaz.chat.drafts'
 export const chatDraftMentionStorageKey = 'zappaz.chat.draft-mentions'
-const draftsSchema = z.record(z.string(), z.string().max(4096))
+export const chatDraftTranslationStorageKey = 'zappaz.chat.draft-translations'
+// A translation can be longer than a message can be, and then the person shortens it.
+const draftsSchema = z.record(z.string(), z.string().max(65_536))
 const mentionsSchema: z.ZodType<Record<string, Mention[]>> = z.record(
   z.string(),
   z.array(z.object({ jid: z.string(), label: z.string() })),
+)
+
+/** The draft is a translation that the person checks before it is sent. */
+export interface DraftTranslation {
+  /** What the person typed. */
+  original: string
+  language: string
+  /** The text was in this language already. */
+  same: boolean
+}
+const translationsSchema: z.ZodType<Record<string, DraftTranslation>> = z.record(
+  z.string(),
+  z.object({ original: z.string(), language: z.string(), same: z.boolean() }),
 )
 
 function reportStorageError(error: unknown) {
@@ -50,3 +65,4 @@ function recordStorage<T>(schema: z.ZodType<Record<string, T>>) {
 
 export const chatDraftStorage = recordStorage(draftsSchema)
 export const chatDraftMentionStorage = recordStorage(mentionsSchema)
+export const chatDraftTranslationStorage = recordStorage(translationsSchema)

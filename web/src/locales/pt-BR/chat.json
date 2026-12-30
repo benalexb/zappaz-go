@@ -793,6 +793,8 @@
   "translation": {
     "menu": "Tradução",
     "menuOn": "Tradução: mensagens recebidas em {{language}}",
+    "menuWriting": "Tradução: o que você escreve",
+    "menuBoth": "Tradução: o que você escreve, e mensagens recebidas em {{language}}",
     "incoming": "Traduzir mensagens recebidas",
     "incomingHint": "As 20 mais recentes, e as novas enquanto esta conversa estiver aberta.",
     "connect": "Antes, conecte um provedor de IA e escolha-o para a tradução, em Minha conta.",
@@ -813,5 +815,28 @@
     "earlier": "Traduzir mensagens anteriores",
     "failed": "Algumas mensagens não foram traduzidas",
     "tryLater": "Tente novamente mais tarde."
+  },
+  "writing": {
+    "switch": "Traduzir o que eu escrevo",
+    "hint": "Você vê cada tradução antes de enviar. O idioma fica acima do campo de mensagem.",
+    "sendIn": "Idioma de envio",
+    "sendingIn": "Enviando em {{language}}",
+    "choose": "Escolha o idioma de envio",
+    "suggest": "Sugerir pelas mensagens recebidas",
+    "suggesting": "Procurando o idioma…",
+    "noSuggestion": "As mensagens recebidas não mostram um idioma. Escolha um.",
+    "suggestFailed": "Não foi possível sugerir um idioma",
+    "translate": "Traduzir",
+    "preview": "Tradução para {{language}}. Confira e envie.",
+    "same": "O texto já está em {{language}}. Envie como está.",
+    "youTyped": "Você digitou:",
+    "back": "Voltar ao que você digitou",
+    "tooLong": "A tradução é longa demais. Encurte-a ou volte ao que você digitou.",
+    "failed": "Não foi traduzida, e nada foi enviado.",
+    "settingsFailed": "As configurações de tradução desta conversa não carregaram. Tentando novamente…",
+    "typed": "O que você digitou",
+    "showTyped": "Ver o que eu digitei",
+    "showSent": "Ver tradução",
+    "originalNotStored": "A mensagem foi enviada, mas não foi possível guardar o que você digitou."
   }
 }

@@ -75,7 +75,11 @@ func contentAnswer(value any) []byte {
 	if err != nil {
 		panic(err)
 	}
-	out, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": string(content)}}}})
+	return contentAnswerText(string(content))
+}
+
+func contentAnswerText(content string) []byte {
+	out, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": content}}}})
 	if err != nil {
 		panic(err)
 	}
@@ -654,6 +658,10 @@ func TestTranslationSettings(t *testing.T) {
 		{SettingsChanges{TranslateIncoming: new(true)}, Settings{TranslateIncoming: true, ReadingLanguage: new("es")}},
 		{SettingsChanges{SetReadingLanguage: true}, Settings{TranslateIncoming: true}},
 		{SettingsChanges{TranslateIncoming: new(false), SetReadingLanguage: true, ReadingLanguage: new("fr")}, Settings{ReadingLanguage: new("fr")}},
+		{SettingsChanges{TranslateOutgoing: new(true)}, Settings{ReadingLanguage: new("fr"), TranslateOutgoing: true}},
+		{SettingsChanges{SetWritingLanguage: true, WritingLanguage: new("gn")}, Settings{ReadingLanguage: new("fr"), TranslateOutgoing: true, WritingLanguage: new("gn")}},
+		{SettingsChanges{SetReadingLanguage: true}, Settings{TranslateOutgoing: true, WritingLanguage: new("gn")}},
+		{SettingsChanges{TranslateOutgoing: new(false), SetWritingLanguage: true}, Settings{}},
 	} {
 		out, err := c.svc.ChangeSettings(t.Context(), c.user, c.session, c.c, step.in)
 		if err != nil {

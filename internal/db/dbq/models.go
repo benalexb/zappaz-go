@@ -29,6 +29,15 @@ type AiConversationSetting struct {
 	ReadingLanguage   *string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	TranslateOutgoing bool
+	WritingLanguage   *string
+}
+
+type AiOriginal struct {
+	MessageID string
+	UserID    string
+	Text      string
+	CreatedAt time.Time
 }
 
 type AiTranslation struct {

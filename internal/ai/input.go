@@ -87,21 +87,24 @@ type SettingsChanges struct {
 	TranslateIncoming  *bool   // nil: stays as it is
 	SetReadingLanguage bool    // false: stays as it is
 	ReadingLanguage    *string // nil: the language of the interface
+	TranslateOutgoing  *bool
+	SetWritingLanguage bool
+	WritingLanguage    *string // nil: not chosen
 }
 
 // ParseSettings reads the strict body for a change of the settings of a chat.
 func ParseSettings(data map[string]any) (SettingsChanges, error) {
 	v := validate.New(data)
-	v.Strict("translateIncoming", "readingLanguage")
+	v.Strict("translateIncoming", "readingLanguage", "translateOutgoing", "writingLanguage")
 	var in SettingsChanges
 	if on, ok := v.Bool("translateIncoming").Optional().Value(); ok {
 		in.TranslateIncoming = &on
 	}
-	value, sent := data["readingLanguage"]
-	in.SetReadingLanguage = sent
-	if sent && value != nil {
-		in.ReadingLanguage = new(parseLanguage(v, data, "readingLanguage"))
+	if on, ok := v.Bool("translateOutgoing").Optional().Value(); ok {
+		in.TranslateOutgoing = &on
 	}
+	in.ReadingLanguage, in.SetReadingLanguage = parseNullableLanguage(v, data, "readingLanguage")
+	in.WritingLanguage, in.SetWritingLanguage = parseNullableLanguage(v, data, "writingLanguage")
 	if len(data) == 0 {
 		v.Custom("", "Send at least one change")
 	}
@@ -118,19 +121,68 @@ type TranslateInput struct {
 func ParseTranslate(data map[string]any) (TranslateInput, error) {
 	v := validate.New(data)
 	v.Strict("language", "messageIds")
-	in := TranslateInput{Language: parseLanguage(v, data, "language")}
+	in := TranslateInput{Language: parseLanguage(v, data, "language"), MessageIDs: parseMessageIDs(v, data, maxMessages)}
+	return in, v.Err()
+}
+
+func parseMessageIDs(v *validate.V, data map[string]any, most int) []string {
 	if _, sent := data["messageIds"]; !sent {
 		v.Array("messageIds").Required()
 	}
-	for i, id := range v.Strings("messageIds", 36, maxMessages) {
+	var ids []string
+	for i, id := range v.Strings("messageIds", 36, most) {
 		if uuid.Validate(id) != nil {
 			v.Custom(fmt.Sprintf("messageIds.%d", i), "Invalid UUID")
 		}
-		if !slices.Contains(in.MessageIDs, id) {
-			in.MessageIDs = append(in.MessageIDs, id)
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
+	return ids
+}
+
+// DraftInput is a checked body for TranslateDraft.
+type DraftInput struct{ Language, Text string }
+
+// ParseDraft reads the strict body for the translation of a draft.
+func ParseDraft(data map[string]any) (DraftInput, error) {
+	v := validate.New(data)
+	v.Strict("language", "text")
+	in := DraftInput{Language: parseLanguage(v, data, "language"), Text: parseText(v, data)}
 	return in, v.Err()
+}
+
+// ParseOriginal reads the strict body with what a user typed.
+func ParseOriginal(data map[string]any) (string, error) {
+	v := validate.New(data)
+	v.Strict("text")
+	text := parseText(v, data)
+	return text, v.Err()
+}
+
+// ParseOriginals reads the strict body with the messages whose originals the user wants.
+func ParseOriginals(data map[string]any) ([]string, error) {
+	v := validate.New(data)
+	v.Strict("messageIds")
+	ids := parseMessageIDs(v, data, maxOriginals)
+	return ids, v.Err()
+}
+
+func parseText(v *validate.V, data map[string]any) string {
+	text, ok := v.String("text").Required().Max(maxDraft).Value()
+	if ok && jsutil.Trim(text) == "" {
+		v.Custom("text", "Enter a text")
+	}
+	return text
+}
+
+// parseNullableLanguage also tells whether the body has the field.
+func parseNullableLanguage(v *validate.V, data map[string]any, name string) (*string, bool) {
+	value, sent := data[name]
+	if value == nil {
+		return nil, sent
+	}
+	return new(parseLanguage(v, data, name)), true
 }
 
 func parseLanguage(v *validate.V, data map[string]any, name string) string {

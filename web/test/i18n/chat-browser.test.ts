@@ -91,6 +91,8 @@ test.skipIf(!chrome).each([
     cancelEdit: 'Cancel',
     languages: ['Interface language (English)', 'Brazilian Portuguese'],
     on: 'Translation: received messages in English',
+    writing: ['Sending in French', 'Translation to French. Check it, then send it.'],
+    both: 'Translation: what you write, and received messages in English',
     failed: 'The provider is limiting your requests.',
     gallery: ['Media from Marina Costa', 'Conversation thumbnails', 'Download file', 'Next media'],
   }],
@@ -108,6 +110,8 @@ test.skipIf(!chrome).each([
     cancelEdit: 'Cancelar',
     languages: ['Idioma de la interfaz (Español)', 'Portugués de Brasil'],
     on: 'Traducción: mensajes recibidos en Español',
+    writing: ['Enviando en Francés', 'Traducción a Francés. Revísala y envíala.'],
+    both: 'Traducción: lo que escribes, y mensajes recibidos en Español',
     failed: 'El proveedor está limitando tus solicitudes.',
     gallery: ['Multimedia de Marina Costa', 'Miniaturas de la conversación', 'Descargar archivo', 'Archivo siguiente'],
   }],
@@ -174,13 +178,27 @@ test.skipIf(!chrome).each([
     // The bubbles show the translation of what was received, and what went wrong.
     await page.click(chat.translation.menu)
     await page.until(`!!document.querySelector('[role="dialog"] [role="switch"]:enabled')`)
-    await reads([chat.translation.incoming, chat.translation.incomingHint, chat.translation.readIn, ...expected.languages])
-    await page.evaluate(`(document.querySelector('[role="dialog"] [role="switch"]').click(), true)`)
+    await reads([chat.writing.switch, chat.writing.hint, chat.translation.incoming, chat.translation.incomingHint, chat.translation.readIn, ...expected.languages])
+    await page.evaluate(`(document.querySelectorAll('[role="dialog"] [role="switch"]')[1].click(), true)`)
     await page.until(text(`[${language}] Olá! Tudo bem?`))
     await page.until(text(expected.failed))
     await reads([chat.translation.translated, chat.translation.showOriginal, chat.translation.notTranslated, chat.translation.failed, expected.on])
     await page.evaluate(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`)
+    // The other switch asks which language the messages are in, and then the draft is translated before it is sent.
+    await page.evaluate(`(document.querySelector('[role="dialog"] [role="switch"]').click(), true)`)
+    await page.until(text(expected.writing[0]))
+    await page.evaluate(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`)
     await page.until(`!document.querySelector('[role="dialog"] [role="switch"]')`)
+    await page.evaluate(`(() => {
+      const field = document.querySelector('textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Hello')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return true })()`)
+    await page.click(chat.writing.translate)
+    await page.until(`document.querySelector('textarea').value === '[fr] Hello'`)
+    await reads([expected.writing[1], chat.writing.back, chat.composer.send, expected.both])
+    await page.click(chat.writing.back)
+    await page.until(`document.querySelector('textarea').value === 'Hello'`)
 
     await page.click(chat.file.openImage)
     await page.until(`!!document.querySelector('[data-slot="media-gallery"]')`)

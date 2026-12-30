@@ -41,6 +41,7 @@ export default function AttachmentWorkspace({
     file?: File,
     voice?: boolean,
     mentions?: string[],
+    original?: string,
   ) => boolean | Promise<boolean>
 }) {
   const { t } = useTranslation('chat')

@@ -22,6 +22,7 @@ import ConversationList from '../../src/components/chat/conversation-list'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
+import type { TranslationSettings } from '../../src/lib/chat/translation'
 import { mockConversations, mockMessage, mockSessionId } from './mock-data'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -45,7 +46,7 @@ const same = at(632, 'Tudo certo')
 const failing = at(633, 'Hasta luego')
 const messages = [...old, special, sent, same, failing]
 const list = { ...chat, lastMessage: failing, messages: [] }
-let settings: { translateIncoming: boolean; readingLanguage: string | null } = { translateIncoming: false, readingLanguage: null }
+let settings: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false }
 const changes: unknown[] = []
 const asks: { language: string; messageIds: string[] }[] = []
 let hold: Promise<void> | undefined
@@ -133,7 +134,7 @@ async function search(value: string) {
   })
   await settle()
 }
-const toggle = () => { const element = menu().querySelector<HTMLButtonElement>('[role="switch"]'); assert(element, 'missing switch'); return element }
+const toggle = () => { const element = [...menu().querySelectorAll<HTMLButtonElement>('[role="switch"]')][1]; assert(element, 'missing switch'); return element }
 
 await check('without a provider the menu leads to the account page', async () => {
   assert(!asks.length && line(special) === null, 'translated while off')

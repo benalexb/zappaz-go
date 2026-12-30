@@ -5,6 +5,9 @@ import {
   chatDraftMentionStorageKey,
   chatDraftStorage,
   chatDraftStorageKey,
+  chatDraftTranslationStorage,
+  chatDraftTranslationStorageKey,
+  type DraftTranslation,
 } from '@/lib/chat/draft-storage'
 import type { Mention } from '@/lib/chat/mentions'
 import type { LibraryKind } from '@/lib/chat/schemas'
@@ -43,6 +46,13 @@ export const chatDraftMentionsAtom = atomWithStorage<Record<string, Mention[]>>(
   chatDraftMentionStorage,
   { getOnInit: true },
 )
+/** The drafts that are a translation of what the person typed. */
+export const chatDraftTranslationsAtom = atomWithStorage<Record<string, DraftTranslation>>(
+  chatDraftTranslationStorageKey,
+  {},
+  chatDraftTranslationStorage,
+  { getOnInit: true },
+)
 export const chatDraftsAtom = atom(
   (get) => get(persistedChatDraftsAtom),
   (
@@ -58,6 +68,10 @@ export const chatDraftsAtom = atom(
     if (Object.keys(get(chatDraftMentionsAtom)).some((key) => !drafts[key]))
       set(chatDraftMentionsAtom, (mentions) =>
         Object.fromEntries(Object.entries(mentions).filter(([key]) => drafts[key])),
+      )
+    if (Object.keys(get(chatDraftTranslationsAtom)).some((key) => !drafts[key]))
+      set(chatDraftTranslationsAtom, (translations) =>
+        Object.fromEntries(Object.entries(translations).filter(([key]) => drafts[key])),
       )
   },
 )

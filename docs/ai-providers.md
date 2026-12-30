@@ -44,7 +44,7 @@ There is no such button for ChatGPT or Claude: neither lets another app use a su
 
 ## Several connections
 
-An account can have up to 20 connections, also several of the same provider, and up to 4 tests and sign-ins at OpenRouter running at once. [Translation](chat/translation.md#routes) has 3 requests of its own and waits for its turn. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
+An account can have up to 20 connections, also several of the same provider, and up to 4 tests, sign-ins at OpenRouter and [drafts](chat/translation.md#messages-that-the-person-writes) running at once. The [translation of received messages](chat/translation.md#routes) has 3 requests of its own and waits for its turn. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
 
 ## Routes
 
@@ -84,12 +84,12 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
-| `AI_BUSY` | 429 | Four tests or sign-ins of this account are already running. Translation waits instead |
+| `AI_BUSY` | 429 | Four tests, sign-ins, drafts or suggestions of a language of this account are already running. The translation of received messages waits instead |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
 | `AI_SIGN_IN_EXPIRED` | 409 | The return from OpenRouter came too late or a second time, or has no matching start |
-| `AI_NOT_CONNECTED` | 409 | No connection is chosen for translation. Only for a message in [chat translation](chat/translation.md#routes) |
-| `AI_TEXT_TOO_LONG` | | The message has more than 12,000 characters. Only for a message in chat translation |
+| `AI_NOT_CONNECTED` | 409 | No connection is chosen for translation. Only in [chat translation](chat/translation.md#routes) |
+| `AI_TEXT_TOO_LONG` | | The message has more than 12,000 characters. Only for a received message in chat translation |
 
 A `RATE_LIMITED` means that all 16 requests to providers that the server allows at once were taken for 20 seconds.
 

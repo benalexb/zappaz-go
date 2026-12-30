@@ -27,7 +27,7 @@ const one = (data: unknown) => ({ status: 'success', data })
 /** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files. */
 export function serveChat(output: string, broken?: RegExp) {
   const chats = conversations(new Date())
-  let translation = { translateIncoming: false, readingLanguage: null as string | null }
+  let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false }
   const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
   function api(path: string, params: URLSearchParams, method: string, body: any): unknown {
     if (path === '/api/auth/get-session') return { session: {}, user: appUser }
@@ -39,6 +39,8 @@ export function serveChat(output: string, broken?: RegExp) {
         translation = { ...translation, ...body }
         return one(translation)
       }
+      if (path.endsWith('/suggested-language')) return one({ language: 'fr' })
+      if (path.endsWith('/draft')) return one({ text: `[${body.language}] ${body.text}` })
       const asked = chats.flatMap((chat) => chat.messages).filter((message) => body.messageIds.includes(message.id))
       // The last one fails, so the page shows that too.
       return one({

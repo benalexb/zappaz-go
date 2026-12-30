@@ -77,9 +77,13 @@ var routeGuards = map[string]guardStack{
 	"POST /api/ai/openrouter/start":                stackLogin,
 	"POST /api/ai/openrouter/finish":               stackLogin,
 
-	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":      stackChatLogin,
-	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":    stackChatLogin,
-	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/translations": stackChatLogin,
+	"GET /api/ai/session/{sessionId}/conversations/{conversationId}/settings":              stackChatLogin,
+	"PATCH /api/ai/session/{sessionId}/conversations/{conversationId}/settings":            stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/translations":         stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/draft":                stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language":   stackChatLogin,
+	"POST /api/ai/session/{sessionId}/conversations/{conversationId}/originals":            stackChatLogin,
+	"PUT /api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}": stackChatLogin,
 
 	// §19.2
 	"GET /admin/session":                                   stackAuthAdmin,

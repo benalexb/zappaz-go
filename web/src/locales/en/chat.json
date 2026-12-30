@@ -793,6 +793,8 @@
   "translation": {
     "menu": "Translation",
     "menuOn": "Translation: received messages in {{language}}",
+    "menuWriting": "Translation: what you write",
+    "menuBoth": "Translation: what you write, and received messages in {{language}}",
     "incoming": "Translate received messages",
     "incomingHint": "The latest 20, and new ones while this chat is open.",
     "connect": "First connect an AI provider and choose it for translation, in My account.",
@@ -813,5 +815,28 @@
     "earlier": "Translate earlier messages",
     "failed": "Some messages were not translated",
     "tryLater": "Try again later."
+  },
+  "writing": {
+    "switch": "Translate what I write",
+    "hint": "You see each translation before it is sent. The language is above the message box.",
+    "sendIn": "Language to send in",
+    "sendingIn": "Sending in {{language}}",
+    "choose": "Choose the language to send in",
+    "suggest": "Suggest from the received messages",
+    "suggesting": "Looking for the language…",
+    "noSuggestion": "The received messages do not show a language. Pick one.",
+    "suggestFailed": "Could not suggest a language",
+    "translate": "Translate",
+    "preview": "Translation to {{language}}. Check it, then send it.",
+    "same": "This is already in {{language}}. Send it as it is.",
+    "youTyped": "You typed:",
+    "back": "Back to what you typed",
+    "tooLong": "The translation is too long. Shorten it, or go back to what you typed.",
+    "failed": "Not translated, and nothing was sent.",
+    "settingsFailed": "The translation settings of this chat did not load. Trying again…",
+    "typed": "What you typed",
+    "showTyped": "Show what I typed",
+    "showSent": "Show translation",
+    "originalNotStored": "The message was sent, but what you typed could not be stored."
   }
 }

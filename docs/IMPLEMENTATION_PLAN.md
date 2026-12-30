@@ -1106,18 +1106,19 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 
 - **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
 - **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
-- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests and sign-ins running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests, sign-ins and drafts (§9.10) running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
 - **OpenRouter with one button** ([#140](https://github.com/benalexb/zappaz-go/issues/140), `signin.go`): PKCE with `S256`. The state and the verifier are in memory, one start per user, for an hour. The code is exchanged on the server and used up by the first return with the right state; the browser that leaves does not cancel it.
 - **Tests:** `TestSignIn`, `TestSignInFailures`, `TestSignInBrowserLeaves`, `TestSignInRoutes`, `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
 
 ### 9.10 Chat translation (`internal/ai`)
 
-Not in TS ([#138](https://github.com/benalexb/zappaz-go/issues/138), §29.7). Received text messages in the language of the reader, through the connection of §9.9 that the user chose for it. Contracts, limits and rules are in `docs/chat/translation.md`.
+Not in TS ([#138](https://github.com/benalexb/zappaz-go/issues/138), §29.7). Received text messages in the language of the reader, and what the user writes in the language of the other person ([#139](https://github.com/benalexb/zappaz-go/issues/139)), through the connection of §9.9 that the user chose for it. Contracts, limits and rules are in `docs/chat/translation.md`.
 
 - **Tables** (`00010_translations.sql`): `ai_conversation_settings` for each user and conversation, and `ai_translations` for each message, user and language. Both cascade. A trigger on `wa_messages` deletes the translations when `text` or `deleted_at` changes, whatever code changes it. The insert locks the message and compares its text, so an answer for an older text is not stored.
+- **What the user writes** (`00011_outgoing_translation.sql`, `outgoing.go`): two more settings, and `ai_originals` with what a user typed for a message that was sent as a translation. The same trigger deletes it. The server translates a draft and stores nothing; the message goes out through the normal route, and then the browser stores the original. The request has only the draft, without other messages. It takes one of the 4 places of §9.9 and does not wait for the received messages.
 - **Requests** carry the messages of one sender, up to 4,000 characters, newest first; a message without a known sender goes alone. One user has 3 at the provider at once, besides the tests of §9.9, and the rest wait. Two calls for the same message, user and language share one request. A request at the provider outlives the browser that asked for it. A failure ends the requests that wait, except `AI_REQUEST_REFUSED` and an answer that cannot be used, which can be about the text, and `AI_UNAVAILABLE` for the messages of only one sender.
 - **Answers** are checked: an entry with an unknown or repeated id, without text, with a link or mention that was lost or added, or with more than ten times the length plus 200 characters is not used.
-- **Tests:** `internal/ai/translate_test.go`, `prompt_test.go` and `input_test.go`, `TestTranslationRoutes`, `TestRealtimeEventForUser`; `web/test/chat/translation*.test.ts` and `web/test/i18n/chat-browser.test.ts`.
+- **Tests:** `internal/ai/translate_test.go`, `outgoing_test.go`, `prompt_test.go` and `input_test.go`, `TestTranslationRoutes`, `TestRealtimeEventForUser`; `web/test/chat/translation*.test.ts`, `web/test/chat/writing-browser.test.ts` and `web/test/i18n/chat-browser.test.ts`.
 
 ---
 
@@ -1250,7 +1251,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 | `chat.conversation.upserted` | envelope `{conversation: ConversationDTO}` | `ChatChange.ConversationID` |
 | `chat.conversation.deleted` | envelope `{conversationId, deletedAt}` | `ChatChange.DeletedConversation` |
 | `chat.typing` | envelope `{conversationId}` | `ChatChange.Typing` |
-| `chat.translation.updated`, `chat.translation.settings` | envelope (§9.10) | `ChatChange.ForUser`; only to cookie sockets of that user |
+| `chat.translation.updated`, `chat.translation.settings`, `chat.translation.original` | envelope (§9.10) | `ChatChange.ForUser`; only to cookie sockets of that user |
 | `chat.session.revoked` | `{sessionId}` | authorization lost |
 | `app.invalidate` | `{version:1, eventId: uuid, resource, sessionId, webhookId: string\|null, deleted: bool}` | `AppInvalidation` (§11.8) |
 | `app.resync` | `{version:1}` | saturation (§11.6, §11.8); access checks work again after a failure (§11.4) |
@@ -3060,6 +3061,10 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | POST | `/api/ai/openrouter/start`, `/api/ai/openrouter/finish` | as above | §9.9 |
 | GET, PATCH | `/api/ai/session/{sessionId}/conversations/{conversationId}/settings` | `Rate > Sess > SAuth > Login`, `Body(16 KiB)` (global rule) | §9.10 |
 | POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/translations` | as above | §9.10 |
+| POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/draft` | as above | §9.10 |
+| POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language` | as above | §9.10 |
+| POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/originals` | as above | §9.10 |
+| PUT | `/api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}` | as above | §9.10 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
 | GET | `/api/v1/media/limits` | `Rate > Auth > Role(u,a)` | §16.5 |
 | GET | `/*` (SPA) | none | §8.10 |
@@ -4386,6 +4391,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 103 | One script that does not load leaves a blank page. The Go version had it too | the failed page or part of the chat shows a message and a reload button, and the rest goes on. A failed start also shows a message ([#155](https://github.com/benalexb/zappaz-go/issues/155)) | Fix | — |
 | 104 | — | Received text messages can be read in another language, for each user and chat, with the user's own AI provider ([#138](https://github.com/benalexb/zappaz-go/issues/138)) | Product | §9.10, §11.7 |
 | 105 | — | **Connect with OpenRouter** gets a key without copying one ([#140](https://github.com/benalexb/zappaz-go/issues/140)) | Product | §9.9 |
+| 106 | — | What a user writes can be sent in the language of the other person, after a preview, for each user and chat ([#139](https://github.com/benalexb/zappaz-go/issues/139)) | Product | §9.10, §11.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4595,7 +4601,7 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 tests and sign-ins of one user can run at once; retry later` | §9.9 |
+| `AI_BUSY` | 429 | `At most 4 tests, sign-ins and drafts of one user can run at once; retry later` | §9.9, §9.10 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `AI_SIGN_IN_EXPIRED` | 409 | `This sign-in at OpenRouter is no longer valid; start again` | §9.9 |

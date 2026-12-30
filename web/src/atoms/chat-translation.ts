@@ -9,7 +9,7 @@ import {
   isBeforeStart,
   isTranslatable,
   type Translated,
-  type TranslationSettings,
+  type TranslationChanges,
   type TranslationStart,
   type Translations,
   translationBatch,
@@ -48,11 +48,8 @@ export const chatTranslationSettingsAtom = atomWithQuery((get) => {
 })
 
 export const updateChatTranslationSettingsAtom = atomWithMutation((get) => ({
-  mutationFn: (input: {
-    sessionId: string
-    conversationId: string
-    changes: Partial<TranslationSettings>
-  }) => updateTranslationSettings(input.sessionId, input.conversationId, input.changes),
+  mutationFn: (input: { sessionId: string; conversationId: string; changes: TranslationChanges }) =>
+    updateTranslationSettings(input.sessionId, input.conversationId, input.changes),
   onSuccess: async (settings, { sessionId, conversationId }) => {
     const queryKey = chatKeys.translation(sessionId, conversationId)
     // An answer that is under way can be older than this change.
