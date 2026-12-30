@@ -301,6 +301,7 @@ The SDK handles protocol negotiation, JSON-RPC and the HTTP/SSE responses. This 
 | ChatGPT or Claude does not offer the sign-in | Check that the address is `APP_URL` followed by `/mcp`, and that `https://YOUR_DOMAIN/.well-known/oauth-protected-resource/mcp` answers with JSON that has the same address in `resource`. A proxy can hide it. Claude keeps this document for five minutes. |
 | The app asks to sign in again | It was disconnected, or the password, `APP_URL` or the session changed. Connect it again. |
 | Connection refused | Check that the API is running and the port is reachable. In cloud or container clients, `localhost` points to the client itself, not to your machine. |
+| `Could not resolve host`, or another connection error, for an upload or download link | The machine of the agent cannot reach `APP_URL`. Allow the domain in the network settings of the agent. |
 | HTML response or `404` | Use the API origin and the `/mcp` path, without adding `/sse` or `/messages`. Check the proxy's routing. |
 | The bridge does not start | Check `bunx` in the application's PATH and the runtime requirements of `mcp-remote`. |
 
@@ -308,11 +309,11 @@ The Codex and OpenCode V2 instructions were checked against the official sources
 
 ## Tools
 
-The `session` preset exposes 47 WhatsApp and webhook tools, and 40 for an app that signed in, without the webhook tools. The `user` preset adds seven session management tools, 54 in total; see `tools/list` for the input schemas.
+The `session` preset exposes 48 WhatsApp and webhook tools, and 41 for an app that signed in, without the webhook tools. The `user` preset adds seven session management tools, 55 in total; see `tools/list` for the input schemas.
 
 | Area | MCP tools | `user` | `session` |
 | --- | --- | :---: | :---: |
-| Messages | `send_text_message`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message`, `send_reaction` | Yes | Yes |
+| Messages | `send_text_message`, `create_media_upload`, `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message`, `send_contact_message`, `send_location_message`, `delete_message`, `edit_message`, `send_reaction` | Yes | Yes |
 | Chats | `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `create_media_download`, `fetch_older_messages`, `mark_conversation` | Yes | Yes |
 | Labels and contacts | `list_labels`, `set_conversation_labels`, `list_contacts`, `save_contact` | Yes | Yes |
 | Groups | `list_groups`, `get_group_participants`, `list_group_messages`, `create_group`, `update_group`, `add_participants`, `remove_participants`, `promote_participants`, `demote_participants`, `send_group_invite_link`, `update_group_picture` | Yes | Yes |
@@ -435,6 +436,51 @@ curl -fsS -o offer.pdf "$URL"
 
 Clients that use MCP 2025-06-18 or later get the link also as a `resource_link`.
 
+### Sending a local file
+
+An agent can send a file from its own machine, such as a screenshot that it took, without writing the base64 of the file:
+
+1. Call `create_media_upload` with the `kind` (`image`, `video`, `audio` or `document`) and the `size` of the file in bytes. The arguments `{"kind":"image","size":48213}` give:
+
+   ```json
+   {
+     "uploadUrl": "https://YOUR_DOMAIN/api/mcp/upload/zappaz_…",
+     "source": "upload:7d0c1c0e-6f0b-4c55-9a43-0f7a5f6f2b11",
+     "expiresAt": "2026-12-30T12:10:00.000Z"
+   }
+   ```
+
+2. Send the file as the body of one `PUT` to `uploadUrl`. It needs no API key:
+
+   ```sh
+   curl --fail-with-body -T photo.png 'https://YOUR_DOMAIN/api/mcp/upload/zappaz_…'
+   ```
+
+   The answer has the type that Zappaz found in the file and its size: `{"status":"success","data":{"mimeType":"image/png","size":48213}}`.
+
+3. Call the send tool of the same kind with the `source` of step 1, for example `send_image_message` with `{"data":{"number":"5511999999999","source":"upload:7d0c1c0e-…","caption":"Hello!"}}`. For a document, also give `fileName`, because the upload does not keep the name.
+
+The rules:
+
+- **The link and the file last 10 minutes**, counted from step 1. A restart or a new deployment of Zappaz ends them earlier. Start again with a new link then.
+- **One file, one send.** The link takes one file. The file is deleted when it is sent, and within a minute after it expires. It never goes into the [media storage](environment.md#private-media-persistence). An upload or a send that failed can be repeated until the 10 minutes are over. When the error of a send says that the message may have arrived, look at WhatsApp first, or the person gets it twice.
+- **The size limit is `MEDIA_MAX_FILE_SIZE_MB`**, 25 MiB by default, as for every other send. A file larger than the `size` of step 1 is refused too; a smaller one is accepted.
+- **An upload may take 15 seconds**, like every request body. On a slow connection, a large file does not arrive in that time. Give a URL instead.
+- **The content decides the type**, not the name. A file that does not fit the `kind` is refused. A document can be anything. A voice note must be an Ogg file with Opus, or WhatsApp shows it as ordinary audio.
+- **At most 10 uploads of a session can be open at a time**, and all sessions together can reserve the space of 20 files of the largest size.
+- **Whoever has `uploadUrl` can upload that one file**, and nothing else: the link does not read, send or sign in. Do not share it. Zappaz hides it in its own logs; a proxy in front may write it to its log.
+
+| Answer to the `PUT` | Meaning |
+| --- | --- |
+| `400` | The file is empty, or the connection ended before the whole file arrived. The link still works after this and after every other error except `404`. |
+| `404` | The link does not exist, was already used, is in use by another upload, or has expired. |
+| `408` | The file did not arrive within 15 seconds. |
+| `413` | The file is larger than the `size` of step 1. |
+| `415` | The content does not fit the `kind`. |
+| `429` | Too many requests, or four other request bodies are being read. Try again. |
+
+The machine of the agent must be able to reach the domain of Zappaz. An agent that runs in a sandbox, as on claude.ai, can need the domain in the list of allowed hosts. `update_display_picture`, `update_group_picture` and the HTTP API do not take an `upload:` source.
+
 ### Older messages
 
 `fetch_older_messages` with a `conversationId` asks the phone for about 50 messages from before the oldest stored one, stores them, and answers `{"imported":50,"hasMore":true}`. Call `list_messages` again to read them. It takes up to 30 seconds, and needs a connected session and a phone that is on and online. It works as [in the chat](chat/messages.md#older-messages-from-the-phone).
@@ -551,7 +597,7 @@ In the `session` preset, the equivalent call uses empty arguments (`{}`), becaus
 
 Sends, creations and edits take `{ "data": { ... } }`. In the `user` preset, also include `sessionId` in the arguments of operations tied to a session. Group operations use `groupId`, message deletion uses `messageId`, and webhook updates and deletions use `webhookId`. Participants use `{ "groupId": "group@g.us", "data": ["5511999999999"] }`. `update_group_picture` takes `{ "data": { "identifier": "group@g.us", "source": "https://example.com/image.jpg" } }`. `get_webhooks` takes the optional numbers `page` (from 1, default 1) and `pageSize` (1–100, default 100) and returns `{ status, data, page, pageSize, total }`, with `page` and `pageSize` as strings in the result. A page past the end has an empty `data`.
 
-In `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message` and `update_group_picture`, `data.source` accepts a **media URL** or the **file content encoded in base64**. The media must be valid and its type must be recognized. For example, the arguments of `send_image_message` can be:
+In `send_image_message`, `send_video_message`, `send_audio_message`, `send_document_message` and `update_group_picture`, `data.source` accepts a **media URL** or the **file content encoded in base64**. The four send tools also accept [an uploaded file](#sending-a-local-file), which is the best way for a file on the agent's own machine. The media must be valid and its type must be recognized. For example, the arguments of `send_image_message` can be:
 
 ```json
 { "data": { "number": "5511999999999", "source": "https://example.com/image.jpg", "caption": "Hello!" } }
@@ -581,7 +627,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` and `create_media_download` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image, and `create_media_download` a resource link. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` and `create_media_download` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image, and `create_media_download` a resource link. Domain failures are `isError: true` results. When WhatsApp did not confirm a message that was sent, the error says that it may have arrived. Other unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 
@@ -590,6 +636,7 @@ Sending, deleting, managing sessions and members, and changing webhooks have rea
 - Host and Origin validation and the rate limit run before the tools. The hosts are derived from `APP_URL` in production; development includes local hosts. See [environment](environment.md).
 - `/mcp` also accepts the exact Origin `https://claude.ai`, which Claude on the web can send. That does not open CORS or cookies to it.
 - Requests without an Origin (non-browser clients) are accepted; they still need a credential and a valid Host.
+- `PUT /api/mcp/upload/…` takes the [file for a send](#sending-a-local-file). Its link is the only credential. The rate limit by IP address applies, and a proxy in front must allow a body of `MEDIA_MAX_FILE_SIZE_MB`.
 - `/mcp` and its subpaths are reserved and do not receive the SPA's HTML.
 - The same build and Docker image include the module. In Dokploy, redeploy the production Compose; MCP needs no migration or seed of its own.
 - Run `go test -count=1 ./internal/mcpserver/` for the isolated tests, without a real WhatsApp, database or network.

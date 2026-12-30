@@ -26,7 +26,8 @@ const (
 	// stackOwn routes run their own checks and have their own tests:
 	// /health is public, /api/auth/* is §9.4 (TestAuthHTTP), /api/ws is §11.2
 	// (TestRealtimeRejections), /mcp is §20.2 (TestRequireMcpAccessRejects), /api/oauth/token is §9.8
-	// (TestOAuthToken), /api/mcp/download is §20.3 (TestDownloadRoute) and the /.well-known documents are public.
+	// (TestOAuthToken), /api/mcp/download and /api/mcp/upload are §20.3 (TestDownloadRoute,
+	// TestUploadRoute) and the /.well-known documents are public.
 	stackOwn guardStack = iota
 	// stackAuthAny is Auth > Role(u,a), with no session in the route.
 	stackAuthAny
@@ -56,6 +57,7 @@ var routeGuards = map[string]guardStack{
 	"* /mcp":                        stackOwn,
 	"POST /api/oauth/token":         stackOwn,
 	"GET /api/mcp/download/{token}": stackOwn,
+	"PUT /api/mcp/upload/{token}":   stackOwn,
 	"GET /.well-known/oauth-protected-resource":     stackOwn,
 	"GET /.well-known/oauth-protected-resource/mcp": stackOwn,
 	"GET /.well-known/oauth-authorization-server":   stackOwn,
@@ -193,6 +195,7 @@ func TestRouteGuards(t *testing.T) {
 		WithActions(&actionFake{}),
 		WithMCP(mcpStub{}),
 		WithMedia(&media.Service{}),
+		WithUploads(media.NewUploads(1)),
 		WithPictures(parityPictures{}),
 		WithRealtime(parityEngine{}),
 		// Connected so a guard failure can never hide behind "Session not connected".

@@ -250,13 +250,13 @@ func (b *mcpBackend) mcpSend(ctx context.Context, sessionID, kind string, data m
 	case "text":
 		return waapi.SendText(ctx, sessionID, data, sender, sign, limits)
 	case "image":
-		return waapi.SendImage(ctx, sessionID, data, sender, sign, limits, outbound.DecodeMediaSource, b.mcpUploader(sessionID))
+		return b.mcpSendMedia(ctx, sessionID, kind, data, sign, waapi.SendImage)
 	case "video":
-		return waapi.SendVideo(ctx, sessionID, data, sender, sign, limits, outbound.DecodeMediaSource, b.mcpUploader(sessionID))
+		return b.mcpSendMedia(ctx, sessionID, kind, data, sign, waapi.SendVideo)
 	case "audio":
-		return waapi.SendAudio(ctx, sessionID, data, sender, sign, limits, outbound.DecodeMediaSource, b.mcpUploader(sessionID))
+		return b.mcpSendMedia(ctx, sessionID, kind, data, sign, waapi.SendAudio)
 	case "document":
-		return waapi.SendDocument(ctx, sessionID, data, sender, sign, limits, outbound.DecodeMediaSource, b.mcpUploader(sessionID))
+		return b.mcpSendMedia(ctx, sessionID, kind, data, sign, waapi.SendDocument)
 	case "contact":
 		return waapi.SendContact(ctx, sessionID, data, sender, sign, limits)
 	case "location":

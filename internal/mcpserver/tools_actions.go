@@ -19,6 +19,7 @@ func init() {
 	registerSend("send_contact_message", "contact")
 	registerSend("send_location_message", "location")
 
+	actionTools["create_media_upload"] = createMediaUpload
 	actionTools["delete_message"] = deleteMessage
 	actionTools["edit_message"] = editMessage
 	actionTools["list_conversations"] = listConversations
@@ -79,6 +80,18 @@ func registerParticipants(name, action string) {
 		}
 		return b.ChangeParticipants(ctx, sessionID, groupID, action, participants)
 	}
+}
+
+func createMediaUpload(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	kind, err := stringArg(args, "kind")
+	if err != nil {
+		return nil, err
+	}
+	size, err := intArg(args, "size")
+	if err != nil {
+		return nil, err
+	}
+	return b.CreateMediaUpload(ctx, sessionID, kind, int64(size))
 }
 
 func deleteMessage(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

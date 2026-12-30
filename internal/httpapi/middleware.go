@@ -199,17 +199,17 @@ func requestLimits(cfg *config.Config) func(http.Handler) http.Handler {
 			if strings.HasPrefix(r.URL.Path, "/api/auth/") || r.URL.Path == "/api/oauth/token" {
 				maxSize = 16 * 1024
 			}
-			if r.ContentLength > maxSize {
-				WriteError(w, r, apperr.New(http.StatusRequestEntityTooLarge, apperr.CodePayloadTooLarge, "Request body exceeds the configured request limit"))
-				return
-			}
 			if r.Body == nil || r.ContentLength == 0 {
 				next.ServeHTTP(w, r)
 				return
 			}
-			body := &limitedBody{src: r.Body, max: maxSize}
+			body := &limitedBody{src: r.Body, max: maxSize, endReads: http.NewResponseController(w).SetReadDeadline}
 			r.Body = body
 			defer func() { _ = body.Close() }()
+			if r.ContentLength > maxSize {
+				WriteError(w, r, bodyError(limits.ErrBodyTooLarge))
+				return
+			}
 			next.ServeHTTP(w, r)
 			if body.Fault() == nil || wroteHeader(w) {
 				return
@@ -251,8 +251,9 @@ type limitedBody struct {
 	mu       sync.Mutex
 	src      io.ReadCloser
 	max      int64
+	endReads func(at time.Time) error // lets no Read of src wait for the client after that time
 	read     int64
-	release  func()
+	release  func() // nil before the first read, and once nothing is left to read
 	acquired bool
 	timer    *time.Timer
 	fault    error
@@ -282,11 +283,15 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 		b.acquired = true
 		b.timer = time.AfterFunc(bodyReadTimeout, func() {
 			b.mu.Lock()
-			if b.fault == nil {
-				b.fault = limits.ErrBodyTimeout
+			defer b.mu.Unlock()
+			if b.release == nil || b.fault != nil {
+				return
 			}
-			b.mu.Unlock()
-			_ = b.src.Close()
+			b.fault = limits.ErrBodyTimeout
+			// Closing src does not help: net/http lets Close wait for the Read.
+			if err := b.endReads(time.Unix(1, 0)); err != nil {
+				slog.Error("interrupt request body", "err", err)
+			}
 		})
 	}
 	// Read at most one byte past the limit, and never hand that byte to the caller.
@@ -326,9 +331,15 @@ func (b *limitedBody) doneLocked() {
 
 func (b *limitedBody) Close() error {
 	b.mu.Lock()
+	complete := b.acquired && b.release == nil
+	var err error
+	if !complete && !errors.Is(b.fault, limits.ErrBodyTimeout) {
+		// net/http reads the rest of a refused body before it answers, and would wait for a client that sends nothing.
+		err = b.endReads(clock.Now().Add(bodyReadTimeout))
+	}
 	b.doneLocked()
 	b.mu.Unlock()
-	return b.src.Close()
+	return errors.Join(err, b.src.Close())
 }
 
 func accessLog(next http.Handler) http.Handler {
