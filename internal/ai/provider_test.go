@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -207,6 +208,32 @@ func TestProviderTextStaysOut(t *testing.T) {
 	}
 	if !strings.Contains(app.Cause.Error(), "answered 400") {
 		t.Fatal(app.Cause)
+	}
+
+	// net/http repeats a status line that it cannot read. A refused connection is worth logging.
+	for text, stays := range map[string]bool{"HTTP/1.1 " + secret: false, "": true} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text == "" {
+			_ = listener.Close()
+		} else {
+			defer func() { _ = listener.Close() }()
+			go func() {
+				conn, err := listener.Accept()
+				if err == nil {
+					_, _ = conn.Write([]byte(text + "\r\n\r\n"))
+					_ = conn.Close()
+				}
+			}()
+		}
+		options := clientOptions()
+		options.AllowPrivate = true
+		_, err = complete(t.Context(), outbound.New(options), target{provider: Compatible, baseURL: "http://" + listener.Addr().String(), key: testKey, model: "m"}, "hi")
+		if !errors.As(err, &app) || app.Cause == nil || strings.Contains(app.Cause.Error(), "private") || strings.Contains(app.Cause.Error(), "refused") != stays {
+			t.Fatalf("%q: %v", text, app.Cause)
+		}
 	}
 }
 

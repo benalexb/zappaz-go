@@ -1106,8 +1106,17 @@ Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). Th
 
 - **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
 - **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
-- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 running, and all end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. One user can have 4 tests running, and all requests end at the signal to stop (§8.12). OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
 - **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientOptions`, `TestClientRefusesPrivateAddress`, `TestSeal`, `TestStoredFormat`, `TestSlowProvider`, `TestServeShutdownDuringAIRequest`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
+
+### 9.10 Chat translation (`internal/ai`)
+
+Not in TS ([#138](https://github.com/benalexb/zappaz-go/issues/138), §29.7). Received text messages in the language of the reader, through the connection of §9.9 that the user chose for it. Contracts, limits and rules are in `docs/chat/translation.md`.
+
+- **Tables** (`00010_translations.sql`): `ai_conversation_settings` for each user and conversation, and `ai_translations` for each message, user and language. Both cascade. A trigger on `wa_messages` deletes the translations when `text` or `deleted_at` changes, whatever code changes it. The insert locks the message and compares its text, so an answer for an older text is not stored.
+- **Requests** carry the messages of one sender, up to 4,000 characters, newest first; a message without a known sender goes alone. One user has 3 at the provider at once, besides the tests of §9.9, and the rest wait. Two calls for the same message, user and language share one request. A request at the provider outlives the browser that asked for it. A failure ends the requests that wait, except `AI_REQUEST_REFUSED` and an answer that cannot be used, which can be about the text, and `AI_UNAVAILABLE` for the messages of only one sender.
+- **Answers** are checked: an entry with an unknown or repeated id, without text, with a link or mention that was lost or added, or with more than ten times the length plus 200 characters is not used.
+- **Tests:** `internal/ai/translate_test.go`, `prompt_test.go` and `input_test.go`, `TestTranslationRoutes`, `TestRealtimeEventForUser`; `web/test/chat/translation*.test.ts` and `web/test/i18n/chat-browser.test.ts`.
 
 ---
 
@@ -1129,6 +1138,7 @@ type ChatChange struct {
     Typing             *Typing             // {ConversationID}
     DeletedConversation *DeletedConversation // {ConversationID, DeletedAt}
     State              *SessionState       // {Connected, Enabled, SyncStatus, SyncProgress}
+    ForUser            *ForUser            // {UserID, Event, Data}: only for the tabs of one user (§9.10)
 }
 
 type AppInvalidation struct {
@@ -1239,6 +1249,7 @@ Port `RealtimeBudget` exactly: per identity, a 10 s window with at most 30 opera
 | `chat.conversation.upserted` | envelope `{conversation: ConversationDTO}` | `ChatChange.ConversationID` |
 | `chat.conversation.deleted` | envelope `{conversationId, deletedAt}` | `ChatChange.DeletedConversation` |
 | `chat.typing` | envelope `{conversationId}` | `ChatChange.Typing` |
+| `chat.translation.updated`, `chat.translation.settings` | envelope (§9.10) | `ChatChange.ForUser`; only to cookie sockets of that user |
 | `chat.session.revoked` | `{sessionId}` | authorization lost |
 | `app.invalidate` | `{version:1, eventId: uuid, resource, sessionId, webhookId: string\|null, deleted: bool}` | `AppInvalidation` (§11.8) |
 | `app.resync` | `{version:1}` | saturation (§11.6, §11.8); access checks work again after a failure (§11.4) |
@@ -1249,7 +1260,7 @@ The chat envelope is `{version:1, eventId: uuid v4, occurredAt: ISO-8601 ms, ses
 
 ### 11.8 Publishers
 
-**Chat publisher** (TS `realtime/publisher.ts`): when a socket is subscribed to `change.SessionID`, put the change in that session's queue. One worker per session takes the changes in order. When 256 changes wait, or the oldest one has waited 5 s, drop all but the newest and send every subscribed socket a resync. Chat changes take no work slot (§29.7, row 75). `Typing` and `DeletedConversation` changes only need `socketCanAccess`; otherwise load the snapshot **once per change**, shared by all subscribed sockets, at most 4 loads at once: the conversation DTO with its current last message (§29.7, row 74; a conversation without messages is sent only when `MessagesPruned` is set), the contact row, and the message (row id, listed chats only) with its media; then, for all sockets at the same time, check access and emit in the order above. The load runs on the hub's context, not on that of one socket, with a deadline of 5 s, like each query of the access check. If it fails, every subscribed socket counts a failed check (§11.4). `httpapi.New` connects the loader to the chat store given to `WithChat`.
+**Chat publisher** (TS `realtime/publisher.ts`): when a socket is subscribed to `change.SessionID`, put the change in that session's queue. One worker per session takes the changes in order. When 256 changes wait, or the oldest one has waited 5 s, drop all but the newest and send every subscribed socket a resync. Chat changes take no work slot (§29.7, row 75). `Typing`, `DeletedConversation` and `ForUser` changes only need `socketCanAccess`; otherwise load the snapshot **once per change**, shared by all subscribed sockets, at most 4 loads at once: the conversation DTO with its current last message (§29.7, row 74; a conversation without messages is sent only when `MessagesPruned` is set), the contact row, and the message (row id, listed chats only) with its media; then, for all sockets at the same time, check access and emit in the order above. The load runs on the hub's context, not on that of one socket, with a deadline of 5 s, like each query of the access check. If it fails, every subscribed socket counts a failed check (§11.4). `httpapi.New` connects the loader to the chat store given to `WithChat`.
 
 **App publisher** (TS `realtime/app-publisher.ts`): for each socket: take a work slot (else resync); resolve the principal (cached ≤ 5 s); skip when there is none, when the user is neither admin nor `OwnerID`, when a session-scoped key's session differs, or when `Origin` names this socket and its user (the originating tab already updated its UI). Then emit `app.invalidate` with a fresh `eventId`.
 
@@ -3045,6 +3056,8 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | GET, POST | `/api/ai/connections` | `Rate > Auth > Role(u,a) > Login`, `Body(16 KiB)` (global rule) | §9.9 |
 | PATCH, DELETE | `/api/ai/connections/{connectionId}` | as above | §9.9 |
 | POST | `/api/ai/connections/{connectionId}/test` | as above | §9.9 |
+| GET, PATCH | `/api/ai/session/{sessionId}/conversations/{conversationId}/settings` | `Rate > Sess > SAuth > Login`, `Body(16 KiB)` (global rule) | §9.10 |
+| POST | `/api/ai/session/{sessionId}/conversations/{conversationId}/translations` | as above | §9.10 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
 | GET | `/api/v1/media/limits` | `Rate > Auth > Role(u,a)` | §16.5 |
 | GET | `/*` (SPA) | none | §8.10 |
@@ -4369,6 +4382,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 101 | A connect during a logout answered 200 without a QR code after 30 s in Go. zappaz-lite was not checked | the connect waits for the logout, 30 s at most, and then connects, or answers 503 `SESSION_LOGGING_OUT` ([#113](https://github.com/benalexb/zappaz-go/issues/113)) | Fix | §12.7 |
 | 102 | A paired session whose first connection failed stayed closed in Go. zappaz-lite was not checked | it dials again after 1, 2, 4, 8, 16 and 32 min and then each hour, up to 10 times ([#114](https://github.com/benalexb/zappaz-go/issues/114)). A `ConnectFailure` still ends the connection | Fix | §12.7, §12.16 |
 | 103 | One script that does not load leaves a blank page. The Go version had it too | the failed page or part of the chat shows a message and a reload button, and the rest goes on. A failed start also shows a message ([#155](https://github.com/benalexb/zappaz-go/issues/155)) | Fix | — |
+| 104 | — | Received text messages can be read in another language, for each user and chat, with the user's own AI provider ([#138](https://github.com/benalexb/zappaz-go/issues/138)) | Product | §9.10, §11.7 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4578,9 +4592,11 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
 | `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
 | `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
-| `AI_BUSY` | 429 | `At most 4 AI requests of one user can run at once; retry later` | §9.9 |
+| `AI_BUSY` | 429 | `At most 4 tests of AI connections of one user can run at once; retry later` | §9.9 |
 | `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
+| `AI_NOT_CONNECTED` | 409 | `No AI provider is set up for translation` | §9.10 |
+| `AI_TEXT_TOO_LONG` | — (in the `failures` of an answer) | — | §9.10 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
 The `/api/auth/*` router puts `code` and `message` at the top of the body for its own errors, without the envelope (§9.4).

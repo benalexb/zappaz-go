@@ -39,27 +39,35 @@ func (h *Hub) onChat(change events.ChatChange) {
 	if change.SessionID == "" {
 		return
 	}
-	targets := h.subscribers(change.SessionID)
+	targets := h.subscribers(change)
 	if len(targets) == 0 {
 		return
 	}
+	if h.queueChat(change) {
+		// The dropped changes were for all of them, also when this one is for one user.
+		armResync(h.subscribers(events.ChatChange{SessionID: change.SessionID}))
+	}
+}
+
+// queueChat reports whether it had to drop the changes that waited.
+func (h *Hub) queueChat(change events.ChatChange) (dropped bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return
+		return false
 	}
 	queue, running := h.chats[change.SessionID]
 	if len(queue) >= chatQueueMax {
 		// The reload covers all of them. Sending the old ones after it would bring back old
 		// states, and dropping the new one would lose the state that is true now.
-		queue = nil
-		armResync(targets)
+		queue, dropped = nil, true
 	}
 	h.chats[change.SessionID] = append(queue, queuedChat{change: change, at: clock.Now()})
 	if !running {
 		h.wg.Add(1)
 		go h.deliverChats(change.SessionID)
 	}
+	return dropped
 }
 
 // deliverChats runs until the session's queue is empty. The map entry exists while it runs.
@@ -80,14 +88,14 @@ func (h *Hub) deliverChats(sessionID string) {
 		h.chats[sessionID] = queue[1:]
 		h.mu.Unlock()
 		if late {
-			armResync(h.subscribers(sessionID))
+			armResync(h.subscribers(events.ChatChange{SessionID: sessionID}))
 		}
 		h.deliverChat(queue[0].change)
 	}
 }
 
 func (h *Hub) deliverChat(change events.ChatChange) {
-	targets := h.subscribers(change.SessionID)
+	targets := h.subscribers(change)
 	if len(targets) == 0 {
 		return
 	}
@@ -110,7 +118,7 @@ func (h *Hub) deliverChat(change events.ChatChange) {
 }
 
 func (h *Hub) loadChat(change events.ChatChange) (snap ChatSnapshot, err error) {
-	if h.loader == nil || change.Typing != nil || change.DeletedConversation != nil {
+	if h.loader == nil || change.Typing != nil || change.DeletedConversation != nil || change.ForUser != nil {
 		return ChatSnapshot{}, nil
 	}
 	// For one change only: a long import must not keep the other sessions waiting.
@@ -127,10 +135,11 @@ func (h *Hub) loadChat(change events.ChatChange) (snap ChatSnapshot, err error) 
 	return h.loader.Load(ctx, change)
 }
 
-func (h *Hub) subscribers(sessionID string) []*conn {
+// subscribers are the sockets that get the change.
+func (h *Hub) subscribers(change events.ChatChange) []*conn {
 	var out []*conn
 	for _, item := range h.sockets() {
-		if item.hasSession(sessionID) {
+		if item.hasSession(change.SessionID) && (change.ForUser == nil || item.apiKey == "" && item.userID == change.ForUser.UserID) {
 			out = append(out, item)
 		}
 	}
@@ -153,6 +162,10 @@ func (c *conn) sendChat(change events.ChatChange, snap ChatSnapshot) {
 			"conversationId": change.DeletedConversation.ConversationID,
 			"deletedAt":      change.DeletedConversation.DeletedAt,
 		})
+		return
+	}
+	if change.ForUser != nil {
+		c.chatEvent(change.ForUser.Event, change.SessionID, change.ForUser.Data)
 		return
 	}
 	if change.State != nil {

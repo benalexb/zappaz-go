@@ -344,7 +344,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
 | `OAUTH_APP_UNKNOWN`, `OAUTH_CONNECTION_NOT_FOUND` | [Connected apps](#connected-apps), in `/api/auth/oauth/*` |
-| `AI_…` | [AI providers](ai-providers.md#errors), in `/api/ai/*` |
+| `AI_…` | [AI providers](ai-providers.md#errors) and [chat translation](chat/translation.md), in `/api/ai/*` |
 | `INTERNAL_SERVER_ERROR` | The server failed |
 
 `SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same, unless it was a 500.

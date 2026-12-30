@@ -79,6 +79,51 @@ func (q *Queries) GetAIConnection(ctx context.Context, arg GetAIConnectionParams
 	return i, err
 }
 
+const getAIConversationSettings = `-- name: GetAIConversationSettings :one
+SELECT translate_incoming, reading_language FROM ai_conversation_settings
+WHERE conversation_id = $1 AND user_id = $2
+`
+
+type GetAIConversationSettingsParams struct {
+	ConversationID string
+	UserID         string
+}
+
+type GetAIConversationSettingsRow struct {
+	TranslateIncoming bool
+	ReadingLanguage   *string
+}
+
+func (q *Queries) GetAIConversationSettings(ctx context.Context, arg GetAIConversationSettingsParams) (GetAIConversationSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getAIConversationSettings, arg.ConversationID, arg.UserID)
+	var i GetAIConversationSettingsRow
+	err := row.Scan(&i.TranslateIncoming, &i.ReadingLanguage)
+	return i, err
+}
+
+const getAITranslator = `-- name: GetAITranslator :one
+SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at FROM ai_connections
+WHERE user_id = $1 AND translates
+`
+
+func (q *Queries) GetAITranslator(ctx context.Context, userID string) (AiConnection, error) {
+	row := q.db.QueryRow(ctx, getAITranslator, userID)
+	var i AiConnection
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Provider,
+		&i.BaseUrl,
+		&i.EncryptedKey,
+		&i.KeyHint,
+		&i.Model,
+		&i.Translates,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertAIConnection = `-- name: InsertAIConnection :one
 INSERT INTO ai_connections (id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5,
@@ -126,6 +171,38 @@ func (q *Queries) InsertAIConnection(ctx context.Context, arg InsertAIConnection
 	return i, err
 }
 
+const insertAITranslation = `-- name: InsertAITranslation :exec
+INSERT INTO ai_translations (message_id, user_id, language, text, created_at)
+SELECT m.id, $1, $2, $3::text, $4
+FROM wa_messages m
+WHERE m.id = $5 AND m.text = $6::text AND m.deleted_at IS NULL
+FOR SHARE OF m
+ON CONFLICT (message_id, user_id, language) DO UPDATE SET text = EXCLUDED.text, created_at = EXCLUDED.created_at
+`
+
+type InsertAITranslationParams struct {
+	UserID      string
+	Language    string
+	Translation *string
+	Now         time.Time
+	MessageID   string
+	Source      string
+}
+
+// FOR SHARE waits for an edit or a deletion that is under way, and then the condition no longer holds. An edit that
+// comes later waits for this insert, and the trigger removes the row.
+func (q *Queries) InsertAITranslation(ctx context.Context, arg InsertAITranslationParams) error {
+	_, err := q.db.Exec(ctx, insertAITranslation,
+		arg.UserID,
+		arg.Language,
+		arg.Translation,
+		arg.Now,
+		arg.MessageID,
+		arg.Source,
+	)
+	return err
+}
+
 const listAIConnections = `-- name: ListAIConnections :many
 SELECT id, user_id, provider, base_url, encrypted_key, key_hint, model, translates, created_at, updated_at FROM ai_connections
 WHERE user_id = $1
@@ -152,6 +229,64 @@ func (q *Queries) ListAIConnections(ctx context.Context, userID string) ([]AiCon
 			&i.Translates,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessagesToTranslate = `-- name: ListMessagesToTranslate :many
+SELECT m.id, m.sender_jid, m.text::text AS source, (t.message_id IS NOT NULL)::boolean AS done, t.text AS translation
+FROM wa_messages m
+LEFT JOIN ai_translations t ON t.message_id = m.id AND t.user_id = $1 AND t.language = $2
+WHERE m.session_id = $3 AND m.conversation_id = $4 AND m.id = ANY($5::text[])
+  AND NOT m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL AND m.content ->> 'interactive' IS NULL
+ORDER BY m.order_at, m.id
+`
+
+type ListMessagesToTranslateParams struct {
+	UserID         string
+	Language       string
+	SessionID      string
+	ConversationID string
+	Ids            []string
+}
+
+type ListMessagesToTranslateRow struct {
+	ID          string
+	SenderJid   *string
+	Source      string
+	Done        bool
+	Translation *string
+}
+
+// Only received text messages, with the translation that the user has already. The rest of the ids is left out.
+func (q *Queries) ListMessagesToTranslate(ctx context.Context, arg ListMessagesToTranslateParams) ([]ListMessagesToTranslateRow, error) {
+	rows, err := q.db.Query(ctx, listMessagesToTranslate,
+		arg.UserID,
+		arg.Language,
+		arg.SessionID,
+		arg.ConversationID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMessagesToTranslateRow{}
+	for rows.Next() {
+		var i ListMessagesToTranslateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SenderJid,
+			&i.Source,
+			&i.Done,
+			&i.Translation,
 		); err != nil {
 			return nil, err
 		}
@@ -221,5 +356,45 @@ func (q *Queries) UpdateAIConnection(ctx context.Context, arg UpdateAIConnection
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const updateAIConversationSettings = `-- name: UpdateAIConversationSettings :one
+INSERT INTO ai_conversation_settings AS s (conversation_id, user_id, translate_incoming, reading_language, created_at, updated_at)
+VALUES ($1, $2, coalesce($3::boolean, false),
+  $4, $5, $5)
+ON CONFLICT (conversation_id, user_id) DO UPDATE SET
+  translate_incoming = coalesce($3::boolean, s.translate_incoming),
+  reading_language = CASE WHEN $6::boolean THEN EXCLUDED.reading_language ELSE s.reading_language END,
+  updated_at = EXCLUDED.updated_at
+RETURNING s.translate_incoming, s.reading_language
+`
+
+type UpdateAIConversationSettingsParams struct {
+	ConversationID     string
+	UserID             string
+	TranslateIncoming  *bool
+	ReadingLanguage    *string
+	Now                time.Time
+	SetReadingLanguage bool
+}
+
+type UpdateAIConversationSettingsRow struct {
+	TranslateIncoming bool
+	ReadingLanguage   *string
+}
+
+// An argument that is NULL, or a set_ argument that is false, keeps what is stored.
+func (q *Queries) UpdateAIConversationSettings(ctx context.Context, arg UpdateAIConversationSettingsParams) (UpdateAIConversationSettingsRow, error) {
+	row := q.db.QueryRow(ctx, updateAIConversationSettings,
+		arg.ConversationID,
+		arg.UserID,
+		arg.TranslateIncoming,
+		arg.ReadingLanguage,
+		arg.Now,
+		arg.SetReadingLanguage,
+	)
+	var i UpdateAIConversationSettingsRow
+	err := row.Scan(&i.TranslateIncoming, &i.ReadingLanguage)
 	return i, err
 }

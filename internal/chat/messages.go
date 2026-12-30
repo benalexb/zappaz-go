@@ -97,8 +97,16 @@ func ParseMessageQuery(values url.Values) (MessageQuery, error) {
 
 // ListMessages returns one history page. The conversation must be a listed chat.
 func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, secret string, query MessageQuery) (MessageList, error) {
-	if !zodUUID.MatchString(conversationID) {
-		return MessageList{}, invalidID("conversationId")
+	if err := s.RequireListed(ctx, sessionID, conversationID); err != nil {
+		return MessageList{}, err
+	}
+	return s.messagePage(ctx, sessionID, conversationID, secret, []any{"messages", sessionID, conversationID}, query)
+}
+
+// RequireListed fails when the id is not one of a chat that the web app shows.
+func (s *Store) RequireListed(ctx context.Context, sessionID, conversationID string) error {
+	if err := RequireUUID("conversationId", conversationID); err != nil {
+		return err
 	}
 	var exists bool
 	err := s.pool.QueryRow(ctx, `
@@ -106,12 +114,12 @@ func (s *Store) ListMessages(ctx context.Context, sessionID, conversationID, sec
 			SELECT 1 FROM wa_conversations c WHERE c.session_id = $1 AND c.id = $2 AND `+db.ListedChat+`
 		)`, sessionID, conversationID).Scan(&exists)
 	if err != nil {
-		return MessageList{}, fmt.Errorf("list messages: %w", err)
+		return fmt.Errorf("find conversation: %w", err)
 	}
 	if !exists {
-		return MessageList{}, apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
+		return apperr.New(http.StatusNotFound, apperr.CodeConversationNotFound, "Conversation not found")
 	}
-	return s.messagePage(ctx, sessionID, conversationID, secret, []any{"messages", sessionID, conversationID}, query)
+	return nil
 }
 
 // messagePage reads one page of a conversation. The caller has checked that the

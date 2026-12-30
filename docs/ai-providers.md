@@ -1,6 +1,6 @@
 # AI providers
 
-A person can connect their own account at an AI provider to Zappaz, in **AI providers** on the **Account** page. It is the first step of the [translation in the chat](https://github.com/benalexb/zappaz-go/issues/136), and nothing uses the connection yet except its **Test** button.
+A person can connect their own account at an AI provider to Zappaz, in **AI providers** on the **Account** page. The [translation in the chat](chat/translation.md) uses it.
 
 ## What works
 
@@ -19,7 +19,7 @@ A compatible service has to answer `POST {address}/chat/completions` as OpenAI d
 
 ## Privacy and cost
 
-- The provider gets the text that it has to work on, under its own terms. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
+- The provider gets the text that it has to work on, under its own terms. [Chat translation](chat/translation.md#what-the-provider-gets) says what that is. For OpenAI, the server asks with `store: false` that the request is not kept in the project's logs.
 - The provider charges the person whose key it is. Zappaz neither measures nor limits the spending; set a limit at the provider. The **Test** button is also a small paid request.
 - A connection belongs to one Zappaz account. No other account can see or use it, and that includes the accounts of administrators. An administrator can set a new password for an account and sign in with it, though: the key stays hidden then, but it can be used. The connection is deleted with the account.
 
@@ -32,7 +32,7 @@ A compatible service has to answer `POST {address}/chat/completions` as OpenAI d
 
 ## Several connections
 
-An account can have up to 20 connections, also several of the same provider, and up to 4 requests running at once. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
+An account can have up to 20 connections, also several of the same provider, and up to 4 tests running at once. [Translation](chat/translation.md#routes) has 3 requests of its own and waits for its turn. One of them is used for translation: the first one, until the person chooses another. When that one is removed, no other takes its place, because the text would then go to a provider that the person did not choose for it.
 
 ## Routes
 
@@ -70,9 +70,11 @@ For the web interface only: they need the login cookie, and an API key gets 403.
 | `AI_MODEL_NOT_FOUND` | 400 | The provider does not know the model. Also when the address of a compatible service is wrong |
 | `AI_REQUEST_REFUSED` | 400 | The provider refused the request, for example a model that the key may not use, or blocked content |
 | `AI_RATE_LIMITED` | 429 | The provider limits the number of requests |
-| `AI_BUSY` | 429 | Four requests of this account are already running |
+| `AI_BUSY` | 429 | Four tests of this account are already running. Translation waits instead |
 | `AI_UNAVAILABLE` | 502 | No answer within a minute, or one that cannot be used |
 | `AI_ADDRESS_NOT_PERMITTED` | 400 | The address is not public |
+| `AI_NOT_CONNECTED` | 409 | No connection is chosen for translation. Only for a message in [chat translation](chat/translation.md#routes) |
+| `AI_TEXT_TOO_LONG` | | The message has more than 12,000 characters. Only for a message in chat translation |
 
 A `RATE_LIMITED` means that all 16 requests to providers that the server allows at once were taken for 20 seconds.
 

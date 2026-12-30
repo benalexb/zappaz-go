@@ -1,18 +1,23 @@
 package ai
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/validate"
+	"github.com/google/uuid"
 )
 
 const (
 	maxKey     = 512
 	maxModel   = 200
 	maxBaseURL = 500
+	// maxLanguage is enough for "colloquial Portuguese from the southeast of Brazil".
+	maxLanguage = 100
 )
 
 // visibleRE is what a header can carry as a key, and what the names of models consist of.
@@ -72,6 +77,68 @@ func ParseChanges(data map[string]any) (Changes, error) {
 		v.Custom("", "Send at least one change")
 	}
 	return Changes{APIKey: key, Model: model, Translates: translates}, v.Err()
+}
+
+// languageRE is one line of text. A language is a tag such as pt-BR, or the words of the user.
+var languageRE = regexp.MustCompile(`^[^\p{Cc}\p{Zl}\p{Zp}]*$`)
+
+// SettingsChanges is a checked body for ChangeSettings.
+type SettingsChanges struct {
+	TranslateIncoming  *bool   // nil: stays as it is
+	SetReadingLanguage bool    // false: stays as it is
+	ReadingLanguage    *string // nil: the language of the interface
+}
+
+// ParseSettings reads the strict body for a change of the settings of a chat.
+func ParseSettings(data map[string]any) (SettingsChanges, error) {
+	v := validate.New(data)
+	v.Strict("translateIncoming", "readingLanguage")
+	var in SettingsChanges
+	if on, ok := v.Bool("translateIncoming").Optional().Value(); ok {
+		in.TranslateIncoming = &on
+	}
+	value, sent := data["readingLanguage"]
+	in.SetReadingLanguage = sent
+	if sent && value != nil {
+		in.ReadingLanguage = new(parseLanguage(v, data, "readingLanguage"))
+	}
+	if len(data) == 0 {
+		v.Custom("", "Send at least one change")
+	}
+	return in, v.Err()
+}
+
+// TranslateInput is a checked body for Translate.
+type TranslateInput struct {
+	Language   string
+	MessageIDs []string // each one once
+}
+
+// ParseTranslate reads the strict body for a translation.
+func ParseTranslate(data map[string]any) (TranslateInput, error) {
+	v := validate.New(data)
+	v.Strict("language", "messageIds")
+	in := TranslateInput{Language: parseLanguage(v, data, "language")}
+	if _, sent := data["messageIds"]; !sent {
+		v.Array("messageIds").Required()
+	}
+	for i, id := range v.Strings("messageIds", 36, maxMessages) {
+		if uuid.Validate(id) != nil {
+			v.Custom(fmt.Sprintf("messageIds.%d", i), "Invalid UUID")
+		}
+		if !slices.Contains(in.MessageIDs, id) {
+			in.MessageIDs = append(in.MessageIDs, id)
+		}
+	}
+	return in, v.Err()
+}
+
+func parseLanguage(v *validate.V, data map[string]any, name string) string {
+	if text, ok := data[name].(string); ok {
+		data[name] = jsutil.Trim(text)
+	}
+	language, _ := v.String(name).Required().Min(1).Max(maxLanguage).Pattern(languageRE, "Use one line of text").Value()
+	return language
 }
 
 func trim(data map[string]any) {

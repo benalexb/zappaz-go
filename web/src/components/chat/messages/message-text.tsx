@@ -16,7 +16,7 @@ export default function MessageText({
   if (!text) return null
   const videos = youtubeVideosInText(text)
   const content = (
-    <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+    <p dir="auto" className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
       <MessageFormattedText text={text} mentions={mentions} />
     </p>
   )

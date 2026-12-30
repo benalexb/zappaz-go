@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { ChatConversation } from '@/lib/chat/types'
+import { cn } from '@/lib/utils'
 
 const checkboxClassName =
   'py-3 pl-3 pr-10 [&>span:first-child]:left-auto [&>span:first-child]:right-3 [&>span:first-child]:size-4 [&>span:first-child]:rounded [&>span:first-child]:border [&>span:first-child]:border-muted-foreground/60 data-[state=checked]:[&>span:first-child]:border-primary data-[state=checked]:[&>span:first-child]:bg-primary data-[state=checked]:[&>span:first-child]:text-primary-foreground'
@@ -67,7 +68,7 @@ export default function LabelMenu({ conversation }: { conversation?: ChatConvers
           ) : (
             <Tags aria-hidden="true" className="size-3.5" />
           )}
-          <span className="truncate">{title}</span>
+          <span className={cn('truncate', conversation && 'max-sm:sr-only')}>{title}</span>
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
         </Button>
       </DropdownMenuTrigger>

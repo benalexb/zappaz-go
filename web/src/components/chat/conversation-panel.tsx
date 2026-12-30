@@ -13,6 +13,7 @@ import ContactAvatar from './contact-avatar'
 import ContactDetailsPanel from './contact-details-panel'
 import LabelMenu from './label-menu'
 import MessageHistory from './message-history'
+import TranslationMenu from './translation-menu'
 
 interface ConversationPanelProps {
   conversation: ChatConversation | undefined
@@ -195,6 +196,7 @@ export default function ConversationPanel({
                   </p>
                 </div>
               </button>
+              <TranslationMenu key={conversationKey} conversation={conversation} />
               <LabelMenu conversation={conversation} />
             </header>
             <AttachmentWorkspace
