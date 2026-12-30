@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -24,9 +25,13 @@ import (
 	"github.com/benalexb/zappaz-go/internal/db"
 	"github.com/benalexb/zappaz-go/internal/limits"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/media"
+	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/wa"
+	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TestServeStartAndShutdownOrder runs serve in-process against an empty database
@@ -532,6 +537,130 @@ func TestServeStopsSessionsWhenListenFails(t *testing.T) {
 	}
 	if running, n := opener.running.Load(), opener.connected.Load(); running != 0 || n != 0 {
 		t.Fatalf("%d connects still run, %d clients are still connected", running, n)
+	}
+}
+
+// slowStorage stores nothing until its gate opens.
+type slowStorage struct {
+	media.Storage
+	entered, gate chan struct{}
+}
+
+func (s slowStorage) Put(ctx context.Context, key string, r io.Reader, size int64, mime string) error {
+	close(s.entered)
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.Storage.Put(ctx, key, r, size, mime)
+}
+
+// A file that is being stored may end when the server stops. By then the server that waits already has the sessions.
+func TestServeStopsWhileStoring(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("listen fails %t", fails), func(t *testing.T) {
+			dsn, port, cfg := serveConfig(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			listening, proceed := make(chan struct{}), make(chan struct{})
+			served := make(chan error, 1)
+			go func() {
+				served <- serve(ctx, cfg, silentOpener{}.engine, func(port int) (net.Listener, error) {
+					close(listening)
+					<-proceed
+					if fails {
+						return nil, errors.New("port taken")
+					}
+					return listen(port)
+				})
+			}()
+			select {
+			case <-listening:
+			case err := <-served:
+				t.Fatal(err)
+			}
+			pool, err := pgxpool.New(t.Context(), dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			// Whether the server still holds the sessions. A waiting server asks in the same way.
+			held := func() bool {
+				var free bool
+				err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+					return tx.QueryRow(t.Context(), `SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0))`, db.WhatsAppLockKey()).Scan(&free)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return !free
+			}
+			wait := func(want bool) {
+				t.Helper()
+				for deadline := time.Now().Add(4 * time.Second); held() != want; time.Sleep(10 * time.Millisecond) { // less than storingGrace
+					if time.Now().After(deadline) {
+						t.Fatal("sessions held:", !want)
+					}
+				}
+			}
+			wait(true)
+
+			session := fixtures.Session(t, pool, fixtures.SessionOpts{})
+			chatRow := fixtures.Conversation(t, pool, session.ID)
+			message := fixtures.Message(t, pool, session.ID, chatRow.ID)
+			if _, err := pool.Exec(t.Context(), `UPDATE wa_sessions SET enabled = true, status = 'open' WHERE id = $1`, session.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(t.Context(), `
+				INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind)
+				VALUES ('m1', $1, $2, $3, 'video')`, session.ID, chatRow.ID, message.ID); err != nil {
+				t.Fatal(err)
+			}
+			files, err := media.New(config.MediaStorage{Path: t.TempDir()}, "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := slowStorage{files, make(chan struct{}), make(chan struct{})}
+			path := filepath.Join(t.TempDir(), "video")
+			if err := os.WriteFile(path, []byte("video"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			svc := media.Service{Pool: pool, Store: store, MaxBytes: 1 << 20, Download: func(context.Context, string, *normalize.Envelope, int64) (media.Payload, error) {
+				return media.Payload{Path: path, Size: 5, Remove: func() {}}, nil
+			}}
+			file, err := svc.Retrieve(t.Context(), session.ID, chatRow.ID, "m1", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file.Release()
+			<-store.entered
+
+			close(proceed)
+			if !fails {
+				waitHealthy(t, fmt.Sprintf("http://127.0.0.1:%d", port), served)
+				cancel()
+			}
+			wait(false)
+			select {
+			case err := <-served:
+				t.Fatal("did not wait", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(store.gate)
+			select {
+			case err := <-served:
+				if fails != (err != nil) {
+					t.Fatal(err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("serve did not stop")
+			}
+			var status string
+			if err := pool.QueryRow(t.Context(), `SELECT storage_status FROM wa_message_media WHERE id = 'm1'`).Scan(&status); err != nil || status != "ready" {
+				t.Fatal(status, err)
+			}
+		})
 	}
 }
 

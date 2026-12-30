@@ -89,6 +89,9 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return err
 	}
 
+	// After everything else, also when a step below fails: a slow storage must not delay the server that waits for the
+	// sessions.
+	defer media.StopStoring(storingGrace)
 	// Released after the engine has stopped, also when a step below fails.
 	lock := db.NewInstanceLock(pool)
 	defer lock.Release()
@@ -149,8 +152,6 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		MaxBytes: cfg.MediaMaxFileSizeBytes,
 		Download: downloadMedia(engine),
 	}
-	// Runs last on a normal stop, so that a slow storage does not delay the server that waits for the sessions.
-	defer media.StopStoring(storingGrace)
 	messages := waapi.Handler{
 		Sender:        engine,
 		Signatures:    store.SessionSignature,

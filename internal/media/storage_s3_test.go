@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/logging"
 	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 func TestS3Endpoint(t *testing.T) {
@@ -429,6 +431,7 @@ func (c *eventClient) Write(p []byte) (int, error) {
 // slowPut takes the body of an upload in pieces, with a pause before each one, or stops in the middle.
 type slowPut struct {
 	pause time.Duration
+	end   time.Duration // before the answer
 	stall chan struct{} // nil for none. A server does not notice that a client left before it has read the body.
 	got   atomic.Int64
 }
@@ -446,6 +449,10 @@ func (s *slowPut) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
+	}
+	select {
+	case <-time.After(s.end):
+	case <-r.Context().Done():
 	}
 	w.Header().Set("ETag", `"abc"`)
 }
@@ -469,12 +476,26 @@ func TestS3PutLongerThanTimeout(t *testing.T) {
 			t.Fatal(took, err, s3.got.Load())
 		}
 	})
+	// AWS can take minutes to put the parts of a large file together.
+	t.Run("slow end", func(t *testing.T) {
+		t.Parallel()
+		if took, err := put(t, &slowPut{end: 2 * time.Second}); err != nil || took < 2*time.Second {
+			t.Fatal(took, err)
+		}
+	})
+	t.Run("no end", func(t *testing.T) {
+		t.Parallel()
+		took, err := put(t, &slowPut{end: time.Minute})
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still") || took < s3FinishTimeouts*time.Second || took > 20*time.Second {
+			t.Fatal(took, err)
+		}
+	})
 	t.Run("stands still", func(t *testing.T) {
 		t.Parallel()
 		stall := make(chan struct{})
 		defer close(stall)
 		took, err := put(t, &slowPut{stall: stall})
-		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") || took > 10*time.Second {
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still") || took > 10*time.Second {
 			t.Fatal(took, err)
 		}
 	})
@@ -485,6 +506,7 @@ type pagedS3 struct {
 	pages   int
 	pause   time.Duration
 	stall   int
+	last    bool // stand still at the last deletion
 	deleted atomic.Int32
 }
 
@@ -494,6 +516,14 @@ func (s *pagedS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n := strings.Count(string(raw), "<Object>")
 		s.deleted.Add(int32(n)) //nolint:gosec // a few
 		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><DeleteResult></DeleteResult>`)
+		return
+	}
+	if r.Method == http.MethodDelete { // Google has no deletion of many at once
+		if s.deleted.Add(1) == int32(s.pages) && s.last { //nolint:gosec // a few
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("continuation-token"))
@@ -544,7 +574,7 @@ func TestS3ManyFiles(t *testing.T) {
 		t.Parallel()
 		n := 0
 		err := (&pagedS3{pages: 3, stall: 2}).open(t).List(t.Context(), func(ObjectInfo) error { n++; return nil })
-		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") || n != 2 {
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still") || n != 2 {
 			t.Fatal(n, err)
 		}
 	})
@@ -559,10 +589,53 @@ func TestS3ManyFiles(t *testing.T) {
 	t.Run("delete, stands still", func(t *testing.T) {
 		t.Parallel()
 		err := (&pagedS3{pages: 3, stall: 2}).open(t).DeletePrefix(t.Context(), "a/")
-		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") {
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still") {
 			t.Fatal(err)
 		}
 	})
+}
+
+// For Google, minio-go deletes the objects one by one and says nothing when the context ends. The rows of the files must
+// not be deleted then.
+func TestS3DeletePrefixGoogle(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		s3    *pagedS3
+		fails bool
+	}{
+		{"all", &pagedS3{pages: 4, stall: -1}, false},
+		{"listing stands still", &pagedS3{pages: 4, stall: 2}, true},
+		{"last deletion stands still", &pagedS3{pages: 4, stall: -1, last: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(tc.s3)
+			t.Cleanup(srv.Close)
+			client, err := minio.New("storage.googleapis.com", &minio.Options{
+				Creds:  credentials.NewStaticV4("access", "secret", ""),
+				Region: "us-east-1",
+				Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+					return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+				}},
+				BucketLookup: minio.BucketLookupPath,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := &s3Storage{bucket: "media-bucket", client: client, timeout: 300 * time.Millisecond}
+			for range 5 { // which of the two sides ends first is chance
+				tc.s3.deleted.Store(0)
+				err := store.DeletePrefix(t.Context(), "a/")
+				if tc.fails != (err != nil) || tc.fails && !strings.Contains(err.Error(), "s3 stood still") {
+					t.Fatal(err)
+				}
+				if n := tc.s3.deleted.Load(); !tc.fails && n != 4 {
+					t.Fatal(n)
+				}
+			}
+		})
+	}
 }
 
 // Deleting a chat or a session uses the settings and not an open driver. AWS needs no endpoint there either.

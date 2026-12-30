@@ -17,6 +17,9 @@ type fsStorage struct {
 	root string
 }
 
+// fsRemoveTries is more than enough: only maxStoring files can come in meanwhile.
+const fsRemoveTries = 10
+
 func newFS(cfg config.MediaStorage) (Storage, error) {
 	if cfg.Path == "" {
 		return nil, errors.New("media storage path is empty")
@@ -161,7 +164,13 @@ func (s *fsStorage) DeletePrefix(ctx context.Context, prefix string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(path); err != nil {
+	// A file that is being stored takes no lock, so it can come into a folder that is being removed.
+	for range fsRemoveTries {
+		if err = os.RemoveAll(path); !errors.Is(err, os.ErrExist) { // this includes "directory not empty"
+			break
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("delete media prefix: %w", err)
 	}
 	return nil
