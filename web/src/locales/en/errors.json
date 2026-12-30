@@ -55,6 +55,17 @@
     "BANNED_USER": "This account is blocked. Contact the administrator.",
     "KEY_NOT_FOUND": "This API key was not found.",
     "OAUTH_APP_UNKNOWN": "This app cannot connect with a sign-in. Use an API key instead, or start again in ChatGPT or Claude.",
-    "OAUTH_CONNECTION_NOT_FOUND": "This app is no longer connected."
+    "OAUTH_CONNECTION_NOT_FOUND": "This app is no longer connected.",
+    "AI_CONNECTION_NOT_FOUND": "This AI provider is no longer connected.",
+    "AI_CONNECTION_LIMIT_REACHED": "You have reached the limit of 20 AI providers. Remove one first.",
+    "AI_KEY_UNREADABLE": "The server can no longer read this key, because its secret changed. Enter the key again.",
+    "AI_KEY_REFUSED": "The provider did not accept the key. Check it, or create a new one at the provider.",
+    "AI_NO_CREDIT": "Your account at the provider has no credit left, or reached its spending limit.",
+    "AI_MODEL_NOT_FOUND": "The provider does not know this model. Check its name, and the address if you entered one.",
+    "AI_REQUEST_REFUSED": "The provider refused the request. The name of the model may be wrong, the key may not have access to it, or the content was blocked.",
+    "AI_RATE_LIMITED": "The provider is limiting your requests. Wait a little and try again.",
+    "AI_UNAVAILABLE": "The provider did not give a usable answer. Try again later, and check the address if you entered one.",
+    "AI_BUSY": "Several of your AI requests are still running. Wait for one to finish.",
+    "AI_ADDRESS_NOT_PERMITTED": "This address is not public. A model on your own computer or on the local network does not work."
   }
 }

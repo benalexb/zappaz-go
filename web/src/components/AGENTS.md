@@ -70,6 +70,7 @@ React components of the SPA, grouped by domain. Generic primitives live in `ui/`
 - Keep personal data and password change in separate forms. Changing the password requires the current password, validated in the backend.
 - For the theme selection on the account page, use a dropdown made of the shadcn Popover and Command, with search, colour swatches and an indication of the current theme; close the popover on selection and keep light/dark/system separate.
 - Reuse `language-picker.tsx` wherever the language can be chosen. The names of the languages are never translated.
+- The AI providers use `@/atoms/ai-connections`. The key of a provider only goes to the server: keep it out of the query and mutation caches, and do not use a password field, which makes the browser offer to save it. Keep the notice about privacy and cost next to the key.
 
 ### `users/`
 

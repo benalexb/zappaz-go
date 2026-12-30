@@ -23,6 +23,7 @@ beforeAll(async () => {
       if (pathname === '/api/auth/sign-out') { signedIn = false; return Response.json({ success: true }) }
       if (pathname.startsWith('/api/') && !signedIn) return Response.json({ message: 'expired' }, { status: 401 })
       if (pathname === '/api/auth/get-session') return Response.json({ session: {}, user })
+      if (pathname === '/api/ai/connections') return Response.json({ status: 'success', data: [] })
       if (pathname === '/api/v1/session') return Response.json({ data: [], total: 0 })
       if (pathname.startsWith('/api/')) return new Response('not found', { status: 404 })
       if (pathname === broken) return new Response('gone', { status: 503 })
@@ -251,7 +252,7 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
     expect(await page.evaluate('document.body.innerText')).toContain('Voltar para o início')
     signedIn = true
     await page.goto('/account')
-    await page.until(heading('Minha conta'))
+    await page.until(`${heading('Minha conta')} && ${visible('Nenhum provedor de IA conectado.')}`)
     expect(await words()).toEqual([
       'Recolher menu', 'Ativar tema escuro', 'Claro', 'Deslogar', 'Minha conta',
       'Gerencie seus dados pessoais, a aparência e a segurança da sua conta.',
@@ -259,6 +260,8 @@ test.skipIf(!chrome)('Portuguese keeps the wording it had before the catalogs', 
       'Salvar alterações', 'Aparência', 'Personalize o visual. Suas escolhas ficam salvas neste navegador.',
       'Modo de exibição', 'Escuro', 'Sistema', 'Tema', 'Selecionar tema: Padrão', 'Padrão',
       'Idioma', 'Escolha o idioma da interface. Sua escolha fica salva neste navegador.', 'Português (Brasil)',
+      'Provedores de IA', 'Conecte um provedor de IA com a sua própria chave de API. A tradução no chat vai usá-lo.',
+      'Adicionar provedor', 'Nenhum provedor de IA conectado.',
       'Alterar senha', 'Confirme sua senha atual e escolha uma nova com pelo menos 8 caracteres.',
       'Senha atual', 'Mostrar senha', 'Nova senha', 'Confirmar nova senha',
     ])

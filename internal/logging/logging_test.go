@@ -31,6 +31,14 @@ func TestSanitizeText(t *testing.T) {
 	if !strings.Contains(got, "https://example.com/[REDACTED]") || !strings.Contains(got, "password=[REDACTED]") {
 		t.Fatalf("%s", got)
 	}
+	for _, key := range []string{"sk-ant-api03-Ab_9-zZ0", "sk-or-v1-0123456789abcdef", "sk-proj-AbCdEfGh1234"} {
+		if got := SanitizeText("Incorrect API key provided: " + key + ". See the page"); got != "Incorrect API key provided: [REDACTED]. See the page" {
+			t.Fatalf("provider key: %s", got)
+		}
+	}
+	if got := SanitizeText("task-0123456789 failed"); got != "task-0123456789 failed" {
+		t.Fatalf("not a key: %s", got)
+	}
 	if got := SanitizeText("see https://Example.COM:8443/a and http://localhost:80/x"); got != "see https://example.com:8443/[REDACTED] and http://localhost/[REDACTED]" {
 		t.Fatalf("origins: %s", got)
 	}

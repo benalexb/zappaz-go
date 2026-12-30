@@ -70,6 +70,8 @@ The [integration API](api.md) contracts are separate from the [chat](chat/README
 - [Media](chat/media.md): upload, FFmpeg, storage and downloads.
 - [Realtime and sync](chat/realtime.md): events, reconciliation and conflict diagnosis.
 
+The accounts of users at AI providers are in [AI providers](ai-providers.md).
+
 The shared connection and the global invalidations are in [application realtime](realtime.md). External payloads are in [webhooks](webhook-payloads.md).
 
 ## Variables

@@ -9,6 +9,19 @@ import (
 	"time"
 )
 
+type AiConnection struct {
+	ID           string
+	UserID       string
+	Provider     string
+	BaseUrl      *string
+	EncryptedKey []byte
+	KeyHint      string
+	Model        string
+	Translates   bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type ApiKey struct {
 	ID                string
 	UserID            string

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/benalexb/zappaz-go/internal/ai"
 	"github.com/benalexb/zappaz-go/internal/auth"
 	"github.com/benalexb/zappaz-go/internal/chat"
 	"github.com/benalexb/zappaz-go/internal/config"
@@ -156,6 +157,11 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		Store:         store,
 	}
 	actions := NewActionAdapter(engine)
+	aiSvc, err := ai.New(pool, cfg.ClientSecret, ai.NewClient())
+	if err != nil {
+		return err
+	}
+	aiSvc.StopWith(ctx)
 	uploads := media.NewUploads(cfg.MediaMaxFileSizeBytes)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
@@ -170,6 +176,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		httpapi.WithOlderMessages(engine),
 		httpapi.WithWebhooks(hooks, disp),
 		httpapi.WithActions(actions),
+		httpapi.WithAI(aiSvc),
 		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, uploads: uploads, appURL: cfg.AppURL, secret: cfg.ClientSecret}),
 		httpapi.WithUploads(uploads),
 	)

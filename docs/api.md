@@ -344,6 +344,7 @@ Decide by `code` or by the HTTP status, never by `message`. The message is in En
 | `WEBHOOK_NOT_FOUND`, `WEBHOOK_LOG_NOT_FOUND`, `WEBHOOK_LIMIT_REACHED` | Webhooks |
 | `USER_NOT_FOUND`, `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, `LAST_ADMIN`, `SELF_DELETE`, `INVALID_EMAIL`, `INVALID_EMAIL_OR_PASSWORD`, `INVALID_PASSWORD`, `BANNED_USER`, `KEY_NOT_FOUND` | Accounts and API keys, in `/api/auth/*` |
 | `OAUTH_APP_UNKNOWN`, `OAUTH_CONNECTION_NOT_FOUND` | [Connected apps](#connected-apps), in `/api/auth/oauth/*` |
+| `AI_…` | [AI providers](ai-providers.md#errors), in `/api/ai/*` |
 | `INTERNAL_SERVER_ERROR` | The server failed |
 
 `SESSION_NOT_FOUND` is a 401 when the session in the path does not exist, so that answer looks like a lack of access. A code can be added for a case that has a general one today; the status then stays the same, unless it was a 500.
@@ -385,7 +386,7 @@ HTTP and MCP bodies have a global cap derived from `MEDIA_MAX_FILE_SIZE_MB`: `4 
 
 The proxy may provide `x-real-ip` only when `TRUST_PROXY` is on, and untrusted clients must not be able to reach the backend directly.
 
-The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`) and closes the connection. The rest of a body that is refused early is awaited for 15 seconds at most. The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
+The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` and `/api/ai/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`) and closes the connection. The rest of a body that is refused early is awaited for 15 seconds at most. The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
 
 HTTP and MCP session responses use an explicit public projection, without tokens, secrets or whatsmeow credentials.
 

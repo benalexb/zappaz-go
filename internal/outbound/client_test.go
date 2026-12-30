@@ -251,7 +251,7 @@ func TestMediaClientRedirectLimit(t *testing.T) {
 		writeString(t, w, "done")
 	}))
 	t.Cleanup(srv.Close)
-	client := newHTTPClient(&safeDialer{allowPrivate: true}, maxMediaRedirects)
+	client := newHTTPClient(&safeDialer{allowPrivate: true}, maxMediaRedirects, 0)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -407,5 +407,37 @@ func TestWhatsAppSocketOutlivesLimit(t *testing.T) {
 	}
 	if _, data, err := ws.Read(t.Context()); err != nil || string(data) != "hello" {
 		t.Fatalf("read %q %v", data, err)
+	}
+}
+
+func TestHeaderTimeout(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(300 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+		writeString(t, w, "late")
+	}))
+	t.Cleanup(srv.Close)
+	call := func(wait time.Duration) (*Response, error) {
+		client := New(Options{AllowPrivate: true, HeaderTimeout: wait, MaxRequestBytes: 1024})
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client.Do(t.Context(), req, 1024)
+	}
+	if _, err := call(50 * time.Millisecond); err == nil {
+		t.Fatal("waited longer than HeaderTimeout")
+	}
+	if res, err := call(10 * time.Second); err != nil || string(res.Body) != "late" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := New(Options{}).http.Transport.(*http.Transport).ResponseHeaderTimeout; got != responseHeaderTimeout {
+		t.Fatalf("default %s", got)
+	}
+	if got := New(Options{HeaderTimeout: time.Minute}).http.Transport.(*http.Transport).ResponseHeaderTimeout; got != time.Minute {
+		t.Fatalf("set %s", got)
 	}
 }

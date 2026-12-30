@@ -55,6 +55,17 @@
     "BANNED_USER": "Esta cuenta está bloqueada. Contacta al administrador.",
     "KEY_NOT_FOUND": "No se encontró esta clave de API.",
     "OAUTH_APP_UNKNOWN": "Esta aplicación no puede conectarse con un inicio de sesión. Usa una clave de API o empieza de nuevo en ChatGPT o Claude.",
-    "OAUTH_CONNECTION_NOT_FOUND": "Esta aplicación ya no está conectada."
+    "OAUTH_CONNECTION_NOT_FOUND": "Esta aplicación ya no está conectada.",
+    "AI_CONNECTION_NOT_FOUND": "Este proveedor de IA ya no está conectado.",
+    "AI_CONNECTION_LIMIT_REACHED": "Alcanzaste el límite de 20 proveedores de IA. Quita uno primero.",
+    "AI_KEY_UNREADABLE": "El servidor ya no puede leer esta clave, porque su secreto cambió. Ingresa la clave de nuevo.",
+    "AI_KEY_REFUSED": "El proveedor no aceptó la clave. Revísala o crea una nueva en el proveedor.",
+    "AI_NO_CREDIT": "Tu cuenta en el proveedor no tiene crédito o alcanzó su límite de gasto.",
+    "AI_MODEL_NOT_FOUND": "El proveedor no conoce este modelo. Revisa el nombre, y la dirección si ingresaste una.",
+    "AI_REQUEST_REFUSED": "El proveedor rechazó la solicitud. El nombre del modelo puede estar mal, la clave puede no tener acceso a él o el contenido fue bloqueado.",
+    "AI_RATE_LIMITED": "El proveedor está limitando tus solicitudes. Espera un poco e inténtalo de nuevo.",
+    "AI_UNAVAILABLE": "El proveedor no dio una respuesta utilizable. Inténtalo más tarde, y revisa la dirección si ingresaste una.",
+    "AI_BUSY": "Varias de tus solicitudes a la IA siguen en curso. Espera a que termine una.",
+    "AI_ADDRESS_NOT_PERMITTED": "Esta dirección no es pública. Un modelo en tu computadora o en la red local no funciona."
   }
 }
