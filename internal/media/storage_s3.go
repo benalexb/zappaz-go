@@ -14,13 +14,15 @@ import (
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
 
-// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget.
+// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget. For the body of an object, it is the budget
+// of each read, because a client can take longer to receive a large file.
 const s3CallTimeout = 60 * time.Second
 
 type s3Storage struct {
 	bucket      string
 	client      *minio.Client
 	supportsACL bool
+	timeout     time.Duration
 }
 
 func newS3(cfg config.MediaStorage) (Storage, error) {
@@ -45,7 +47,7 @@ func newS3(cfg config.MediaStorage) (Storage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("s3 client: %w", err)
 	}
-	return &s3Storage{bucket: cfg.Bucket, client: client, supportsACL: cfg.SupportsACL}, nil
+	return &s3Storage{bucket: cfg.Bucket, client: client, supportsACL: cfg.SupportsACL, timeout: s3CallTimeout}, nil
 }
 
 func s3Endpoint(cfg config.MediaStorage) (string, bool, error) {
@@ -68,7 +70,7 @@ func s3Endpoint(cfg config.MediaStorage) (string, bool, error) {
 func (s *s3Storage) Name() string { return "s3" }
 
 func (s *s3Storage) call(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, s3CallTimeout)
+	return context.WithTimeout(ctx, s.timeout)
 }
 
 func (s *s3Storage) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
@@ -99,7 +101,7 @@ func (s *s3Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 }
 
 func (s *s3Storage) Open(ctx context.Context, key string) (Object, error) {
-	ctx, cancel := s.call(ctx)
+	ctx, cancel := context.WithCancel(ctx)
 	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		if obj != nil {
@@ -108,16 +110,16 @@ func (s *s3Storage) Open(ctx context.Context, key string) (Object, error) {
 		cancel()
 		return nil, fmt.Errorf("open media object: %w", err)
 	}
-	if _, err := obj.Stat(); err != nil {
-		_ = obj.Close()
-		cancel()
+	body := &s3Object{Object: obj, cancel: cancel, timeout: s.timeout}
+	// GetObject sends nothing yet. Stat is the first request.
+	if err := body.limit(func() error { _, err := obj.Stat(); return err }); err != nil {
+		_ = body.Close()
 		if isNoSuchKey(err) {
 			return nil, ErrNotExist
 		}
 		return nil, fmt.Errorf("open media object: %w", err)
 	}
-	// The timeout stays with the body. Cancelling here would abort later reads.
-	return &s3Object{Object: obj, cancel: cancel}, nil
+	return body, nil
 }
 
 func (s *s3Storage) Delete(ctx context.Context, key string) error {
@@ -220,10 +222,31 @@ func isNoSuchKey(err error) bool {
 	return minio.ToErrorResponse(err).Code == minio.NoSuchKey
 }
 
-// s3Object keeps the call timeout alive until Close.
+// s3Object limits each read on its own. The time between two reads belongs to the client that receives the file.
 type s3Object struct {
 	*minio.Object
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	timeout time.Duration
+}
+
+func (o *s3Object) Read(p []byte) (n int, err error) {
+	err = o.limit(func() error { n, err = o.Object.Read(p); return err })
+	return n, err
+}
+
+func (o *s3Object) ReadAt(p []byte, off int64) (n int, err error) {
+	err = o.limit(func() error { n, err = o.Object.ReadAt(p, off); return err })
+	return n, err
+}
+
+// limit ends the object when the call takes too long. minio-go has no context for a single read.
+func (o *s3Object) limit(call func() error) error {
+	timer := time.AfterFunc(o.timeout, o.cancel)
+	err := call()
+	if !timer.Stop() && err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("s3 did not answer within %s: %w", o.timeout, err)
+	}
+	return err
 }
 
 func (o *s3Object) Close() error {

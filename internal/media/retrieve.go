@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 	"github.com/benalexb/zappaz-go/internal/wa/normalize"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/sync/singleflight"
 )
 
 // Payload is the temp file produced by Download. Remove deletes it and may be nil.
@@ -89,31 +89,31 @@ func retrieveKey(sessionID, conversationID, mediaID string) string {
 	return sessionID + "\x00" + conversationID + "\x00" + mediaID
 }
 
-// retrieveFlight collapses concurrent Retrieve calls.
-// flights records who joined before the callback returns, because singleflight
-// wakes every waiter at once and a caller may Release before the next waiter runs.
+// retrievals holds the retrieval in progress for each key.
 var (
-	retrieveFlight singleflight.Group
-
-	flightMu sync.Mutex
-	flights  = map[string]*flightSlot{}
+	retrievalsMu sync.Mutex
+	retrievals   = map[string]*retrieval{}
 )
 
-type flightSlot struct {
-	mu      sync.Mutex
-	members map[*byte]struct{}
-	frozen  map[*byte]struct{}
+// retrieval is one stored object or one download, shared by all who ask for it while it is in progress. It belongs to
+// no request, because the one that asked first can leave before the others.
+type retrieval struct {
+	key    string
+	cancel context.CancelFunc
+	done   chan struct{} // closed when share or err is set
+
+	// Guarded by retrievalsMu. After done, share and err no longer change.
+	callers int // who wait for the file or hold it
+	share   *fileShare
+	err     error
 }
 
 type fileShare struct {
-	mu       sync.Mutex
-	refs     int
-	gone     bool
 	size     int64
 	mime     *string
 	fileName *string
 	open     func() (Object, error)
-	remove   func()
+	remove   func() // nil for a stored object
 }
 
 type mediaRow struct {
@@ -136,45 +136,26 @@ type rowQueryer interface {
 
 // Retrieve returns the stored object or downloads it once for concurrent callers.
 func (m *Service) Retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*File, error) {
-	return m.retrieve(ctx, sessionID, conversationID, mediaID, listedOnly, 0)
-}
-
-func (m *Service) retrieve(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool, attempt int) (*File, error) {
 	if err := m.listedConversation(ctx, sessionID, conversationID, listedOnly); err != nil {
 		return nil, err
 	}
-	key := retrieveKey(sessionID, conversationID, mediaID)
-	token, slot := enterFlight(key)
-	v, err, _ := retrieveFlight.Do(key, func() (any, error) {
-		var share *fileShare
-		defer func() { finishFlight(key, slot, share) }()
-		loaded, bodyErr := m.retrieveBody(ctx, sessionID, conversationID, mediaID, listedOnly)
-		share = loaded
-		if bodyErr != nil {
-			return nil, bodyErr
-		}
-		return share, nil
+	r := joinRetrieval(ctx, retrieveKey(sessionID, conversationID, mediaID), func(ctx context.Context) (*fileShare, error) {
+		return m.retrieveBody(ctx, sessionID, conversationID, mediaID, listedOnly)
 	})
-	if err != nil {
-		if !slot.counted(token) {
-			cancelToken(key, slot, token)
-		}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+		r.leave()
+		// A 5xx would log an error for everyone who scrolls past a photo.
+		err := apperr.New(http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+		err.Cause = ctx.Err()
 		return nil, err
 	}
-	share, ok := v.(*fileShare)
-	if !ok || share == nil {
-		cancelToken(key, slot, token)
-		return nil, errors.New("retrieve media: empty result")
+	if r.err != nil {
+		r.leave()
+		return nil, r.err
 	}
-	file, held := takeShare(share, key, slot, token)
-	if held {
-		return file, nil
-	}
-	// The shared temp file was already released. One retry starts a new download.
-	if attempt >= 1 {
-		return nil, errors.New("retrieve media: shared file already released")
-	}
-	return m.retrieve(ctx, sessionID, conversationID, mediaID, listedOnly, attempt+1)
+	return &File{Size: r.share.size, MimeType: r.share.mime, FileName: r.share.fileName, open: r.share.open, release: r.leave}, nil
 }
 
 func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (*fileShare, error) {
@@ -318,7 +299,7 @@ func (m *Service) storedCopy(ctx context.Context, sessionID, conversationID stri
 		return nil, false, err
 	}
 	store := m.Store
-	// Open has no Context. The leader's request context must not cancel another caller.
+	// Open has no Context, and ctx ends with the retrieval, before the callers read.
 	openCtx := context.WithoutCancel(ctx)
 	return &fileShare{
 		size:     info.Size,
@@ -722,131 +703,75 @@ func onceRemove(payload Payload) func() {
 	}
 }
 
-func (s *fileShare) setRefs(n int) {
-	s.mu.Lock()
-	s.refs = n
-	s.mu.Unlock()
-}
-
-func (s *fileShare) bind() *File {
-	f := &File{Size: s.size, MimeType: s.mime, FileName: s.fileName, open: s.open}
-	f.release = s.release
-	return f
-}
-
-func (s *fileShare) acquire() (*File, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.gone {
-		return nil, false
+// joinRetrieval counts the caller in. It must call leave once, when it no longer needs the file.
+func joinRetrieval(ctx context.Context, key string, fetch func(context.Context) (*fileShare, error)) *retrieval {
+	retrievalsMu.Lock()
+	defer retrievalsMu.Unlock()
+	if r := retrievals[key]; r != nil {
+		r.callers++
+		return r
 	}
-	s.refs++
-	return s.bind(), true
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	r := &retrieval{key: key, cancel: cancel, done: make(chan struct{}), callers: 1}
+	retrievals[key] = r
+	go r.run(ctx, fetch)
+	return r
 }
 
-func (s *fileShare) release() {
-	s.mu.Lock()
-	if s.refs > 0 {
-		s.refs--
-	}
-	last := s.refs == 0 && !s.gone
-	if last {
-		s.gone = true
-	}
-	remove := s.remove
-	s.mu.Unlock()
-	if !last || remove == nil {
-		return
-	}
-	remove()
-}
-
-func enterFlight(key string) (*byte, *flightSlot) {
-	token := new(byte)
-	flightMu.Lock()
-	defer flightMu.Unlock()
-	slot := flights[key]
-	if slot != nil && !slot.sealed() {
-		slot.add(token)
-		return token, slot
-	}
-	slot = &flightSlot{members: map[*byte]struct{}{token: {}}}
-	flights[key] = slot
-	return token, slot
-}
-
-func (s *flightSlot) sealed() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.frozen != nil
-}
-
-func (s *flightSlot) add(token *byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.frozen != nil {
-		return
-	}
-	s.members[token] = struct{}{}
-}
-
-func (s *flightSlot) freeze() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.frozen == nil {
-		s.frozen = s.members
-		if s.frozen == nil {
-			s.frozen = map[*byte]struct{}{}
+func (r *retrieval) run(ctx context.Context, fetch func(context.Context) (*fileShare, error)) {
+	var share *fileShare
+	err := errors.New("retrieve media: ended without a result")
+	defer func() {
+		// This goroutine is outside the recover of the HTTP server, so a panic would end the process.
+		if p := recover(); p != nil {
+			slog.Error("Media retrieval panic", "err", p, "trace", string(debug.Stack()))
+			share, err = nil, errors.New("retrieve media: panic")
 		}
-		s.members = nil
-	}
-	return len(s.frozen)
+		r.finish(share, err)
+	}()
+	share, err = fetch(ctx)
 }
 
-func (s *flightSlot) counted(token *byte) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.frozen == nil {
-		return false
-	}
-	_, ok := s.frozen[token]
-	return ok
-}
-
-// finishFlight snapshots the joiners before singleflight wakes them.
-// The lock order is flightMu then slot.mu, the same order as enterFlight.
-func finishFlight(key string, slot *flightSlot, share *fileShare) {
-	flightMu.Lock()
-	n := slot.freeze()
-	if flights[key] == slot {
-		delete(flights, key)
-	}
-	flightMu.Unlock()
-	if share != nil {
-		share.setRefs(n)
+func (r *retrieval) finish(share *fileShare, err error) {
+	retrievalsMu.Lock()
+	r.share, r.err = share, err
+	r.forget()
+	unwanted := r.callers == 0
+	retrievalsMu.Unlock()
+	r.cancel()
+	close(r.done)
+	if unwanted {
+		share.discard()
 	}
 }
 
-// A caller that missed this flight must drop its token. Otherwise the next
-// flight freezes that token and keeps a reference nobody will release.
-func cancelToken(key string, slot *flightSlot, token *byte) {
-	flightMu.Lock()
-	defer flightMu.Unlock()
-	slot.mu.Lock()
-	defer slot.mu.Unlock()
-	if slot.frozen != nil {
+// leave takes one caller out. The last one ends the download, or removes its temp file.
+func (r *retrieval) leave() {
+	retrievalsMu.Lock()
+	r.callers--
+	last := r.callers == 0
+	if last {
+		// Whoever comes now needs a new retrieval: this one is being canceled.
+		r.forget()
+	}
+	share := r.share
+	retrievalsMu.Unlock()
+	if !last {
 		return
 	}
-	delete(slot.members, token)
-	if flights[key] == slot && len(slot.members) == 0 {
-		delete(flights, key)
+	r.cancel()
+	share.discard()
+}
+
+// forget needs retrievalsMu. A newer retrieval can have the same key.
+func (r *retrieval) forget() {
+	if retrievals[r.key] == r {
+		delete(retrievals, r.key)
 	}
 }
 
-func takeShare(share *fileShare, key string, slot *flightSlot, token *byte) (*File, bool) {
-	if slot.counted(token) {
-		return share.bind(), true
+func (s *fileShare) discard() {
+	if s != nil && s.remove != nil {
+		s.remove()
 	}
-	cancelToken(key, slot, token)
-	return share.acquire()
 }

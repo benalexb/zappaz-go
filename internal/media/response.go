@@ -37,7 +37,7 @@ type rangeErrorBody struct {
 
 // ServeMedia streams one object with the chat media headers and a single byte range.
 // http.ServeContent is the wrong shape: it honors multipart ranges and writes a text 416 body.
-func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReaderAt, size int64, mimeType, fileName string) {
+func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReadSeeker, size int64, mimeType, fileName string) {
 	start, length, partial, ok := byteSpan(r.Header.Get("Range"), size)
 	if !ok {
 		writeUnsatisfiable(w, r, size)
@@ -69,7 +69,11 @@ func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReaderAt, size i
 		return
 	}
 	// The status line is already committed, so a short copy cannot change it.
-	if _, err := io.Copy(w, io.NewSectionReader(body, start, length)); err != nil {
+	// Read and not ReadAt: the S3 driver sends a new request for each ReadAt.
+	if _, err := body.Seek(start, io.SeekStart); err != nil {
+		return
+	}
+	if _, err := io.CopyN(w, body, length); err != nil {
 		return
 	}
 }

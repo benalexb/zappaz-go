@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -196,6 +197,164 @@ func TestS3StatForbidden(t *testing.T) {
 	if err == nil || errors.Is(err, ErrNotExist) {
 		t.Fatal(err)
 	}
+}
+
+// slowS3 sends an object in parts, with a pause before each one. It never sends the part number stall, counted from 1.
+type slowS3 struct {
+	body  []byte
+	parts int
+	pause time.Duration
+	stall int
+	gets  atomic.Int32
+}
+
+func (s *slowS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("ETag", `"abc"`)
+	w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	body, status := s.body, http.StatusOK
+	if spec := r.Header.Get("Range"); spec != "" {
+		start, length, _, ok := byteSpan(spec, int64(len(body)))
+		if !ok {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		body, status = body[start:start+length], http.StatusPartialContent
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if r.Method == http.MethodHead {
+		return
+	}
+	s.gets.Add(1)
+	size := (len(body) + s.parts - 1) / s.parts
+	for i := 1; len(body) > 0; i++ {
+		wait := time.After(s.pause)
+		if i == s.stall {
+			wait = nil
+		}
+		select {
+		case <-wait:
+		case <-r.Context().Done():
+			return
+		}
+		part := body[:min(size, len(body))]
+		if _, err := w.Write(part); err != nil {
+			return
+		}
+		_ = http.NewResponseController(w).Flush()
+		body = body[len(part):]
+	}
+}
+
+func (s *slowS3) open(t *testing.T, timeout time.Duration) Object {
+	t.Helper()
+	store := newS3Server(t, s, false)
+	store.(*s3Storage).timeout = timeout
+	obj, err := store.Open(t.Context(), "a/b/c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = obj.Close() })
+	return obj
+}
+
+// slowClient waits before it takes the first bytes.
+type slowClient struct {
+	*httptest.ResponseRecorder
+	wait time.Duration
+}
+
+func (c *slowClient) Write(p []byte) (int, error) {
+	time.Sleep(c.wait)
+	c.wait = 0
+	return c.ResponseRecorder.Write(p)
+}
+
+// A download takes as long as it needs, also with a slow storage or a slow client, and with one request to S3.
+func TestS3ServeLongerThanTimeout(t *testing.T) {
+	t.Parallel()
+	const timeout = time.Second
+	body := make([]byte, 1<<20)
+	for i := range body {
+		body[i] = byte(i / 1000)
+	}
+	for _, tc := range []struct {
+		name   string
+		header string
+		want   []byte
+		parts  int
+		client time.Duration
+	}{
+		{"slow storage", "", body, 12, 0},
+		{"slow storage, range", "bytes=1000-", body[1000:], 12, 0},
+		{"slow client", "", body, 1, timeout + 500*time.Millisecond},
+		{"small range", "bytes=5000-5009", body[5000:5010], 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s3 := &slowS3{body: body, parts: tc.parts, pause: 100 * time.Millisecond}
+			obj := s3.open(t, timeout)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tc.header != "" {
+				req.Header.Set("Range", tc.header)
+			}
+			rec := &slowClient{ResponseRecorder: httptest.NewRecorder(), wait: tc.client}
+			start := time.Now()
+			ServeMedia(rec, req, obj, int64(len(body)), "video/mp4", "clip.mp4")
+			if !bytes.Equal(rec.Body.Bytes(), tc.want) {
+				t.Fatalf("got %d bytes, want %d", rec.Body.Len(), len(tc.want))
+			}
+			if took := time.Since(start); (tc.parts > 1 || tc.client > 0) && took < timeout {
+				t.Fatal("the download was too fast to test the limit", took)
+			}
+			if n := s3.gets.Load(); n != 1 {
+				t.Fatal("requests", n)
+			}
+		})
+	}
+}
+
+func TestS3Stalls(t *testing.T) {
+	t.Parallel()
+	const timeout = 200 * time.Millisecond
+	body := make([]byte, 1<<20)
+	stalled := func(t *testing.T, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "s3 did not answer within 200ms") {
+			t.Fatal(err)
+		}
+	}
+	t.Run("serve", func(t *testing.T) {
+		t.Parallel()
+		obj := (&slowS3{body: body, parts: 4, stall: 3}).open(t, timeout)
+		rec := httptest.NewRecorder()
+		ServeMedia(rec, httptest.NewRequest(http.MethodGet, "/", nil), obj, int64(len(body)), "video/mp4", "clip.mp4")
+		if got := rec.Body.Len(); got == 0 || got > len(body)/2 {
+			t.Fatal(got)
+		}
+	})
+	t.Run("read", func(t *testing.T) {
+		t.Parallel()
+		obj := (&slowS3{body: body, parts: 4, stall: 3}).open(t, timeout)
+		got, err := io.ReadAll(obj)
+		stalled(t, err)
+		if len(got) != len(body)/2 {
+			t.Fatal(len(got))
+		}
+	})
+	t.Run("read at", func(t *testing.T) {
+		t.Parallel()
+		obj := (&slowS3{body: body, parts: 1, stall: 1}).open(t, timeout)
+		_, err := obj.ReadAt(make([]byte, 100), 0)
+		stalled(t, err)
+	})
+	t.Run("open", func(t *testing.T) {
+		t.Parallel()
+		store := newS3Server(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }), false)
+		store.(*s3Storage).timeout = timeout
+		_, err := store.Open(t.Context(), "a/b/c")
+		stalled(t, err)
+	})
 }
 
 type s3Hit struct {

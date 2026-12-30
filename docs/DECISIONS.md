@@ -579,3 +579,11 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 - **A resource link only for MCP 2025-06-18 and later.** A client of an older version can refuse a result with a type that it does not know. The text has the link anyway.
 - **Voice messages are not transcribed.** That needs a service or a model, and the issue leaves it for later. An agent can download the voice message.
 - **Not tested with a real WhatsApp account.**
+
+## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
+
+- **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. A range of a few bytes now asks for the rest of the file and closes the connection early, so S3 can send a little more than the client gets.
+- **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
+- **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
+- **Not tested with a real S3 service or a real WhatsApp account.**

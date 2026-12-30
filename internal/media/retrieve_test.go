@@ -310,7 +310,7 @@ func TestRetrieveConcurrentCallers(t *testing.T) {
 		file, err := svc.Retrieve(t.Context(), row.sessionID, row.conversationID, row.mediaID, true)
 		results <- result{file, err}
 	}()
-	waitUntil(t, func() bool { return singleflightDoFrames() >= 2 })
+	waitUntil(t, func() bool { return row.callers() == 2 })
 	unblock()
 	first := <-results
 	second := <-results
@@ -333,6 +333,181 @@ func TestRetrieveConcurrentCallers(t *testing.T) {
 	second.file.Release()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+type retrieved struct {
+	file *File
+	err  error
+}
+
+func (f mediaFixture) retrieve(ctx context.Context, svc *Service) <-chan retrieved {
+	done := make(chan retrieved, 1)
+	go func() {
+		file, err := svc.Retrieve(ctx, f.sessionID, f.conversationID, f.mediaID, true)
+		done <- retrieved{file, err}
+	}()
+	return done
+}
+
+// One download for two clients. Whichever leaves, the other gets the file, and the one that leaves does not wait.
+func TestRetrieveCallerLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave int
+	}{{"the first", 0}, {"the second", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := insertMedia(t, "video", nil, nil, nil)
+			row.openSession(t)
+			payload, path := tempPayloadPath(t, []byte("the video"))
+			var calls atomic.Int32
+			gate := make(chan struct{})
+			svc := row.service(nil, 8<<20, func(ctx context.Context, _ string, _ *normalize.Envelope, _ int64) (Payload, error) {
+				calls.Add(1)
+				select {
+				case <-gate:
+					return payload, nil
+				case <-ctx.Done():
+					return Payload{}, ctx.Err()
+				}
+			})
+			var done [2]<-chan retrieved
+			var cancel [2]context.CancelFunc
+			for i := range done {
+				var ctx context.Context
+				ctx, cancel[i] = context.WithCancel(t.Context())
+				defer cancel[i]()
+				done[i] = row.retrieve(ctx, svc)
+				waitUntil(t, func() bool { return row.callers() == i+1 })
+			}
+			cancel[tc.leave]()
+			left := <-done[tc.leave] // the gate is still closed
+			mustApp(t, left.err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+			if !errors.Is(left.err, context.Canceled) {
+				t.Fatal(left.err)
+			}
+			close(gate)
+			stayed := <-done[1-tc.leave]
+			if stayed.err != nil {
+				t.Fatal(stayed.err)
+			}
+			if got := string(readAll(t, stayed.file)); got != "the video" || calls.Load() != 1 {
+				t.Fatal(got, calls.Load())
+			}
+			stayed.file.Release()
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// When the last client leaves, the download is canceled. One that ends anyway leaves no temp file behind, and does not
+// get in the way of the next client.
+func TestRetrieveAllCallersLeave(t *testing.T) {
+	row := insertMedia(t, "video", nil, nil, nil)
+	row.openSession(t)
+	late, latePath := tempPayloadPath(t, []byte("too late"))
+	var calls atomic.Int32
+	canceled := make(chan struct{})
+	gate := make(chan struct{})
+	svc := row.service(nil, 8<<20, func(ctx context.Context, _ string, _ *normalize.Envelope, _ int64) (Payload, error) {
+		if calls.Add(1) > 1 {
+			return tempPayload(t, []byte("the video")), nil
+		}
+		<-ctx.Done()
+		close(canceled)
+		<-gate
+		return late, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first, second := row.retrieve(ctx, svc), row.retrieve(ctx, svc)
+	waitUntil(t, func() bool { return row.callers() == 2 && calls.Load() == 1 })
+	cancel()
+	for _, done := range []<-chan retrieved{first, second} {
+		if got := <-done; !errors.Is(got.err, context.Canceled) {
+			t.Fatal(got.err)
+		}
+	}
+	<-canceled
+	next := <-row.retrieve(t.Context(), svc)
+	if next.err != nil {
+		t.Fatal(next.err)
+	}
+	close(gate)
+	waitUntil(t, func() bool { _, err := os.Stat(latePath); return os.IsNotExist(err) })
+	if got := string(readAll(t, next.file)); got != "the video" || calls.Load() != 2 {
+		t.Fatal(got, calls.Load())
+	}
+	next.file.Release()
+}
+
+// The download runs outside the goroutine of a request, where nothing else would catch a panic.
+func TestRetrievePanic(t *testing.T) {
+	buf := logging.Capture(t)
+	row := insertMedia(t, "document", nil, nil, nil)
+	row.openSession(t)
+	svc := row.service(nil, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		panic("broken file")
+	})
+	if got := <-row.retrieve(t.Context(), svc); got.file != nil || got.err == nil || strings.Contains(got.err.Error(), "broken") {
+		t.Fatal(got.file, got.err)
+	}
+	if logged := buf.String(); !strings.Contains(logged, "Media retrieval panic") || !strings.Contains(logged, "TestRetrievePanic") {
+		t.Fatal(logged)
+	}
+	svc.Download = func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("fine")), nil
+	}
+	got := <-row.retrieve(t.Context(), svc)
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	got.file.Release()
+}
+
+// The end of the download and the callers that leave race for the temp file. It is removed exactly once.
+func TestRetrievalRemovesOnce(t *testing.T) {
+	t.Parallel()
+	for range 2000 {
+		var removed atomic.Int32
+		gate := make(chan struct{})
+		key := uuid.NewString()
+		var callers sync.WaitGroup
+		var ended <-chan struct{}
+		for range 3 {
+			r := joinRetrieval(t.Context(), key, func(context.Context) (*fileShare, error) {
+				<-gate
+				return &fileShare{remove: func() { removed.Add(1) }}, nil
+			})
+			callers.Go(func() {
+				<-gate
+				r.leave()
+			})
+			ended = r.done
+		}
+		close(gate)
+		callers.Wait()
+		<-ended
+		waitUntil(t, func() bool { return removed.Load() > 0 })
+		if n := removed.Load(); n != 1 {
+			t.Fatal(n)
+		}
+	}
+}
+
+// t.Fatal in a fake download ends the goroutine without a result.
+func TestRetrievalWithoutResult(t *testing.T) {
+	t.Parallel()
+	r := joinRetrieval(t.Context(), uuid.NewString(), func(context.Context) (*fileShare, error) {
+		runtime.Goexit()
+		return nil, nil
+	})
+	defer r.leave()
+	<-r.done
+	if r.err == nil || r.share != nil {
+		t.Fatal(r.share, r.err)
 	}
 }
 
@@ -515,10 +690,14 @@ func waitUntil(t *testing.T, ready func() bool) {
 	t.Fatal("timed out")
 }
 
-func singleflightDoFrames() int {
-	buf := make([]byte, 2<<20)
-	n := runtime.Stack(buf, true)
-	return strings.Count(string(buf[:n]), "singleflight.(*Group).Do")
+// callers counts who wait for the retrieval in progress.
+func (f mediaFixture) callers() int {
+	retrievalsMu.Lock()
+	defer retrievalsMu.Unlock()
+	if r := retrievals[retrieveKey(f.sessionID, f.conversationID, f.mediaID)]; r != nil {
+		return r.callers
+	}
+	return 0
 }
 
 type memStore struct {
