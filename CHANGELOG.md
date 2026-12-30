@@ -4,6 +4,14 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+### Added
+
+- MCP tool `create_media_upload`: a one-time link to upload a file from the agent's own machine. The tools that send an image, a video, an audio or a document take it as `source`, so an agent no longer has to write the base64 of the file. See [sending a local file](docs/mcp.md#sending-a-local-file). (#146)
+
+### Fixed
+
+- A client that stopped in the middle of a request body kept one of the four places for reading bodies until it closed the connection. Such a request now ends with `408` after 15 seconds, as documented. (#146)
+
 ## v0.3.0 (2026-12-29)
 
 ### Upgrading

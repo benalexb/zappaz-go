@@ -88,6 +88,11 @@ func (b *actionBackend) SendMessage(_ context.Context, sessionID, kind string, d
 	return b.result, b.err
 }
 
+func (b *actionBackend) CreateMediaUpload(_ context.Context, sessionID, kind string, size int64) (any, error) {
+	b.call = actionCall{method: "CreateMediaUpload", sessionID: sessionID, kind: kind, data: map[string]any{"size": size}}
+	return b.result, b.err
+}
+
 func (b *actionBackend) DeleteMessage(_ context.Context, sessionID, messageID string) (any, error) {
 	b.call = actionCall{method: "DeleteMessage", sessionID: sessionID, messageID: messageID}
 	return b.result, b.err
@@ -499,6 +504,11 @@ func TestActionToolCalls(t *testing.T) {
 			name: "search_messages",
 			args: map[string]any{"query": "Ana", "fromMe": true},
 			want: actionCall{method: "SearchMessages", data: map[string]any{"query": "Ana", "fromMe": true}},
+		},
+		{
+			name: "create_media_upload",
+			args: map[string]any{"kind": "image", "size": json.Number("70000")},
+			want: actionCall{method: "CreateMediaUpload", kind: "image", data: map[string]any{"size": int64(70000)}},
 		},
 		{
 			name: "get_message_media",

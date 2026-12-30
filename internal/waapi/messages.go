@@ -19,10 +19,12 @@ import (
 // MediaLimits is the schema ceiling the HTTP layer copies from config.
 // MaxBase64Chars is that budget. Do not derive it from MaxFileBytes.
 // MaxMB is the number printed in 413 messages by the media decoder.
+// AllowUpload lets source be media.UploadSource and an id. Only MCP sets it, with a decoder that knows the uploads.
 type MediaLimits struct {
 	MaxBase64Chars int64
 	MaxFileBytes   int64
 	MaxMB          int
+	AllowUpload    bool
 }
 
 // DecodeFunc loads a media source without this package fetching it.

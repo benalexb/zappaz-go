@@ -57,11 +57,20 @@ func (c *Client) DecodeMediaSource(ctx context.Context, source, fileName string,
 	if int64(len(data)) > maxBytes {
 		return nil, "", fileTooLarge(maxMB)
 	}
-	mediaType, found := mimeFromBytes(data, fileName)
-	if !found {
-		return nil, "", apperr.BadRequest(msgUnknownMIME)
+	mediaType, err := MediaType(data, fileName)
+	if err != nil {
+		return nil, "", err
 	}
 	return data, mediaType, nil
+}
+
+// MediaType tells the type of a file by its bytes, or by the extension of fileName when the bytes do not tell.
+func MediaType(data []byte, fileName string) (string, error) {
+	mediaType, found := mimeFromBytes(data, fileName)
+	if !found {
+		return "", apperr.BadRequest(msgUnknownMIME)
+	}
+	return mediaType, nil
 }
 
 func configuredMediaLimit() (int64, int, error) {

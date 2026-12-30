@@ -562,3 +562,17 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 - **The tools work with a real WhatsApp account:** listing, reading and searching chats, the last photo, a message and a reaction, older messages from the phone, read state, labels and contacts.
 - **API keys keep working:** Claude on the web with a key for one session, and another client with the key and its headers.
 - **Not recorded:** the plans of ChatGPT and Claude, and whether ChatGPT showed the photo itself or only its description.
+
+## 2026-12-30 — Uploading a local file for a send over MCP (§8.5, §20.3, §29.7)
+
+An agent had to write the base64 of a local file as an argument ([#142](https://github.com/benalexb/zappaz-go/issues/142)).
+
+- **No table.** The bytes are on the disk of one server, so a link that survives a restart would point to nothing. The links are in memory and the files have no name, so a crash leaves nothing to clean up. The cost is that a deployment ends the open uploads, and the agent asks for a new link.
+- **One time limit of 10 minutes for the link and the file.** Two limits would be one more thing for an agent to get wrong.
+- **The tool does not take a MIME type.** The bytes decide. A declared type could only cause a refusal, because one format has several names.
+- **`kind` is fixed when the link is made** and checked on the bytes at the upload. The agent learns of a wrong file before the send.
+- **A failed send keeps the file.** The agent repeats one call instead of three.
+- **`size` is an upper limit.** It reserves the space. A file that is smaller than announced does no harm.
+- **The limits are 10 open uploads for a session and the space of 20 of the largest files for all.** An agent in a loop must not fill the disk of the server.
+- **Only the four send tools take it.** The pictures of a profile or a group are small, and an HTTP client can already send the bytes.
+- **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP.

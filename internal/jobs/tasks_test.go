@@ -13,6 +13,7 @@ import (
 	"github.com/benalexb/zappaz-go/internal/clock"
 	"github.com/benalexb/zappaz-go/internal/config"
 	"github.com/benalexb/zappaz-go/internal/logging"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/testutil/fixtures"
 	"github.com/benalexb/zappaz-go/internal/testutil/testdb"
 	"github.com/google/uuid"
@@ -322,6 +323,31 @@ func TestJobConversationMediaCleanup(t *testing.T) {
 	if strings.Contains(buf.String(), "Job failed") {
 		t.Fatal(buf.String())
 	}
+}
+
+func TestJobRemoveUploads(t *testing.T) {
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	clock.Set(t, func() time.Time { return now })
+	uploads := media.NewUploads(1 << 20)
+	if _, err := uploads.Create("sess", "image", 100); err != nil {
+		t.Fatal(err)
+	}
+	job := RemoveUploads(uploads)
+	if job.Name != "remove-uploads" || job.RunAtStart || job.Timeout != 55*time.Second || job.Schedule != Every(time.Minute) {
+		t.Fatalf("%+v", job)
+	}
+	buf := logging.Capture(t)
+	run := func(want string) {
+		t.Helper()
+		buf.Reset()
+		if err := job.Run(t.Context()); err != nil || strings.Contains(buf.String(), "expired uploads") != (want != "") || !strings.Contains(buf.String(), want) {
+			t.Fatalf("%v %q, want %q", err, buf.String(), want)
+		}
+	}
+	run("")
+	now = now.Add(10 * time.Minute)
+	run("Removed 1 expired uploads")
+	run("")
 }
 
 func TestJobRepairSessionStatus(t *testing.T) {

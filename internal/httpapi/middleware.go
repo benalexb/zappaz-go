@@ -207,7 +207,9 @@ func requestLimits(cfg *config.Config) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			body := &limitedBody{src: r.Body, max: maxSize}
+			body := &limitedBody{src: r.Body, max: maxSize, interrupt: func() error {
+				return http.NewResponseController(w).SetReadDeadline(time.Unix(1, 0))
+			}}
 			r.Body = body
 			defer func() { _ = body.Close() }()
 			next.ServeHTTP(w, r)
@@ -248,14 +250,15 @@ func wroteHeader(w http.ResponseWriter) bool {
 var bodyReadTimeout = 15 * time.Second
 
 type limitedBody struct {
-	mu       sync.Mutex
-	src      io.ReadCloser
-	max      int64
-	read     int64
-	release  func()
-	acquired bool
-	timer    *time.Timer
-	fault    error
+	mu        sync.Mutex
+	src       io.ReadCloser
+	max       int64
+	interrupt func() error // ends a Read of src that waits for the client
+	read      int64
+	release   func() // nil before the first read, and once nothing is left to read
+	acquired  bool
+	timer     *time.Timer
+	fault     error
 }
 
 func (b *limitedBody) Fault() error {
@@ -282,11 +285,15 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 		b.acquired = true
 		b.timer = time.AfterFunc(bodyReadTimeout, func() {
 			b.mu.Lock()
-			if b.fault == nil {
-				b.fault = limits.ErrBodyTimeout
+			defer b.mu.Unlock()
+			if b.release == nil || b.fault != nil {
+				return
 			}
-			b.mu.Unlock()
-			_ = b.src.Close()
+			b.fault = limits.ErrBodyTimeout
+			// Closing src does not help: net/http lets Close wait for the Read.
+			if err := b.interrupt(); err != nil {
+				slog.Error("interrupt request body", "err", err)
+			}
 		})
 	}
 	// Read at most one byte past the limit, and never hand that byte to the caller.

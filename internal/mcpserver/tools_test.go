@@ -24,11 +24,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94), and whether each only reads.
+// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94 and 98), and whether each only reads.
 var addedTools = map[string]bool{
 	"search_messages": true, "get_message_media": true, "send_reaction": false,
 	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
 	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
+	"create_media_upload": false,
 }
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
@@ -144,8 +145,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 53)
-	assertPresetList(t, session, sessionToolsJSON, 46)
+	assertPresetList(t, user, userToolsJSON, 54)
+	assertPresetList(t, session, sessionToolsJSON, 47)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -1126,6 +1127,11 @@ func (f *fakeBackend) DeleteWebhook(_ context.Context, sessionID, webhookID stri
 
 func (f *fakeBackend) SendMessage(_ context.Context, sessionID, kind string, data map[string]any) (any, error) {
 	f.note(recordedCall{method: "SendMessage", sessionID: sessionID, kind: kind, data: data})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateMediaUpload(_ context.Context, sessionID, kind string, size int64) (any, error) {
+	f.note(recordedCall{method: "CreateMediaUpload", sessionID: sessionID, kind: kind, args: map[string]any{"size": size}})
 	return f.outcome()
 }
 

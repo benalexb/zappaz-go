@@ -382,7 +382,7 @@ HTTP and MCP bodies have a global cap derived from `MEDIA_MAX_FILE_SIZE_MB`: `4 
 
 The proxy may provide `x-real-ip` only when `TRUST_PROXY` is on, and untrusted clients must not be able to reach the backend directly.
 
-The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`). The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
+The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`) and closes the connection. The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
 
 HTTP and MCP session responses use an explicit public projection, without tokens, secrets or whatsmeow credentials.
 

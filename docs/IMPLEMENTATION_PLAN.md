@@ -854,7 +854,7 @@ Port exactly:
 - If `Content-Length` is present and larger than the limit: 413 `PAYLOAD_TOO_LARGE` "Request body exceeds the configured request limit" **before** reading anything.
 - Otherwise wrap `r.Body` in a limited reader that:
   - acquires the **body-reader semaphore (capacity 4)** lazily on the first `Read`. If it is full, the read fails with 429 `RATE_LIMITED` "Resource capacity exceeded; retry later";
-  - starts a 15 s deadline on the first `Read`. If the deadline passes, the read fails with 408 `REQUEST_TIMEOUT` "Request body read timed out";
+  - starts a 15 s deadline on the first `Read`. If the deadline passes, the read fails with 408 `REQUEST_TIMEOUT` "Request body read timed out". The deadline also sets the read deadline of the connection to the past, because `Close` waits for a `Read` that waits for the client;
   - fails with the 413 error when more than the limit has been read;
   - releases the semaphore on EOF, error or `Close`.
 - Handlers propagate these read errors unchanged (they are `*apperr.Error`), so `WriteError` produces the right status. A JSON decode failure caused by a limit error must surface the limit error, not "Invalid JSON".
@@ -2544,6 +2544,7 @@ Only thumbnail generation reads a whole file into memory, and only for images th
 | `thumbs.go` | stored-media thumbnails (§16.6), image helpers shared with §15.7 and the profile picture (§12.15) |
 | `ffmpeg.go` | ffmpeg/ffprobe runner (§16.6) and `EncodeVoice` (§15.8) |
 | `cleanup.go` | conversation cleanup and orphan reconciliation (§16.7) |
+| `uploads.go` | files that an agent uploads for one send (§20.3) |
 | `response.go` | `ServeMedia` (ranges, headers) and the base64 writer (§16.9) |
 | `handlers.go` | `GET /api/v1/media/limits`, chat media content, API media base64/binary |
 
@@ -3017,6 +3018,7 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | none | §9.8 |
 | GET | `/api/ws` | its own handshake checks | §11 |
 | GET, POST, DELETE | `/mcp` | MCP host check > MCP origin check > `Rate` > `RequireMcpAccess` | §20 |
+| PUT | `/api/mcp/upload/{token}` | `Rate`; the token is the credential | §20.3 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
 | GET | `/api/v1/media/limits` | `Rate > Auth > Role(u,a)` | §16.5 |
 | GET | `/*` (SPA) | none | §8.10 |
@@ -3203,7 +3205,7 @@ The handler takes the preset from what is stored: a session → `session`, a use
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94 and 98, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3240,6 +3242,7 @@ Then:
 | `delete_session` | sessions remove | user only, offline, destructive | |
 | `connect_session`, `logout_session` | sessions connect / logout | user only, offline | first check enabled → "Session not enabled" |
 | `send_text_message` … `send_location_message` | §15 API sends `{data}` | connected | result = **bare** `SendResponseJSON` (§15.10), without the REST `{status, message}` wrapper |
+| `create_media_upload` | `media.Uploads.Create` `{kind, size}` | connected | result `{uploadUrl, source, expiresAt}`. Below |
 | `delete_message` | §15.6 API delete `{messageId}` | connected, destructive | result `deleted`; when it is null, an error result with the reason (§15.6, §29) |
 | `edit_message` | §15.6 API edit `{messageId, data:{text, mentions?}}` | connected, destructive | result `MessageDTO` |
 | `list_conversations` | §14.7 conversation list `{query, limit, cursor}` | offline, read-only | `query` = `q`. Without a chat for it, a phone number is searched by its digits, then by its other form (§12.14). A cursor goes on with the form that found the page. Short result, below |
@@ -3280,7 +3283,13 @@ Then:
 
 **Files** (`internal/media/view.go`): images and stickers, JPEG, PNG, GIF and WebP sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The limit is 24 megapixels, and 65,535 pixels a side as in §16.6. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. Images are prepared one at a time (§16.8).
 
-The session preset has the 46 tools from `send_text_message` onwards; the user preset has all 53. There are no privacy tools (TS parity).
+**Uploads** (`internal/media/uploads.go`): the file of one send, from the machine of the agent.
+- `create_media_upload` makes an `id` (UUID) and a token (`zappaz_` and 32 random bytes in base64url, so that the log sanitizer hides it in a path), both for one session, one kind and at most `size` bytes. They last 10 minutes. At most 10 for each session, and together at most 20 times `MediaMaxFileSizeBytes`, else 429.
+- `PUT /api/mcp/upload/{token}` writes the body to a temp file whose name is removed at once. The type comes from the bytes (§16.3) and must fit the kind: `image/`, `video/` or `audio/`, for audio also the containers `application/ogg`, `video/mp4`, `video/webm` and `video/3gpp`, for a document anything. A refused or broken upload leaves the link usable; a complete one uses it up. Result `{status, data: {mimeType, size}}`.
+- The four media send tools take `upload:<id>` as `source`, only for the same session and kind. A send uses the file up, a failed one does not, and two at once get 409.
+- The links and files are in the memory and on the disk of one server, so a restart ends them. The job `remove-uploads` (§22.2) and each new link remove the expired ones.
+
+The session preset has the 47 tools from `send_text_message` onwards; the user preset has all 54. There are no privacy tools (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
@@ -3293,6 +3302,7 @@ The session preset has the 46 tools from `send_text_message` onwards; the user p
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - The chat tools on a real database: a private chat, a group, a hidden group, search by name, number and JID, paging both ways, an unknown chat, a chat of another session, an empty page, a page that ends early, every message type in short form, and the walk from finding a chat to answering with a quote.
 - Search, files, contacts, labels, read state, older messages and reactions on a real database, with their errors and a disconnected session.
+- Uploads through the real route: each kind from the link to the sent message, a failed send that is repeated, a second upload and a second send, another session, a wrong kind, an expired link, a broken and a stalled body, the limits, and that the token is not in the log.
 - Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
 - An end-to-end MCP session with the official Go client (`mcp.NewClient` + `StreamableClientTransport`) against `httptest`: initialize, list tools, call `get_webhooks`.
@@ -3454,6 +3464,7 @@ func (s *Scheduler) Stop()                   // cancel and wait (bounded by the 
 | `delete-expired-auth-sessions` (new, §29) | hourly | 1 min | `DELETE FROM auth_sessions WHERE expires_at <= now()`; log debug with the count. Better Auth deleted expired sessions lazily on read; Go does both (reads already ignore expired rows, §9.5). |
 | `remove-oauth` (new, §29.7 entry 95) | hourly | 10 min | Delete the codes and tokens that expired more than a minute ago, and the connections without a refresh token that is still valid (§9.8). |
 | `repair-session-status` (new, §29) | every 1 min | 55 s | `engine.RepairStatus(ctx)`: store the state of each session whose row has another `status` than its runtime, and publish the change. A write that failed is not repeated otherwise, and a server from before the lock of §12.16 can write last. Does nothing on a server without the lock. Info `Corrected the stored session status` for each one. |
+| `remove-uploads` (new, §29.7 entry 98) | every 1 min | 55 s | `media.Uploads.RemoveExpired()`: delete the files and links of §20.3 that are older than 10 minutes. |
 | `conversation-media-cleanup` (TS `startConversationMediaCleanup`) | every 1 min, `RunAtStart` | 55 s | `media.CleanupPendingReceipts(ctx)`: the 50 oldest receipts with `files_deleted_at IS NULL` (§16.7 retry worker). Errors → `Conversation cleanup worker failed`. TS registered this before loading sessions; Go starts it right after migrations (§22.3). |
 
 `chat.PruneMessages(ctx, cutoff, onlySessionID string) (int64, error)` is the port of `pruneChatMessages` and belongs in `internal/chat/retention.go`:
@@ -4322,6 +4333,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 95 | Only API keys and the login cookie authenticated a request | OAuth connections for ChatGPT and Claude, each for one user and one session, with codes, access tokens and refresh tokens ([#119](https://github.com/benalexb/zappaz-go/issues/119)) | Product | §9.8 |
 | 96 | — | The page `/oauth/authorize`, where a person allows an app, and **Connected apps** on the API keys page ([#120](https://github.com/benalexb/zappaz-go/issues/120), [#122](https://github.com/benalexb/zappaz-go/issues/122)) | Product | §9.4, §9.8 |
 | 97 | `/mcp` answered 400 "Invalid MCP preset" to a request without credentials | 401 that leads to the sign-in. A bearer token gets the `session` preset without the webhook tools, and `https://chatgpt.com` is an allowed Origin ([#121](https://github.com/benalexb/zappaz-go/issues/121)) | Product | §9.8, §20.1, §20.2 |
+| 98 | MCP could send a file only from a public URL or as base64 | `create_media_upload` gives a one-time link for `PUT`, and the media send tools take the file as `upload:<id>` ([#142](https://github.com/benalexb/zappaz-go/issues/142)) | Product | §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
