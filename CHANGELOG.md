@@ -4,6 +4,14 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ## Unreleased
 
+### Upgrading
+
+- A change of `CLIENT_SECRET` now also makes the stored keys of the AI providers unreadable. Each user then enters them again. See [the stored key](docs/ai-providers.md#the-stored-key). (#PR)
+
+### Added
+
+- **AI providers** on the Account page: connect OpenRouter, OpenAI, Anthropic or another service with an OpenAI-compatible API with your own key, and test it. Translation in the chat will use it; nothing is translated yet. Only public addresses work, so a model on a local network does not. See [AI providers](docs/ai-providers.md). (#PR)
+
 ## v0.3.0 (2026-12-29)
 
 ### Upgrading

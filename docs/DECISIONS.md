@@ -562,3 +562,17 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 - **The tools work with a real WhatsApp account:** listing, reading and searching chats, the last photo, a message and a reaction, older messages from the phone, read state, labels and contacts.
 - **API keys keep working:** Claude on the web with a key for one session, and another client with the key and its headers.
 - **Not recorded:** the plans of ChatGPT and Claude, and whether ChatGPT showed the photo itself or only its description.
+
+## 2026-12-30 — Connections to AI providers (§9.9, §18, §29.7)
+
+The first step of the translation in the chat ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#137](https://github.com/benalexb/zappaz-go/issues/137)). What a user sees is in [AI providers](ai-providers.md).
+
+- **The key of each user, and not one for the installation.** The provider charges the person who uses it, and Zappaz neither measures nor limits the spending. The page says so next to the key.
+- **API keys only.** Neither OpenAI nor Anthropic lets another app use a ChatGPT or Claude subscription for its API.
+- **Encrypted, not hashed,** because the server needs the key for each request. The encryption key comes from `CLIENT_SECRET`, so there is no new variable. The price is that a new secret makes the keys unreadable; the page then asks for them again.
+- **Only public addresses.** Local models do not work, because an address that a user enters must not make the server call its own network. An option for the administrator can be added when somebody needs it.
+- **The routes are outside `/api/v1` and refuse API keys.** An integration has no use for them, and a leaked key of Zappaz must not lead to the account at a provider.
+- **No SDK of a provider.** One small request for each of two APIs does not justify the dependencies, and an SDK brings its own HTTP client, while every request has to go through `internal/outbound`.
+- **Requests set no reasoning effort, temperature or token limit,** because models of the same provider disagree on what they accept, and the model is free text. Only Anthropic requires `max_tokens`.
+- **Error text of a provider is dropped.** It can repeat a part of the key or of the message. The status and the kind of the error decide which of our messages the person sees.
+- **Not tested with a real key.** There was none for this work. The formats and the suggested models come from the documentation of the providers, and the tests use fake servers. The quality of the suggested models for short, informal messages is not checked either; that belongs to [#138](https://github.com/benalexb/zappaz-go/issues/138), before the release.

@@ -308,6 +308,9 @@ func TestServeListensWhileSessionsConnect(t *testing.T) {
 	waitHealthy(t, base, served)
 
 	cookie := serveSignIn(t, base)
+	if code, body := serveCall(t, http.MethodGet, base+"/api/ai/connections", cookie); code != http.StatusOK || !strings.Contains(body, `"data":[]`) {
+		t.Fatalf("AI connections: %d %s", code, body)
+	}
 	for n := range 6 {
 		id := fmt.Sprintf("s%d", n)
 		if code, body := serveCall(t, http.MethodGet, base+"/api/v1/session/"+id, cookie); code != http.StatusOK || !strings.Contains(body, `"status":"connecting"`) {

@@ -35,6 +35,7 @@ const data = new Set([
   'Maria Silva', 'maria@example.com', 'messages.update', 'Call', 'https://example.com/hook', 'https://example.com/webhook', 'zappaz_AbC…',
   // The language picker names each language in itself.
   ...locales.map(({ name }) => name),
+  'anthropic/claude-haiku-5.5', 'small', 'https://ai.example.com/v1',
   'BR', 'w1', 'x-api-key', 'list', 'one', 'a', 'status', 'data', 'ok', 'headers',
   // @base-ui/react gives its hidden close button this label and has no option to change it.
   'Dismiss',
@@ -151,7 +152,7 @@ function wording({ message, caption, source, fileName, contact, location }: Reco
 
 test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is only in %s', async (locale) => {
   const want = expected[locale]
-  const { auth, sessions, webhooks, apiKeys, users, common, logs } = bundles[locale].catalog
+  const { account, auth, sessions, webhooks, apiKeys, users, common, logs } = bundles[locale].catalog
   const catalog = explains(locale)
   const explained = (text: string) => catalog(text) || text === `${app.origin}/mcp`
   const page = await openBrowser()
@@ -276,6 +277,31 @@ test.skipIf(!chrome).each(Object.keys(expected) as Locale[])('every screen is on
     await closeDialog()
     await press(apiKeys.connected.disconnectFor.replace('{{app}}', 'ChatGPT').replace('{{session}}', 'Store'))
     await sees([apiKeys.connected.confirmTitle, apiKeys.connected.description])
+    await onlyActive()
+
+    await goto('/account')
+    const { ai } = account
+    await sees([ai.title, ai.translates, ai.needsKey, ai.keySaved, ai.keyEnding.replace('{{hint}}', '9f2c')])
+    await onlyActive()
+    await dialog(ai.add, ai.addTitle)
+    await sees([ai.notice])
+    await press(ai.submit)
+    await sees([ai.keyRequired])
+    // The first select of the page is the language.
+    await choose(1, 3)
+    await fill('input[name="apiKey"]', 'a b')
+    await press(ai.submit)
+    await sees([ai.addressHelp, ai.addressInvalid, ai.keyInvalid, ai.modelRequired])
+    await onlyActive()
+    await closeDialog()
+    const named = (text: string) => text.replace('{{provider}}', 'OpenRouter').replace('{{model}}', 'anthropic/claude-haiku-5.5')
+    await dialog(named(ai.editFor), named(ai.editTitle))
+    await closeDialog()
+    await dialog(named(ai.removeFor), ai.removeTitle)
+    await sees([named(ai.removeConfirm), ai.removeTranslates])
+    await closeDialog()
+    await press(named(ai.testFor))
+    await sees([named(ai.testDone)])
     await onlyActive()
 
     const oauth = Object.fromEntries(Object.entries(auth.oauth).map(([name, text]) => [name, text.replaceAll('{{app}}', 'ChatGPT').replaceAll('{{company}}', 'OpenAI')]))

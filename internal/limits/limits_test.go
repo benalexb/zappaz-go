@@ -59,4 +59,14 @@ func TestSlotsThatWait(t *testing.T) {
 	if _, ok := AcquireSearch(t.Context()); ok {
 		t.Fatal("one search too many")
 	}
+	for range aiSize {
+		release, ok := AcquireAI(t.Context())
+		if !ok {
+			t.Fatal("no slot")
+		}
+		defer release()
+	}
+	if _, ok := AcquireAI(t.Context()); ok {
+		t.Fatal("one request to an AI provider too many")
+	}
 }

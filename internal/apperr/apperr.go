@@ -64,6 +64,17 @@ const (
 	CodeKeyNotFound             Code = "KEY_NOT_FOUND"
 	CodeOAuthAppUnknown         Code = "OAUTH_APP_UNKNOWN"
 	CodeOAuthConnectionNotFound Code = "OAUTH_CONNECTION_NOT_FOUND"
+
+	CodeAIConnectionNotFound     Code = "AI_CONNECTION_NOT_FOUND"
+	CodeAIConnectionLimitReached Code = "AI_CONNECTION_LIMIT_REACHED"
+	CodeAIKeyUnreadable          Code = "AI_KEY_UNREADABLE"
+	CodeAIKeyRefused             Code = "AI_KEY_REFUSED"
+	CodeAINoCredit               Code = "AI_NO_CREDIT"
+	CodeAIModelNotFound          Code = "AI_MODEL_NOT_FOUND"
+	CodeAIRequestRefused         Code = "AI_REQUEST_REFUSED"
+	CodeAIRateLimited            Code = "AI_RATE_LIMITED"
+	CodeAIUnavailable            Code = "AI_UNAVAILABLE"
+	CodeAIAddressNotPermitted    Code = "AI_ADDRESS_NOT_PERMITTED"
 )
 
 // Issue is one zod-shaped validation problem.

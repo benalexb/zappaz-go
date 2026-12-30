@@ -1,0 +1,208 @@
+import { useAtomValue } from 'jotai'
+import { PlusIcon } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  aiConnectionsAtom,
+  deleteAiConnectionAtom,
+  testAiConnectionAtom,
+  updateAiConnectionAtom,
+} from '@/atoms/ai-connections'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { useErrorText } from '@/hooks/use-error-text'
+import type { AiConnection } from '@/lib/ai-connections'
+import AiConnectionDialog from './ai-connection-dialog'
+
+function AiConnectionRow({
+  connection,
+  onEdit,
+  onRemove,
+}: {
+  connection: AiConnection
+  onEdit: () => void
+  onRemove: () => void
+}) {
+  const { t } = useTranslation('account')
+  const update = useAtomValue(updateAiConnectionAtom)
+  const test = useAtomValue(testAiConnectionAtom)
+  const testing = test.isPending && test.variables.id === connection.id
+  const { model, baseUrl, keyHint } = connection
+  // Two connections can have the same provider, so the names of the buttons need the model too.
+  const name = { provider: t(`ai.providers.${connection.provider}`), model }
+
+  return (
+    <li className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 space-y-1 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-medium">{name.provider}</h3>
+          {connection.translates && <Badge variant="outline">{t('ai.translates')}</Badge>}
+        </div>
+        <p className="break-all font-mono text-xs">{model}</p>
+        {baseUrl && <p className="break-all text-muted-foreground">{baseUrl}</p>}
+        <p className="text-muted-foreground">
+          {keyHint ? t('ai.keyEnding', { hint: keyHint }) : t('ai.keySaved')}
+        </p>
+        {connection.needsKey && <p className="text-destructive">{t('ai.needsKey')}</p>}
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2 sm:max-w-md sm:justify-end">
+        {!connection.translates && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={update.isPending}
+            aria-label={t('ai.useFor', name)}
+            onClick={() => update.mutate({ id: connection.id, changes: { translates: true } })}
+          >
+            {t('ai.use')}
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={test.isPending || connection.needsKey}
+          aria-label={t('ai.testFor', name)}
+          onClick={() => test.mutate(connection)}
+        >
+          {testing && <Spinner aria-hidden="true" />}
+          {testing ? t('ai.testing') : t('ai.test')}
+        </Button>
+        <Button variant="outline" size="sm" aria-label={t('ai.editFor', name)} onClick={onEdit}>
+          {t('ai.edit')}
+        </Button>
+        <Button variant="outline" size="sm" aria-label={t('ai.removeFor', name)} onClick={onRemove}>
+          {t('ai.remove')}
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+function RemoveDialog({
+  connection,
+  onClose,
+}: {
+  connection: AiConnection | null
+  onClose: () => void
+}) {
+  const { t } = useTranslation(['account', 'common'])
+  const remove = useAtomValue(deleteAiConnectionAtom)
+  return (
+    <Dialog
+      open={!!connection}
+      onOpenChange={(open) => {
+        if (!open && !remove.isPending) onClose()
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('ai.removeTitle')}</DialogTitle>
+          <DialogDescription>
+            {connection &&
+              t('ai.removeConfirm', {
+                provider: t(`ai.providers.${connection.provider}`),
+                model: connection.model,
+              })}
+          </DialogDescription>
+        </DialogHeader>
+        {connection?.translates && <p className="text-sm">{t('ai.removeTranslates')}</p>}
+        <DialogFooter>
+          <Button variant="ghost" disabled={remove.isPending} onClick={onClose}>
+            {t('common:cancel')}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={remove.isPending}
+            onClick={async () => {
+              if (!connection) return
+              try {
+                await remove.mutateAsync(connection.id)
+                onClose()
+              } catch {
+                // The atom shows the error; the confirmation stays open.
+              }
+            }}
+          >
+            {remove.isPending ? t('ai.removing') : t('ai.remove')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The AI providers that the person connected with their own keys. */
+export default function AiConnections() {
+  const { t } = useTranslation(['account', 'common'])
+  const errorText = useErrorText()
+  const connections = useAtomValue(aiConnectionsAtom)
+  const [form, setForm] = useState<AiConnection | 'new' | null>(null)
+  const [removing, setRemoving] = useState<AiConnection | null>(null)
+
+  return (
+    <section
+      aria-labelledby="ai-title"
+      aria-busy={connections.isPending}
+      className="rounded-lg border bg-background p-4 sm:p-6"
+    >
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 id="ai-title" className="text-lg font-semibold">
+            {t('ai.title')}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('ai.description')}</p>
+        </div>
+        {connections.data && (
+          <Button variant="outline" onClick={() => setForm('new')}>
+            <PlusIcon aria-hidden="true" />
+            {t('ai.add')}
+          </Button>
+        )}
+      </div>
+      {connections.isPending ? (
+        <div role="status" aria-label={t('ai.loading')}>
+          <Skeleton className="h-20 w-full" />
+        </div>
+      ) : connections.isError ? (
+        <div role="alert" className="space-y-3">
+          <p className="text-sm">{errorText(connections.error, t('ai.loadFailed'))}</p>
+          <Button variant="outline" onClick={() => void connections.refetch()}>
+            {t('common:retry')}
+          </Button>
+        </div>
+      ) : connections.data.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('ai.empty')}</p>
+      ) : (
+        <>
+          {!connections.data.some(({ translates }) => translates) && (
+            <p role="status" className="mb-4 text-sm">
+              {t('ai.noneTranslates')}
+            </p>
+          )}
+          <ul aria-labelledby="ai-title" className="divide-y rounded-lg border">
+            {connections.data.map((connection) => (
+              <AiConnectionRow
+                key={connection.id}
+                connection={connection}
+                onEdit={() => setForm(connection)}
+                onRemove={() => setRemoving(connection)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      <AiConnectionDialog target={form} onClose={() => setForm(null)} />
+      <RemoveDialog connection={removing} onClose={() => setRemoving(null)} />
+    </section>
+  )
+}

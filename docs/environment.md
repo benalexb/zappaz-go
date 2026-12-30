@@ -43,7 +43,7 @@ The first startup of an empty database also needs `ADMIN_EMAIL` and `ADMIN_PASSW
 
 ### `CLIENT_SECRET`
 
-The secret that signs the session cookie and the cursors.
+The secret that signs the session cookie and the cursors. The keys of the [AI providers](ai-providers.md#the-stored-key) are encrypted with a key derived from it, so after a change every user has to enter them again.
 
 In production it must have at least 32 characters, at least 10 of them distinct, and no placeholder words such as `change-me`, `replace-me`, `example` or `password`. See [production secret](#production-secret).
 
@@ -69,7 +69,7 @@ ADMIN_PASSWORD=change-me-to-a-strong-password
 
 - `VERSION` and `COMMIT`: build arguments, not settings of the server. `VERSION` is the tag that you deploy; without it the server calls itself `dev`. `COMMIT` is optional. See [building a release](deployment.md#building-a-release).
 - `APP_URL`: the installation's public HTTPS origin, with no path, query, credentials or fragment. A trailing slash is normalized. Required in production; the development default is `http://localhost:5173`. In production, the CSP derives the explicit WSS target of `connect-src` from this origin, including a non-default port, even when the proxy delivers HTTP to the server. The Host and `Forwarded`/`X-Forwarded-*` headers do not change that target. In development and test, the CSP uses the request's origin, to keep dynamic local ports working.
-- `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. API keys and connected apps do not depend on it.
+- `CLIENT_SECRET`: the stable secret for the session and the cursors. Generate it with `openssl rand -hex 32`. Changing it invalidates signed cookies and cursors. API keys and connected apps do not depend on it, but the stored keys of the [AI providers](ai-providers.md#the-stored-key) have to be entered again.
 - `POSTGRES_PASSWORD`: generate another value with `openssl rand -hex 32`. Use only URL-safe characters (hexadecimal is recommended), because Compose puts it in the PostgreSQL connection string. Changing the variable does not change the password of an initialized database; rotate it in the database at the same time.
 
 `APP_ENV` accepts `development`, `test` or `production` (default: `development`; the image sets `production`). `PORT` accepts an integer from 1 to 65535 and defaults to 3001. Empty or invalid values are rejected, with no silent fallback. In Compose, the port is fixed at 3001 and the media path at `/app/storage/media`.
@@ -174,4 +174,4 @@ The client uses relative URLs. In development, Vite proxies `/api` (including th
 
 ## Production secret
 
-In production, `CLIENT_SECRET` must have at least 32 characters, at least 10 of them distinct, and no placeholders. Generate 32 random bytes (64 hexadecimal characters) with `openssl rand -hex 32`. Keep the output in your secret manager, never in Git or logs. Changing this secret affects logins. Administrator passwords and API keys are separate credentials.
+In production, `CLIENT_SECRET` must have at least 32 characters, at least 10 of them distinct, and no placeholders. Generate 32 random bytes (64 hexadecimal characters) with `openssl rand -hex 32`. Keep the output in your secret manager, never in Git or logs. Changing this secret affects logins and the stored keys of the [AI providers](ai-providers.md#the-stored-key). Administrator passwords and API keys are separate credentials.

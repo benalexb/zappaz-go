@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { passwordSchema, profileSchema } from '../../src/components/account/form-schemas.ts'
+import { aiConnectionFormSchema, passwordSchema, profileSchema } from '../../src/components/account/form-schemas.ts'
 
 const profile = { firstName: 'Maria', lastName: 'Silva', email: 'maria@example.com', phone: '+5511999999999' }
 
@@ -27,5 +27,20 @@ describe('account form validation', () => {
       { currentPassword: 'old', password: '12345678', confirmPassword: 'different' },
       { currentPassword: 'old', password: '12345678', confirmPassword: '' },
     ]) expect(passwordSchema.safeParse(invalid).success).toBe(false)
+  })
+
+  test('checks the address, the key and the model of an AI provider', () => {
+    const connection = { provider: 'compatible' as const, baseUrl: ' https://ai.example.com:8443/v1 ', apiKey: ' sk-1 ', model: ' small ' }
+    const schema = aiConnectionFormSchema(true)
+    expect(schema.parse(connection)).toEqual({ provider: 'compatible', baseUrl: 'https://ai.example.com:8443/v1', apiKey: 'sk-1', model: 'small' })
+    // The address belongs only to the providers that need one, and an existing key can stay.
+    expect(schema.safeParse({ ...connection, provider: 'openai', baseUrl: '' }).success).toBe(true)
+    expect(aiConnectionFormSchema(false).safeParse({ ...connection, apiKey: '' }).success).toBe(true)
+    const wrong = (values: object) => schema.safeParse({ ...connection, ...values }).error?.issues.map(({ path }) => path.join())
+    for (const baseUrl of ['', 'ai.example.com', 'http://ai.example.com', 'https://user:pass@ai.example.com', 'https://ai.example.com/v1?', 'https://ai.example.com/v1#a', `https://ai.example.com/${'a'.repeat(500)}`])
+      expect(wrong({ baseUrl })).toEqual(['baseUrl'])
+    for (const apiKey of ['', ' ', 'sk 1', 'sk-ã', 'a'.repeat(513)]) expect(wrong({ apiKey })).toEqual(['apiKey'])
+    for (const model of ['', 'two words', 'a'.repeat(201)]) expect(wrong({ model })).toEqual(['model'])
+    expect(wrong({ baseUrl: '', apiKey: '', model: '' })?.sort()).toEqual(['apiKey', 'baseUrl', 'model'])
   })
 })

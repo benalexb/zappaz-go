@@ -30,6 +30,8 @@ const (
 	stackOwn guardStack = iota
 	// stackAuthAny is Auth > Role(u,a), with no session in the route.
 	stackAuthAny
+	// stackLogin is Auth > Role(u,a) > Login, which refuses every API key.
+	stackLogin
 	// stackAuthAdmin is Auth > Role(a). A Sess after the role does not change the answers checked here.
 	stackAuthAdmin
 	// stackAuthSess is Auth > Role(u,a) > Sess > SAuth.
@@ -61,6 +63,12 @@ var routeGuards = map[string]guardStack{
 	"GET /docs":                stackAuthAny,
 	"GET /openapi.json":        stackAuthAny,
 	"GET /api/v1/media/limits": stackAuthAny,
+
+	"GET /api/ai/connections":                      stackLogin,
+	"POST /api/ai/connections":                     stackLogin,
+	"PATCH /api/ai/connections/{connectionId}":     stackLogin,
+	"DELETE /api/ai/connections/{connectionId}":    stackLogin,
+	"POST /api/ai/connections/{connectionId}/test": stackLogin,
 
 	// §19.2
 	"GET /admin/session":                                   stackAuthAdmin,
@@ -192,6 +200,7 @@ func TestRouteGuards(t *testing.T) {
 		WithActions(&actionFake{}),
 		WithMCP(mcpStub{}),
 		WithMedia(&media.Service{}),
+		WithAI(newAI(t, pool, nil)),
 		WithPictures(parityPictures{}),
 		WithRealtime(parityEngine{}),
 		// Connected so a guard failure can never hide behind "Session not connected".
@@ -208,6 +217,7 @@ func TestRouteGuards(t *testing.T) {
 	ownerCookie := guardSignIn(t, srv, "guard-owner@example.com")
 	// An admin's key: the admin may open every session, so a refusal on foreign comes from the scope alone.
 	scopedKey := guardScopedKey(t, srv, adminCookie, own.ID)
+	globalKey := fixtures.APIKey(t, pool, accountID(t, pool, "guard-admin@example.com")).Plaintext
 
 	routes := map[string]guardStack{}
 	err := chi.Walk(srv.routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -289,6 +299,11 @@ func TestRouteGuards(t *testing.T) {
 			default:
 				res = guardCall(srv, method, at(foreign.ID), nil, scopedKey, true)
 				guardWant(t, "scoped key on another session", res, http.StatusForbidden, "API key is restricted to one session")
+			}
+
+			if stack == stackLogin {
+				res = guardCall(srv, method, at(own.ID), nil, globalKey, true)
+				guardWant(t, "API key where a login is needed", res, http.StatusForbidden, "This needs a login; an API key does not work here")
 			}
 
 			// A cookie write without a trusted Origin, by a caller who may otherwise do it.

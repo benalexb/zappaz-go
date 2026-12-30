@@ -198,6 +198,7 @@ zappaz-go/
 ├── .env.example
 ├── cmd/zappaz/main.go             # subcommands: serve (default), migrate, create-admin, healthcheck, version (§25.1)
 ├── internal/
+│   ├── ai/                        # accounts of users at AI providers, and the requests to them (§9.9)
 │   ├── app/                       # dependency wiring, start/stop, graceful shutdown
 │   ├── config/                    # env parsing + validation (§6)
 │   ├── logging/                   # slog setup, redaction, sanitizer, whatsmeow adapter (§23)
@@ -850,7 +851,7 @@ Decoding rules that matter for parity:
 
 Port exactly:
 
-- Limit = 16 KiB for paths starting with `/api/auth/`, otherwise `MediaRequestBodyBytes`. The edit-message route adds its own 512 KiB limit (§19); multipart chat uploads use `MediaMultipartBodyBytes` (§15.8).
+- Limit = 16 KiB for paths starting with `/api/auth/` or `/api/ai/`, otherwise `MediaRequestBodyBytes`. The edit-message route adds its own 512 KiB limit (§19); multipart chat uploads use `MediaMultipartBodyBytes` (§15.8).
 - If `Content-Length` is present and larger than the limit: 413 `PAYLOAD_TOO_LARGE` "Request body exceeds the configured request limit" **before** reading anything.
 - Otherwise wrap `r.Body` in a limited reader that:
   - acquires the **body-reader semaphore (capacity 4)** lazily on the first `Read`. If it is full, the read fails with 429 `RATE_LIMITED` "Resource capacity exceeded; retry later";
@@ -1062,6 +1063,7 @@ Each guard is a chi middleware that stores results in the request context. Port 
 | `RequireSession` | Load `wa_sessions` by `{sessionId}`; missing → **401** `SESSION_NOT_FOUND` "Unknown session". Runs before authentication on many routes (TS order; keep it). |
 | `RequireSessionAuth` | Needs the loaded session (else 401 "Unknown session"). `RequestUser`; if the principal exists and `canAccessSession`: `requireTrustedOrigin`, store principal and realtime origin. Otherwise 401 "Access denied". |
 | `RequireRole(roles…)` | No principal → 401 "Access denied"; role not in the list → 403 "Access denied". |
+| `RequireLogin` | After `Authenticate`. An API key → 403 "This needs a login; an API key does not work here". Not in TS (§9.9). |
 | `RequireEnabledSession` | `session.Enabled` false → 400 `SESSION_NOT_ENABLED` "Session not enabled". Uses the DB row loaded by `RequireSession`. |
 | `RequireConnectedSession` | The engine reports the session is not connected → 400 `SESSION_NOT_CONNECTED` "Session not connected". |
 | `RequireMcpAccess` | §20.2. |
@@ -1096,6 +1098,15 @@ ChatGPT cannot send an API key to `/mcp`, so Zappaz is also a small OAuth 2.1 se
 - **A connection ends** when the person disconnects it, changes the password or gets a new one from an administrator, is removed or blocked, or when the session is deleted. A new `APP_URL` makes its tokens useless, and the list shows only the connections of the current one.
 - **Tables** (`00008_oauth.sql`): `oauth_connections`, `oauth_codes` and `oauth_tokens`, which cascade from the user and the session.
 - **Tests:** `TestOAuthFlow` signs in with the SDK's own client; `TestOAuthToken`, `TestOAuthRefreshGrace`, `TestOAuthTokenAtOnce`, `TestOAuth…During…` for two requests that meet, `TestOAuthRevocation`, `TestOAuthRequest`, `TestOAuthAuthorize`, `TestOAuthConnections`; `web/test/account/oauth-browser.test.ts`.
+
+### 9.9 AI providers (`internal/ai`)
+
+Not in TS ([#137](https://github.com/benalexb/zappaz-go/issues/137), §29.7). The accounts that users have at AI providers, for the translation of the chat. Contracts, limits and errors are in `docs/ai-providers.md`.
+
+- **Table** `ai_connections` (`00009_ai_connections.sql`), which cascades from the user. A partial unique index allows one connection per user that translates. Changes for one user run one after the other, with a lock on the user's row.
+- **Keys**: AES-256-GCM with a random nonce. The key comes from `CLIENT_SECRET` through HKDF-SHA-256. The id, the user, the provider and the address are the additional data, so a stored key does not work in another row or for another address.
+- **Requests** go through `internal/outbound` (§18) with 60 s in total, the `AI` semaphore (§16.8), and at most 1 MiB each way. OpenRouter, OpenAI and compatible services share the Chat Completions API; Anthropic has the Messages API. An error of a provider never becomes a 401, which would end the login in the web app.
+- **Tests:** `TestConnections`, `TestChangedSecret`, `TestKeyIsBoundToItsRow`, `TestConnectionLimit`, `TestCreatePrivateAddress`, `TestRequestPerProvider`, `TestProviderFailures`, `TestProviderTextStaysOut`, `TestClientRefusesPrivateAddress`, `TestAIConnectionRoutes`; `web/test/account/ai-connections-browser.test.ts`.
 
 ---
 
@@ -2700,6 +2711,7 @@ Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound
 | `Outbound` | 16 | every SSRF-client request (§18): webhooks, link previews, media URLs, geocoding, display pictures |
 | `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
 | `Search` | 4 | the message search of MCP (§20.3). A caller waits up to 20 seconds, then gets the 429 |
+| `AI` | 16 | requests to AI providers (§9.9), as `Search`. They can take a minute, so they do not take the slots of `Outbound` |
 | `View` | 1 | an image for `get_message_media` (§20.3), as `Search`. A large image needs hundreds of megabytes for a moment |
 
 Implement with a buffered channel and `select { case ch <- struct{}{}: … default: … }`. The release function is idempotent (`sync.Once`).
@@ -2910,6 +2922,7 @@ Every request whose URL comes from a user or from WhatsApp content goes through 
 - media sources given as URLs (§15.7);
 - link previews (§15.3);
 - geocoding (§15.9);
+- AI providers (§9.9);
 - display picture downloads and uploads (§12.15);
 - whatsmeow's media HTTP client (§16.5).
 
@@ -2954,8 +2967,8 @@ func WhatsAppSocketHTTPClient(timeout time.Duration) *http.Client // for whatsme
 - Per request (TS request interceptor):
   1. `ValidateURL(req.URL)`.
   2. Reject the headers `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Proxy-Authorization` and `Upgrade` when the caller set them, with error `Outbound transport headers cannot be overridden`. Webhook header validation (§17.2) already prevents this; this is the second line.
-  3. Acquire the limiter: `Outbound` (16, non-blocking → 429 `RATE_LIMITED` "Resource capacity exceeded; retry later") by default, or `WebhookDelivery` (16, blocking) for the dispatcher.
-  4. Apply a **total** deadline of 15 s covering DNS, connect, TLS, headers and body (TS `AbortSignal.timeout(15000)`). The media client has no fixed deadline: whatsmeow passes its own context.
+  3. Acquire the limiter: `Outbound` (16, non-blocking → 429 `RATE_LIMITED` "Resource capacity exceeded; retry later") by default, `WebhookDelivery` (16, blocking) for the dispatcher, or `AI` (16, waits up to 20 s) for AI providers.
+  4. Apply a **total** deadline of 15 s covering DNS, connect, TLS, headers and body (TS `AbortSignal.timeout(15000)`). The media client has no fixed deadline: whatsmeow passes its own context. AI providers get 60 s, also for the first byte (`HeaderTimeout`).
 - Response bodies are read through `io.LimitReader(body, maxBody+1)`. Over the limit → `ErrBodyTooLarge` (callers decide: link previews give up, media sources → 413, webhooks keep the status). Limits: media sources `MediaMaxFileSizeBytes`, link previews 1 MiB, webhooks 64 KiB, geocoding 1 MiB, display pictures `MediaMaxFileSizeBytes`.
 - Request bodies are capped at `MediaRequestBodyBytes` (TS `maxBodyLength`).
 - Errors carry no URL query strings into logs: log the URL with the query removed and media URLs replaced by `[media URL]` (§23).
@@ -2973,6 +2986,7 @@ func WhatsAppSocketHTTPClient(timeout time.Duration) *http.Client // for whatsme
 | Media URL sources (§15.7) | GET; `MediaMaxFileSizeBytes`; 404 → "Could not fetch file from URL" |
 | Link preview (§15.3) | GET; 1 MiB; any failure → no preview |
 | Geocoding (§15.9) | GET `https://nominatim.openstreetmap.org/search`; 1 MiB; generic `User-Agent: zappaz/<version>` and **no** personal data in any header or parameter |
+| AI providers (§9.9) | POST JSON; 1 MiB; 60 s; own `AI` limiter |
 | Display picture download (§12.15) | GET the WhatsApp CDN URL returned by `GetProfilePictureInfo`; `MediaMaxFileSizeBytes`; non-2xx → treat as not found |
 | Display picture upload source (§12.15) | URL sources as for media |
 | whatsmeow media (§16.5) | `MediaHTTPClient()`; no limiter (the media-processing semaphore already bounds downloads) |
@@ -3017,6 +3031,9 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | none | §9.8 |
 | GET | `/api/ws` | its own handshake checks | §11 |
 | GET, POST, DELETE | `/mcp` | MCP host check > MCP origin check > `Rate` > `RequireMcpAccess` | §20 |
+| GET, POST | `/api/ai/connections` | `Rate > Auth > Role(u,a) > Login`, `Body(16 KiB)` (global rule) | §9.9 |
+| PATCH, DELETE | `/api/ai/connections/{connectionId}` | as above | §9.9 |
+| POST | `/api/ai/connections/{connectionId}/test` | as above | §9.9 |
 | GET | `/docs`, `/openapi.json` | `Auth > Role(u,a)` | §21 |
 | GET | `/api/v1/media/limits` | `Rate > Auth > Role(u,a)` | §16.5 |
 | GET | `/*` (SPA) | none | §8.10 |
@@ -3503,7 +3520,7 @@ References: TS `lib/logger.ts`, `lib/log-sanitizer.ts`, `middleware/access-log.t
 
 1. PEM blocks: `(?s)-----BEGIN [^\n]*?-----.*?-----END [^-]+-----` → `[REDACTED]`.
 2. `(?i)\b(?:Bearer|Basic)\s+[^\s,;"']+` → `[REDACTED]`.
-3. API keys: `\bzappaz_[A-Za-z0-9_-]+` → `[REDACTED]`.
+3. API keys: `\bzappaz_[A-Za-z0-9_-]+`, and `\bsk-[A-Za-z0-9_-]{8,}` for those of AI providers → `[REDACTED]`.
 4. URLs: `(?i)https?://[^\s<>"']+` → `<origin>/[REDACTED]`, where origin is `scheme://host[:port]` with the host lower-cased and the default port dropped (JS `new URL(v).origin`). If parsing fails or the host is empty → `[REDACTED]`.
 5. `(?i)\b(password|secret|token|api[-_]?key|authorization|cookie)\s*[:=]\s*[^\s,;]+` → `$1=[REDACTED]`.
 6. Truncate to 2,048 UTF-16 code units with `jsutil.TruncateUTF16` (§13.1).
@@ -4322,6 +4339,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 95 | Only API keys and the login cookie authenticated a request | OAuth connections for ChatGPT and Claude, each for one user and one session, with codes, access tokens and refresh tokens ([#119](https://github.com/benalexb/zappaz-go/issues/119)) | Product | §9.8 |
 | 96 | — | The page `/oauth/authorize`, where a person allows an app, and **Connected apps** on the API keys page ([#120](https://github.com/benalexb/zappaz-go/issues/120), [#122](https://github.com/benalexb/zappaz-go/issues/122)) | Product | §9.4, §9.8 |
 | 97 | `/mcp` answered 400 "Invalid MCP preset" to a request without credentials | 401 that leads to the sign-in. A bearer token gets the `session` preset without the webhook tools, and `https://chatgpt.com` is an allowed Origin ([#121](https://github.com/benalexb/zappaz-go/issues/121)) | Product | §9.8, §20.1, §20.2 |
+| 98 | — | **AI providers** on the Account page: OpenRouter, OpenAI, Anthropic and compatible services with the user's own key, encrypted in the database ([#137](https://github.com/benalexb/zappaz-go/issues/137)) | Product | §9.9 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 
@@ -4522,6 +4540,16 @@ Messages are in English. The UI shows its own text for each code (`errors.codes`
 | `KEY_NOT_FOUND` | 404 | `API Key not found` | §9.4 |
 | `OAUTH_APP_UNKNOWN` | 400 | `This app cannot connect with a sign-in. Use an API key` | §9.4 |
 | `OAUTH_CONNECTION_NOT_FOUND` | 404 | `App connection not found` | §9.4 |
+| `AI_CONNECTION_NOT_FOUND` | 404 | `AI connection not found` | §9.9 |
+| `AI_CONNECTION_LIMIT_REACHED` | 409 | `An account can have at most 20 AI connections` | §9.9 |
+| `AI_KEY_UNREADABLE` | 409 | `The stored key cannot be read any more; enter it again` | §9.9 |
+| `AI_KEY_REFUSED` | 400 | `The AI provider does not accept this key` | §9.9 |
+| `AI_NO_CREDIT` | 400 | `The account at the AI provider has no credit left or has reached its spending limit` | §9.9 |
+| `AI_MODEL_NOT_FOUND` | 400 | `The AI provider does not know this model` | §9.9 |
+| `AI_REQUEST_REFUSED` | 400 | `The AI provider refused the request` | §9.9 |
+| `AI_RATE_LIMITED` | 429 | `The AI provider limits the number of requests; retry later` | §9.9 |
+| `AI_UNAVAILABLE` | 502 | `The AI provider did not answer or gave no usable answer` | §9.9 |
+| `AI_ADDRESS_NOT_PERMITTED` | 400 | `The address of the AI provider is not public. A model on a local network does not work.` | §9.9 |
 | `INTERNAL_SERVER_ERROR` | 500 (502/503 at specific call sites) | `Internal server error` (generic), `Send result is uncertain; do not retry automatically`, `Sent message could not be confirmed in storage`, `WhatsApp deletion could not be confirmed` (502), `WhatsApp reaction could not be confirmed` (502), `Voice recording requires FFmpeg on the server` (503) | §8.4, §15.6, §15.8 |
 
 The `/api/auth/*` router puts `code` and `message` at the top of the body for its own errors, without the envelope (§9.4).
