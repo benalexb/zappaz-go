@@ -7,6 +7,7 @@
     "loadFailed": "Could not load the language. Try again."
   },
   "tooLong": "Use at most {{max}} characters.",
+  "back": "Back",
   "cancel": "Cancel",
   "save": "Save",
   "pagination": {

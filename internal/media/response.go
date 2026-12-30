@@ -3,7 +3,9 @@ package media
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -37,7 +39,7 @@ type rangeErrorBody struct {
 
 // ServeMedia streams one object with the chat media headers and a single byte range.
 // http.ServeContent is the wrong shape: it honors multipart ranges and writes a text 416 body.
-func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReaderAt, size int64, mimeType, fileName string) {
+func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReadSeeker, size int64, mimeType, fileName string) {
 	start, length, partial, ok := byteSpan(r.Header.Get("Range"), size)
 	if !ok {
 		writeUnsatisfiable(w, r, size)
@@ -69,9 +71,30 @@ func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReaderAt, size i
 		return
 	}
 	// The status line is already committed, so a short copy cannot change it.
-	if _, err := io.Copy(w, io.NewSectionReader(body, start, length)); err != nil {
+	// Read and not ReadAt: the S3 driver sends a new request for each ReadAt.
+	if _, err := body.Seek(start, io.SeekStart); err != nil {
 		return
 	}
+	if object, ok := body.(*s3Object); ok {
+		object.end = start + length // so that S3 does not send more
+	}
+	source := &sourceReader{r: body}
+	if _, err := io.CopyN(w, source, length); err != nil && errors.Is(err, source.err) && r.Context().Err() == nil {
+		// Not when the client left. The access log says 200, so nothing else would tell of a broken storage.
+		slog.Error("Media response was cut short", "err", err)
+	}
+}
+
+// sourceReader keeps the error of the storage, to tell it from an error of the client's connection.
+type sourceReader struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sourceReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	s.err = err
+	return n, err
 }
 
 // dispositionName is the filename token in Content-Disposition.

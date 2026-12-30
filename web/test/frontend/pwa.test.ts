@@ -130,10 +130,10 @@ test.skipIf(!chrome)('service worker keeps private data out of caches, waits for
       await fetch('/api/v1/messages', { method: 'POST', body: 'private' });
       const requests = (await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))).flat();
       return requests.map(request => new URL(request.url).pathname);
-    })()`)).toEqual(expect.arrayContaining(['/offline.html', '/offline.js', '/icons/pwa-192.png']))
+    })()`)).toEqual(expect.arrayContaining(['/offline.html', '/offline.js', '/load-error.js', '/icons/pwa-192.png']))
     const cachePaths = await evaluate(`(async () => (await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys()))).flat().map(request => new URL(request.url).pathname))()`)
     expect(Array.isArray(cachePaths)).toBe(true)
-    for (const path of cachePaths as string[]) expect(path).toMatch(/^\/(assets\/|icons\/|favicon\.ico$|offline\.(html|js)$|manifest\.webmanifest$)/)
+    for (const path of cachePaths as string[]) expect(path).toMatch(/^\/(assets\/|icons\/|favicon\.ico$|offline\.(html|js)$|load-error\.js$|manifest\.webmanifest$)/)
     revision = '// next release'
     expect(await evaluate(`(async () => {
       const registration = await navigator.serviceWorker.getRegistration();

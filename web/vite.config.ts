@@ -41,7 +41,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['favicon.ico', 'icons/*.png', 'offline.html', 'offline.js'],
+      includeAssets: ['favicon.ico', 'icons/*.png', 'offline.html', 'offline.js', 'load-error.js'],
       manifest: {
         id: '/',
         name: 'Zappaz',

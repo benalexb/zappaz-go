@@ -60,6 +60,7 @@ export default function AttachmentPreview({
   if (file.type === 'application/pdf' && !thumbnail)
     return (
       <LazyContent
+        hint={t('pdf.preview.canSend')}
         fallback={
           <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />

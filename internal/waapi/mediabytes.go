@@ -54,7 +54,7 @@ func (h MediaHandler) binary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer loaded.file.Release()
-	obj, err := loaded.file.Open()
+	obj, err := loaded.file.Open(r.Context())
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -69,7 +69,7 @@ func (h MediaHandler) base64(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer loaded.file.Release()
-	obj, err := loaded.file.Open()
+	obj, err := loaded.file.Open(r.Context())
 	if err != nil {
 		writeError(w, r, err)
 		return

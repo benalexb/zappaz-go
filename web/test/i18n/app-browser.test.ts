@@ -272,6 +272,14 @@ test.skipIf(!chrome)('an app that cannot start leaves a message and a way to rel
   try {
     await page.goto('/sign-in')
     await page.until(startFailed)
+    // Safari reports a failed module like this. A failed preload does not stop the app.
+    const shownAfter = (event: string) => page.evaluate(`(() => {
+      const message = document.getElementById('load-error')
+      message.hidden = true
+      ${event}
+      return !message.hidden })()`)
+    expect(await shownAfter(`document.head.appendChild(document.createElement('link')).dispatchEvent(new Event('error'))`)).toBe(false)
+    expect(await shownAfter(`dispatchEvent(new Event('unhandledrejection'))`)).toBe(true)
     broken = undefined
     await page.evaluate(click('[role="alert"] a'))
     await page.until(heading(signInTitle.en))

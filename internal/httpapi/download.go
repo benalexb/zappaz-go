@@ -27,7 +27,7 @@ func mountDownload(r chi.Router, lim *limiter, svc *media.Service) {
 // serveFile answers with a retrieved file and releases it.
 func serveFile(w http.ResponseWriter, r *http.Request, file *media.File) {
 	defer file.Release()
-	obj, err := file.Open()
+	obj, err := file.Open(r.Context())
 	if err != nil {
 		WriteError(w, r, fmt.Errorf("open media content: %w", err))
 		return

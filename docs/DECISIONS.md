@@ -636,7 +636,17 @@ whatsmeow repeats a first connection by itself after a network error, but not wh
 
 One script that failed emptied the whole page, because React removes an app whose error nobody catches ([#155](https://github.com/benalexb/zappaz-go/issues/155)).
 
-- **`LazyContent` holds everything that `lazy()` loads:** the pages, the emoji picker, the image editor and the PDF views. Only the failed part shows an error, so the menu and the text of a message stay. It also catches an error of the code inside it, with the same message.
-- **No automatic reload.** A reload loses files that wait to be sent, and it can repeat without end while the file is missing. The person presses the button.
+- **`LazyContent` holds everything that `lazy()` loads:** the pages, the emoji picker, the image editor and the PDF views. Only the failed part shows an error, so the menu and the chat stay. It also catches an error of the code inside it, with the same message.
+- **No automatic reload.** A reload loses files and recordings that wait to be sent, and it can repeat without end while the file is missing. The person presses the button.
 - **No new attempt without a reload.** `lazy()` keeps the failure, and a file of an older version never comes back.
-- **A failed start** has its message in `index.html`, in English only, because no catalog is there. `web/public/load-error.js` shows it on the first error of the page. It is a classic script of its own: the CSP forbids inline scripts, and the app's modules may be what failed. React removes the message when it renders.
+- **A failed start** has its message in `index.html`, in English only, because no catalog is there. `web/public/load-error.js` shows it on the first error or unhandled rejection of the page, because WebKit reports a failed top-level await only as a rejection. A failed preload or stylesheet does not count: the app can still start. It is a classic script of its own: the CSP forbids inline scripts, and the app's modules may be what failed. React removes the message when it renders. The service worker stores the file, because the page waits for it.
+- **In WebKit, a reload may not help after a bad connection.** It keeps the failure of a file with a `modulepreload` link, also for the browser's own reload, and only a new window tried again. The page went blank before in the same case. Builds without these links recovered, but opened the first page slower in Chrome (2.9 s instead of 2.6 s on a slow connection), so the links stay for now ([#157](https://github.com/benalexb/zappaz-go/issues/157)).
+
+## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
+
+- **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`).
+- **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
+- **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
+- **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
+- **Not tested with a real S3 service or a real WhatsApp account.**

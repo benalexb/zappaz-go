@@ -189,13 +189,20 @@ test.skipIf(!chrome)('a part of the chat that cannot load leaves the rest of the
     await page.evaluate(attach(image, 'pixel.png', 'image/png'))
     await page.click(chat.attachments.edit)
     await page.until(failed)
-    await page.click(chat.back)
+    await page.click(en.catalog.common.back)
     await page.until(`!${failed} && ${attribute('placeholder', chat.attachments.captionPlaceholder)}`)
     await page.click(chat.attachments.cancel)
     await page.click(chat.attachments.discard)
 
     await page.evaluate(attach(`'%PDF-1.4'`, 'order.pdf', 'application/pdf'))
-    await page.until(`${failed} && ${attribute('placeholder', chat.attachments.captionPlaceholder)}`)
+    await page.until(`${failed} && ${text(chat.pdf.preview.canSend)} && ${attribute('placeholder', chat.attachments.captionPlaceholder)}`)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+
+    await page.click(chat.file.openNamed.replace('{{name}}', 'exemplo.pdf'))
+    await page.until(`!!document.querySelector('[data-slot="pdf-viewer"]') && ${failed}`)
+    await page.click(chat.pdf.close)
+    await page.until(`!${failed} && !!document.querySelector('textarea')`)
   } finally {
     await page.close()
     failing.stop(true)

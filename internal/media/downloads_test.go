@@ -54,7 +54,7 @@ func TestDownloadLink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		object, err := file.Open()
+		object, err := file.Open(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
