@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url'
 import {
   commonLanguages,
   isTranslatable,
+  hasWords,
+  isAnotherText,
+  languageInText,
   languageName,
   translationBatch,
   translationStart,
@@ -25,11 +28,29 @@ test('every language of the list has a name of its own in each interface languag
   }
   expect(languageName('es', 'pt-BR')).toBe('Espanhol')
   expect(languageName('es', 'es')).toBe('Español')
+  // In a sentence, only English writes them with a capital.
+  expect(['pt-BR', 'es', 'en'].map((locale) => languageInText('es-PY', locale))).toEqual(['espanhol (Paraguai)', 'español (Paraguay)', 'Spanish (Paraguay)'])
 })
 
 test('the words of a person stay as they are', () => {
   for (const words of ['paraguayan spanish', 'not a language tag!', 'xx'])
     expect(languageName(words, 'en')).toBe(words)
+})
+
+test('a draft with words is one that the server looks at', () => {
+  for (const text of ['Oi', 'Привет', '你好', 'سلام', 'https://example.com请看', 'https://example.com"hola"', 'https://münchen.example', '@551199 oi', '👍 a'])
+    expect([text, hasWords(text)]).toEqual([text, true])
+  for (const text of ['', '👍 123', 'https://example.com/a?b=c#d', 'HTTP://EXAMPLE.COM', '@5511999999999', '(https://example.com/a_(b))'])
+    expect([text, hasWords(text)]).toEqual([text, false])
+})
+
+test('a change that keeps almost nothing makes another text', () => {
+  expect(isAnotherText('fr: Bom dia, tudo bem?', 'O preço é 20')).toBe(true)
+  expect(isAnotherText('Na verdade, esquece', 'N')).toBe(true)
+  expect(isAnotherText('Hola amigo', 'Hola amiga')).toBe(false)
+  expect(isAnotherText('Hola amigo', 'Buenas, amigo')).toBe(false)
+  expect(isAnotherText('Hola', 'Hola, ¿cómo estás hoy? Todo bien por aquí')).toBe(false)
+  expect(isAnotherText('aaaa', 'aa')).toBe(false)
 })
 
 test('only received text is translated', () => {

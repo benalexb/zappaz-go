@@ -10,6 +10,7 @@ import {
   mentionParts,
   mentionQuery,
   mentionText,
+  separateMentions,
 } from '../../src/lib/chat/mentions'
 import type { MemberDTO } from '../../src/lib/chat/schemas'
 
@@ -17,6 +18,16 @@ const member = (jid: string, name: string | null, extra: Partial<MemberDTO> = {}
   jid, name, phoneNumber: null, lid: jid.endsWith('@lid') ? jid : null, isAdmin: false, isMe: false, ...extra,
 })
 const sent = (jid: string, name: string) => ({ fromMe: false, sender: { jid, name } })
+
+test('a mention keeps a space to the letters next to it', () => {
+  const jids = ['1001:7@lid', '55119@s.whatsapp.net']
+  expect(separateMentions('@1001さん、@55119님', jids)).toBe('@1001 さん、@55119 님')
+  expect(separateMentions('请@1001看', jids)).toBe('请 @1001 看')
+  expect(separateMentions("@1001'ya @55119-nek (@1001)", jids)).toBe("@1001'ya @55119-nek (@1001)")
+  // Other numbers and addresses are no mentions of the chosen members.
+  expect(separateMentions('@10012 @1002x ana@1002x', jids)).toBe('@10012 @1002x ana@1002x')
+  expect(separateMentions('@1001x', [])).toBe('@1001x')
+})
 
 describe('people of a group', () => {
   test('are found by LID, phone number and JID, with the best name known', () => {

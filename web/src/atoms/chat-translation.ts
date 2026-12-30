@@ -25,12 +25,15 @@ import {
 import {
   chatMessagePagesAtom,
   chatReadsEnabledAtom,
-  isTemporaryReadError,
   retryRead,
   retryReadDelay,
   selectedChatAtom,
 } from './chat-cache'
 import { chatSessionIdAtom, selectedChatIdAtom } from './ui'
+
+/** The chat has no settings, for example because it is gone. With any other failure they are only unknown. */
+export const hasNoSettings = (error: Error | null) =>
+  error instanceof ApiError && error.status === 404
 
 export const chatTranslationSettingsAtom = atomWithQuery((get) => {
   const sessionId = get(chatSessionIdAtom) ?? ''
@@ -42,7 +45,7 @@ export const chatTranslationSettingsAtom = atomWithQuery((get) => {
     retryDelay: retryReadDelay,
     // Without the settings nothing is translated, and nobody would know why.
     refetchInterval: ({ state }: { state: { error: Error | null } }) =>
-      state.error && isTemporaryReadError(state.error) ? 10_000 : false,
+      state.error && !hasNoSettings(state.error) ? 10_000 : false,
     queryFn: ({ signal }) => getTranslationSettings(sessionId, conversationId, signal),
   }
 })

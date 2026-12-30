@@ -32,14 +32,15 @@ With **Translate what I write** on, a line above the message box says **Sending 
 
 1. Enter, or the button that now has the languages icon, translates the draft. Nothing is sent.
 2. The translation takes the place of the draft, with what the person typed above it. It can be edited.
-3. Enter sends it. **Back to what you typed**, next to the preview, brings back the typed text instead.
+3. Enter sends it. For half a second after the translation appears, and as long as Enter is pressed again and again, it does nothing, because nobody can have read the text. **Back to what you typed**, next to the preview, brings back the typed text instead.
 
-A text that is already in the language stays as it is, and the line above the message box says so. An edit then needs a new look by the provider. A draft without words, such as an emoji or a link alone, is sent at once.
+A text that is already in the language stays as it is, and the line above the message box says so. An edit then needs a new look by the provider, and so does another text that is typed or pasted over the whole translation. A draft without words, such as an emoji or a link alone, is sent at once.
 
 - **Holding Enter down** does not send: each press does one step.
+- **While the provider works,** the text cannot be changed. **Cancel** ends the wait, and the draft stays as it was typed.
 - **When the translation fails,** nothing is sent and the draft stays. The message box says why.
-- **While the settings of the chat are not known,** for example because the server cannot be reached, nothing is sent, because it could go out in the wrong language.
-- **Another language, or turning the switch off,** brings back what the person typed.
+- **While the settings of the chat are not known,** for example because the server cannot be reached or a change of the switch is still being stored, nothing is sent, because it could go out in the wrong language.
+- **Another language, or turning the switch off,** brings back what the person typed, also when it happened in another tab. While a translation is shown, the choice of the language is behind **Back to what you typed**.
 - **The limit of 4096 characters** applies to the text that is typed and to the translation. A longer translation has to be shortened before it can be sent.
 - **A preview survives a reload** of the page, as the [draft](messages.md) does, in the `sessionStorage` of the tab.
 - The [signature](messages.md) is added by the server and is not translated. Captions, voice messages, edits of a sent message, the REST API and the MCP server do not translate.
@@ -60,7 +61,7 @@ Several messages go in one request, and messages of different people never go to
 
 A translation can be wrong. **Show original** is the only way to be sure.
 
-For a message that the person writes, the provider gets that text, the language to send in and the instructions. Chosen mentions are numbers in it, so the provider does not get the names. It gets no other message of the chat: the other person could write one that changes what this person says. The answer is checked in the same way, and the person reads it before it is sent.
+For a message that the person writes, the provider gets that text, the language to send in and the instructions. Chosen mentions are numbers in it, so the provider does not get the names. In the translation, a mention gets a space to the letters next to it, as in `@Ana さん`, because WhatsApp could not tell the name from them. It gets no other message of the chat: the other person could write one that changes what this person says. The answer is checked in the same way, and the person reads it before it is sent.
 
 To suggest a language, the provider gets the latest 10 received messages with text, up to 1,000 characters of each. Only a language tag is accepted as the answer.
 
@@ -68,7 +69,7 @@ To suggest a language, the provider gets the latest 10 received messages with te
 
 A translation is stored for the message, the Zappaz account and the language, so opening the chat again costs nothing. It is deleted with the message, the chat, the session and the account, and when the message is edited or deleted. An open chat then asks for the new text. Changing the provider or its model does not repeat what is stored.
 
-What a person typed for a translated message is stored too, for that message and that account, after the message was sent. It is deleted at the same times as a translation. When it cannot be stored, a notice says so and the message is still sent. Drafts and their translations are not stored on the server.
+What a person typed for a translated message is stored too, for that message and that account, after the message was sent. It is deleted at the same times as a translation. When it cannot be stored, a notice says so and the message is still sent. For a message that WhatsApp confirms late, it is stored when the message appears in the open chat, unless the page was closed in the meantime. Drafts and their translations are not stored on the server.
 
 Translations are not shared between accounts, also not in the same session: each person pays for their own, and nobody reads what the provider of somebody else wrote.
 
@@ -94,7 +95,7 @@ For the web interface only, like the [connections](../ai-providers.md#routes): t
 
 `/draft` and `/suggested-language` send nothing to WhatsApp. They answer with the [errors of a provider](../ai-providers.md#errors) and their status, within about a minute. They do not wait behind the received messages: they count with the tests of connections, up to 4 at once for an account, and answer `AI_BUSY` after that. A translation that lost a link or a mention answers `AI_UNAVAILABLE`.
 
-`PUT …/originals/{messageId}` answers `MESSAGE_NOT_FOUND` for a message that is not a sent text of the chat. In the list, `text` is what the person typed and `sent` is the text of the message.
+`PUT …/originals/{messageId}` answers `MESSAGE_NOT_FOUND` for a message that is not a sent text of the chat, or that was edited after it was sent. In the list, `text` is what the person typed and `sent` is the text of the message.
 
 The answer of `/translations`:
 

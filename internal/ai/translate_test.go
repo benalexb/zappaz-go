@@ -27,6 +27,7 @@ import (
 type translator struct {
 	mu     sync.Mutex
 	asked  [][]string
+	prompt string                                              // the first line of the latest one
 	answer func(language string, texts []string) (int, string) // nil: the usual answer
 }
 
@@ -57,6 +58,7 @@ func (f *translator) Do(_ context.Context, req *http.Request, _ int64) (*outboun
 	}
 	f.mu.Lock()
 	f.asked = append(f.asked, texts)
+	f.prompt, _, _ = strings.Cut(body.Messages[0].Content, "\n")
 	answer := f.answer
 	f.mu.Unlock()
 	if answer != nil {
@@ -193,6 +195,7 @@ func TestTranslateStoresResults(t *testing.T) {
 	want(t, got.codes(), map[string]apperr.Code{})
 	want(t, got.Translations[slices.IndexFunc(got.Translations, func(item Translated) bool { return item.MessageID == first })].Source, "olá")
 	want(t, model.take(), [][]string{{"olá", "tudo bem?"}}) // one request, the oldest first
+	want(t, model.prompt, "Translate chat messages for a reader.")
 
 	want(t, c.translate("en", first, second).texts(), got.texts())
 	want(t, len(model.take()), 0)
@@ -297,26 +300,33 @@ func TestTranslationFollowsTheMessage(t *testing.T) {
 
 // An edit that is not committed yet must not leave its old translation behind.
 func TestTranslationWaitsForAnEdit(t *testing.T) {
-	model := &translator{}
-	c := newAIChat(t, model)
+	c := newAIChat(t, &translator{})
 	id := c.message("ana", "old")
+	c.duringEdit("InsertAITranslation", id, func() { c.translate("en", id) })
+	want(t, c.stored(), 0)
+}
+
+// duringEdit calls write while the message is being edited, and the edit is done as soon as the query waits for it.
+func (c *aiChat) duringEdit(query, id string, write func()) {
+	c.Helper()
+	t := c.T
 	tx, err := c.pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(t.Context(), "UPDATE wa_messages SET text = 'new' WHERE id = $1", id); err != nil {
+	if _, err := tx.Exec(t.Context(), "UPDATE wa_messages SET text = 'new', edited_at = now() WHERE id = $1", id); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.translate("en", id)
+		write()
 	}()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		var waiting bool
 		err := c.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%InsertAITranslation%')`).Scan(&waiting)
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')`, query).Scan(&waiting)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +341,6 @@ func TestTranslationWaitsForAnEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
-	want(t, c.stored(), 0)
 }
 
 // A message that gives the model orders can at most spoil itself.

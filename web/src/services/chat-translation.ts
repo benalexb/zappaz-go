@@ -52,11 +52,13 @@ export async function translateDraft(
   sessionId: string,
   conversationId: string,
   input: { language: string; text: string },
+  signal: AbortSignal,
 ) {
   return successSchema(z.object({ text: z.string().nullable() })).parse(
     await request<unknown>(`${base(sessionId, conversationId)}/draft`, {
       method: 'POST',
       body: input,
+      signal,
     }),
   ).data.text
 }

@@ -83,8 +83,8 @@ const getAIConversationSettings = `-- name: GetAIConversationSettings :one
 SELECT coalesce(s.translate_incoming, false)::boolean AS translate_incoming, s.reading_language,
   coalesce(s.translate_outgoing, false)::boolean AS translate_outgoing, s.writing_language,
   EXISTS (
-    SELECT 1 FROM ai_originals o JOIN wa_messages m ON m.id = o.message_id
-    WHERE o.user_id = $1 AND m.conversation_id = $2
+    SELECT 1 FROM ai_originals o
+    WHERE o.user_id = $1 AND o.conversation_id = $2
   )::boolean AS has_originals
 FROM (SELECT 1) one
 LEFT JOIN ai_conversation_settings s ON s.conversation_id = $2 AND s.user_id = $1
@@ -190,11 +190,11 @@ const insertAIOriginal = `-- name: InsertAIOriginal :one
 WITH sent AS (
   SELECT m.id, m.text::text AS text FROM wa_messages m
   WHERE m.id = $1 AND m.session_id = $2 AND m.conversation_id = $3
-    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL
+    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.edited_at IS NULL AND m.text IS NOT NULL
   FOR SHARE OF m
 ), stored AS (
-  INSERT INTO ai_originals (message_id, user_id, text, created_at)
-  SELECT sent.id, $4, $5, $6 FROM sent
+  INSERT INTO ai_originals (message_id, user_id, conversation_id, text, created_at)
+  SELECT sent.id, $4, $3, $5, $6 FROM sent
   ON CONFLICT (message_id, user_id) DO UPDATE SET text = EXCLUDED.text
 )
 SELECT sent.text::text AS sent FROM sent
@@ -209,7 +209,8 @@ type InsertAIOriginalParams struct {
 	Now            time.Time
 }
 
-// FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row.
+// FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row, and after an edit the message has
+// another text than the one that the user means.
 func (q *Queries) InsertAIOriginal(ctx context.Context, arg InsertAIOriginalParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertAIOriginal,
 		arg.MessageID,

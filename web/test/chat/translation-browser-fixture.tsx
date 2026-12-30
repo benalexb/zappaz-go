@@ -159,7 +159,7 @@ await check('switched on, the bubbles keep the original until the translation is
   hold = undefined
   await settle()
   equal(line(special), 'TraduzidaVer original', 'line')
-  assert(document.querySelector('button[aria-label="Tradução: mensagens recebidas em Português (Brasil)"]'), 'menu does not say that it is on')
+  assert(document.querySelector('button[aria-label="Tradução: mensagens recebidas em português (Brasil)"]'), 'menu does not say that it is on')
 })
 await check('mentions, formatting and links work in a translation', async () => {
   const content = bubble(special)
@@ -235,7 +235,7 @@ await check('earlier messages are translated on a click', async () => {
 })
 await check('a language of the list is found by its name in both languages', async () => {
   // The menus of the messages closed this one.
-  await click('Tradução: mensagens recebidas em Português (Brasil)')
+  await click('Tradução: mensagens recebidas em português (Brasil)')
   await search('nihon')
   equal(items().map((item) => item.textContent), ['Usar “nihon”'], 'unknown word')
   for (const [query, name] of [['japones', 'Japonês'], ['日本', 'Japonês'], ['deutsch', 'Alemão']]) {

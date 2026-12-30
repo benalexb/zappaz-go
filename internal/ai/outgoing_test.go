@@ -25,6 +25,7 @@ func TestTranslateDraft(t *testing.T) {
 	}
 	want(t, *got, "paraguayan spanish:Oi @5511999999999, *veja* https://example.com")
 	want(t, provider.take(), [][]string{{"Oi @5511999999999, *veja* https://example.com"}})
+	want(t, provider.prompt, "Translate a chat message for the person who gets it.")
 	want(t, c.stored(), 0)
 
 	// Nothing to translate, so nothing to pay.
@@ -61,6 +62,14 @@ func TestTranslateDraft(t *testing.T) {
 			t.Fatalf("%s: %v %v", tc.answer, got, err)
 		}
 	}
+
+	provider.answers(func(string, []string) (int, string) {
+		return 200, string(contentAnswerText(`[{"id":1,"text":"Ho\u0000la"}]`))
+	})
+	if got, err = draft("Oi"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, *got, "Ho\ufffdla")
 
 	other := fixtures.User(t, c.pool, fixtures.UserOpts{Email: "eve@example.com"}).ID
 	_, err = c.svc.TranslateDraft(t.Context(), other, DraftInput{Language: "es", Text: "Oi"})
@@ -127,6 +136,10 @@ func TestSuggestLanguage(t *testing.T) {
 	c.exec("UPDATE wa_messages SET from_me = true WHERE id = $1", c.message("me", "Oi, tudo bem?"))
 	c.exec("UPDATE wa_messages SET type = 'image' WHERE id = $1", c.message("ana", "a caption"))
 	c.exec("UPDATE wa_messages SET deleted_at = now() WHERE id = $1", c.message("ana", "a deleted text"))
+	c.exec(`UPDATE wa_messages SET content = '{"interactive":{}}' WHERE id = $1`, c.message("ana", "a menu"))
+	// Another chat of the same session.
+	elsewhere := c.otherChat()
+	c.exec("UPDATE wa_messages SET text = 'elsewhere' WHERE id = $1", fixtures.Message(t, c.pool, c.session, elsewhere).ID)
 	want(t, suggest(), "")
 	want(t, provider.address, "")
 
@@ -154,6 +167,9 @@ func TestSuggestLanguage(t *testing.T) {
 		want(t, suggest(), tag)
 	}
 	provider.status = http.StatusUnauthorized
+	if got, err := c.svc.SuggestLanguage(t.Context(), c.user, "another session", c.c); err != nil || got != nil {
+		t.Fatalf("%v %v", got, err)
+	}
 	_, err := c.svc.SuggestLanguage(t.Context(), c.user, c.session, c.c)
 	wantCode(t, err, apperr.CodeAIKeyRefused)
 
@@ -170,22 +186,24 @@ func TestOriginals(t *testing.T) {
 	keep := func(id, text string) (Original, error) {
 		return c.svc.KeepOriginal(t.Context(), c.user, c.session, c.c, id, text)
 	}
-	list := func(user string) []Original {
+	listIn := func(user, session, chat string, ids ...string) []Original {
 		t.Helper()
-		out, err := c.svc.Originals(t.Context(), user, c.session, c.c, []string{sent, received})
+		out, err := c.svc.Originals(t.Context(), user, session, chat, ids)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	has := func() bool {
+	list := func(user string) []Original { t.Helper(); return listIn(user, c.session, c.c, sent, received) }
+	hasIn := func(user, chat string) bool {
 		t.Helper()
-		out, err := c.svc.SettingsOf(t.Context(), c.user, c.c)
+		out, err := c.svc.SettingsOf(t.Context(), user, chat)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out.HasOriginals
 	}
+	has := func() bool { t.Helper(); return hasIn(c.user, c.c) }
 	want(t, has(), false)
 	want(t, list(c.user), []Original{})
 
@@ -210,10 +228,21 @@ func TestOriginals(t *testing.T) {
 	// What a person typed is only for that person.
 	other := fixtures.User(t, c.pool, fixtures.UserOpts{Email: "eve@example.com"}).ID
 	want(t, list(other), []Original{})
+	want(t, hasIn(other, c.c), false)
 
-	otherChat := fixtures.Conversation(t, c.pool, fixtures.Session(t, c.pool, fixtures.SessionOpts{UserID: c.user}).ID).ID
+	otherChat := c.otherChat()
+	want(t, hasIn(c.user, otherChat), false)
+	want(t, listIn(c.user, c.session, otherChat, sent), []Original{})
+	want(t, listIn(c.user, "another session", c.c, sent), []Original{})
+	want(t, listIn(c.user, c.session, c.c, received), []Original{})
 	_, err := c.svc.KeepOriginal(t.Context(), c.user, c.session, otherChat, sent, "oi")
 	wantCode(t, err, apperr.CodeMessageNotFound)
+	_, err = c.svc.KeepOriginal(t.Context(), c.user, "another session", c.c, sent, "oi")
+	wantCode(t, err, apperr.CodeMessageNotFound)
+	c.exec("UPDATE wa_messages SET type = 'image' WHERE id = $1", sent)
+	_, err = keep(sent, "oi")
+	wantCode(t, err, apperr.CodeMessageNotFound)
+	c.exec("UPDATE wa_messages SET type = 'text' WHERE id = $1", sent)
 	_, err = keep(received, "oi")
 	wantCode(t, err, apperr.CodeMessageNotFound)
 
@@ -221,6 +250,13 @@ func TestOriginals(t *testing.T) {
 	c.exec("UPDATE wa_messages SET text = 'adiós' WHERE id = $1", sent)
 	want(t, list(c.user), []Original{})
 	want(t, has(), false)
+	if _, err := keep(sent, "tchau"); err != nil {
+		t.Fatal(err)
+	}
+	c.exec("UPDATE wa_messages SET text = 'chao', edited_at = now() WHERE id = $1", sent)
+	_, err = keep(sent, "tchau") // too late: it would belong to the text before the edit
+	wantCode(t, err, apperr.CodeMessageNotFound)
+	c.exec("UPDATE wa_messages SET edited_at = NULL WHERE id = $1", sent)
 	if _, err := keep(sent, "tchau"); err != nil {
 		t.Fatal(err)
 	}
@@ -239,4 +275,22 @@ func TestOriginals(t *testing.T) {
 	if _, err := c.svc.SettingsOf(t.Context(), c.user, c.c); err == nil {
 		t.Fatal("no error without the table")
 	}
+}
+
+func TestOriginalWaitsForAnEdit(t *testing.T) {
+	c := newAIChat(t, &translator{})
+	id := c.message("me", "hola")
+	c.exec("UPDATE wa_messages SET from_me = true WHERE id = $1", id)
+	var err error
+	c.duringEdit("InsertAIOriginal", id, func() {
+		_, err = c.svc.KeepOriginal(context.WithoutCancel(t.Context()), c.user, c.session, c.c, id, "oi")
+	})
+	wantCode(t, err, apperr.CodeMessageNotFound)
+}
+
+// otherChat stores another chat of the same session. The fixture has one address for all.
+func (c *aiChat) otherChat() string {
+	c.Helper()
+	c.exec("UPDATE wa_conversations SET jid = 'first' WHERE id = $1", c.c)
+	return fixtures.Conversation(c, c.pool, c.session).ID
 }

@@ -109,9 +109,9 @@ test.skipIf(!chrome).each([
     tools: ['Filtros', 'Stickers', 'Marca de agua'],
     cancelEdit: 'Cancelar',
     languages: ['Idioma de la interfaz (Español)', 'Portugués de Brasil'],
-    on: 'Traducción: mensajes recibidos en Español',
-    writing: ['Enviando en Francés', 'Traducción a Francés. Revísala y envíala.'],
-    both: 'Traducción: lo que escribes, y mensajes recibidos en Español',
+    on: 'Traducción: mensajes recibidos en español',
+    writing: ['Enviando en francés', 'Traducción a francés. Revísala y envíala.'],
+    both: 'Traducción: lo que escribes, y mensajes recibidos en español',
     failed: 'El proveedor está limitando tus solicitudes.',
     gallery: ['Multimedia de Marina Costa', 'Miniaturas de la conversación', 'Descargar archivo', 'Archivo siguiente'],
   }],
@@ -199,6 +199,21 @@ test.skipIf(!chrome).each([
     await reads([expected.writing[1], chat.writing.back, chat.composer.send, expected.both])
     await page.click(chat.writing.back)
     await page.until(`document.querySelector('textarea').value === 'Hello'`)
+    // The bubble has what the other person got, and shows what was typed, also after a reload.
+    await page.click(chat.writing.translate)
+    await page.until(`document.querySelector('textarea').value === '[fr] Hello'`)
+    await Bun.sleep(600)
+    // A shared contact has a button with the same name.
+    await page.evaluate(`(document.querySelector('button[type="submit"]').click(), true)`)
+    await page.until(`${text('[fr] Hello')} && document.querySelector('textarea').value === ''`)
+    await page.click(chat.writing.showTyped)
+    await page.until(`document.querySelector('[data-slot="message-original"]').closest('[data-message-id]').innerText.includes('Hello') && !${text('[fr] Hello')}`)
+    await reads([chat.writing.typed, chat.writing.showSent])
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.click(chat.writing.showTyped)
+    await page.until(text(chat.writing.typed))
 
     await page.click(chat.file.openImage)
     await page.until(`!!document.querySelector('[data-slot="media-gallery"]')`)

@@ -61,11 +61,19 @@ export const commonLanguages = [
   ...['zh-Hans', 'zh-Hant', 'ja', 'ko', 'sv', 'da', 'nb', 'fi', 'sw', 'fil'],
 ]
 
-/** The name of a language in the language of the interface, or the words of the person. */
-export function languageName(language: string, locale: string): string {
+/** The name of a language in the language of the interface as it is in a sentence, or the words of the person. */
+export function languageInText(language: string, locale: string): string {
   // Also a tag that is not in the list, such as es-MX, which a suggestion can be.
   if (!/^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/.test(language)) return language
   const name = new Intl.DisplayNames(locale, { type: 'language' }).of(language) ?? language
+  // Safari begins them with a capital also where the language does not.
+  return name === language || locale.startsWith('en')
+    ? name
+    : name.charAt(0).toLocaleLowerCase(locale) + name.slice(1)
+}
+/** The same in a list. */
+export function languageName(language: string, locale: string): string {
+  const name = languageInText(language, locale)
   if (name === language) return language
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1)
 }
@@ -78,9 +86,22 @@ export const isTranslatable = (message: ChatMessage) =>
   !message.interactive &&
   !!message.text?.trim()
 
-/** False for a draft with only emoji, numbers, links and mentions, which needs no translation. */
+/**
+ * False for a draft with only emoji, numbers, links and mentions, which needs no translation. A link ends at the first
+ * character that is surely text, as in Japanese, where no space comes after it. The server decides about the rest.
+ */
 export const hasWords = (text: string) =>
-  /\p{L}/u.test(text.replace(/https?:\/\/\S+|@\d{5,}/gi, ' '))
+  /\p{L}/u.test(text.replace(/https?:\/\/[!#-&(-;=?-_a-~]+|@\d{5,}/gi, ' '))
+
+/** One change that leaves less than a fifth of a text, such as a paste over it, makes another text of it. */
+export function isAnotherText(before: string, after: string): boolean {
+  const most = Math.min(before.length, after.length)
+  let start = 0
+  while (start < most && before[start] === after[start]) start++
+  let end = 0
+  while (end < most - start && before.at(-1 - end) === after.at(-1 - end)) end++
+  return (start + end) * 5 < before.length
+}
 
 export type TranslationStart = Pick<MessageDTO, 'orderAt' | 'id'>
 export const isBeforeStart = (message: TranslationStart, start: TranslationStart) =>

@@ -1,6 +1,6 @@
 import '../support/pt-br'
-import { QueryClient } from '@tanstack/react-query'
-import { AxiosError } from 'axios'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
+import { AxiosError, CanceledError } from 'axios'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { act } from 'react'
@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { Toaster } from 'sonner'
 import { aiConnectionKeys } from '../../src/atoms/ai-connections'
-import { chatConnectionStatusAtom, chatSessionStateAtom, chatSubscribedAtom, chatSubscribedSessionIdAtom, selectedChatAtom } from '../../src/atoms/chat-cache'
+import { applyChatMessagesAtom, chatConnectionStatusAtom, chatSessionStateAtom, chatSubscribedAtom, chatSubscribedSessionIdAtom, selectedChatAtom } from '../../src/atoms/chat-cache'
 import { sendApiChatTextAtom } from '../../src/atoms/chat-send'
 import { applyOriginalsAtom, chatOriginalsEffectAtom } from '../../src/atoms/chat-writing'
 import { mediaKeys } from '../../src/atoms/media'
@@ -52,6 +52,18 @@ const refusals: Record<string, { status: number; code?: string }> = {}
 let suggested: string | null = 'es-PY'
 let draftAnswer: (text: string, language: string) => string | null = (text, language) => `${language}: ${text}`
 let hold: Promise<void> | undefined
+/** Holds the answers of the server to all changes, or only to those of one path. */
+function holding(path?: string) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  holdPath = path
+  hold = held
+  return async () => { hold = undefined; release(); await settle() }
+}
+let holdPath: string | undefined
+let htmlSettings = false
+/** The server puts it before the text of a sent message. */
+let signature = ''
 let sent = 0
 /** What was stored as typed, in this visit. */
 const originals = () => requests.filter((item) => item.path.startsWith('originals/')).map((item) => item.body.text)
@@ -65,11 +77,13 @@ api.defaults.adapter = async (config) => {
   const reply = (data: unknown, more = {}) => ({ data: { status: 'success', data, ...more }, status: 200, statusText: 'OK', headers: {}, config })
   const page = { page: { nextCursor: null, hasMore: false } }
   const refusal = refusals[`${method} ${path.split('/')[0]}`]
-  if (method !== 'get') await hold
+  if (method !== 'get' && (!holdPath || holdPath === path))
+    await Promise.race([hold, new Promise((_, reject) => config.signal?.addEventListener?.('abort', () => reject(new CanceledError())))].slice(0, hold ? 2 : 1))
   if (refusal)
     throw new AxiosError('refused', undefined, config, null, { config, data: { status: 'error', code: refusal.code, message: 'technical text' }, status: refusal.status, statusText: '', headers: {} })
   if (path === 'settings') {
     if (method === 'patch') settings[id] = { ...settings[id], ...body }
+    if (htmlSettings) return { ...reply(null), data: '<!doctype html>' }
     return reply(settings[id])
   }
   if (path === 'suggested-language') return reply({ language: suggested })
@@ -78,7 +92,7 @@ api.defaults.adapter = async (config) => {
     return reply(body.messageIds.filter((item: string) => typed[item]).map((messageId: string) => ({ messageId, sent: messages.find((item) => item.id === messageId)?.text, text: typed[messageId] })))
   if (path.startsWith('originals/')) return reply({ messageId: path.slice(10), sent: messages.find((item) => item.id === path.slice(10))?.text, text: body.text })
   if (path === 'messages/text') {
-    const message = mockMessage(800 + sent++, id, { fromMe: true, status: 'sent', text: body.text, mentions: body.mentions ?? [], clientRequestId: body.clientRequestId, orderAt: `2026-10-31T13:00:${String(sent).padStart(2, '0')}.000Z` })
+    const message = mockMessage(800 + sent++, id, { fromMe: true, status: 'sent', text: signature + body.text, mentions: body.mentions ?? [], clientRequestId: body.clientRequestId, orderAt: `2026-10-31T13:00:${String(sent).padStart(2, '0')}.000Z` })
     messages.push(message)
     return reply(message)
   }
@@ -90,6 +104,7 @@ api.defaults.adapter = async (config) => {
 }
 
 const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, needsKey: false }
+const draftKey = `${mockSessionId}/${chat.id}`
 let store: ReturnType<typeof createStore>
 let root: Root | undefined
 let client: QueryClient
@@ -124,6 +139,7 @@ async function start(id = chat.id) {
   await act(async () => root?.render(<MemoryRouter><Provider store={store}><Page /><Toaster /></Provider></MemoryRouter>))
   await settle()
   await settle()
+  if (preview()) await act(() => wait(600))
 }
 
 const field = () => { const element = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensagem"]'); assert(element, 'missing field'); return element }
@@ -142,7 +158,13 @@ async function type(value: string) {
   await settle()
 }
 async function enter(options: KeyboardEventInit = {}) {
-  await act(async () => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })) })
+  await press(options)
+  // Long enough to have read the translation.
+  if (preview()) await act(() => wait(600))
+}
+const wait = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time))
+async function press(options: KeyboardEventInit = {}, element: Element = field()) {
+  await act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })) })
   await settle()
 }
 async function click(name: string) {
@@ -171,6 +193,15 @@ async function toggle() {
   await act(async () => menu.click())
   await settle()
 }
+/** Types over all of the text, as after Ctrl+A. */
+async function replaceAll(value: string) {
+  await act(async () => {
+    field().focus()
+    field().setSelectionRange(0, field().value.length)
+    field().dispatchEvent(new KeyboardEvent('keydown', { key: value[0], bubbles: true }))
+  })
+  await type(value)
+}
 const sending = (language: string) => `Enviando em ${language}`
 
 await check('off, a message is sent as it is', async () => {
@@ -184,7 +215,9 @@ await check('off, a message is sent as it is', async () => {
 await check('switched on, the language comes from the received messages', async () => {
   await toggle()
   equal(settings[chat.id], { ...off, hasOriginals: true, translateOutgoing: true, writingLanguage: 'es-PY' }, 'settings')
-  assert(button(sending('Espanhol (Paraguai)')), `language: ${text()}`)
+  assert(button(sending('espanhol (Paraguai)')), `language: ${text()}`)
+  // A button has no name when its text is a status.
+  assert(!button(sending('espanhol (Paraguai)'))?.querySelector('[role]') && [...document.querySelectorAll('[role="status"]')].some((item) => item.textContent === sending('espanhol (Paraguai)')), 'names')
   assert(button('Tradução: o que você escreve'), 'menu label')
 })
 await check('the first Enter shows the translation, and the second one sends it', async () => {
@@ -193,7 +226,7 @@ await check('the first Enter shows the translation, and the second one sends it'
   await enter()
   equal(to('draft'), [{ language: 'es-PY', text: 'Bom *dia*\namigo' }], 'request')
   equal(field().value, 'es-PY: Bom *dia*\namigo', 'translation')
-  equal(preview(), 'Tradução para Espanhol (Paraguai). Confira e envie. Você digitou: Bom *dia* amigo', 'preview')
+  equal(preview(), 'Tradução para espanhol (Paraguai). Confira e envie. Você digitou: Bom *dia* amigo', 'preview')
   assert(document.activeElement === field() && field().selectionStart === field().value.length, 'focus')
   equal(to('messages/text').length, 1, 'sent too early')
   await enter()
@@ -224,10 +257,10 @@ await check('the originals of earlier messages are loaded once', async () => {
 await check('an edited translation is sent as edited', async () => {
   await type('Até logo')
   await enter()
-  await type('Hasta luego!')
+  await type('es-PY: Até logo!')
   assert(preview()?.includes('Até logo'), 'original')
   await enter()
-  equal([to('messages/text').at(-1).text, originals()], ['Hasta luego!', ['Até logo']], 'sent')
+  equal([to('messages/text').at(-1).text, originals()], ['es-PY: Até logo!', ['Até logo']], 'sent')
 })
 await check('the person goes back to what they typed', async () => {
   await type('Outra coisa')
@@ -249,23 +282,24 @@ await check('the preview is still there after a reload and in another chat', asy
   equal([field().value, preview()], ['', null], 'other chat')
   await act(async () => store.set(selectedChatIdAtom, chat.id))
   await settle()
+  await act(() => wait(600))
   await enter()
   equal(to('messages/text').at(-1).text, 'es-PY: Outra coisa', 'sent')
 })
 await check('Enter while the translation is on its way does nothing, and neither does a key that is held down', async () => {
-  let release = () => {}
-  hold = new Promise((resolve) => { release = () => { hold = undefined; resolve() } })
+  const release = holding()
   const before = [to('draft').length, to('messages/text').length]
   const now = () => [to('draft').length - before[0], to('messages/text').length - before[1]]
   await type('Devagar')
+  await enter({ repeat: true })
+  equal(now(), [0, 0], 'held down before')
   await enter()
   assert(field().readOnly && field().getAttribute('aria-busy') === 'true', 'field while translating')
   assert(button('Traduzir')?.disabled, 'button while translating')
   await enter()
   await enter({ repeat: true })
   equal(now(), [1, 0], 'while translating')
-  release()
-  await settle()
+  await release()
   await enter({ repeat: true })
   equal([now(), field().value], [[1, 0], 'es-PY: Devagar'], 'held down')
   // Two presses at once send one message.
@@ -299,7 +333,7 @@ await check('a text in the right language is shown unchanged, and an edit of it 
   draftAnswer = () => null
   await type('Hola')
   await enter()
-  equal([field().value, preview()], ['Hola', 'O texto já está em Espanhol (Paraguai). Envie como está.'], 'preview')
+  equal([field().value, preview()], ['Hola', 'O texto já está em espanhol (Paraguai). Envie como está.'], 'preview')
   assert(!button('Voltar ao que você digitou'), 'nothing to go back to')
   await type('Hola amigo')
   equal(preview(), null, 'preview after an edit')
@@ -342,7 +376,7 @@ await check('a quick message is a new text', async () => {
 })
 await check('another language brings back what was typed, and so does switching off', async () => {
   await click('Voltar ao que você digitou')
-  await click(sending('Espanhol (Paraguai)'))
+  await click(sending('espanhol (Paraguai)'))
   equal(listed().slice(0, 2), ['Sugerir pelas mensagens recebidas', 'Espanhol (Paraguai)Idioma atual'], 'first entries')
   await pick('Francês')
   assert(document.activeElement === field() && !listed().length, 'focus')
@@ -355,40 +389,235 @@ await check('another language brings back what was typed, and so does switching 
   await toggle()
   equal(to('suggested-language').length, 0, 'suggestion for a chosen language')
   suggested = 'de'
-  await click(sending('Francês'))
+  await click(sending('francês'))
   await pick('Sugerir pelas mensagens recebidas')
-  assert(button(sending('Alemão')), `suggested: ${text()}`)
+  assert(button(sending('alemão')), `suggested: ${text()}`)
 })
 await check('a change during the translation throws it away', async () => {
-  let release = () => {}
-  hold = new Promise((resolve) => { release = () => { hold = undefined; resolve() } })
+  const release = holding()
   await enter()
   await act(async () => client.setQueryData(chatKeys.translation(mockSessionId, chat.id), { ...settings[chat.id], writingLanguage: 'it' }))
-  release()
-  await settle()
+  await release()
   equal([field().value, preview(), field().readOnly], ['O preço é 10', null, false], 'draft')
+})
+await check('a press that comes too early to be about the translation does not send it', async () => {
+  settings[chat.id] = { ...settings[chat.id], writingLanguage: 'fr' }
+  await start()
+  const before = to('messages/text').length
+  await type('Com pressa')
+  await press()
+  assert(preview(), 'preview')
+  for (let i = 0; i < 4; i++) { await press(); await act(() => wait(300)) }
+  equal([to('messages/text').length, field().value], [before, 'fr: Com pressa'], 'sent')
+  await act(() => wait(600))
+  await press()
+  equal(to('messages/text').at(-1).text, 'fr: Com pressa', 'after a pause')
+})
+await check('the translation does not take the focus from another field', async () => {
+  const search = document.body.appendChild(document.createElement('input'))
+  await type('Devagar')
+  const release = holding()
+  await press()
+  await act(async () => search.focus())
+  await release()
+  equal([field().value, document.activeElement === search], ['fr: Devagar', true], 'after the translation')
+  await act(async () => field().focus())
+  await click('Voltar ao que você digitou')
+  assert(document.activeElement === field(), 'after going back')
+  await click(sending('francês'))
+  assert(listed().length, 'picker')
+  await act(async () => { search.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' })); search.click(); search.focus() })
+  await settle()
+  equal([listed().length, document.activeElement === search], [0, true], 'after a click outside the picker')
+  search.remove()
+})
+await check('a slow translation can be cancelled', async () => {
+  const release = holding()
+  await type('Demora')
+  await press()
+  await click('Cancelar')
+  equal([field().readOnly, field().value, preview(), document.activeElement === field(), !!button('Cancelar')], [false, 'Demora', null, true, false], 'cancelled')
+  assert(!document.querySelector('[role="alert"]'), 'error')
+  await type('Demora muito')
+  await release()
+  equal([field().value, preview()], ['Demora muito', null], 'late answer')
+  // Another change of the draft, which only another part of the page can make.
+  const second = holding()
+  await press()
+  await act(async () => store.set(chatDraftsAtom, (all) => ({ ...all, [draftKey]: 'Outro' })))
+  await second()
+  equal([field().value, preview()], ['Outro', null], 'changed draft')
+})
+await check('another text in the place of the translation is translated again', async () => {
+  await type('Bom dia')
+  await enter()
+  await type('Outra mensagem')
+  equal(preview(), null, 'preview after a paste')
+  await type('Bom dia')
+  await enter()
+  // One letter that both begin with.
+  await replaceAll('fr: Bom dia!')
+  equal(preview(), null, 'preview after typing over it')
+  await type('')
+  await type('Bom dia')
+  await enter()
+  await replaceAll('O preço é 20')
+  equal(preview(), null, 'preview')
+  const before = to('messages/text').length
+  await enter()
+  equal([to('messages/text').length, field().value], [before, 'fr: O preço é 20'], 'draft')
+  // An edit of a part is an edit.
+  await type('fr: O preço é 21')
+  assert(preview(), 'preview after an edit')
+  await type('')
+})
+await check('text right behind a link is text', async () => {
+  const before = [to('draft').length, to('messages/text').length]
+  for (const value of ['https://example.com请看这个', 'https://example.com"hola"']) {
+    await type(value)
+    await enter()
+    equal(to('draft').at(-1).text, value, 'request')
+    await type('')
+  }
+  equal([to('draft').length, to('messages/text').length], [before[0] + 2, before[1]], 'sent')
+})
+await check('nothing is sent while the switch is being stored', async () => {
+  await toggle()
+  equal(settings[chat.id].translateOutgoing, false, 'off')
+  const release = holding('settings')
+  await toggle()
+  const before = to('messages/text').length
+  await type('Logo')
+  assert(button('Enviar mensagem')?.disabled, 'button')
+  await press()
+  equal(to('messages/text').length, before, 'sent')
+  await release()
+  await enter()
+  equal(field().value, 'fr: Logo', 'translated')
+})
+await check('a suggestion does not replace a choice or a translation', async () => {
+  await click('Voltar ao que você digitou')
+  suggested = 'de'
+  const asked = to('suggested-language').length
+  const suggest = async () => { await click(sending('francês')); await pick('Sugerir pelas mensagens recebidas') }
+  const release = holding('suggested-language')
+  await suggest()
+  await click('Procurando o idioma…')
+  await pick('Sugerir pelas mensagens recebidas')
+  equal(to('suggested-language').length, asked + 1, 'two at once')
+  await enter()
+  await type('fr: Logo mais')
+  await release()
+  equal([field().value, settings[chat.id].writingLanguage], ['fr: Logo mais', 'fr'], 'edited translation')
+  await click('Voltar ao que você digitou')
+  const second = holding('suggested-language')
+  await suggest()
+  await click('Procurando o idioma…')
+  await pick('Italiano')
+  await second()
+  equal(settings[chat.id].writingLanguage, 'it', 'choice')
+})
+await check('a change in another tab brings back what was typed, and only in that chat', async () => {
+  await enter()
+  const other = { original: 'x', language: 'it', same: false }
+  await act(async () => {
+    store.set(chatDraftsAtom, (all) => ({ ...all, other: 'y' }))
+    store.set(chatDraftTranslationsAtom, (all) => ({ ...all, other }))
+  })
+  assert(field().value.startsWith('it: '), 'translation')
+  // While the message is being sent, its text stays.
+  const release = holding('messages/text')
+  await press()
+  await act(async () => client.setQueryData(chatKeys.translation(mockSessionId, chat.id), { ...settings[chat.id], translateOutgoing: false }))
+  await settle()
+  assert(field().value.startsWith('it: '), 'text while sending')
+  await act(async () => client.setQueryData(chatKeys.translation(mockSessionId, chat.id), settings[chat.id]))
+  await release()
+  equal(field().value, '', 'after sending')
+  await type('Logo')
+  await enter()
+  settings[chat.id] = { ...settings[chat.id], writingLanguage: 'fr' }
+  await act(async () => client.setQueryData(chatKeys.translation(mockSessionId, chat.id), settings[chat.id]))
+  await settle()
+  equal([field().value, preview(), store.get(chatDraftTranslationsAtom)], ['Logo', null, { other }], 'draft')
+  await act(async () => store.set(chatDraftsAtom, {}))
+  // What is left of a translation without its draft belongs to nothing.
+  await act(async () => store.set(chatDraftTranslationsAtom, { [draftKey]: { ...other, language: 'fr' } }))
+  equal(preview(), null, 'translation without a draft')
+  await act(async () => store.set(chatDraftTranslationsAtom, {}))
+})
+await check('a message that is confirmed late gets what was typed', async () => {
+  await type('Tarde')
+  await enter()
+  const before = originals().length
+  refusals['post messages'] = { status: 504 }
+  await enter()
+  equal([originals().length, !!document.querySelector('[role="alert"]')], [before, true], 'unconfirmed')
+  delete refusals['post messages']
+  const { clientRequestId } = to('messages/text').at(-1)
+  const late = mockMessage(890, chat.id, { fromMe: true, status: 'sent', text: 'fr: Tarde', clientRequestId, orderAt: '2026-10-31T14:00:00.000Z' })
+  messages.push(late)
+  await act(async () => store.set(applyChatMessagesAtom, [late]))
+  await settle()
+  await act(async () => store.set(applyChatMessagesAtom, [mockMessage(891, chat.id, { orderAt: '2026-10-31T14:00:01.000Z' })]))
+  await settle()
+  equal(originals().slice(before), ['Tarde'], 'stored')
+  await act(async () => store.set(chatDraftsAtom, {}))
+})
+await check('the originals of new messages are asked for together, and again after a failure', async () => {
+  const at = (id: number, changes = {}) => mockMessage(id, chat.id, { fromMe: true, status: 'sent', text: `n${id}`, orderAt: `2026-10-31T15:00:00.${id}Z`, ...changes })
+  const arrive = (...items: MessageDTO[]) => act(async () => store.set(applyChatMessagesAtom, items))
+  await act(() => wait(1200))
+  requests = []
+  const others = [at(901, { fromMe: false }), at(902, { deletedAt: '2026-10-31T15:00:00.000Z' }), at(903, { type: 'image' })]
+  await arrive(at(900), ...others)
+  await settle()
+  await arrive(at(904))
+  equal(to('originals').length, 0, 'at once')
+  await act(() => wait(1200))
+  equal(to('originals').map((item) => item.messageIds), [[at(900).id, at(904).id]], 'together')
+  refusals['post originals'] = { status: 500 }
+  await arrive(at(905))
+  await act(() => wait(1200))
+  delete refusals['post originals']
+  await arrive(at(906))
+  await act(() => wait(1200))
+  equal(to('originals').slice(1).map((item) => item.messageIds), [[at(905).id], [at(905).id, at(906).id]], 'after a failure')
+  // The server takes 100 at most.
+  await arrive(...Array.from({ length: 101 }, (_, index) => mockMessage(2000 + index, chat.id, { fromMe: true, status: 'sent', text: `m${index}`, orderAt: '2026-10-31T16:00:00.000Z' })))
+  await act(() => wait(1200))
+  equal(to('originals').slice(3).map((item) => item.messageIds.length), [100, 1], 'many')
 })
 await check('without a language, the person picks one before the first translation', async () => {
   settings[chat.id] = off
   suggested = null
   await start()
   await toggle()
+  await type('Escolha')
   assert(text().includes('As mensagens recebidas não mostram um idioma. Escolha um.') && button('Escolha o idioma de envio'), `no suggestion: ${text()}`)
   await enter()
   assert(listed().includes('Espanhol') && !to('draft').length, 'picker')
+  // The key is still down, or pressed twice.
+  const picker = document.activeElement
+  assert(picker instanceof HTMLInputElement, 'focus of the picker')
+  await press({ repeat: true }, picker)
+  await press({}, picker)
+  await act(() => wait(600))
+  await press({ repeat: true }, picker)
+  assert(listed().length && settings[chat.id].writingLanguage === null, 'first language')
   await pick('Espanhol')
-  equal([to('draft').length, field().value], [0, 'O preço é 10'], 'after the choice')
+  equal([to('draft').length, field().value], [0, 'Escolha'], 'after the choice')
   await enter()
-  equal(field().value, 'es: O preço é 10', 'translated')
+  equal(field().value, 'es: Escolha', 'translated')
   await click('Voltar ao que você digitou')
   refusals['post suggested-language'] = { status: 401, code: 'AI_KEY_REFUSED' }
-  await click(sending('Espanhol'))
+  await click(sending('espanhol'))
   await pick('Sugerir pelas mensagens recebidas')
-  assert(text().includes('Não foi possível sugerir um idioma') && button(sending('Espanhol')), 'failed suggestion')
+  assert(text().includes('Não foi possível sugerir um idioma') && button(sending('espanhol')), 'failed suggestion')
   refusals['patch settings'] = { status: 500 }
-  await click(sending('Espanhol'))
+  await click(sending('espanhol'))
   await pick('Francês')
-  assert(button(sending('Espanhol')), 'language that was not stored')
+  assert(button(sending('espanhol')), 'language that was not stored')
   delete refusals['patch settings']
   await act(async () => store.set(chatDraftsAtom, {}))
 })
@@ -402,15 +631,15 @@ await check('in a group, the person picks the language, and mentions stay mentio
   await type('Oi @ana')
   await enter()
   equal(field().value, 'Oi @Ana Paula ', 'chosen member')
-  draftAnswer = () => 'Hi @100100, how are you?'
+  draftAnswer = () => 'Hi @100100さん'
   await enter()
   equal(to('draft'), [{ language: 'en', text: 'Oi @100100 ' }], 'request without the name')
-  equal(field().value, 'Hi @Ana Paula, how are you?', 'translation with the name')
+  equal(field().value, 'Hi @Ana Paula さん', 'translation with the name')
   await click('Voltar ao que você digitou')
   await enter()
   await enter()
   const message = to('messages/text').at(-1)
-  equal([message.text, message.mentions, originals()], ['Hi @100100, how are you?', ['100100@lid'], ['Oi @Ana Paula ']], 'sent')
+  equal([message.text, message.mentions, originals()], ['Hi @100100 さん', ['100100@lid'], ['Oi @Ana Paula ']], 'sent')
 })
 await check('a message whose original cannot be stored is sent', async () => {
   refusals['put originals'] = { status: 500 }
@@ -420,6 +649,17 @@ await check('a message whose original cannot be stored is sent', async () => {
   equal(field().value, '', 'draft')
   assert(text().includes('não foi possível guardar o que você digitou') && button('Ver o que eu digitei'), 'notice')
   delete refusals['put originals']
+})
+await check('a signature is not translated, and the original belongs to the signed message', async () => {
+  signature = '*Ana:*\n'
+  await type('Assinada')
+  await enter()
+  equal(to('draft').at(-1).text, 'Assinada', 'draft')
+  await enter()
+  signature = ''
+  const last = [...document.querySelectorAll<HTMLElement>('[data-message-id]')].at(-1)
+  assert(last?.innerText.includes('Ana:'), `signed: ${last?.innerText}`)
+  equal([originals().at(-1), last.querySelector('[data-slot="message-original"]')?.textContent], ['Assinada', 'TraduzidaVer o que eu digitei'], 'original')
 })
 await check('nothing is sent before the settings are known', async () => {
   refusals['get settings'] = { status: 503 }
@@ -433,6 +673,26 @@ await check('nothing is sent before the settings are known', async () => {
   await enter()
   assert(text().includes('As configurações de tradução desta conversa não carregaram') && button('Enviar mensagem')?.disabled, `notice: ${text()}`)
   equal(to('messages/text').length, before, 'sent')
+  // Neither is anything while the browser is offline, or with an answer that is no settings.
+  delete refusals['get settings']
+  await start()
+  onlineManager.setOnline(false)
+  await act(async () => store.set(selectedChatIdAtom, groupId))
+  await settle()
+  await type('Oi')
+  await enter()
+  onlineManager.setOnline(true)
+  await settle()
+  htmlSettings = true
+  await start(groupId)
+  await settle()
+  await enter()
+  assert(text().includes('não carregaram'), 'notice after a wrong answer')
+  equal(to('messages/text').length, 0, 'sent with unknown settings')
+  // They are read again without a click.
+  htmlSettings = false
+  await act(() => wait(11_000))
+  assert(button(sending('inglês')), `settings again: ${text()}`)
   // The web app keeps working when there is nothing to load, as for a chat that is gone.
   refusals['get settings'] = { status: 404, code: 'CONVERSATION_NOT_FOUND' }
   await start(groupId)

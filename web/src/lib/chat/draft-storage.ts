@@ -66,3 +66,10 @@ function recordStorage<T>(schema: z.ZodType<Record<string, T>>) {
 export const chatDraftStorage = recordStorage(draftsSchema)
 export const chatDraftMentionStorage = recordStorage(mentionsSchema)
 export const chatDraftTranslationStorage = recordStorage(translationsSchema)
+
+/** The next person who signs in with this tab must not get anything of the drafts. */
+export function clearChatDrafts() {
+  chatDraftStorage.removeItem(chatDraftStorageKey)
+  chatDraftMentionStorage.removeItem(chatDraftMentionStorageKey)
+  chatDraftTranslationStorage.removeItem(chatDraftTranslationStorageKey)
+}

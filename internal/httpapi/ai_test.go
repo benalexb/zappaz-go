@@ -200,6 +200,7 @@ func TestTranslationRoutes(t *testing.T) {
 	call(ada, http.MethodPost, conversation, "/draft", `x`, 400, `Invalid JSON`)
 	// The longest draft in a script with three bytes for each character fits in the limit of the body.
 	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"`+strings.Repeat("語", 4096)+`"}`, 200, `"text":"hello"`)
+	call(ada, http.MethodPost, conversation, "/draft", `{"language":"es","text":"`+strings.Repeat("a", 4097)+`"}`, 400, `"path":"text"`)
 
 	// The answer of the fake provider is not a language.
 	call(ada, http.MethodPost, conversation, "/suggested-language", "", 200, `{"data":{"language":null},"status":"success"}`)

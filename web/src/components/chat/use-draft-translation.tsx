@@ -1,14 +1,16 @@
 import { useAtomValue, useSetAtom } from 'jotai'
 import { ChevronDown, Languages, Undo2 } from 'lucide-react'
-import { type RefObject, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isTemporaryReadError, selectedChatAtom } from '@/atoms/chat-cache'
-import { chatTranslationSettingsAtom } from '@/atoms/chat-translation'
+import { selectedChatAtom } from '@/atoms/chat-cache'
+import { chatTranslationSettingsAtom, hasNoSettings } from '@/atoms/chat-translation'
 import {
   type ChatRef,
+  cancelDraftAtom,
   changeTranslationAtom,
   forgetDraftTranslationAtom,
   restoreDraftAtom,
+  savingWritingAtom,
   suggestingLanguageAtom,
   suggestWritingLanguageAtom,
   translateDraftAtom,
@@ -17,8 +19,11 @@ import {
 import { chatDraftTranslationsAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { hasWords, languageName } from '@/lib/chat/translation'
+import { hasWords, languageInText } from '@/lib/chat/translation'
 import LanguageList from './language-list'
+
+/** Shorter than anybody needs to read a translation. A press of Enter in this time was not meant for it. */
+const unreadTime = 500
 
 function WritingLanguage({
   chat,
@@ -26,6 +31,7 @@ function WritingLanguage({
   open,
   onOpenChange,
   disabled,
+  onCancel,
   input,
 }: {
   chat: ChatRef
@@ -33,6 +39,8 @@ function WritingLanguage({
   open: boolean
   onOpenChange: (open: boolean) => void
   disabled: boolean
+  /** Only while the draft is being translated. */
+  onCancel?: () => void
   input: RefObject<HTMLTextAreaElement | null>
 }) {
   const { t, i18n } = useTranslation('chat')
@@ -41,36 +49,51 @@ function WritingLanguage({
   const suggesting = useAtomValue(suggestingLanguageAtom).includes(
     `${chat.sessionId}/${chat.conversationId}`,
   )
+  const clickedOutside = useRef(false)
+  const label = suggesting
+    ? t('writing.suggesting')
+    : language
+      ? t('writing.sendingIn', { language: languageInText(language, i18n.language) })
+      : t('writing.choose')
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          disabled={disabled}
-          className="mx-2 mt-2 max-w-[calc(100%-1rem)] text-muted-foreground"
-        >
-          <Languages aria-hidden="true" />
-          <span role="status" className="truncate">
-            {suggesting
-              ? t('writing.suggesting')
-              : language
-                ? t('writing.sendingIn', { language: languageName(language, i18n.language) })
-                : t('writing.choose')}
-          </span>
-          <ChevronDown aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
+      <div className="mx-2 mt-2 flex items-center gap-1 text-muted-foreground">
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={disabled}
+            className="min-w-0 shrink"
+          >
+            <Languages aria-hidden="true" />
+            <span className="truncate">{label}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        {onCancel && (
+          <Button type="button" variant="outline" size="xs" onClick={onCancel}>
+            {t('common:cancel')}
+          </Button>
+        )}
+        {/* A button has no name while its text is a status. */}
+        <span role="status" className="sr-only">
+          {label}
+        </span>
+      </div>
       <PopoverContent
         align="start"
         collisionPadding={8}
         aria-label={t('writing.sendIn')}
         className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-0"
+        onInteractOutside={() => {
+          clickedOutside.current = true
+        }}
         onCloseAutoFocus={(event) => {
-          // The person goes on writing.
           event.preventDefault()
-          input.current?.focus()
+          // The person goes on writing, unless they clicked somewhere else.
+          if (!clickedOutside.current) input.current?.focus()
+          clickedOutside.current = false
         }}
       >
         <LanguageList
@@ -105,9 +128,12 @@ export function useDraftTranslation({
   const { t, i18n } = useTranslation('chat')
   const selected = useAtomValue(selectedChatAtom)
   const settings = useAtomValue(chatTranslationSettingsAtom)
-  const preview = useAtomValue(chatDraftTranslationsAtom)[draftKey]
+  const translations = useAtomValue(chatDraftTranslationsAtom)
+  const preview = draft ? translations[draftKey] : undefined
   const translating = useAtomValue(translatingDraftsAtom).includes(draftKey)
+  const saving = useAtomValue(savingWritingAtom).includes(draftKey)
   const translate = useSetAtom(translateDraftAtom)
+  const cancel = useSetAtom(cancelDraftAtom)
   const restore = useSetAtom(restoreDraftAtom)
   const forget = useSetAtom(forgetDraftTranslationAtom)
   const [choosing, setChoosing] = useState(false)
@@ -119,20 +145,44 @@ export function useDraftTranslation({
   const language = data?.writingLanguage ?? null
   const on = !!chat && !!data?.translateOutgoing
   // Nothing goes out untranslated because the settings are not here yet.
-  const failed = !!chat && !data && !!error && isTemporaryReadError(error)
-  const loading = !!chat && !data && settings.isFetching
-  const nameOf = (tag: string) => languageName(tag, i18n.language)
+  const unknown = !!chat && !data && !hasNoSettings(error)
+  const nameOf = (tag: string) => languageInText(tag, i18n.language)
   const focusEnd = () =>
     requestAnimationFrame(() => {
       const field = input.current
-      field?.focus()
-      field?.setSelectionRange(field.value.length, field.value.length)
+      const { activeElement } = document
+      // The person can be typing somewhere else by now, such as in the search.
+      if (!field || (activeElement !== document.body && !field.form?.contains(activeElement)))
+        return
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
     })
+
+  // The language can also change in another tab. A translation into the old one is of no use.
+  const outdated =
+    !!preview && !!data && (!data.translateOutgoing || data.writingLanguage !== preview.language)
+  useEffect(() => {
+    // A message that is on its way keeps its text.
+    if (outdated && !disabled) restore(draftKey)
+  }, [outdated, disabled, restore, draftKey])
+
+  const unreadUntil = useRef(0)
+  useLayoutEffect(() => {
+    if (preview) unreadUntil.current = performance.now() + unreadTime
+  }, [preview])
 
   return {
     preview,
     translating,
-    waiting: failed || loading,
+    /** It is not known yet whether the draft has to be translated, or into what. */
+    waiting: unknown || saving || outdated,
+    /** A press of Enter that came too early to be about the translation. Another one soon after it is not, either. */
+    unread() {
+      const now = performance.now()
+      if (!preview || now >= unreadUntil.current) return false
+      unreadUntil.current = now + unreadTime
+      return true
+    },
     /** Enter translates the draft and does not send it. */
     needed: on && !preview && hasWords(text),
     /** What the person typed, when something else is sent. */
@@ -147,8 +197,11 @@ export function useDraftTranslation({
       focusEnd()
     },
     forget: () => preview && forget(draftKey),
-    /** A text that was in the right language already is not a translation, so an edit needs a new look. */
-    edited: () => preview?.same && forget(draftKey),
+    /**
+     * A text that was in the right language already is not a translation, so an edit needs a new look. So does another
+     * text in the place of the whole translation.
+     */
+    edited: (replaced: boolean) => preview && (preview.same || replaced) && forget(draftKey),
     bar: preview ? (
       <div
         role="status"
@@ -156,7 +209,7 @@ export function useDraftTranslation({
         className="mx-3 mt-3 flex items-start gap-3 rounded-xl border-l-4 border-primary bg-muted px-3 py-2"
       >
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-primary">
+          <p className="text-xs font-semibold">
             {t(preview.same ? 'writing.same' : 'writing.preview', {
               language: nameOf(preview.language),
             })}
@@ -194,10 +247,18 @@ export function useDraftTranslation({
         language={language}
         open={choosing}
         onOpenChange={setChoosing}
-        disabled={disabled || translating}
+        disabled={disabled || translating || saving}
+        onCancel={
+          translating
+            ? () => {
+                cancel(draftKey)
+                focusEnd()
+              }
+            : undefined
+        }
         input={input}
       />
-    ) : failed ? (
+    ) : unknown && error ? (
       <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">
         {t('writing.settingsFailed')}
       </p>

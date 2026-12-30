@@ -82,7 +82,7 @@ Nothing is detected or adapted retroactively on reads.
 
 ## Sending and the composer
 
-Enter sends; Shift + Enter adds a line. Drafts are kept per session and conversation in the tab's `sessionStorage`, so they survive failures and a page reload. The composer is a single surface, with the text above and the actions below, and shows no permanent hint for the shortcut. The footer appears only when sending is unavailable or the counter is near the limit.
+Enter sends, or first shows a [translation](translation.md#messages-that-the-person-writes) when that is on in the chat; Shift + Enter adds a line. Drafts are kept per session and conversation in the tab's `sessionStorage`, so they survive failures and a page reload. The composer is a single surface, with the text above and the actions below, and shows no permanent hint for the shortcut. The footer appears only when sending is unavailable or the counter is near the limit.
 
 The floating surface follows the selected theme's corner radius (`--radius`) and border color (`--input`). The inner textarea has no border, to avoid a double outline.
 

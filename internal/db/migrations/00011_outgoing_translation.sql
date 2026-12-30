@@ -5,13 +5,15 @@ ALTER TABLE ai_conversation_settings
 
 -- What a user typed, for a message that was sent as a translation of it.
 CREATE TABLE ai_originals (
-  message_id text NOT NULL REFERENCES wa_messages (id) ON DELETE CASCADE,
-  user_id    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  text       text NOT NULL,
-  created_at timestamptz(3) NOT NULL DEFAULT now(),
+  message_id      text NOT NULL REFERENCES wa_messages (id) ON DELETE CASCADE,
+  user_id         text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  conversation_id text NOT NULL REFERENCES wa_conversations (id) ON DELETE CASCADE, -- of the message
+  text            text NOT NULL,
+  created_at      timestamptz(3) NOT NULL DEFAULT now(),
   PRIMARY KEY (message_id, user_id)
 );
-CREATE INDEX ai_originals_user_id_idx ON ai_originals (user_id);
+CREATE INDEX ai_originals_user_id_idx ON ai_originals (user_id, conversation_id);
+CREATE INDEX ai_originals_conversation_id_idx ON ai_originals (conversation_id);
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION delete_old_ai_translations() RETURNS trigger LANGUAGE plpgsql AS $$

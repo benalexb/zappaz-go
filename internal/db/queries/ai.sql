@@ -50,8 +50,8 @@ WHERE user_id = sqlc.arg(user_id) AND translates;
 SELECT coalesce(s.translate_incoming, false)::boolean AS translate_incoming, s.reading_language,
   coalesce(s.translate_outgoing, false)::boolean AS translate_outgoing, s.writing_language,
   EXISTS (
-    SELECT 1 FROM ai_originals o JOIN wa_messages m ON m.id = o.message_id
-    WHERE o.user_id = sqlc.arg(user_id) AND m.conversation_id = sqlc.arg(conversation_id)
+    SELECT 1 FROM ai_originals o
+    WHERE o.user_id = sqlc.arg(user_id) AND o.conversation_id = sqlc.arg(conversation_id)
   )::boolean AS has_originals
 FROM (SELECT 1) one
 LEFT JOIN ai_conversation_settings s ON s.conversation_id = sqlc.arg(conversation_id) AND s.user_id = sqlc.arg(user_id);
@@ -99,15 +99,16 @@ ORDER BY m.order_at DESC, m.id DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: InsertAIOriginal :one
--- FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row.
+-- FOR SHARE, as in InsertAITranslation. An edit that comes later removes the row, and after an edit the message has
+-- another text than the one that the user means.
 WITH sent AS (
   SELECT m.id, m.text::text AS text FROM wa_messages m
   WHERE m.id = sqlc.arg(message_id) AND m.session_id = sqlc.arg(session_id) AND m.conversation_id = sqlc.arg(conversation_id)
-    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.text IS NOT NULL
+    AND m.from_me AND m.type = 'text' AND m.deleted_at IS NULL AND m.edited_at IS NULL AND m.text IS NOT NULL
   FOR SHARE OF m
 ), stored AS (
-  INSERT INTO ai_originals (message_id, user_id, text, created_at)
-  SELECT sent.id, sqlc.arg(user_id), sqlc.arg(text), sqlc.arg(now) FROM sent
+  INSERT INTO ai_originals (message_id, user_id, conversation_id, text, created_at)
+  SELECT sent.id, sqlc.arg(user_id), sqlc.arg(conversation_id), sqlc.arg(text), sqlc.arg(now) FROM sent
   ON CONFLICT (message_id, user_id) DO UPDATE SET text = EXCLUDED.text
 )
 SELECT sent.text::text AS sent FROM sent;

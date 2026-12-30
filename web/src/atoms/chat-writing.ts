@@ -3,7 +3,7 @@ import { atomEffect } from 'jotai-effect'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import { decodeMentions, encodeMentions, jidUser } from '@/lib/chat/mentions'
+import { decodeMentions, encodeMentions, jidUser, separateMentions } from '@/lib/chat/mentions'
 import { chatKeys } from '@/lib/chat/merge'
 import type { MessageDTO } from '@/lib/chat/schemas'
 import {
@@ -39,9 +39,26 @@ const flagAtom = () => {
       set(keys, (all) => (on ? [...all, key] : all.filter((item) => item !== key))),
   )
 }
-/** The drafts that are being translated, and the chats whose language is being looked for. */
-export const translatingDraftsAtom = flagAtom()
+/** The chats whose language is being looked for. */
 export const suggestingLanguageAtom = flagAtom()
+/** The chats with a change under way that decides what Enter does. */
+export const savingWritingAtom = flagAtom()
+
+/** The drafts that are being translated. */
+const draftRequestsAtom = atom<Record<string, AbortController>>({})
+export const translatingDraftsAtom = atom((get) => Object.keys(get(draftRequestsAtom)))
+const endDraftRequestAtom = atom(null, (get, set, key: string, request: AbortController) => {
+  if (get(draftRequestsAtom)[key] !== request) return
+  const { [key]: _, ...rest } = get(draftRequestsAtom)
+  set(draftRequestsAtom, rest)
+})
+/** The draft stays as it is, and can be changed at once. */
+export const cancelDraftAtom = atom(null, (get, set, key: string) => {
+  const request = get(draftRequestsAtom)[key]
+  if (!request) return
+  set(endDraftRequestAtom, key, request)
+  request.abort()
+})
 
 const settingsOf = (get: Getter, { sessionId, conversationId }: ChatRef) =>
   get(queryClientAtom).getQueryData<TranslationSettings>(
@@ -54,25 +71,25 @@ export const translateDraftAtom = atom(
   async (get, set, chat: ChatRef, language: string): Promise<void> => {
     const key = draftKeyOf(chat)
     const draft = get(chatDraftsAtom)[key]
-    if (!draft || get(translatingDraftsAtom).includes(key)) return
+    if (!draft || key in get(draftRequestsAtom)) return
     const chosen = get(chatDraftMentionsAtom)[key] ?? []
     // The provider gets numbers and no names.
     const { text, mentions } = encodeMentions(draft, chosen)
-    set(translatingDraftsAtom, key, true)
+    const request = new AbortController()
+    set(draftRequestsAtom, (all) => ({ ...all, [key]: request }))
     try {
-      const translation = await translateDraft(chat.sessionId, chat.conversationId, {
-        language,
-        text,
-      })
-      const now = settingsOf(get, chat)
-      // The person signed out, or changed their mind.
+      const translation = await translateDraft(
+        chat.sessionId,
+        chat.conversationId,
+        { language, text },
+        request.signal,
+      )
       if (get(chatDraftsAtom)[key] !== draft) return
-      if (!now?.translateOutgoing || now.writingLanguage !== language) return
       const translated =
         translation === null
           ? draft
           : decodeMentions(
-              translation,
+              separateMentions(translation, mentions),
               mentions,
               (user) => chosen.find(({ jid }) => jidUser(jid) === user)?.label,
             ).text
@@ -81,8 +98,10 @@ export const translateDraftAtom = atom(
         [key]: { original: draft, language, same: translation === null },
       }))
       set(chatDraftsAtom, (drafts) => ({ ...drafts, [key]: translated }))
+    } catch (error) {
+      if (!request.signal.aborted) throw error
     } finally {
-      set(translatingDraftsAtom, key, false)
+      set(endDraftRequestAtom, key, request)
     }
   },
 )
@@ -101,10 +120,16 @@ export const forgetDraftTranslationAtom = atom(null, (_get, set, key: string) =>
   ),
 )
 
-/** Changes the settings and what depends on them. A translation into another language is of no use. */
+/** Changes the settings. The first time that a person turns on what they write, a language is looked for. */
 export const changeTranslationAtom = atom(
   null,
   async (get, set, chat: ChatRef, changes: TranslationChanges) => {
+    const key = draftKeyOf(chat)
+    const writing = changes.translateOutgoing !== undefined || changes.writingLanguage !== undefined
+    if (writing) {
+      set(cancelDraftAtom, key)
+      set(savingWritingAtom, key, true)
+    }
     try {
       const { sessionId, conversationId } = chat
       await get(updateChatTranslationSettingsAtom).mutateAsync({
@@ -114,9 +139,9 @@ export const changeTranslationAtom = atom(
       })
     } catch {
       return // The mutation has told the person.
+    } finally {
+      if (writing) set(savingWritingAtom, key, false)
     }
-    if (changes.writingLanguage !== undefined || changes.translateOutgoing === false)
-      set(restoreDraftAtom, draftKeyOf(chat))
     if (changes.translateOutgoing && settingsOf(get, chat)?.writingLanguage === null)
       await set(suggestWritingLanguageAtom, chat)
   },
@@ -130,8 +155,9 @@ export const suggestWritingLanguageAtom = atom(null, async (get, set, chat: Chat
   set(suggestingLanguageAtom, key, true)
   try {
     const language = await suggestLanguage(chat.sessionId, chat.conversationId)
-    // The person can pick one in the meantime.
+    // The person can pick one in the meantime, or go on with the one that they have.
     if (settingsOf(get, chat)?.writingLanguage !== before) return
+    if (key in get(draftRequestsAtom) || get(chatDraftTranslationsAtom)[key]) return
     if (language) await set(changeTranslationAtom, chat, { writingLanguage: language })
     else toast.info(t('chat:writing.noSuggestion'))
   } catch (error) {
@@ -162,6 +188,9 @@ export const applyOriginalsAtom = atom(null, (_get, set, originals: readonly Ori
   })),
 )
 
+/** What the person typed for messages that nobody has confirmed yet, by `clientRequestId`. */
+export const unconfirmedOriginalsAtom = atom<Record<string, string>>({})
+
 /** Stores what the person typed for a message that was sent. */
 export const keepOriginalAtom = atom(null, async (_get, set, message: MessageDTO, text: string) => {
   set(applyOriginalsAtom, [{ messageId: message.id, sent: message.text ?? '', text }])
@@ -174,8 +203,21 @@ export const keepOriginalAtom = atom(null, async (_get, set, message: MessageDTO
   }
 })
 
+/** A message that WhatsApp confirms late still gets what the person typed. */
+const lateOriginalsEffectAtom = atomEffect((get, set) => {
+  const waiting = get(unconfirmedOriginalsAtom)
+  if (!Object.keys(waiting).length) return
+  for (const message of get(selectedChatAtom)?.messages ?? []) {
+    const id = message.clientRequestId
+    if (!id || message.localStatus || waiting[id] === undefined) continue
+    set(unconfirmedOriginalsAtom, ({ [id]: _, ...rest }) => rest)
+    void set(keepOriginalAtom, message, waiting[id])
+  }
+})
+
 /** Loads what the person typed for the messages of the open chat, once for each message. */
 export const chatOriginalsEffectAtom = atomEffect((get, set) => {
+  get(lateOriginalsEffectAtom)
   const chat = get(selectedChatAtom)
   if (!chat || !get(chatTranslationSettingsAtom).data?.hasOriginals) return
   const known = get.peek(chatOriginalsAtom)
@@ -188,16 +230,37 @@ export const chatOriginalsEffectAtom = atomEffect((get, set) => {
       !(originalKey(message.id, message.text) in known),
   )
   if (!missing.length) return
-  set(chatOriginalsAtom, (all) => ({
-    ...all,
-    ...Object.fromEntries(missing.map((item) => [originalKey(item.id, item.text), null])),
-  }))
-  for (let i = 0; i < missing.length; i += originalsBatch) {
-    const ids = missing.slice(i, i + originalsBatch).map((message) => message.id)
-    getOriginals(chat.sessionId, chat.id, ids).then(
-      (originals) => originals.length && set(applyOriginalsAtom, originals),
-      // The messages are there as they were sent, and the next start of the page asks again.
-      (error: unknown) => console.error('Could not load the originals of messages:', error),
-    )
+  const load = () => {
+    set(chatOriginalsAtom, (all) => ({
+      ...all,
+      ...Object.fromEntries(missing.map((item) => [originalKey(item.id, item.text), null])),
+    }))
+    for (let i = 0; i < missing.length; i += originalsBatch) {
+      const batch = missing.slice(i, i + originalsBatch)
+      getOriginals(
+        chat.sessionId,
+        chat.id,
+        batch.map((message) => message.id),
+      ).then(
+        (originals) => originals.length && set(applyOriginalsAtom, originals),
+        (error: unknown) => {
+          console.error('Could not load the originals of messages:', error)
+          // The next message, or the next visit of the chat, asks for them again.
+          const failed = new Set(batch.map((item) => originalKey(item.id, item.text)))
+          set(chatOriginalsAtom, (all) =>
+            Object.fromEntries(
+              Object.entries(all).filter(([key, text]) => text !== null || !failed.has(key)),
+            ),
+          )
+        },
+      )
+    }
   }
+  // Messages that arrive one after the other go together.
+  if (!chat.messages.some((message) => originalKey(message.id, message.text) in known)) {
+    load()
+    return
+  }
+  const timer = setTimeout(load, 1000)
+  return () => clearTimeout(timer)
 })

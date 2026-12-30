@@ -16,7 +16,7 @@ import {
   chatOptimisticMessagesAtom,
   chatSessionStateAtom,
 } from './chat-cache'
-import { keepOriginalAtom } from './chat-writing'
+import { keepOriginalAtom, unconfirmedOriginalsAtom } from './chat-writing'
 import { mediaMaxFileSizeBytesAtom } from './media'
 import { sessionKeys } from './session'
 import { chatRepliesAtom, chatSessionIdAtom, selectedChatIdAtom } from './ui'
@@ -235,6 +235,9 @@ export const sendApiChatTextAtom = atom(
       )
       // The caller tells the person why.
       if (refused) throw error
+      const { original } = payload
+      if (original)
+        set(unconfirmedOriginalsAtom, (all) => ({ ...all, [clientRequestId]: original }))
       void get(queryClientAtom).invalidateQueries({ queryKey: chatKeys.session(sessionId) })
       return false
     }

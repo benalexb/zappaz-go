@@ -688,7 +688,7 @@ The part of the translation in the chat that saves copying a key ([#136](https:/
 
 The last part of the translation of text in the chat ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#139](https://github.com/benalexb/zappaz-go/issues/139)). What a user sees is in [chat translation](chat/translation.md#messages-that-the-person-writes).
 
-- **Nothing is sent before the person has seen it.** A message to a customer cannot be taken back with certainty, and a model can be wrong. So Enter translates, and a second press sends. A key that is held down does not count as the second one.
+- **Nothing is sent before the person has seen it.** A message to a customer cannot be taken back with certainty, and a model can be wrong. So Enter translates, and a second press sends. A key that is held down does not count as the second one, and neither does a press in the first half second, which was meant for something else.
 - **The translation takes the place of the draft,** and the typed text is shown above it. The person can edit what goes out, and the message box works as before: mentions, limits and the draft that survives a reload.
 - **The provider gets only the draft.** The last messages of the chat would help with words like "it", but the other person writes them, and could write one that changes what this person says.
 - **A language is suggested once and then stored as the choice.** The person sees it above the message box all the time. A new guess for each message would cost a request, and the language could change without notice.

@@ -34,10 +34,11 @@ type AiConversationSetting struct {
 }
 
 type AiOriginal struct {
-	MessageID string
-	UserID    string
-	Text      string
-	CreatedAt time.Time
+	MessageID      string
+	UserID         string
+	ConversationID string
+	Text           string
+	CreatedAt      time.Time
 }
 
 type AiTranslation struct {

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import {
+  languageInText,
   languageName,
   type TranslationChanges,
   type TranslationSettings,
@@ -106,11 +107,13 @@ export default function TranslationMenu({ conversation }: { conversation: ChatCo
   const { t, i18n } = useTranslation('chat')
   const settings = useAtomValue(chatTranslationSettingsAtom).data
   const change = useSetAtom(changeTranslationAtom)
-  const language = languageName(settings?.readingLanguage ?? i18n.language, i18n.language)
+  const language = settings?.readingLanguage ?? i18n.language
   const incoming = !!settings?.translateIncoming
   const outgoing = !!settings?.translateOutgoing
   const label = incoming
-    ? t(outgoing ? 'translation.menuBoth' : 'translation.menuOn', { language })
+    ? t(outgoing ? 'translation.menuBoth' : 'translation.menuOn', {
+        language: languageInText(language, i18n.language),
+      })
     : t(outgoing ? 'translation.menuWriting' : 'translation.menu')
   return (
     <Popover>
@@ -122,7 +125,11 @@ export default function TranslationMenu({ conversation }: { conversation: ChatCo
           aria-label={label}
         >
           <Languages aria-hidden="true" className="size-3.5" />
-          {incoming && <span className="hidden max-w-28 truncate lg:inline">{language}</span>}
+          {incoming && (
+            <span className="hidden max-w-28 truncate lg:inline">
+              {languageName(language, i18n.language)}
+            </span>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent

@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react'
-import { useState } from 'react'
+import { type KeyboardEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Command, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { useFormat } from '@/hooks/use-format'
@@ -24,6 +24,14 @@ export default function LanguageList({
   const { t, i18n } = useTranslation('chat')
   const format = useFormat()
   const [query, setQuery] = useState('')
+  const openedAt = useRef(performance.now())
+  /** Enter also opens the list, and a key that is held down or pressed twice must not pick the first language. */
+  const ignoreEnter = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter') return
+    if (!event.repeat && performance.now() - openedAt.current > 500) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
   const nameOf = (language: string) => languageName(language, i18n.language)
   const search = searchText(query.trim())
   const options = commonLanguages
@@ -55,7 +63,12 @@ export default function LanguageList({
     </CommandItem>
   )
   return (
-    <Command shouldFilter={false} label={label} className={cn('h-auto', className)}>
+    <Command
+      shouldFilter={false}
+      label={label}
+      onKeyDownCapture={ignoreEnter}
+      className={cn('h-auto', className)}
+    >
       <CommandInput
         value={query}
         onValueChange={setQuery}
