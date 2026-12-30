@@ -684,6 +684,17 @@ The part of the translation in the chat that saves copying a key ([#136](https:/
 - **The button always adds a connection.** It does not replace the key of an existing one, because an account can have several at OpenRouter.
 - **Not tried with a real account.** The addresses, fields and errors come from the documentation of OpenRouter. It says that a cancel comes back without `state`, but not what it has instead, so every return without a code or a state counts as one. The issue stays open for that.
 
+## 2026-12-30 — Files that take long to store (§7.4, §8.12, §16.2, §16.4, §16.5)
+
+- **An upload to S3 ends when S3 stops taking data, not after 60 seconds.** A large file on a slow connection was never saved, and every request downloaded it from WhatsApp again ([#151](https://github.com/benalexb/zappaz-go/issues/151)). Listing and deleting many files follow the same rule. Deleting a chat or a session still has 90 seconds in all, because it holds a transaction. Repeating it goes on where it stopped.
+- **The upload holds no lock.** The lock of a conversation is a database transaction of 90 seconds. An upload inside it could not take longer, and a chat could not be deleted meanwhile. Now the row is checked after the upload, and a copy whose message is gone is deleted. A longer transaction was the other option, but a few slow uploads could then use up the database connections.
+- **The client does not wait for the upload.** It has no use for the copy, and an upload of minutes would run into the timeouts of browsers and proxies.
+- **At most 16 files are stored in the background.** Each one keeps a temp file on the disk. Above that, a client waits up to 10 seconds for a place, and then gets its file without a copy. The wait slows down a client that asks for files faster than the storage takes them. A queue in the database was not worth it: a file that was not saved is saved at the next request.
+- **They use at most 4 database connections, together with the previews of images.** The deletion of old messages can hold the lock of a session for seconds. Without the limit, one open chat with 20 files could take all 20 connections.
+- **5 minutes for the end of an upload.** S3 then has all the bytes, and AWS says that putting the parts together can take minutes. minio-go has a limit of one minute for the answer, and then sends the file again. The driver turns that limit off, because each call has its own.
+- **One S3 driver for everything.** The deletion of the files of a session built its own S3 client, which did not work without `S3_ENDPOINT`, as on AWS. It now uses the driver.
+- **Not tested with a real S3 service.**
+
 ## 2026-12-30 — Messages translated before they are sent (§9.10, §29.7)
 
 The last part of the translation of text in the chat ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#139](https://github.com/benalexb/zappaz-go/issues/139)). What a user sees is in [chat translation](chat/translation.md#messages-that-the-person-writes).

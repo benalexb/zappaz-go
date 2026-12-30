@@ -78,9 +78,9 @@ func decodeKeyPart(part string) (string, bool) {
 	return string(raw), true
 }
 
-func mediaMessageLive(ctx context.Context, pool *pgxpool.Pool, sessionID, conversationID, messageID string) (bool, error) {
+func mediaMessageLive(ctx context.Context, q rowQueryer, sessionID, conversationID, messageID string) (bool, error) {
 	var live bool
-	err := pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM wa_messages
 			WHERE session_id = $1 AND conversation_id = $2 AND message_id = $3 AND deleted_at IS NULL

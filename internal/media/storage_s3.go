@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/config"
@@ -14,9 +17,13 @@ import (
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
 
-// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget. For the body of an object, it is the budget
-// of each read, because a client can take longer to receive a large file.
+// Flydrive's S3 requestTimeout is 60s. A call that is one small request has that budget. A file, a listing or a deletion
+// of many files can take longer, so for these it is how long S3 may stand still.
 const s3CallTimeout = 60 * time.Second
+
+// s3FinishTimeouts is for the end of an upload, when S3 has the file and puts the parts together. AWS says that this can
+// take several minutes.
+const s3FinishTimeouts = 5
 
 // s3ReadTries is how often a read asks S3 before it fails. Every read that gets something starts from zero.
 const s3ReadTries = 3
@@ -41,7 +48,12 @@ func newS3(cfg config.MediaStorage) (Storage, error) {
 	if cfg.ForcePathStyle {
 		lookup = minio.BucketLookupPath
 	}
+	transport, err := s3Transport(secure)
+	if err != nil {
+		return nil, fmt.Errorf("s3 transport: %w", err)
+	}
 	client, err := minio.New(host, &minio.Options{
+		Transport:    uploadTransport{transport},
 		Creds:        credentials.NewStaticV4(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
 		Secure:       secure,
 		Region:       cfg.Region,
@@ -77,15 +89,16 @@ func (s *s3Storage) call(ctx context.Context) (context.Context, context.CancelFu
 }
 
 func (s *s3Storage) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
-	ctx, cancel := s.call(ctx)
-	defer cancel()
+	ctx, p := s.watch(ctx)
+	defer p.stop()
+	ctx = context.WithValue(ctx, uploadKey{}, p)
 	opts := minio.PutObjectOptions{ContentType: contentType}
 	if s.supportsACL {
 		// minio-go copies an x-amz-* metadata entry onto the request as a header.
 		opts.UserMetadata = map[string]string{"x-amz-acl": "private"}
 	}
 	if _, err := s.client.PutObject(ctx, s.bucket, key, r, size, opts); err != nil {
-		return fmt.Errorf("put media object: %w", err)
+		return fmt.Errorf("put media object: %w", p.explain(err))
 	}
 	return nil
 }
@@ -138,8 +151,8 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 	if err := validPrefix(prefix); err != nil {
 		return err
 	}
-	ctx, cancel := s.call(ctx)
-	defer cancel()
+	ctx, p := s.watch(ctx)
+	defer p.stop()
 
 	listed := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
 		Prefix:    prefix,
@@ -149,22 +162,19 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 	listErr := make(chan error, 1)
 	go func() {
 		defer close(objects)
+		defer close(listErr)
 		for object := range listed {
 			if object.Err != nil {
 				// ListObjects reports a failure as an object. RemoveObjects would try to delete that key.
 				listErr <- object.Err
-				cancel()
 				for range listed {
 				}
 				return
 			}
+			p.moved()
 			select {
 			case objects <- object:
 			case <-ctx.Done():
-				select {
-				case listErr <- ctx.Err():
-				default:
-				}
 				for range listed {
 				}
 				return
@@ -176,43 +186,162 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 	for removed := range s.client.RemoveObjects(ctx, s.bucket, objects, minio.RemoveObjectsOptions{}) {
 		if removed.Err != nil && first == nil {
 			first = removed.Err
-			cancel()
+			p.cancel()
 		}
 	}
-	select {
-	case err := <-listErr:
-		if first == nil {
-			first = err
-		}
-	default:
+	// For services that delete one object at a time, minio-go ends without an error when ctx does.
+	stopped := ctx.Err()
+	p.cancel() // or the listing could wait for a reader that has gone
+	if err := <-listErr; first == nil {
+		first = err
+	}
+	if first == nil {
+		first = stopped
 	}
 	if first != nil {
-		return fmt.Errorf("delete media prefix: %w", first)
+		return fmt.Errorf("delete media prefix: %w", p.explain(first))
 	}
 	return nil
 }
 
+// List does not count the time that fn takes.
 func (s *s3Storage) List(ctx context.Context, fn func(ObjectInfo) error) error {
-	ctx, cancel := s.call(ctx)
-	defer cancel()
-	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Recursive: true})
+	listCtx, p := s.watch(ctx)
+	defer p.stop()
+	objects := s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Recursive: true})
 	for object := range objects {
 		if object.Err != nil {
-			cancel()
+			p.cancel()
 			for range objects {
 			}
-			return fmt.Errorf("list media objects: %w", object.Err)
+			return fmt.Errorf("list media objects: %w", p.explain(object.Err))
 		}
+		p.pause()
 		err := fn(ObjectInfo{Key: object.Key, Size: object.Size, ModTime: object.LastModified})
 		if err != nil {
-			cancel()
+			p.cancel()
 			for range objects {
 			}
 			return err
 		}
+		p.moved()
 	}
 	return nil
 }
+
+// watch returns a context that ends when S3 stands still for the timeout. The caller reports each step to p.
+func (s *s3Storage) watch(ctx context.Context) (context.Context, *progress) {
+	ctx, cancel := context.WithCancel(ctx)
+	p := &progress{timeout: s.timeout, cancel: cancel}
+	p.timer = time.AfterFunc(s.timeout, func() {
+		p.stalled.Store(true)
+		cancel()
+	})
+	return ctx, p
+}
+
+type progress struct {
+	timeout time.Duration
+	timer   *time.Timer
+	cancel  context.CancelFunc
+	stalled atomic.Bool
+
+	mu      sync.Mutex
+	sending int // requests of an upload that S3 does not have in full yet
+}
+
+func (p *progress) moved() { p.timer.Reset(p.timeout) }
+
+func (p *progress) pause() { p.timer.Stop() }
+
+func (p *progress) stop() {
+	p.timer.Stop()
+	p.cancel()
+}
+
+// send counts the requests of an upload. When S3 has all of them, it gets the longer limit to finish its work.
+func (p *progress) send(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sending += n
+	if p.sending == 0 {
+		p.timer.Reset(s3FinishTimeouts * p.timeout)
+	} else {
+		p.moved()
+	}
+}
+
+func (p *progress) explain(err error) error {
+	if p.stalled.Load() {
+		return fmt.Errorf("s3 stood still: %w", err)
+	}
+	return err
+}
+
+// s3Transport is the one of minio-go without its limit for an answer, because every call has its own. With it, minio-go
+// sends an upload again when S3 needs more than a minute to answer.
+func s3Transport(secure bool) (*http.Transport, error) {
+	transport, err := minio.DefaultTransport(secure)
+	if err != nil {
+		return nil, err
+	}
+	transport.ResponseHeaderTimeout = 0
+	return transport, nil
+}
+
+type uploadKey struct{}
+
+// uploadTransport reports what an upload sends to the progress in the context of its requests. It counts for each
+// request, because minio-go sends the parts of a file in parallel, and sends a part again when it fails.
+type uploadTransport struct{ http.RoundTripper }
+
+func (t uploadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p, _ := req.Context().Value(uploadKey{}).(*progress)
+	if p == nil || req.Body == nil || req.Body == http.NoBody {
+		return t.RoundTripper.RoundTrip(req)
+	}
+	watched := func(body io.ReadCloser) io.ReadCloser {
+		p.send(1)
+		return &uploadBody{ReadCloser: body, p: p, left: req.ContentLength}
+	}
+	out := req.Clone(req.Context())
+	out.Body = watched(req.Body)
+	if req.GetBody != nil {
+		out.GetBody = func() (io.ReadCloser, error) {
+			body, err := req.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			return watched(body), nil
+		}
+	}
+	return t.RoundTripper.RoundTrip(out)
+}
+
+type uploadBody struct {
+	io.ReadCloser
+	p    *progress
+	left int64
+	sent sync.Once
+}
+
+func (b *uploadBody) Read(buf []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buf)
+	b.left -= int64(n)
+	if err != nil || b.left == 0 {
+		b.end()
+	} else {
+		b.p.moved()
+	}
+	return n, err
+}
+
+func (b *uploadBody) Close() error {
+	b.end()
+	return b.ReadCloser.Close()
+}
+
+func (b *uploadBody) end() { b.sent.Do(func() { b.p.send(-1) }) }
 
 func isNoSuchKey(err error) bool {
 	return minio.ToErrorResponse(err).Code == minio.NoSuchKey

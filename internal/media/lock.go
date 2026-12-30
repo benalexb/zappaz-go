@@ -11,7 +11,7 @@ import (
 )
 
 // WithConversationMediaLock holds the shared session media lock and the exclusive
-// conversation lock for at most 90 seconds. Storage IO belongs inside fn.
+// conversation lock for at most 90 seconds. Storage IO belongs inside fn, but not an upload, which can take longer.
 // The session ingestion lock is not taken here.
 func WithConversationMediaLock(ctx context.Context, pool *pgxpool.Pool, sessionID, conversationID string, fn func(context.Context, pgx.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

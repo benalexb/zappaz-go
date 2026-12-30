@@ -29,7 +29,7 @@ A failure to migrate, to load the global webhooks or the sessions, or to listen 
 
 Only one server at a time runs the sessions of a database. During a deployment that starts the new server before it stops the old one, the new one listens and is healthy, but it does step 3 only after the old one has stopped. Until then the list shows the status that the old server stores, and changes of a session wait (`SERVER_STARTING` after 30 seconds). If the new server fails and is removed, the old one keeps its connections. If the first server loses its database connection while another one waits, that one can take the sessions; the first server then exits with an error, and waits after its restart. The log says `Another server on this database runs the WhatsApp sessions; waiting for it to stop`.
 
-On a shutdown signal, the sessions that still wait are left for the next startup. The server then stops HTTP, the WebSocket and the tasks, disconnects WhatsApp, and finishes the webhook deliveries last. No device is logged out.
+On a shutdown signal, the sessions that still wait are left for the next startup. The server then stops HTTP, the WebSocket and the tasks, disconnects WhatsApp, and finishes the webhook deliveries. Last, media files that are still being stored get 5 seconds. No device is logged out.
 
 ## Cleanup on logout and session deletion
 
@@ -39,7 +39,7 @@ Logout keeps the session record, contacts and internal conversations; deletion r
 
 Media cleanup uses the configured driver even when storage is off. The session prefix ends in `/`, so S3 cannot delete another session with a similar name.
 
-Media writes and session cleanup do not overlap. The database rows go after the files; a failure keeps the metadata so the cleanup can run again. Logout and archiving do not report success when the cleanup fails, and a session whose cleanup failed is not marked as archived. Archiving also reports credentials that it could not delete. It only logs a device that WhatsApp did not unlink, because a retry could not unlink it either.
+A media file can still be uploaded while its session is cleaned up. The upload is checked afterwards, and deleted when its message is gone. The database rows go after the files; a failure keeps the metadata so the cleanup can run again. Logout and archiving do not report success when the cleanup fails, and a session whose cleanup failed is not marked as archived. Archiving also reports credentials that it could not delete. It only logs a device that WhatsApp did not unlink, because a retry could not unlink it either.
 
 ## Background tasks and retention
 

@@ -89,6 +89,9 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return err
 	}
 
+	// After everything else, also when a step below fails: a slow storage must not delay the server that waits for the
+	// sessions.
+	defer media.StopStoring(storingGrace)
 	// Released after the engine has stopped, also when a step below fails.
 	lock := db.NewInstanceLock(pool)
 	defer lock.Release()
@@ -235,6 +238,10 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	slog.Info("Webhook deliveries drained")
 	return nil
 }
+
+// storingGrace is how long the files that are being stored may still take when the server stops, and then how long
+// canceling them may take.
+const storingGrace = 5 * time.Second
 
 // engineLoader starts the engine, now or once the server that runs the sessions has stopped.
 type engineLoader struct {

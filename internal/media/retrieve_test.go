@@ -189,6 +189,7 @@ func TestRetrievePersists(t *testing.T) {
 	if string(readAll(t, file)) != "persisted" {
 		t.Fatal(string(readAll(t, file)))
 	}
+	row.waitStored(t)
 	mediaRev, messageRev, conversationRev := row.revisions(t)
 	if mediaRev != beforeMedia+2 || messageRev != beforeMessage+2 || conversationRev != beforeConversation+2 {
 		t.Fatalf("revisions media %d message %d conversation %d", mediaRev, messageRev, conversationRev)
@@ -231,6 +232,7 @@ func TestRetrievePersistenceFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Release()
+	row.waitStored(t)
 	if string(readAll(t, file)) != "kept" || store.putCount() != 1 {
 		t.Fatalf("puts %d", store.putCount())
 	}
@@ -267,15 +269,14 @@ func TestRetrieveDeletedDuringDownload(t *testing.T) {
 	})
 	_, err := svc.Retrieve(t.Context(), row.sessionID, row.conversationID, row.mediaID, false)
 	mustApp(t, err, http.StatusNotFound, apperr.CodeNotFound, "Media not found")
+	row.waitStored(t)
 	if calls.Load() != 1 || store.putCount() != 0 {
 		t.Fatalf("calls %d puts %d", calls.Load(), store.putCount())
 	}
 	if path == "" {
 		t.Fatal("missing temp path")
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
+	waitUntil(t, func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
 }
 
 func TestRetrieveConcurrentCallers(t *testing.T) {
@@ -444,55 +445,433 @@ func TestRetrieveAllCallersLeave(t *testing.T) {
 	next.file.Release()
 }
 
-// The storage is fine when the last client leaves while a file is saved. The row must not stay pending.
+// The storage counts as a caller: the copy is completed after the clients have their file, or have left.
 func TestRetrieveLeftWhileStoring(t *testing.T) {
 	logs := logging.Capture(t)
 	row := insertMedia(t, "video", nil, nil, nil)
 	row.openSession(t)
-	store := &gatedStore{memStore: newMemStore("local"), entered: make(chan struct{}), gate: make(chan struct{})}
+	store := newGatedStore()
+	payload, path := tempPayloadPath(t, []byte("the video"))
+	var calls atomic.Int32
 	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
-		return tempPayload(t, []byte("the video")), nil
+		calls.Add(1)
+		return payload, nil
 	})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := row.retrieve(ctx, svc)
-	<-store.entered
-	if status := row.storageStatus(t); status != "pending" {
-		t.Fatal(status)
+	first := <-row.retrieve(t.Context(), svc)
+	if first.err != nil {
+		t.Fatal(first.err)
 	}
-	cancel()
-	<-done
-	waitUntil(t, func() bool { return row.storageStatus(t) == "failed" })
+	<-store.entered
+	if got, status := string(readAll(t, first.file)), row.storageStatus(t); got != "the video" || status != "pending" {
+		t.Fatal(got, status)
+	}
+	first.file.Release()
+	// Somebody who comes now shares the file that is being stored.
+	second := <-row.retrieve(t.Context(), svc)
+	if second.err != nil || string(readAll(t, second.file)) != "the video" || calls.Load() != 1 {
+		t.Fatal(second.err, calls.Load())
+	}
+	second.file.Release()
+	// The upload can take long, so it must not keep a chat from being deleted.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := WithConversationMediaLock(ctx, row.pool, row.sessionID, row.conversationID, func(context.Context, pgx.Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	close(store.gate)
+	row.waitStored(t)
+	if status := row.storageStatus(t); status != "ready" || store.putCount() != 1 {
+		t.Fatal(status, store.putCount())
+	}
+	waitUntil(t, func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
 	if logged := logs.String(); strings.Contains(logged, `"level":"ERROR"`) {
 		t.Fatal(logged)
 	}
 }
 
-// Whether anybody waits decides how long the status may take: a file that was downloaded is not refused because the
-// database is busy.
-func TestPersistFailedWhileBusy(t *testing.T) {
-	old := persistFailedTimeout
-	persistFailedTimeout = 50 * time.Millisecond
-	defer func() { persistFailedTimeout = old }()
+// A copy must not outlive its message, also when the message goes while the copy is made.
+func TestRetrieveDeletedWhileStoring(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		left bool
-		want string
-	}{{"somebody waits", false, "failed"}, {"nobody waits", true, "pending"}} {
+		back bool
+		want int // objects
+	}{
+		{"deleted", false, 0},
+		// A new login brings the message back. Its media row is new, but the key is the same, so the object can be the
+		// copy of that row.
+		{"back again", true, 1},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
+			row := insertMedia(t, "video", nil, nil, nil)
+			row.openSession(t)
+			store := newGatedStore()
+			svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+				return tempPayload(t, []byte("the video")), nil
+			})
+			first := <-row.retrieve(t.Context(), svc)
+			if first.err != nil {
+				t.Fatal(first.err)
+			}
+			defer first.file.Release()
+			<-store.entered
+			query := `UPDATE wa_messages SET deleted_at = now() WHERE id = $1`
+			if tc.back {
+				query = `DELETE FROM wa_message_media WHERE message_id = $1`
+			}
+			if _, err := row.pool.Exec(t.Context(), query, row.messageRowID); err != nil {
+				t.Fatal(err)
+			}
+			second := <-row.retrieve(t.Context(), svc)
+			mustApp(t, second.err, http.StatusNotFound, apperr.CodeNotFound, "Media not found")
+			close(store.gate)
+			row.waitStored(t)
+			if n := store.objects(); n != tc.want {
+				t.Fatal(n)
+			}
+		})
+	}
+}
+
+// With too many files being stored, a client waits for a place, as a brake, but not for long.
+func TestRetrieveManyStoring(t *testing.T) {
+	old := storingPlaceTimeout
+	defer func() { storingPlaceTimeout = old }()
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		free    bool
+		leave   bool
+		want    string
+	}{
+		{"a place in time", time.Minute, true, false, "ready"},
+		{"no place in time", 300 * time.Millisecond, false, false, "not_saved"},
+		{"client leaves", time.Minute, false, true, "not_saved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			storingPlaceTimeout = tc.timeout
+			for range maxStoring {
+				storingPlaces <- struct{}{}
+			}
+			busy := maxStoring
+			defer func() {
+				for range busy {
+					<-storingPlaces
+				}
+			}()
+			row := insertMedia(t, "video", nil, nil, nil)
+			row.openSession(t)
+			store := newMemStore("local")
+			payload, path := tempPayloadPath(t, []byte("the video"))
+			svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+				return payload, nil
+			})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := row.retrieve(ctx, svc)
+			select {
+			case got := <-done:
+				t.Fatal("did not wait", got.err)
+			case <-time.After(200 * time.Millisecond):
+			}
+			retrievalsMu.Lock()
+			r := retrievals[retrieveKey(row.sessionID, row.conversationID, row.mediaID)]
+			retrievalsMu.Unlock()
+			if tc.free {
+				<-storingPlaces
+				busy--
+			}
+			if tc.leave {
+				cancel()
+			}
+			got := <-done
+			if tc.leave {
+				mustApp(t, got.err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+			} else {
+				if got.err != nil || string(readAll(t, got.file)) != "the video" {
+					t.Fatal(got.err)
+				}
+				got.file.Release()
+			}
+			<-r.ended
+			waitUntil(t, func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
+			if status := row.storageStatus(t); status != tc.want || store.putCount() != map[bool]int{true: 1}[tc.free] {
+				t.Fatal(status, store.putCount())
+			}
+			if len(storingPlaces) != busy {
+				t.Fatal(len(storingPlaces), busy)
+			}
+		})
+	}
+}
+
+// The lock of a session can be held for seconds. The copies that wait for it must leave connections for everybody else.
+func TestStoringLeavesConnections(t *testing.T) {
+	first := insertMedia(t, "video", nil, nil, nil)
+	cfg := first.pool.Config()
+	cfg.MaxConns = 20 // as in production
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	first.pool = pool
+	first.openSession(t)
+	rows := []mediaFixture{first}
+	for range 9 {
+		rows = append(rows, first.another(t))
+	}
+	store := newMemStore("local")
+	svc := first.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("the video")), nil
+	})
+	used := func() int32 { return first.pool.Stat().AcquiredConns() }
+	hold := func(lock func(func(context.Context, pgx.Tx) error) error, busy func()) {
+		t.Helper()
+		if err := lock(func(context.Context, pgx.Tx) error {
+			busy()
+			waitUntil(t, func() bool { return len(storingTx) == cap(storingTx) })
+			time.Sleep(200 * time.Millisecond)
+			if n := used(); n > int32(cap(storingTx))+1 { //nolint:gosec // 4
+				t.Errorf("%d connections", n)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first step of the copies.
+	hold(func(fn func(context.Context, pgx.Tx) error) error {
+		return svc.chatTx(t.Context(), first.sessionID, fn)
+	}, func() {
+		for _, row := range rows {
+			got := <-row.retrieve(t.Context(), svc)
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			got.file.Release()
+		}
+	})
+	for _, row := range rows {
+		row.waitStored(t)
+		if status := row.storageStatus(t); status != "ready" {
+			t.Fatal(status)
+		}
+	}
+	// The last one, behind the deletion of the chat.
+	settled := make(chan error, len(rows))
+	hold(func(fn func(context.Context, pgx.Tx) error) error {
+		return WithConversationMediaLock(t.Context(), first.pool, first.sessionID, first.conversationID, fn)
+	}, func() {
+		for range rows {
+			go func() {
+				settled <- svc.settle(t.Context(), first.sessionID, first.conversationID, func(context.Context, pgx.Tx) error { return nil })
+			}()
+		}
+		// Who waits for a connection can still be canceled.
+		waitUntil(t, func() bool { return len(storingTx) == cap(storingTx) })
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		if err := svc.storeTx(ctx, first.sessionID, nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Error(err)
+		}
+	})
+	for range rows {
+		if err := <-settled; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Previews are written under the same lock.
+	hold(func(fn func(context.Context, pgx.Tx) error) error {
+		return svc.chatTx(t.Context(), first.sessionID, fn)
+	}, func() {
+		for _, row := range rows {
+			go func() {
+				_, err := svc.writeThumb(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, Thumb{Base64: "eA==", MIME: "image/jpeg"})
+				settled <- err
+			}()
+		}
+	})
+	for range rows {
+		if err := <-settled; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(storingTx) != 0 {
+		t.Fatal(len(storingTx))
+	}
+}
+
+// The process ends only when all database connections are back, so a canceled copy cannot wait for a lock for long.
+func TestStopStoringBehindLock(t *testing.T) {
+	row := insertMedia(t, "video", nil, nil, nil)
+	row.openSession(t)
+	store := newGatedStore()
+	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("the video")), nil
+	})
+	got := <-row.retrieve(t.Context(), svc)
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	got.file.Release()
+	<-store.entered
+	err := WithConversationMediaLock(t.Context(), row.pool, row.sessionID, row.conversationID, func(context.Context, pgx.Tx) error {
+		close(store.gate)
+		waitUntil(t, func() bool { return len(storingTx) == 1 && store.putCount() == 1 })
+		start := time.Now()
+		const grace = settleTimeout + time.Second
+		StopStoring(grace)
+		if took := time.Since(start); took < grace+settleTimeout || took > 2*grace-100*time.Millisecond || !row.stored() {
+			t.Error(took, row.stored())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := row.storageStatus(t); status != "failed" {
+		t.Fatal(status)
+	}
+}
+
+// lateStore has the object although Put fails, as when the answer of S3 is lost.
+type lateStore struct {
+	*gatedStore
+}
+
+func (s lateStore) Put(ctx context.Context, key string, r io.Reader, size int64, mime string) error {
+	err := s.gatedStore.Put(ctx, key, r, size, mime)
+	if err == nil {
+		return errors.New("connection reset")
+	}
+	return errors.Join(err, s.memStore.Put(context.WithoutCancel(ctx), key, r, size, mime))
+}
+
+// A failed or canceled upload can still have left the object, which must not outlive the message either.
+func TestRetrieveDeletedAndFailed(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		row := insertMedia(t, "video", nil, nil, nil)
+		row.openSession(t)
+		store := lateStore{newGatedStore()}
+		svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+			return tempPayload(t, []byte("the video")), nil
+		})
+		got := <-row.retrieve(t.Context(), svc)
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		got.file.Release()
+		<-store.entered
+		if _, err := row.pool.Exec(t.Context(), `UPDATE wa_messages SET deleted_at = now() WHERE id = $1`, row.messageRowID); err != nil {
+			t.Fatal(err)
+		}
+		if canceled {
+			StopStoring(0)
+		} else {
+			close(store.gate)
+		}
+		row.waitStored(t)
+		if store.putCount() != 1 || store.objects() != 0 {
+			t.Fatal(canceled, store.putCount(), store.objects())
+		}
+	}
+}
+
+// A client can also leave while its rights are checked, before or after the download. That is no error of the server.
+func TestRetrieveLeftDuringChecks(t *testing.T) {
+	for _, tc := range []struct {
+		table  string
+		listed bool
+	}{{"wa_conversations", true}, {"wa_message_media", false}} {
+		row := insertMedia(t, "video", nil, nil, nil)
+		row.openSession(t)
+		store := newGatedStore()
+		svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+			return tempPayload(t, []byte("the video")), nil
+		})
+		first := <-row.retrieve(t.Context(), svc)
+		if first.err != nil {
+			t.Fatal(first.err)
+		}
+		<-store.entered
+		err := pgx.BeginFunc(t.Context(), row.pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(t.Context(), "LOCK TABLE "+tc.table+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			_, err := svc.Retrieve(ctx, row.sessionID, row.conversationID, row.mediaID, tc.listed)
+			mustApp(t, err, http.StatusRequestTimeout, apperr.CodeRequestTimeout, "The request ended before the file was ready")
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := row.callers(); n != 2 { // the first client and the storage
+			t.Fatal(n)
+		}
+		first.file.Release()
+		close(store.gate)
+		row.waitStored(t)
+	}
+}
+
+// When the server stops, what is being stored gets a moment, and is then canceled in an orderly way.
+func TestStopStoring(t *testing.T) {
+	StopStoring(time.Hour) // nothing to wait for
+	for _, tc := range []struct {
+		name  string
+		grace time.Duration
+		open  bool
+		want  string
+	}{{"in time", 5 * time.Second, true, "ready"}, {"too slow", 50 * time.Millisecond, false, "failed"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := insertMedia(t, "video", nil, nil, nil)
+			row.openSession(t)
+			store := newGatedStore()
+			payload, path := tempPayloadPath(t, []byte("the video"))
+			svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+				return payload, nil
+			})
+			got := <-row.retrieve(t.Context(), svc)
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			got.file.Release()
+			<-store.entered
+			if tc.open {
+				time.AfterFunc(100*time.Millisecond, func() { close(store.gate) })
+			}
+			StopStoring(tc.grace)
+			row.waitStored(t)
+			if status := row.storageStatus(t); status != tc.want {
+				t.Fatal(status)
+			}
+			waitUntil(t, func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
+		})
+	}
+}
+
+// Another writer can hold the lock of the session for a while, such as the job that deletes old messages.
+func TestPersistFailedWhileBusy(t *testing.T) {
+	old := storeTxTimeout
+	defer func() { storeTxTimeout = old }()
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		want    string
+	}{{"waits", old, "failed"}, {"gives up", 50 * time.Millisecond, "pending"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			storeTxTimeout = tc.timeout
 			logs := logging.Capture(t)
 			row := insertMedia(t, "document", nil, nil, nil)
 			row.setStatus(t, "pending")
 			svc := row.service(newMemStore("local"), 8<<20, nil)
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			if tc.left {
-				cancel()
-			}
-			done := make(chan error, 1)
+			done := make(chan struct{})
 			err := svc.chatTx(t.Context(), row.sessionID, func(context.Context, pgx.Tx) error {
 				go func() {
-					done <- svc.persistFailed(ctx, row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("disk full"))
+					defer close(done)
+					svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("disk full"))
 				}()
 				time.Sleep(500 * time.Millisecond)
 				return nil
@@ -500,13 +879,11 @@ func TestPersistFailedWhileBusy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := <-done; (err != nil) != tc.left {
-				t.Fatal(err)
-			}
+			<-done
 			if status := row.storageStatus(t); status != tc.want {
 				t.Fatal(status)
 			}
-			if logged := strings.Contains(logs.String(), "Media status was not saved"); logged != tc.left {
+			if logged := strings.Contains(logs.String(), "Media status was not saved"); logged != (tc.want == "pending") {
 				t.Fatal(logs.String())
 			}
 		})
@@ -519,9 +896,7 @@ func TestPersistFailedKeepsOthers(t *testing.T) {
 		row := insertMedia(t, "document", nil, nil, nil)
 		row.setStatus(t, status)
 		svc := row.service(newMemStore("local"), 8<<20, nil)
-		if err := svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("commit: canceled")); err != nil {
-			t.Fatal(err)
-		}
+		svc.persistFailed(t.Context(), row.sessionID, row.conversationID, mediaRow{id: row.mediaID, messageRowID: row.messageRowID}, errors.New("disk full"))
 		if got := row.storageStatus(t); got != status {
 			t.Fatal(got)
 		}
@@ -701,21 +1076,35 @@ func insertMedia(t *testing.T, kind string, thumb, storage, key *string) mediaFi
 		waMessageID:    message.MessageID,
 		mediaID:        uuid.NewString(),
 	}
+	row.insert(t, kind, thumb, storage, key)
+	return row
+}
+
+// another is a second file in the same chat.
+func (f mediaFixture) another(t *testing.T) mediaFixture {
+	t.Helper()
+	message := fixtures.Message(t, f.pool, f.sessionID, f.conversationID)
+	f.messageRowID, f.waMessageID, f.mediaID = message.ID, message.MessageID, uuid.NewString()
+	f.insert(t, "video", nil, nil, nil)
+	return f
+}
+
+func (f mediaFixture) insert(t *testing.T, kind string, thumb, storage, key *string) {
+	t.Helper()
 	mime := "application/octet-stream"
 	name := "note.bin"
 	if kind == "image" {
 		mime = "image/png"
 		name = "photo.png"
 	}
-	if _, err := pool.Exec(t.Context(), `
+	if _, err := f.pool.Exec(t.Context(), `
 		INSERT INTO wa_message_media (
 			id, session_id, conversation_id, message_id, kind, mime_type, file_name,
 			thumbnail_base64, storage, key
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		row.mediaID, row.sessionID, row.conversationID, row.messageRowID, kind, mime, name, thumb, storage, key); err != nil {
+		f.mediaID, f.sessionID, f.conversationID, f.messageRowID, kind, mime, name, thumb, storage, key); err != nil {
 		t.Fatal(err)
 	}
-	return row
 }
 
 func (f mediaFixture) openSession(t *testing.T) {
@@ -838,6 +1227,18 @@ func (f mediaFixture) callers() int {
 	return 0
 }
 
+func (f mediaFixture) stored() bool {
+	retrievalsMu.Lock()
+	defer retrievalsMu.Unlock()
+	return retrievals[retrieveKey(f.sessionID, f.conversationID, f.mediaID)] == nil
+}
+
+// waitStored waits for the copy, which is made after the answer.
+func (f mediaFixture) waitStored(t *testing.T) {
+	t.Helper()
+	waitUntil(t, f.stored)
+}
+
 type memStore struct {
 	mu      sync.Mutex
 	name    string
@@ -912,7 +1313,18 @@ func (s *memStore) Open(ctx context.Context, key string) (Object, error) {
 	return memObject{Reader: bytes.NewReader(append([]byte(nil), body...))}, nil
 }
 
-func (s *memStore) Delete(context.Context, string) error { return nil }
+func (s *memStore) Delete(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.objs, key)
+	return nil
+}
+
+func (s *memStore) objects() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.objs)
+}
 
 func (s *memStore) DeletePrefix(context.Context, string) error { return nil }
 
@@ -946,7 +1358,7 @@ func (memObject) Close() error { return nil }
 func TestRetrievePendingWhileStoring(t *testing.T) {
 	row := insertMedia(t, "document", nil, nil, nil)
 	row.openSession(t)
-	store := &gatedStore{memStore: newMemStore("local"), entered: make(chan struct{}), gate: make(chan struct{})}
+	store := newGatedStore()
 	var release sync.Once
 	open := func() { release.Do(func() { close(store.gate) }) }
 	t.Cleanup(open)
@@ -996,6 +1408,7 @@ func TestRetrievePendingWhileStoring(t *testing.T) {
 	if string(readAll(t, got.file)) != "slow" {
 		t.Fatal("body")
 	}
+	row.waitStored(t)
 	if status := row.storageStatus(t); status != "ready" {
 		t.Fatalf("status after storing %q", status)
 	}
@@ -1018,6 +1431,10 @@ type gatedStore struct {
 	*memStore
 	entered chan struct{}
 	gate    chan struct{}
+}
+
+func newGatedStore() *gatedStore {
+	return &gatedStore{memStore: newMemStore("local"), entered: make(chan struct{}), gate: make(chan struct{})}
 }
 
 func (s *gatedStore) Put(ctx context.Context, key string, r io.Reader, size int64, mime string) error {
