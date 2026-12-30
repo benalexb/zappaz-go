@@ -31,6 +31,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - With S3 storage, a file that takes more than 60 seconds to download is no longer cut off, and one download needs one request to S3 instead of one for each 32 KB. (#149)
 - When two clients download the same file from WhatsApp and one disconnects, the other no longer gets "Media is no longer available". (#149)
 - A file no longer stays marked as `pending` when the client leaves while it is being stored. (#149)
+- A crafted text message no longer breaks the chat for everybody who opens it. (#160)
 
 ## v0.3.0 (2026-12-29)
 
