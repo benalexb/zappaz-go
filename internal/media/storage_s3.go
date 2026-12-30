@@ -18,6 +18,9 @@ import (
 // of each read, because a client can take longer to receive a large file.
 const s3CallTimeout = 60 * time.Second
 
+// s3ReadTries is how often a read asks S3 before it fails. Every read that gets something starts from zero.
+const s3ReadTries = 3
+
 type s3Storage struct {
 	bucket      string
 	client      *minio.Client
@@ -100,26 +103,19 @@ func (s *s3Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Key: info.Key, Size: info.Size, ModTime: info.LastModified}, nil
 }
 
+// Open asks only for the size. The first read starts the body. Reading stops when ctx ends.
 func (s *s3Storage) Open(ctx context.Context, key string) (Object, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	callCtx, done := s.call(ctx)
+	defer done()
+	info, err := s.client.StatObject(callCtx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
-		if obj != nil {
-			_ = obj.Close()
-		}
-		cancel()
-		return nil, fmt.Errorf("open media object: %w", err)
-	}
-	body := &s3Object{Object: obj, cancel: cancel, timeout: s.timeout}
-	// GetObject sends nothing yet. Stat is the first request.
-	if err := body.limit(func() error { _, err := obj.Stat(); return err }); err != nil {
-		_ = body.Close()
 		if isNoSuchKey(err) {
 			return nil, ErrNotExist
 		}
 		return nil, fmt.Errorf("open media object: %w", err)
 	}
-	return body, nil
+	ctx, cancel := context.WithCancel(ctx)
+	return &s3Object{ctx: ctx, cancel: cancel, store: s, key: key, etag: info.ETag, size: info.Size}, nil
 }
 
 func (s *s3Storage) Delete(ctx context.Context, key string) error {
@@ -222,37 +218,146 @@ func isNoSuchKey(err error) bool {
 	return minio.ToErrorResponse(err).Code == minio.NoSuchKey
 }
 
-// s3Object limits each read on its own. The time between two reads belongs to the client that receives the file.
+// s3Object reads an object as one stream, which starts again at the same place when the connection fails.
+// minio.Object gives up after the first error, and holds a read back until the buffer is full.
 type s3Object struct {
-	*minio.Object
-	cancel  context.CancelFunc
-	timeout time.Duration
+	ctx    context.Context // io.Reader has no room for it
+	cancel context.CancelFunc
+	store  *s3Storage
+	key    string
+	etag   string
+	size   int64
+	off    int64
+	body   io.ReadCloser // nil before the first read and after a failed one
 }
 
-func (o *s3Object) Read(p []byte) (n int, err error) {
-	err = o.limit(func() error { n, err = o.Object.Read(p); return err })
-	return n, err
-}
-
-func (o *s3Object) ReadAt(p []byte, off int64) (n int, err error) {
-	err = o.limit(func() error { n, err = o.Object.ReadAt(p, off); return err })
-	return n, err
-}
-
-// limit ends the object when the call takes too long. minio-go has no context for a single read.
-func (o *s3Object) limit(call func() error) error {
-	timer := time.AfterFunc(o.timeout, o.cancel)
-	err := call()
-	if !timer.Stop() && err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("s3 did not answer within %s: %w", o.timeout, err)
+func (o *s3Object) Read(p []byte) (int, error) {
+	if o.off >= o.size {
+		return 0, io.EOF
 	}
-	return err
+	if len(p) == 0 {
+		return 0, nil
+	}
+	var err error
+	for range s3ReadTries {
+		var n int
+		n, err = o.limit(func() (int, error) {
+			if o.body == nil {
+				body, err := o.get(o.off, 0)
+				if err != nil {
+					return 0, err
+				}
+				o.body = body
+			}
+			return o.body.Read(p[:min(int64(len(p)), o.size-o.off)])
+		})
+		o.off += int64(n)
+		if err != nil {
+			// Also after EOF. If the object has more, the next read asks for it.
+			o.drop()
+		}
+		if n > 0 || err == nil {
+			return n, nil
+		}
+		if o.ctx.Err() != nil || minio.ToErrorResponse(err).Code != "" {
+			break // out of time, or an answer from S3, which minio-go has already asked for again if that can help
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		err = io.ErrUnexpectedEOF
+	}
+	return 0, fmt.Errorf("read media object: %w", err)
+}
+
+func (o *s3Object) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("read media object: negative offset")
+	}
+	if off >= o.size {
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	want := min(int64(len(p)), o.size-off)
+	n, err := o.limit(func() (int, error) {
+		body, err := o.get(off, want)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = body.Close() }()
+		return io.ReadFull(body, p[:want])
+	})
+	if err != nil {
+		return n, fmt.Errorf("read media object: %w", err)
+	}
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (o *s3Object) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += o.off
+	case io.SeekEnd:
+		offset += o.size
+	}
+	if offset < 0 {
+		return 0, errors.New("seek media object: negative offset")
+	}
+	if offset != o.off {
+		o.drop()
+	}
+	o.off = offset
+	return offset, nil
 }
 
 func (o *s3Object) Close() error {
-	err := o.Object.Close()
+	o.drop()
 	o.cancel()
-	return err
+	return nil
+}
+
+// get asks for length bytes from off, or for the rest when length is 0.
+func (o *s3Object) get(off, length int64) (io.ReadCloser, error) {
+	var opts minio.GetObjectOptions
+	var err error
+	switch {
+	case length > 0:
+		err = opts.SetRange(off, off+length-1)
+	case off > 0:
+		err = opts.SetRange(off, 0)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if o.etag != "" {
+		// Bytes of two versions must not end up in one file.
+		if err := opts.SetMatchETag(o.etag); err != nil {
+			return nil, err
+		}
+	}
+	body, _, _, err := minio.Core{Client: o.store.client}.GetObject(o.ctx, o.store.bucket, o.key, opts)
+	return body, err
+}
+
+func (o *s3Object) drop() {
+	if o.body != nil {
+		_ = o.body.Close()
+		o.body = nil
+	}
+}
+
+// limit ends the object when S3 takes too long. The time between two reads belongs to the client that gets the file.
+func (o *s3Object) limit(read func() (int, error)) (int, error) {
+	timer := time.AfterFunc(o.store.timeout, o.cancel)
+	n, err := read()
+	if !timer.Stop() && err != nil {
+		return n, fmt.Errorf("s3 did not answer within %s: %w", o.store.timeout, err)
+	}
+	return n, err
 }
 
 var (

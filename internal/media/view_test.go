@@ -229,3 +229,51 @@ func pixel(t *testing.T, body []byte, x, y int) (r, g, b uint8) {
 	c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
 	return c.R, c.G, c.B
 }
+
+// The only slot for viewing must not stay taken by a file that arrives slowly or for an agent that has left.
+func TestViewReadEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, mime string
+		stall            int
+	}{
+		{"PDF", "document", "application/pdf", 0},
+		{"image", "image", "image/png", 0},
+		{"image that does not start", "image", "image/png", 1},
+	} {
+		row := insertMedia(t, tc.kind, strPtr("thumb"), strPtr("s3"), strPtr("k1"))
+		if _, err := row.pool.Exec(t.Context(), `UPDATE wa_message_media SET mime_type = $2 WHERE id = $1`, row.mediaID, tc.mime); err != nil {
+			t.Fatal(err)
+		}
+		// A real image at the start, because the size is read before the rest.
+		s3 := &slowS3{body: append(pngBytes(t), make([]byte, 1<<20)...), parts: 100, pause: 100 * time.Millisecond, stall: tc.stall}
+		svc := row.service(newS3Server(t, s3, false), 8<<20, nil)
+		view := func(ctx context.Context) {
+			t.Helper()
+			start := time.Now()
+			_, err := svc.View(ctx, row.sessionID, row.conversationID, row.mediaID, tc.kind)
+			if took := time.Since(start); err == nil || took > 5*time.Second {
+				t.Fatal(tc.name, took, err)
+			}
+			if errors.Is(err, ErrNotViewable) {
+				t.Fatal("nothing is wrong with the file", err)
+			}
+			release, ok := limits.AcquireView(t.Context())
+			if !ok {
+				t.Fatal(tc.name, "the slot is still taken")
+			}
+			release()
+		}
+		t.Run(tc.name+", the agent leaves", func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			time.AfterFunc(300*time.Millisecond, cancel)
+			view(ctx)
+		})
+		t.Run(tc.name+", too slow", func(t *testing.T) {
+			old := viewReadTimeout
+			viewReadTimeout = 300 * time.Millisecond
+			defer func() { viewReadTimeout = old }()
+			view(t.Context())
+		})
+	}
+}

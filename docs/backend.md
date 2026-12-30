@@ -45,7 +45,9 @@ Media writes and session cleanup do not overlap. The database rows go after the 
 
 Tasks run inside the process, without the operating system's cron. Message cleanup (with orphan media reconciliation), webhook log cleanup, the session picture refresh and the deletion of expired logins run at the top of every hour. A task that is still running when its next turn comes skips that turn.
 
-Every minute, the stored status of each session is compared with the one that the server has in memory and corrected if it differs, for example after a failed write.
+Every minute, [files uploaded over MCP](mcp.md#sending-a-local-file) that were not sent within 10 minutes are deleted. They are on the server's own disk, without a name, so a crash or a restart deletes them too.
+
+Also every minute, the stored status of each session is compared with the one that the server has in memory and corrected if it differs, for example after a failed write.
 
 The retry that deletes media of deleted conversations runs at startup and every minute, without overlapping. The WebSocket authorization is checked again every 15 seconds.
 

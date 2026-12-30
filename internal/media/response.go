@@ -3,7 +3,9 @@ package media
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -73,9 +75,23 @@ func ServeMedia(w http.ResponseWriter, r *http.Request, body io.ReadSeeker, size
 	if _, err := body.Seek(start, io.SeekStart); err != nil {
 		return
 	}
-	if _, err := io.CopyN(w, body, length); err != nil {
-		return
+	source := &sourceReader{r: body}
+	if _, err := io.CopyN(w, source, length); err != nil && errors.Is(err, source.err) && r.Context().Err() == nil {
+		// Not when the client left. The access log says 200, so nothing else would tell of a broken storage.
+		slog.Error("Media response was cut short", "err", err)
 	}
+}
+
+// sourceReader keeps the error of the storage, to tell it from an error of the client's connection.
+type sourceReader struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sourceReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	s.err = err
+	return n, err
 }
 
 // dispositionName is the filename token in Content-Disposition.

@@ -45,6 +45,7 @@ type serverOptions struct {
 	retry     WebhookRetrier
 	actions   WhatsAppActions
 	mcp       mcpserver.Backend
+	uploads   *media.Uploads
 }
 
 // auth.Auth is the MCP gate. The check stays here because auth cannot import mcpserver.
@@ -108,6 +109,11 @@ func WithMCP(backend mcpserver.Backend) Option {
 	return func(o *serverOptions) { o.mcp = backend }
 }
 
+// WithUploads registers the route of the links that the MCP tool create_media_upload gives.
+func WithUploads(uploads *media.Uploads) Option {
+	return func(o *serverOptions) { o.uploads = uploads }
+}
+
 // WithMedia registers chat content, API binary and base64, and the size-limit route.
 func WithMedia(svc *media.Service) Option {
 	return func(o *serverOptions) { o.media = svc }
@@ -167,6 +173,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	}
 	if opt.mcp != nil {
 		mountMCP(r, cfg, accounts, lim, opt.mcp)
+	}
+	if opt.uploads != nil {
+		mountUploads(r, lim, opt.uploads)
 	}
 	if opt.chat != nil {
 		mountConversations(api, accounts, lim, opt.chat, opt.groups, opt.older, cfg.ClientSecret, cfg.MediaStorage)

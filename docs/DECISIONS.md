@@ -580,10 +580,25 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 - **Voice messages are not transcribed.** That needs a service or a model, and the issue leaves it for later. An agent can download the voice message.
 - **Not tested with a real WhatsApp account.**
 
+## 2026-12-30 — Uploading a local file for a send over MCP (§8.5, §20.3, §29.7)
+
+An agent had to write the base64 of a local file as an argument ([#142](https://github.com/benalexb/zappaz-go/issues/142)).
+
+- **No table.** The bytes are on the disk of one server, so a link that survives a restart would point to nothing. The links are in memory and the files have no name, so a crash leaves nothing to clean up. The cost is that a deployment ends the open uploads, and the agent asks for a new link.
+- **One time limit of 10 minutes for the link and the file.** Two limits would be one more thing for an agent to get wrong.
+- **The tool does not take a MIME type.** The bytes decide. A declared type could only cause a refusal, because one format has several names.
+- **`kind` is fixed when the link is made** and checked on the bytes at the upload. The agent learns of a wrong file before the send.
+- **A failed send keeps the file.** The agent repeats one call instead of three. It must not repeat a message that may have arrived, so the error of such a send now says so, for every kind of message and also over HTTP.
+- **`size` is an upper limit.** It reserves the space. A file that is smaller than announced does no harm.
+- **The limits are 10 open uploads for a session and the space of 20 of the largest files for all.** An agent in a loop must not fill the disk of the server.
+- **Only the four send tools take it.** The pictures of a profile or a group are small, and an HTTP client can already send the bytes.
+- **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP. `net/http` also waited without end for the rest of a body that was refused early, so that gets a read deadline too.
+
 ## 2026-12-30 — Media downloads that were cut or refused (§16.2, §16.5, §16.9)
 
 - **60 seconds for each read from S3, not for the whole file.** The limit exists for a storage that stops answering. With one limit for everything, a slow client lost the end of the file, with status 200 ([#147](https://github.com/benalexb/zappaz-go/issues/147)).
-- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. A range of a few bytes now asks for the rest of the file and closes the connection early, so S3 can send a little more than the client gets.
+- **One request to S3 for one download.** Reading with `ReadAt` sent one request for each 32 KB, 800 for a file of 25 MiB. When that one connection drops, the next read asks for the rest, up to three times in a row without any bytes in between, and only for the same version of the object (`If-Match`). A range of a few bytes now asks for the rest of the file and closes the connection early, so S3 can send a little more than the client gets.
 - **A download from WhatsApp belongs to everyone who waits for it, not to who came first.** It ends when the last one leaves ([#148](https://github.com/benalexb/zappaz-go/issues/148)). Letting it finish without anybody waiting was the other option, but then opening and leaving many videos would keep the few places for media work busy.
+- **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
 - **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
 - **Not tested with a real S3 service or a real WhatsApp account.**

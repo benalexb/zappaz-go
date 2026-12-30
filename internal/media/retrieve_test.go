@@ -443,6 +443,57 @@ func TestRetrieveAllCallersLeave(t *testing.T) {
 	next.file.Release()
 }
 
+// The storage is fine when the last client leaves while a file is saved. The row must not stay pending.
+func TestRetrieveLeftWhileStoring(t *testing.T) {
+	logs := logging.Capture(t)
+	row := insertMedia(t, "video", nil, nil, nil)
+	row.openSession(t)
+	store := &gatedStore{memStore: newMemStore("local"), entered: make(chan struct{}), gate: make(chan struct{})}
+	svc := row.service(store, 8<<20, func(context.Context, string, *normalize.Envelope, int64) (Payload, error) {
+		return tempPayload(t, []byte("the video")), nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := row.retrieve(ctx, svc)
+	<-store.entered
+	if status := row.storageStatus(t); status != "pending" {
+		t.Fatal(status)
+	}
+	cancel()
+	<-done
+	waitUntil(t, func() bool { return row.storageStatus(t) == "failed" })
+	if logged := logs.String(); strings.Contains(logged, `"level":"ERROR"`) {
+		t.Fatal(logged)
+	}
+}
+
+// Everyone who scrolls past a photo cancels a request, which is no error of the storage.
+func TestRetrieveLeftDuringStat(t *testing.T) {
+	logs := logging.Capture(t)
+	row := insertMedia(t, "document", nil, strPtr("s3"), strPtr("k1"))
+	asked, ended := make(chan struct{}, 1), make(chan struct{})
+	var once sync.Once
+	svc := row.service(newS3Server(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+		once.Do(func() { close(ended) })
+	}), false), 8<<20, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := row.retrieve(ctx, svc)
+	<-asked
+	retrievalsMu.Lock()
+	r := retrievals[retrieveKey(row.sessionID, row.conversationID, row.mediaID)]
+	retrievalsMu.Unlock()
+	cancel()
+	<-done
+	<-ended
+	<-r.done
+	if logged := logs.String(); r.err == nil || strings.Contains(logged, "unavailable") {
+		t.Fatal(r.err, logged)
+	}
+}
+
 // The download runs outside the goroutine of a request, where nothing else would catch a panic.
 func TestRetrievePanic(t *testing.T) {
 	buf := logging.Capture(t)
@@ -636,7 +687,7 @@ func tempPayloadPath(t *testing.T, body []byte) (Payload, string) {
 
 func readAll(t *testing.T, file *File) []byte {
 	t.Helper()
-	obj, err := file.Open()
+	obj, err := file.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ Downloads of received media use whatsmeow's `DownloadToFile`. The library checks
 
 Sync, and receiving or sending messages, store only the metadata. They start no file downloads and generate no thumbnails in the background. A file is fetched only when the chat or the integration API asks for the media:
 
-- **File system or S3:** returns the stored file when there is one. Otherwise it downloads the binary from WhatsApp, saves it to the storage and, after the save, records the storage, the key, the `persisted_at` date and `storage_status = ready`. Later requests reuse the saved file. A stored file can take as long as the client needs; only an S3 service that sends nothing for 60 seconds ends the download.
+- **File system or S3:** returns the stored file when there is one. Otherwise it downloads the binary from WhatsApp, saves it to the storage and, after the save, records the storage, the key, the `persisted_at` date and `storage_status = ready`. Later requests reuse the saved file. A stored file can take as long as the client needs; only an S3 service that sends nothing for 60 seconds, or that drops the connection again and again, ends the download.
 - **No persistence:** downloads from WhatsApp and returns the bytes without saving the file; another request may need another download.
 - Simultaneous requests for the same media share the download in progress. It goes on while at least one of them waits, also when the first one disconnects, and is canceled when the last one does. An image without a thumbnail gets a thumbnail when its file is fetched, even with persistence off.
 

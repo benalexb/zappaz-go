@@ -95,6 +95,22 @@ func RemoveOAuth(pool *pgxpool.Pool) Job {
 	}
 }
 
+// RemoveUploads builds the every-minute remove-uploads job. It deletes the files that an agent uploaded over MCP and did
+// not send before their link expired.
+func RemoveUploads(uploads *media.Uploads) Job {
+	return Job{
+		Name:     "remove-uploads",
+		Schedule: Every(time.Minute),
+		Timeout:  55 * time.Second,
+		Run: func(context.Context) error {
+			if n := uploads.RemoveExpired(); n > 0 {
+				slog.Info(fmt.Sprintf("Removed %d expired uploads at %s", n, isoNow()))
+			}
+			return nil
+		},
+	}
+}
+
 func deleteWebhookLogs(ctx context.Context, pool *pgxpool.Pool, cutoff time.Time) (int64, error) {
 	var total int64
 	for {

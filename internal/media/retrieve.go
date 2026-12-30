@@ -45,17 +45,17 @@ type File struct {
 	MimeType *string
 	FileName *string
 
-	open    func() (Object, error)
+	open    func(context.Context) (Object, error)
 	release func()
 	once    sync.Once
 }
 
-// Open returns a new reader. The caller closes it.
-func (f *File) Open() (Object, error) {
+// Open returns a new reader, which works until ctx ends. The caller closes it.
+func (f *File) Open(ctx context.Context) (Object, error) {
 	if f == nil || f.open == nil {
 		return nil, errors.New("open media: file is not available")
 	}
-	return f.open()
+	return f.open(ctx)
 }
 
 // Release drops this caller's reference.
@@ -112,9 +112,12 @@ type fileShare struct {
 	size     int64
 	mime     *string
 	fileName *string
-	open     func() (Object, error)
+	open     func(context.Context) (Object, error)
 	remove   func() // nil for a stored object
 }
+
+// persistFailedTimeout is for one short transaction.
+const persistFailedTimeout = 10 * time.Second
 
 type mediaRow struct {
 	id           string
@@ -214,7 +217,7 @@ func (m *Service) retrieveBody(ctx context.Context, sessionID, conversationID, m
 		mime:     row.mime,
 		fileName: row.fileName,
 		remove:   remove,
-		open: func() (Object, error) {
+		open: func(context.Context) (Object, error) {
 			// The path is the temp file this download created, not a client-supplied path.
 			f, err := os.Open(path) //nolint:gosec // G304: temp file from Download, not a request path.
 			if err != nil {
@@ -284,8 +287,7 @@ func (m *Service) storedCopy(ctx context.Context, sessionID, conversationID stri
 		if errors.As(err, &appErr) {
 			return nil, false, err
 		}
-		slog.Error("Media storage is unavailable", "err", err, "sessionId", sessionID)
-		return nil, false, storageUnavailable(err)
+		return nil, false, m.unavailable(ctx, sessionID, err)
 	}
 	if info.Size > m.MaxBytes {
 		return nil, false, tooLarge(m.MaxBytes)
@@ -299,14 +301,12 @@ func (m *Service) storedCopy(ctx context.Context, sessionID, conversationID stri
 		return nil, false, err
 	}
 	store := m.Store
-	// Open has no Context, and ctx ends with the retrieval, before the callers read.
-	openCtx := context.WithoutCancel(ctx)
 	return &fileShare{
 		size:     info.Size,
 		mime:     row.mime,
 		fileName: row.fileName,
-		open: func() (Object, error) {
-			obj, err := store.Open(openCtx, key)
+		open: func(ctx context.Context) (Object, error) {
+			obj, err := store.Open(ctx, key)
 			if err != nil {
 				return nil, fmt.Errorf("open stored media: %w", err)
 			}
@@ -318,7 +318,7 @@ func (m *Service) storedCopy(ctx context.Context, sessionID, conversationID stri
 func (m *Service) thumbStored(ctx context.Context, sessionID, conversationID string, row mediaRow, key string) error {
 	obj, err := m.Store.Open(ctx, key)
 	if err != nil {
-		return m.unavailable(sessionID, err)
+		return m.unavailable(ctx, sessionID, err)
 	}
 	body, readErr := readLimited(obj, m.MaxBytes)
 	closeErr := obj.Close()
@@ -326,17 +326,19 @@ func (m *Service) thumbStored(ctx context.Context, sessionID, conversationID str
 		return tooLarge(m.MaxBytes)
 	}
 	if readErr != nil {
-		return m.unavailable(sessionID, readErr)
+		return m.unavailable(ctx, sessionID, readErr)
 	}
 	if closeErr != nil {
-		return m.unavailable(sessionID, closeErr)
+		return m.unavailable(ctx, sessionID, closeErr)
 	}
 	m.saveMissingThumbnail(ctx, sessionID, conversationID, row, body)
 	return nil
 }
 
-func (m *Service) unavailable(sessionID string, err error) error {
-	slog.Error("Media storage is unavailable", "err", err, "sessionId", sessionID)
+func (m *Service) unavailable(ctx context.Context, sessionID string, err error) error {
+	if ctx.Err() == nil { // otherwise nobody waits any more, which says nothing about the storage
+		slog.Error("Media storage is unavailable", "err", err, "sessionId", sessionID)
+	}
 	return storageUnavailable(err)
 }
 
@@ -400,7 +402,12 @@ func (m *Service) persist(ctx context.Context, sessionID, conversationID string,
 }
 
 func (m *Service) persistFailed(ctx context.Context, sessionID, conversationID string, row mediaRow, cause error) error {
-	slog.Error("Media persistence failed", "err", cause, "sessionId", sessionID, "mediaId", row.id)
+	if ctx.Err() == nil {
+		slog.Error("Media persistence failed", "err", cause, "sessionId", sessionID, "mediaId", row.id)
+	}
+	// Also when the last caller left, or the row would say pending until somebody opens the file again.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistFailedTimeout)
+	defer cancel()
 	err := m.chatTx(ctx, sessionID, func(ctx context.Context, tx pgx.Tx) error {
 		return markFailed(ctx, tx, sessionID, conversationID, row)
 	})

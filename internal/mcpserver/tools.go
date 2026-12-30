@@ -53,6 +53,8 @@ type Backend interface {
 	DeleteWebhook(ctx context.Context, sessionID, webhookID string) (any, error)
 
 	SendMessage(ctx context.Context, sessionID, kind string, data map[string]any) (any, error)
+	// CreateMediaUpload gives a link for one file of kind image, video, audio or document and of at most size bytes.
+	CreateMediaUpload(ctx context.Context, sessionID, kind string, size int64) (any, error)
 	DeleteMessage(ctx context.Context, sessionID, messageID string) (any, error)
 	EditMessage(ctx context.Context, sessionID, messageID string, data map[string]any) (any, error)
 	ListConversations(ctx context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error)
