@@ -43,7 +43,7 @@ function WritingLanguage({
   onCancel?: () => void
   input: RefObject<HTMLTextAreaElement | null>
 }) {
-  const { t, i18n } = useTranslation('chat')
+  const { t, i18n } = useTranslation(['chat', 'common'])
   const change = useSetAtom(changeTranslationAtom)
   const suggest = useSetAtom(suggestWritingLanguageAtom)
   const suggesting = useAtomValue(suggestingLanguageAtom).includes(

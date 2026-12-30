@@ -200,7 +200,7 @@ export const keepOriginalAtom = atom(null, async (_get, set, message: MessageDTO
 const lateOriginalsEffectAtom = atomEffect((get, set) => {
   const waiting = get(unconfirmedOriginalsAtom)
   if (!Object.keys(waiting).length) return
-  for (const message of get(selectedChatAtom)?.messages ?? []) {
+  for (const message of (get(selectedChatAtom)?.messages ?? []) as ChatMessage[]) {
     const id = message.clientRequestId
     if (!id || message.localStatus || waiting[id] === undefined) continue
     set(unconfirmedOriginalsAtom, ({ [id]: _, ...rest }) => rest)
