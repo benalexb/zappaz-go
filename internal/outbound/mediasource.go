@@ -157,6 +157,10 @@ func mimeFromHeader(header string) (string, bool) {
 
 func mimeFromBytes(data []byte, fileName string) (string, bool) {
 	sniffed := sniff(data)
+	if isOpus(data) {
+		// WhatsApp shows a voice note only with the codec in its type.
+		return "audio/ogg; codecs=opus", true
+	}
 	if sniffed != "" && sniffed != octetStream {
 		return sniffed, true
 	}
@@ -164,6 +168,12 @@ func mimeFromBytes(data []byte, fileName string) (string, bool) {
 		return ext, true
 	}
 	return "", false
+}
+
+// isOpus looks for the header packet of Opus in the first page of an Ogg file. The page header is 27 bytes and one more
+// for its only packet (RFC 7845, section 5.1).
+func isOpus(data []byte) bool {
+	return len(data) > 36 && string(data[:4]) == "OggS" && string(data[28:36]) == "OpusHead"
 }
 
 func sniff(data []byte) string {

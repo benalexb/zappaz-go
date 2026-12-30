@@ -183,7 +183,7 @@ func takeBody(w http.ResponseWriter, r *http.Request, max int64, message string)
 		return false
 	}
 	if readErr != nil {
-		WriteError(w, r, fmt.Errorf("read body: %w", readErr))
+		WriteError(w, r, bodyError(fmt.Errorf("read body: %w", readErr)))
 		return false
 	}
 	if closeErr != nil {

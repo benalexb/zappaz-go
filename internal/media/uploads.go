@@ -93,8 +93,11 @@ func (u *Uploads) Create(sessionID, kind string, size int64) (UploadLink, error)
 			open++
 		}
 	}
-	if open >= uploadsPerSession || reserved > uploadsMaxFiles*u.maxFile {
+	if open >= uploadsPerSession {
 		return UploadLink{}, apperr.RateLimited("Too many uploads are waiting to be sent. Send them, or wait up to 10 minutes until they expire")
+	}
+	if reserved > uploadsMaxFiles*u.maxFile {
+		return UploadLink{}, apperr.RateLimited("The space for uploads is full. Try again in a few minutes")
 	}
 	u.items[item.id] = item
 	return UploadLink{ID: item.id, Token: item.token, ExpiresAt: item.expiresAt}, nil
@@ -254,10 +257,14 @@ func uploadFits(kind, mimeType string) bool {
 	if kind == "document" {
 		return true
 	}
-	if kind == "audio" {
-		switch mimeType {
-		// These containers can hold sound alone, and their first bytes do not tell.
-		case "application/ogg", "video/mp4", "video/webm", "video/3gpp":
+	// The first bytes of these containers do not tell a video from sound alone.
+	switch mimeType {
+	case "application/ogg", "video/mp4", "video/webm", "video/3gpp":
+		if kind == "audio" {
+			return true
+		}
+	case "audio/mp4":
+		if kind == "video" {
 			return true
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"syscall"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/media"
@@ -18,7 +19,7 @@ const UploadPath = "/api/mcp/upload/"
 func mountUploads(r chi.Router, lim *limiter, uploads *media.Uploads) {
 	r.With(lim.middleware).Put(UploadPath+"{token}", func(w http.ResponseWriter, r *http.Request) {
 		mimeType, size, err := uploads.Receive(chi.URLParam(r, "token"), r.ContentLength, r.Body)
-		if errors.Is(err, io.ErrUnexpectedEOF) {
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
 			err = apperr.BadRequest("The upload ended before the whole file arrived. Send it again")
 		}
 		if err != nil {

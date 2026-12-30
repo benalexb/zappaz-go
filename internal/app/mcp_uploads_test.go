@@ -122,11 +122,8 @@ func TestMCPUploadSurvivesAFailedSend(t *testing.T) {
 	if status, answer := putFile(t, link.UploadURL, []byte{0, 1, 2, 3}); status != http.StatusOK {
 		t.Fatal(status, answer)
 	}
-	data := map[string]any{"number": uploadNumber, "source": link.Source}
-	send := map[string]any{"data": data}
-	// Only a name can tell the type of these bytes.
-	c.refused(t, "send_document_message", send, "Could not determine mimetype from the provided source")
-	data["fileName"] = "table.xls"
+	// Only the name can tell the type of these bytes.
+	send := map[string]any{"data": map[string]any{"number": uploadNumber, "source": link.Source, "fileName": "table.xls"}}
 	c.sender.err = apperr.New(400, apperr.CodeRecipientNotOnWhatsApp, "The recipient is not on WhatsApp")
 	c.refused(t, "send_document_message", send, "The recipient is not on WhatsApp")
 	c.sender.err = errors.New("connection lost")
@@ -138,6 +135,41 @@ func TestMCPUploadSurvivesAFailedSend(t *testing.T) {
 	}
 	if doc := c.sender.req.Content.GetDocumentMessage(); doc.GetFileName() != "table.xls" || doc.GetMimetype() != "application/vnd.ms-excel" {
 		t.Fatal(doc)
+	}
+}
+
+// The type of the message comes from the bytes, the kind and the name.
+func TestMCPUploadType(t *testing.T) {
+	opus := append([]byte("OggS\x00\x02"), make([]byte, 100)...)
+	opus[26] = 1
+	copy(opus[28:], "OpusHead")
+	mp4 := func(brand string) []byte { return append([]byte("\x00\x00\x00\x18ftyp"+brand), make([]byte, 88)...) }
+	c := newUploadTools(t)
+	for _, tc := range []struct {
+		name, kind, fileName, want string
+		file                       []byte
+	}{
+		{"voice note", "audio", "", "audio/ogg; codecs=opus", opus},
+		{"sound in an MP4", "audio", "", "audio/mp4", mp4("isom")},
+		{"video of Sony", "video", "", "video/mp4", mp4("MSNV")},
+		{"unknown document", "document", "backup.dat", "application/octet-stream", []byte{0, 1, 2, 3}},
+		{"unknown document without a name", "document", "", "application/octet-stream", []byte{0, 1, 2, 3}},
+	} {
+		link := c.create(t, map[string]any{"kind": tc.kind, "size": 200})
+		if status, answer := putFile(t, link.UploadURL, tc.file); status != http.StatusOK {
+			t.Fatal(tc.name, status, answer)
+		}
+		data := map[string]any{"number": uploadNumber, "source": link.Source, "fileName": tc.fileName}
+		if tc.kind == "audio" {
+			data["asVoiceNote"] = true
+		}
+		if text, isErr := c.call(t, "send_"+tc.kind+"_message", map[string]any{"data": data}); isErr {
+			t.Fatal(tc.name, text)
+		}
+		content := c.sender.req.Content
+		if got := content.GetVideoMessage().GetMimetype() + content.GetAudioMessage().GetMimetype() + content.GetDocumentMessage().GetMimetype(); got != tc.want {
+			t.Errorf("%s: %s", tc.name, got)
+		}
 	}
 }
 

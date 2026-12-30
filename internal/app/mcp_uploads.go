@@ -31,6 +31,20 @@ func (b *mcpBackend) CreateMediaUpload(_ context.Context, sessionID, kind string
 	}, nil
 }
 
+// uploadType is the type to send an upload with. The upload was accepted for its kind, so this cannot refuse it.
+func uploadType(kind string, file []byte, fileName string) string {
+	mimeType, err := outbound.MediaType(file, fileName)
+	if err != nil {
+		return "application/octet-stream" // a document that neither its bytes nor its name tell
+	}
+	if kind == "audio" || kind == "video" {
+		// The first bytes of an MP4 or WebM file do not tell a video from sound alone, so the prefix can be the other one.
+		_, format, _ := strings.Cut(mimeType, "/")
+		return kind + "/" + format
+	}
+	return mimeType
+}
+
 type mediaSend func(ctx context.Context, sessionID string, body map[string]any, sender waapi.Sender, sign chat.SignatureConfig, limits waapi.MediaLimits, decode waapi.DecodeFunc, up wa.MediaUploader) (*wa.SendResult, error)
 
 // mcpSendMedia also takes the file of an upload. The upload is used up only when the message was sent.
@@ -48,8 +62,7 @@ func (b *mcpBackend) mcpSendMedia(ctx context.Context, sessionID, kind string, d
 			return nil, "", err
 		}
 		finish = done
-		mimeType, err := outbound.MediaType(file, fileName)
-		return file, mimeType, err
+		return file, uploadType(kind, file, fileName), nil
 	}
 	limits := b.messages.Limits
 	limits.AllowUpload = true

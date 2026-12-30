@@ -657,6 +657,9 @@ func TestSendInterrupted(t *testing.T) {
 			if isDisconnected(err) == tc.arrived || !errors.Is(err, tc.cause) {
 				t.Fatal(err)
 			}
+			if tc.arrived && !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, "The message was sent, but WhatsApp did not confirm it. It may have arrived, so do not send it again without checking") {
+				t.Fatal(err)
+			}
 		})
 	}
 }

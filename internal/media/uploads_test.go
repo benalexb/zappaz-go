@@ -255,7 +255,7 @@ func TestUploadLimits(t *testing.T) {
 	}
 	big := newUpload(t, u, "d", "image", maxUpload)
 	_, err = u.Create("e", "image", 1)
-	refusedUpload(t, err, 429, apperr.CodeRateLimited, "Too many uploads")
+	refusedUpload(t, err, 429, apperr.CodeRateLimited, "The space for uploads is full")
 	// A file that is smaller than announced gives the rest back.
 	if _, _, err := receive(u, big, uploadPNG); err != nil {
 		t.Fatal(err)
@@ -278,12 +278,15 @@ func TestUploadFits(t *testing.T) {
 	}{
 		{"image", "image/png", true},
 		{"image", "video/mp4", false},
+		{"image", "audio/mp4", false},
 		{"image", "text/html", false},
 		{"image", octetStream, false},
 		{"video", "video/mp4", true},
 		{"video", "video/quicktime", true},
 		{"video", "image/gif", false},
 		{"video", "audio/mpeg", false},
+		{"video", "audio/mp4", true},
+		{"video", "application/ogg", false},
 		{"audio", "audio/mpeg", true},
 		{"audio", "application/ogg", true},
 		{"audio", "video/mp4", true},

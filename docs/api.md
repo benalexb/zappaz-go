@@ -242,6 +242,8 @@ A binary upload tied to a conversation has its [own chat media contract](chat/me
 
 ### Recipients without WhatsApp
 
+A send that WhatsApp did not confirm gets 500 `INTERNAL_SERVER_ERROR` with a `message` that says that it may have arrived. Do not repeat it without checking.
+
 A send to a phone number for which WhatsApp returns no account gets 400 `RECIPIENT_NOT_ON_WHATSAPP`. Nothing was sent or stored, so do not repeat the request automatically. To check a number without sending, use `GET /api/v1/session/:sessionId/is-on-whatsapp/:jid`.
 
 Some Brazilian, Mexican and Argentine mobile numbers have two forms, with and without an extra digit, and WhatsApp may know the account by only one of them. The server drops the digit, and only when that number has no account does it ask for the other form and send to that one. The answer, the webhook and the stored message then have the number that WhatsApp knows, so `remoteJid` can differ from the `number` you sent.
@@ -382,7 +384,7 @@ HTTP and MCP bodies have a global cap derived from `MEDIA_MAX_FILE_SIZE_MB`: `4 
 
 The proxy may provide `x-real-ip` only when `TRUST_PROXY` is on, and untrusted clients must not be able to reach the backend directly.
 
-The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`) and closes the connection. The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
+The global protection does not buffer the body before the route authenticates: it is read on demand, and the real bytes are checked even when `Content-Length` is missing or too low. A process has up to four simultaneous body readers, without a queue, and a total deadline of 15 seconds from the first read. The cap for `/api/auth/*` is 16 KiB. A body that is too large returns `413`, exhausted reading capacity returns `429` and an exceeded reading deadline returns `408` (`REQUEST_TIMEOUT`) and closes the connection. The rest of a body that is refused early is awaited for 15 seconds at most. The reading deadline is not a general timeout for the operation. In MCP, send one message per POST; batch arrays are rejected before any tool runs.
 
 HTTP and MCP session responses use an explicit public projection, without tokens, secrets or whatsmeow credentials.
 

@@ -2,13 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/logging"
@@ -96,6 +99,12 @@ func TestUploadRouteBrokenBody(t *testing.T) {
 	}
 	if got := stalledRequest(t, web, "PUT "+path, string(uploadPNG[:50]), false); !strings.Contains(got, "408 Request Timeout") {
 		t.Fatal(got)
+	}
+	// A client that resets the connection hears nothing, but it must not look like a failure of the server.
+	reset := httptest.NewRecorder()
+	srv.ServeHTTP(reset, httptest.NewRequest(http.MethodPut, "http://localhost:3001"+path, iotest.ErrReader(&net.OpError{Op: "read", Err: os.NewSyscallError("read", syscall.ECONNRESET)})))
+	if reset.Code != http.StatusBadRequest {
+		t.Fatal(reset.Code, reset.Body)
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "http://localhost:3001"+path, bytes.NewReader(uploadPNG)))

@@ -433,16 +433,16 @@ An agent can send a file from its own machine, such as a screenshot that it took
 The rules:
 
 - **The link and the file last 10 minutes**, counted from step 1. A restart or a new deployment of Zappaz ends them earlier. Start again with a new link then.
-- **One file, one send.** The link takes one file. The file is deleted when it is sent, and within a minute after it expires. It never goes into the [media storage](environment.md#private-media-persistence). An upload or a send that failed can be repeated until the 10 minutes are over.
+- **One file, one send.** The link takes one file. The file is deleted when it is sent, and within a minute after it expires. It never goes into the [media storage](environment.md#private-media-persistence). An upload or a send that failed can be repeated until the 10 minutes are over. When the error of a send says that the message may have arrived, look at WhatsApp first, or the person gets it twice.
 - **The size limit is `MEDIA_MAX_FILE_SIZE_MB`**, 25 MiB by default, as for every other send. A file larger than the `size` of step 1 is refused too; a smaller one is accepted.
 - **An upload may take 15 seconds**, like every request body. On a slow connection, a large file does not arrive in that time. Give a URL instead.
-- **The content decides the type**, not the name. A file that does not fit the `kind` is refused. A document can be anything.
+- **The content decides the type**, not the name. A file that does not fit the `kind` is refused. A document can be anything. A voice note must be an Ogg file with Opus, or WhatsApp shows it as ordinary audio.
 - **At most 10 uploads of a session can be open at a time**, and all sessions together can reserve the space of 20 files of the largest size.
 - **Whoever has `uploadUrl` can upload that one file**, and nothing else: the link does not read, send or sign in. Do not share it. Zappaz hides it in its own logs; a proxy in front may write it to its log.
 
 | Answer to the `PUT` | Meaning |
 | --- | --- |
-| `400` | The file is empty, or the connection ended before the whole file arrived. |
+| `400` | The file is empty, or the connection ended before the whole file arrived. The link still works after this and after every other error except `404`. |
 | `404` | The link does not exist, was already used, is in use by another upload, or has expired. |
 | `408` | The file did not arrive within 15 seconds. |
 | `413` | The file is larger than the `size` of step 1. |
@@ -597,7 +597,7 @@ Example of `tools/call`:
 }
 ```
 
-The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image. Domain failures are `isError: true` results; unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
+The tools call the existing services directly. Messages and groups need an enabled and connected session, except the tools that use what Zappaz has stored: `list_conversations`, `list_messages`, `search_messages`, `get_message_media` (for a stored file), `list_group_messages`, `mark_conversation`, and those for labels and contacts. They and webhook management work even while WhatsApp is disconnected. Listing tools and negotiating need no WhatsApp connection. Results are JSON serialized in MCP text content; `get_message_media` can add an image. Domain failures are `isError: true` results. When WhatsApp did not confirm a message that was sent, the error says that it may have arrived. Other unexpected errors have a generic message. Authentication failures happen before the handler and return the API's HTTP error contract.
 
 Sending, deleting, managing sessions and members, and changing webhooks have real effects; configure approvals in the MCP client. A tool annotation does not replace authorization or confirmation.
 

@@ -256,7 +256,12 @@ func (e *Engine) sendFailure(slot sendSlot, sessionID string, req SendRequest, e
 		return disconnected(err)
 	}
 	slog.Error("send whatsapp message", "sessionId", sessionID, "type", string(req.Type), "err", err)
-	app := apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error")
+	text := "Internal server error"
+	if arrived {
+		// An agent repeats a call that just failed, unless it reads this.
+		text = "The message was sent, but WhatsApp did not confirm it. It may have arrived, so do not send it again without checking"
+	}
+	app := apperr.New(http.StatusInternalServerError, apperr.CodeInternalServerError, text)
 	app.Cause = err
 	return app
 }

@@ -228,11 +228,9 @@ func TestRecoverAndBodyCapacity(t *testing.T) {
 	if got := stalledRequest(t, web, "POST /api/auth/sign-in/email", `{"email":`, false); !strings.Contains(got, "408 Request Timeout") || !strings.Contains(got, "Request body read timed out") {
 		t.Fatal(got)
 	}
-	release, err := limits.AcquireBody()
-	if err != nil {
-		t.Fatal("the stalled request keeps its slot")
+	if got := freeBodySlots(); got != 4 {
+		t.Fatalf("%d of 4 slots free after a stalled request", got)
 	}
-	release()
 }
 
 // stalledRequest sends the start of a body of 100 bytes and returns the answer. The client then waits, or ends the

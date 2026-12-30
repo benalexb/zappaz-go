@@ -571,8 +571,8 @@ An agent had to write the base64 of a local file as an argument ([#142](https://
 - **One time limit of 10 minutes for the link and the file.** Two limits would be one more thing for an agent to get wrong.
 - **The tool does not take a MIME type.** The bytes decide. A declared type could only cause a refusal, because one format has several names.
 - **`kind` is fixed when the link is made** and checked on the bytes at the upload. The agent learns of a wrong file before the send.
-- **A failed send keeps the file.** The agent repeats one call instead of three.
+- **A failed send keeps the file.** The agent repeats one call instead of three. It must not repeat a message that may have arrived, so the error of such a send now says so, for every kind of message and also over HTTP.
 - **`size` is an upper limit.** It reserves the space. A file that is smaller than announced does no harm.
 - **The limits are 10 open uploads for a session and the space of 20 of the largest files for all.** An agent in a loop must not fill the disk of the server.
 - **Only the four send tools take it.** The pictures of a profile or a group are small, and an HTTP client can already send the bytes.
-- **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP.
+- **The timeout of a request body did not work on a real connection.** `Close` of a body in `net/http` waits for the `Read` that hangs, so a client that stopped sending kept its place. The test used a pipe, which does not wait. The timeout now sets the read deadline of the connection, and the test uses TCP. `net/http` also waited without end for the rest of a body that was refused early, so that gets a read deadline too.
