@@ -744,6 +744,16 @@ The last part of [#143](https://github.com/benalexb/zappaz-go/issues/143), which
 - **No job to ask about.** An answer with a job to ask about would need a second tool. A client that gives up calls again and gets the stored text, because the work goes on.
 - **Not tested with a real provider or with real recordings,** as in the entry above.
 
+## 2026-12-30 — Comparison with zappaz-lite (§1.3)
+
+The tool for the first part of issue [#14](https://github.com/benalexb/zappaz-go/issues/14). How to run it, what it measures and its limits are in [the comparison](benchmarks/README.md).
+
+- **Both apps run their real server, and only the WhatsApp client is replaced.** The memory of a session then includes what the app keeps for it, and later scenarios can use HTTP and webhooks without another harness.
+- **Production images on a Docker network without internet.** The versions are those of a deployment, and a mistake in the tool cannot open a connection to WhatsApp.
+- **The replay runs inside each app,** because no route takes a received message. The clock and the loop are therefore those of Go and Bun, and the two programs have to do the same.
+- **The stored messages are compared after every run.** A faster app that skipped work would otherwise look better.
+- **The results wait for a machine that runs nothing else.** On a shared one, the same run can differ more than the apps do.
+
 ## 2026-12-30 — PDFs in older browsers (no section)
 
 The normal build of PDF.js 6.3 calls `Map.prototype.getOrInsertComputed`, which Safari has since 26.2, Chrome since 145 and Firefox since 144. In older browsers no PDF opened.

@@ -7,6 +7,9 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 )
 
 // LoadSession is one paired fake client wired like the ingest tests.
@@ -65,7 +68,33 @@ func (le *LoadEngine) adopt(id string) (*LoadSession, error) {
 	if err := le.eng.Connect(context.Background(), id); err != nil {
 		return nil, err
 	}
-	rt := le.eng.runtime(id)
+	return adoptSession(le.eng, id)
+}
+
+// OpenReplay builds the engine of a real server, except that no session can reach WhatsApp: each one gets a paired fake
+// client.
+func OpenReplay(db Store, sink MessageSink) *Engine {
+	return NewWith(Deps{Store: db, Opener: loadOpener{}, Sink: sink})
+}
+
+// ReplaySession returns the driver of a session that the engine loaded from the database. The engine connects the
+// sessions in the background, so it waits for the client.
+func ReplaySession(ctx context.Context, e *Engine, id string) (*LoadSession, error) {
+	for {
+		s, err := adoptSession(e, id)
+		if err == nil {
+			return s, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func adoptSession(e *Engine, id string) (*LoadSession, error) {
+	rt := e.runtime(id)
 	if rt == nil {
 		return nil, errors.New("load session has no runtime")
 	}
@@ -116,6 +145,11 @@ func (f *loadFake) SendPresence(context.Context, bool) error         { return ni
 func (f *loadFake) SubscribePresence(context.Context, string) error  { return nil }
 func (f *loadFake) SetAutoReconnect(bool)                            {}
 func (f *loadFake) RejectCall(context.Context, string, string) error { return nil }
+
+// GetProfilePictureInfo answers that there is no picture, as WhatsApp does for an account without one.
+func (f *loadFake) GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	return nil, nil
+}
 
 func (f *loadFake) QR(context.Context) (<-chan QRItem, error) {
 	if f.paired {

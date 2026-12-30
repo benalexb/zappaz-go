@@ -239,6 +239,7 @@ zappaz-go/
 ├── docs/                          # docs ported from TS and updated; plus this plan
 ├── docker/                        # Dockerfile, docker-compose.dev.yml, docker-compose.prod.yml, .env examples
 ├── tools/ts-golden/               # Bun scripts that run zappaz-lite code to produce golden fixtures (§26.5); never shipped
+├── tools/bench/                   # comparison with zappaz-lite (docs/benchmarks/README.md); never shipped
 ├── .github/workflows/ci.yml       # §25.5
 └── testdata/contracts/            # golden DTO JSON written by Go tests, validated by the frontend zod schemas
 ```
@@ -4023,7 +4024,7 @@ Used by the normalizer (§13.13) and the send-response JSON (§15.10, whose refe
 
   The script imports zappaz-lite modules by path (`../zappaz-lite/server/src/lib/whatsapp-event-normalizer.ts`) and Baileys through `../zappaz-lite/node_modules/baileys`. `make golden-ts` wraps this command.
 - The generated `*.ts.json` files are committed. The Go test normalizes the same input and compares with `cmp.Diff` after decoding both to `any`. A deliberate difference (§29) is expressed as a small, commented patch applied to the TS output inside the test, never by editing the committed file.
-- `tools/` is excluded from the Docker build context and from `go build` (it contains no Go files).
+- `tools/` is excluded from the Docker build context and from `go build`: the only Go file, `tools/bench/replay/main.go`, needs the build tag `load`.
 
 ### 26.6 Manual end-to-end (before calling M12 done)
 
