@@ -640,3 +640,12 @@ whatsmeow repeats a first connection by itself after a network error, but not wh
 - **Who opens a file ends it.** Reading stops when the request that opened the file ends. `get_message_media` also reads for 60 seconds at most, because it can hold the only place for reading files of the server.
 - **An own count of callers instead of `singleflight`.** The temp file needed such a count anyway, next to `singleflight`. One count for both the download and the file is less code.
 - **Not tested with a real S3 service or a real WhatsApp account.**
+
+## 2026-12-30 — Files that take long to store (§7.4, §8.12, §16.2, §16.4, §16.5)
+
+- **An upload to S3 ends when S3 stops taking data, not after 60 seconds.** A large file on a slow connection was never saved, and every request downloaded it from WhatsApp again ([#151](https://github.com/benalexb/zappaz-go/issues/151)). Listing and deleting many files follow the same rule. Deleting a chat or a session still has 90 seconds in all, because it holds a transaction. Repeating it goes on where it stopped.
+- **The upload holds no lock.** The lock of a conversation is a database transaction of 90 seconds. An upload inside it could not take longer, and a chat could not be deleted meanwhile. Now the row is checked after the upload, and a copy whose message is gone is deleted. A longer transaction was the other option, but a few slow uploads could then use up the database connections.
+- **The client does not wait for the upload.** It has no use for the copy, and an upload of minutes would run into the timeouts of browsers and proxies.
+- **At most 16 files are stored in the background.** Each one keeps a temp file on the disk. Above that, a client waits for the copy, as all of them did before. A queue in the database was not worth it: a file that was not saved is saved at the next request.
+- **One S3 driver for everything.** The deletion of the files of a session built its own S3 client, which did not work without `S3_ENDPOINT`, as on AWS. It now uses the driver.
+- **Not tested with a real S3 service.**

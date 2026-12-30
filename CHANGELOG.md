@@ -19,6 +19,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 ### Changed
 
 - When WhatsApp does not confirm a message that was sent, the text of the error says that it may have arrived. The status and the code are the same as before. (#146)
+- With media storage on, the client gets a file from WhatsApp at once and no longer waits until its copy is stored. (#156)
 
 ### Fixed
 
@@ -29,6 +30,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - With S3 storage, a file that takes more than 60 seconds to download is no longer cut off, and one download needs one request to S3 instead of one for each 32 KB. (#149)
 - When two clients download the same file from WhatsApp and one disconnects, the other no longer gets "Media is no longer available". (#149)
 - A file no longer stays marked as `pending` when the client leaves while it is being stored. (#149)
+- With S3 storage, a file that takes more than 60 seconds to upload is now saved. Listing and deleting many files are no longer cut off after 60 seconds either. (#156)
+- With S3 storage on AWS and no `S3_ENDPOINT`, removing or logging out a session no longer fails with "Could not remove all the media of the session". (#156)
 
 ## v0.3.0 (2026-12-29)
 

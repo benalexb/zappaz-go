@@ -149,6 +149,8 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		MaxBytes: cfg.MediaMaxFileSizeBytes,
 		Download: downloadMedia(engine),
 	}
+	// Runs last on a normal stop, so that a slow storage does not delay the server that waits for the sessions.
+	defer media.StopStoring(storingGrace)
 	messages := waapi.Handler{
 		Sender:        engine,
 		Signatures:    store.SessionSignature,
@@ -235,6 +237,10 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 	slog.Info("Webhook deliveries drained")
 	return nil
 }
+
+// storingGrace is how long the files that are being stored may still take when the server stops, and then how long
+// canceling them may take.
+const storingGrace = 5 * time.Second
 
 // engineLoader starts the engine, now or once the server that runs the sessions has stopped.
 type engineLoader struct {

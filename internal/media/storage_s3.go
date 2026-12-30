@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/benalexb/zappaz-go/internal/config"
@@ -14,8 +15,8 @@ import (
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
 
-// Flydrive's S3 requestTimeout is 60s. Every driver call uses that budget. For the body of an object, it is the budget
-// of each read, because a client can take longer to receive a large file.
+// Flydrive's S3 requestTimeout is 60s. A call that is one small request has that budget. A file, a listing or a deletion
+// of many files can take longer, so for these it is how long S3 may stand still.
 const s3CallTimeout = 60 * time.Second
 
 // s3ReadTries is how often a read asks S3 before it fails. Every read that gets something starts from zero.
@@ -77,15 +78,15 @@ func (s *s3Storage) call(ctx context.Context) (context.Context, context.CancelFu
 }
 
 func (s *s3Storage) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
-	ctx, cancel := s.call(ctx)
-	defer cancel()
-	opts := minio.PutObjectOptions{ContentType: contentType}
+	ctx, p := s.watch(ctx)
+	defer p.stop()
+	opts := minio.PutObjectOptions{ContentType: contentType, Progress: p}
 	if s.supportsACL {
 		// minio-go copies an x-amz-* metadata entry onto the request as a header.
 		opts.UserMetadata = map[string]string{"x-amz-acl": "private"}
 	}
 	if _, err := s.client.PutObject(ctx, s.bucket, key, r, size, opts); err != nil {
-		return fmt.Errorf("put media object: %w", err)
+		return fmt.Errorf("put media object: %w", p.explain(err))
 	}
 	return nil
 }
@@ -138,8 +139,8 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 	if err := validPrefix(prefix); err != nil {
 		return err
 	}
-	ctx, cancel := s.call(ctx)
-	defer cancel()
+	ctx, p := s.watch(ctx)
+	defer p.stop()
 
 	listed := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
 		Prefix:    prefix,
@@ -153,11 +154,12 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 			if object.Err != nil {
 				// ListObjects reports a failure as an object. RemoveObjects would try to delete that key.
 				listErr <- object.Err
-				cancel()
+				p.cancel()
 				for range listed {
 				}
 				return
 			}
+			p.moved()
 			select {
 			case objects <- object:
 			case <-ctx.Done():
@@ -174,9 +176,10 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 
 	var first error
 	for removed := range s.client.RemoveObjects(ctx, s.bucket, objects, minio.RemoveObjectsOptions{}) {
+		p.moved()
 		if removed.Err != nil && first == nil {
 			first = removed.Err
-			cancel()
+			p.cancel()
 		}
 	}
 	select {
@@ -187,31 +190,74 @@ func (s *s3Storage) DeletePrefix(ctx context.Context, prefix string) error {
 	default:
 	}
 	if first != nil {
-		return fmt.Errorf("delete media prefix: %w", first)
+		return fmt.Errorf("delete media prefix: %w", p.explain(first))
 	}
 	return nil
 }
 
+// List does not count the time that fn takes.
 func (s *s3Storage) List(ctx context.Context, fn func(ObjectInfo) error) error {
-	ctx, cancel := s.call(ctx)
-	defer cancel()
-	objects := s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Recursive: true})
+	listCtx, p := s.watch(ctx)
+	defer p.stop()
+	objects := s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Recursive: true})
 	for object := range objects {
 		if object.Err != nil {
-			cancel()
+			p.cancel()
 			for range objects {
 			}
-			return fmt.Errorf("list media objects: %w", object.Err)
+			return fmt.Errorf("list media objects: %w", p.explain(object.Err))
 		}
+		p.pause()
 		err := fn(ObjectInfo{Key: object.Key, Size: object.Size, ModTime: object.LastModified})
 		if err != nil {
-			cancel()
+			p.cancel()
 			for range objects {
 			}
 			return err
 		}
+		p.moved()
 	}
 	return nil
+}
+
+// watch returns a context that ends when S3 stands still for the timeout. The caller reports each step to p.
+func (s *s3Storage) watch(ctx context.Context) (context.Context, *progress) {
+	ctx, cancel := context.WithCancel(ctx)
+	p := &progress{timeout: s.timeout, cancel: cancel}
+	p.timer = time.AfterFunc(s.timeout, func() {
+		p.stalled.Store(true)
+		cancel()
+	})
+	return ctx, p
+}
+
+type progress struct {
+	timeout time.Duration
+	timer   *time.Timer
+	cancel  context.CancelFunc
+	stalled atomic.Bool
+}
+
+func (p *progress) moved() { p.timer.Reset(p.timeout) }
+
+func (p *progress) pause() { p.timer.Stop() }
+
+func (p *progress) stop() {
+	p.timer.Stop()
+	p.cancel()
+}
+
+// Read is how minio-go reports the bytes of an upload: it gives them to PutObjectOptions.Progress.
+func (p *progress) Read(b []byte) (int, error) {
+	p.moved()
+	return len(b), nil
+}
+
+func (p *progress) explain(err error) error {
+	if p.stalled.Load() {
+		return fmt.Errorf("s3 stood still for %s: %w", p.timeout, err)
+	}
+	return err
 }
 
 func isNoSuchKey(err error) bool {

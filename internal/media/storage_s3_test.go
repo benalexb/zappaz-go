@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -423,6 +424,183 @@ type eventClient struct {
 func (c *eventClient) Write(p []byte) (int, error) {
 	c.event()
 	return c.ResponseRecorder.Write(p)
+}
+
+// slowPut takes the body of an upload in pieces, with a pause before each one, or stops in the middle.
+type slowPut struct {
+	pause time.Duration
+	stall chan struct{} // nil for none. A server does not notice that a client left before it has read the body.
+	got   atomic.Int64
+}
+
+func (s *slowPut) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	buf := make([]byte, 1<<20)
+	for i := 0; ; i++ {
+		if s.stall != nil && i == 2 {
+			<-s.stall
+			return
+		}
+		time.Sleep(s.pause)
+		n, err := io.ReadFull(r.Body, buf)
+		s.got.Add(int64(n))
+		if err != nil {
+			break
+		}
+	}
+	w.Header().Set("ETag", `"abc"`)
+}
+
+// An upload takes as long as it needs. Only an S3 that stands still ends it.
+func TestS3PutLongerThanTimeout(t *testing.T) {
+	t.Parallel()
+	const size = 12 << 20 // more than the buffers of the sockets
+	put := func(t *testing.T, s3 *slowPut) (time.Duration, error) {
+		store := newS3Server(t, s3, false)
+		store.(*s3Storage).timeout = time.Second
+		start := time.Now()
+		err := store.Put(t.Context(), "a/b/c", bytes.NewReader(make([]byte, size)), size, "video/mp4")
+		return time.Since(start), err
+	}
+	t.Run("slow", func(t *testing.T) {
+		t.Parallel()
+		s3 := &slowPut{pause: 150 * time.Millisecond}
+		took, err := put(t, s3)
+		if err != nil || took < time.Second || s3.got.Load() < size {
+			t.Fatal(took, err, s3.got.Load())
+		}
+	})
+	t.Run("stands still", func(t *testing.T) {
+		t.Parallel()
+		stall := make(chan struct{})
+		defer close(stall)
+		took, err := put(t, &slowPut{stall: stall})
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") || took > 10*time.Second {
+			t.Fatal(took, err)
+		}
+	})
+}
+
+// pagedS3 lists one object for each page, with a pause before each answer. It never answers for the page stall.
+type pagedS3 struct {
+	pages   int
+	pause   time.Duration
+	stall   int
+	deleted atomic.Int32
+}
+
+func (s *pagedS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		raw, _ := io.ReadAll(r.Body)
+		n := strings.Count(string(raw), "<Object>")
+		s.deleted.Add(int32(n)) //nolint:gosec // a few
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><DeleteResult></DeleteResult>`)
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("continuation-token"))
+	if page == s.stall {
+		<-r.Context().Done()
+		return
+	}
+	time.Sleep(s.pause)
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><IsTruncated>%t</IsTruncated>
+		<NextContinuationToken>%d</NextContinuationToken>
+		<Contents><Key>a/b/%d</Key><LastModified>2026-01-01T00:00:00.000Z</LastModified><ETag>"abc"</ETag><Size>1</Size></Contents></ListBucketResult>`,
+		page+1 < s.pages, page+1, page)
+}
+
+func (s *pagedS3) open(t *testing.T) Storage {
+	t.Helper()
+	store := newS3Server(t, s, false)
+	store.(*s3Storage).timeout = time.Second
+	return store
+}
+
+// A bucket with many files needs many requests, so their total time says nothing.
+func TestS3ManyFiles(t *testing.T) {
+	t.Parallel()
+	t.Run("list", func(t *testing.T) {
+		t.Parallel()
+		n := 0
+		start := time.Now()
+		err := (&pagedS3{pages: 6, pause: 250 * time.Millisecond, stall: -1}).open(t).List(t.Context(), func(ObjectInfo) error { n++; return nil })
+		if err != nil || n != 6 || time.Since(start) < time.Second {
+			t.Fatal(n, time.Since(start), err)
+		}
+	})
+	t.Run("list, slow caller", func(t *testing.T) {
+		t.Parallel()
+		n := 0
+		err := (&pagedS3{pages: 3, stall: -1}).open(t).List(t.Context(), func(ObjectInfo) error {
+			if n++; n == 1 {
+				time.Sleep(1200 * time.Millisecond)
+			}
+			return nil
+		})
+		if err != nil || n != 3 {
+			t.Fatal(n, err)
+		}
+	})
+	t.Run("list, stands still", func(t *testing.T) {
+		t.Parallel()
+		n := 0
+		err := (&pagedS3{pages: 3, stall: 2}).open(t).List(t.Context(), func(ObjectInfo) error { n++; return nil })
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") || n != 2 {
+			t.Fatal(n, err)
+		}
+	})
+	t.Run("delete", func(t *testing.T) {
+		t.Parallel()
+		s3 := &pagedS3{pages: 6, pause: 250 * time.Millisecond, stall: -1}
+		start := time.Now()
+		if err := s3.open(t).DeletePrefix(t.Context(), "a/"); err != nil || s3.deleted.Load() != 6 || time.Since(start) < time.Second {
+			t.Fatal(s3.deleted.Load(), time.Since(start), err)
+		}
+	})
+	t.Run("delete, stands still", func(t *testing.T) {
+		t.Parallel()
+		err := (&pagedS3{pages: 3, stall: 2}).open(t).DeletePrefix(t.Context(), "a/")
+		if err == nil || !strings.Contains(err.Error(), "s3 stood still for 1s") {
+			t.Fatal(err)
+		}
+	})
+}
+
+// Deleting a chat or a session uses the settings and not an open driver. AWS needs no endpoint there either.
+func TestDeletePrefixByName(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3("media-bucket")
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	cfg := config.MediaStorage{
+		Path: t.TempDir(), Bucket: "media-bucket", Region: "us-east-1", Endpoint: srv.URL,
+		AccessKeyID: "access", SecretAccessKey: "secret", ForcePathStyle: true,
+	}
+	for _, name := range []string{"local", "s3"} {
+		store, err := New(cfg, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"a/b/1", "a/b/2", "a/other/1"} {
+			if err := store.Put(t.Context(), key, strings.NewReader("x"), 1, "text/plain"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := DeletePrefix(t.Context(), cfg, name, "a/b/"); err != nil {
+			t.Fatal(name, err)
+		}
+		if left := listKeys(t, store); len(left) != 1 || left["a/other/1"] != 1 {
+			t.Fatal(name, left)
+		}
+	}
+	if err := DeletePrefix(t.Context(), cfg, "nope", "a/b/"); err == nil {
+		t.Fatal("unknown storage")
+	}
+	cfg.Endpoint = ""
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := DeletePrefix(ended, cfg, "s3", "a/b/"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err) // it gets as far as the first request
+	}
 }
 
 func TestS3Object(t *testing.T) {
