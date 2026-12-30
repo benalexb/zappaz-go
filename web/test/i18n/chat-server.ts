@@ -24,7 +24,7 @@ function conversations(now: Date) {
 const list = (data: unknown[]) => ({ status: 'success', data, page: { hasMore: false, nextCursor: null } })
 const one = (data: unknown) => ({ status: 'success', data })
 
-/** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files never answers for the `stuck` ones, and puts `workerStart` before the code of the PDF.js worker. */
+/** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files, never answers for the `stuck` ones, and puts `workerStart` before the code of the PDF.js worker. */
 export function serveChat(output: string, { broken, stuck, workerStart }: { broken?: RegExp; stuck?: RegExp; workerStart?: string } = {}) {
   const chats = conversations(new Date())
   let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false, hasTranscripts: false }

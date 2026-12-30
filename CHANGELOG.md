@@ -42,7 +42,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - In browsers with WebKit, the engine of Safari, a reload brings the web app back after a script failed on a bad connection. Before, only a new window did. The first visit on a slow connection takes up to a second longer. (#164)
 - The image editor can be closed while it loads, with **Back** or Escape, and the chosen files stay. (#164)
 - When the PDF reader itself does not load, the message no longer says that the PDF may be damaged. After a first visit, the reader is also stored in the browser like the rest of the app. (#164)
-- PDFs open in browsers older than Safari 26.2, Chrome 145 and Firefox 144 too. None opened there, and the message asked for a reload that did not help. Safari older than 17.4 still cannot open them. (#167)
+- PDFs open in browsers older than Safari 26.2, Chrome 145 and Firefox 144 too. None opened there, and the message asked for a reload that did not help. The minimum is now Safari 17.4, Chrome 125 or Firefox 122. (#167)
 
 ## v0.3.0 (2026-12-29)
 

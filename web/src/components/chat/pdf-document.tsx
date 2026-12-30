@@ -14,6 +14,23 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString()
 
+// PDF.js loops over a stream to read the text of a page. Safari before 27 and Chrome before 124 cannot, the legacy
+// build does not help, and nobody could select text there.
+if (!(Symbol.asyncIterator in ReadableStream.prototype))
+  Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, {
+    configurable: true,
+    writable: true,
+    value: async function* (this: ReadableStream<unknown>) {
+      const reader = this.getReader()
+      try {
+        for (let next = await reader.read(); !next.done; next = await reader.read())
+          yield next.value
+      } finally {
+        reader.releaseLock()
+      }
+    },
+  })
+
 const pdfOptions = {
   cMapUrl: '/pdfjs/cmaps/',
   standardFontDataUrl: '/pdfjs/standard_fonts/',
@@ -23,8 +40,10 @@ const pdfOptions = {
 }
 
 // PDF.js has no error type for a worker file that did not load, only this text. It keeps the failure until the page
-// reloads, so "try again" cannot help, and LazyContent offers the reload.
-const readerFailed = (error: Error) => error.message.startsWith('Setting up fake worker failed')
+// reloads, so "try again" cannot help, and LazyContent offers the reload. A browser without `withResolvers` is too old
+// for PDF.js, which is not the fault of the file either.
+const readerFailed = (error: Error) =>
+  error.message.startsWith('Setting up fake worker failed') || !('withResolvers' in Promise)
 const readerError = () => new Error('The PDF reader could not start')
 
 const MIN_ZOOM = 0.5

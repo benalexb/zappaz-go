@@ -357,12 +357,33 @@ test.skipIf(!chrome).each([
   }
 }, 60000)
 
-// What Safari 17.4 does not have and the normal build of PDF.js uses.
+// What PDF.js uses and Safari 17.4 does not have.
 const olderBrowser = `
   for (const type of [Map, WeakMap]) for (const name of ['getOrInsert', 'getOrInsertComputed']) delete type.prototype[name]
   for (const name of ['toHex', 'toBase64']) delete Uint8Array.prototype[name]
-  delete Uint8Array.fromBase64; delete Math.sumPrecise; delete Promise.try; delete URL.parse; delete AbortSignal.any`
-const onePage = '%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>endobj\\n4 0 obj<</Length 24>>stream\\n1 0 0 rg 0 0 200 200 re f\\nendstream endobj\\ntrailer<</Root 1 0 R>>'
+  delete Uint8Array.fromBase64; delete Math.sumPrecise; delete Promise.try; delete URL.parse;
+  delete Response.prototype.bytes; delete Blob.prototype.bytes; delete ReadableStream.prototype.values; delete ReadableStream.prototype[Symbol.asyncIterator]
+  for (const name of ['map', 'filter', 'take', 'drop', 'flatMap', 'reduce', 'toArray', 'forEach', 'some', 'every', 'find']) delete Iterator.prototype[name]
+  delete globalThis.Iterator`
+const onePage = '%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>endobj\\n4 0 obj<</Length 25>>stream\\n1 0 0 rg 0 0 200 200 re f\\nendstream endobj\\ntrailer<</Root 1 0 R>>'
+
+test.skipIf(!chrome)('a browser that is too old for the PDF reader does not blame the file', async () => {
+  const { chat, layout } = en.catalog
+  const page = await openChat('en', server.url.origin, 'delete Promise.withResolvers')
+  try {
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`!!document.querySelector('textarea')`)
+    await page.until(attached(`'${onePage}'`, 'order.pdf', 'application/pdf'))
+    await page.until(`${text(layout.error.content)} && ${text(chat.pdf.preview.canSend)}`)
+    await page.click(chat.attachments.cancel)
+    await page.click(chat.attachments.discard)
+    await page.click(chat.file.openNamed.replace('{{name}}', 'exemplo.pdf'))
+    await page.until(`!!document.querySelector('[data-slot="pdf-viewer"]') && ${text(layout.error.content)}`)
+  } finally {
+    await page.close()
+  }
+}, 60000)
 
 test.skipIf(!chrome)('a PDF opens in a browser without the newest JavaScript', async () => {
   const { chat } = en.catalog
