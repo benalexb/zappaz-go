@@ -14,6 +14,9 @@ import (
 
 var _ Gate = (*fakeGate)(nil)
 
+// caller is who fakeGate lets into a session.
+var caller = &auth.Principal{User: auth.User{ID: "caller-1", Role: "USER"}}
+
 type fakeGate struct {
 	user         *auth.Principal
 	userErr      error
@@ -38,10 +41,13 @@ func (f *fakeGate) LoadSession(_ context.Context, id string) (auth.WASession, bo
 	return f.session, f.found, f.loadErr
 }
 
-func (f *fakeGate) AuthorizeSession(_ *http.Request, session auth.WASession) (bool, error) {
+func (f *fakeGate) AuthorizeSession(_ *http.Request, session auth.WASession) (*auth.Principal, error) {
 	f.charged++
 	f.authorizedID = session.ID
-	return f.allowed, f.authErr
+	if !f.allowed {
+		return nil, f.authErr
+	}
+	return caller, f.authErr
 }
 
 func (f *fakeGate) SessionAllowed(_ *auth.Principal, session auth.WASession) bool {
@@ -50,11 +56,11 @@ func (f *fakeGate) SessionAllowed(_ *auth.Principal, session auth.WASession) boo
 }
 
 // OAuthSession knows one token.
-func (f *fakeGate) OAuthSession(_ context.Context, accessToken string) (auth.WASession, bool, error) {
+func (f *fakeGate) OAuthSession(_ context.Context, accessToken string) (auth.WASession, *auth.Principal, error) {
 	if f.oauthErr != nil || accessToken != "good" {
-		return auth.WASession{}, false, f.oauthErr
+		return auth.WASession{}, nil, f.oauthErr
 	}
-	return f.session, true, nil
+	return f.session, caller, nil
 }
 
 func TestRequireMcpAccessRejects(t *testing.T) {
@@ -340,7 +346,7 @@ func TestRequireMcpAccessAllows(t *testing.T) {
 			setCookie: true, cookie: "zappaz.session_token=abc",
 		})
 		requireNext(t, serve(RequireMcpAccess(cfg, gate)(next), req))
-		if got.preset() != presetSession || got.user != nil || got.session.ID != "sess-1" {
+		if got.preset() != presetSession || got.user != gate.user || got.session.ID != "sess-1" {
 			t.Fatalf("state %#v", got)
 		}
 		if gate.charged != 1 || gate.loadedID != "sess-1" || gate.authorizedID != "sess-1" {
@@ -460,7 +466,7 @@ func TestRequireMcpAccessBearer(t *testing.T) {
 			if rec.Code != tc.status || rec.Header().Get("WWW-Authenticate") != tc.challenge {
 				t.Fatalf("status %d challenge %q body %s", rec.Code, rec.Header().Get("WWW-Authenticate"), rec.Body)
 			}
-			if tc.status == http.StatusNoContent && (got.preset() != presetSession || !got.oauth || got.session.ID != "sess-1") {
+			if tc.status == http.StatusNoContent && (got.preset() != presetSession || !got.oauth || got.user != caller || got.session.ID != "sess-1") {
 				t.Fatalf("state %+v", got)
 			}
 		})

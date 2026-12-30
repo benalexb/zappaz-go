@@ -144,7 +144,7 @@ func (a *Auth) exchangeCode(ctx context.Context, form url.Values) (pair tokenPai
 		if !code.ExpiresAt.After(now) {
 			return invalid
 		}
-		if _, ok, err := a.connectionSession(ctx, q, code.UserID, code.SessionID); err != nil || !ok {
+		if _, user, err := a.connectionSession(ctx, q, code.UserID, code.SessionID); err != nil || user == nil {
 			return orRefused(err, invalid)
 		}
 		id, err := newID()
@@ -192,7 +192,7 @@ func (a *Auth) refreshTokens(ctx context.Context, form url.Values) (pair tokenPa
 			reused = true
 			return q.DeleteOAuthConnection(ctx, connection.ID)
 		}
-		if _, ok, err := a.connectionSession(ctx, q, connection.UserID, connection.SessionID); err != nil || !ok {
+		if _, user, err := a.connectionSession(ctx, q, connection.UserID, connection.SessionID); err != nil || user == nil {
 			return orRefused(err, invalid)
 		}
 		if err := q.ReplaceOAuthRefresh(ctx, dbq.ReplaceOAuthRefreshParams{Now: &now, TokenHash: hash}); err != nil {
@@ -211,50 +211,54 @@ func (a *Auth) refreshTokens(ctx context.Context, form url.Values) (pair tokenPa
 	return pair, err
 }
 
-// OAuthSession returns the WhatsApp session of an access token. False means that the token gives no access (any more).
-func (a *Auth) OAuthSession(ctx context.Context, accessToken string) (WASession, bool, error) {
+// OAuthSession returns the WhatsApp session of an access token, and the user who connected the app. A nil user means that
+// the token gives no access (any more).
+func (a *Auth) OAuthSession(ctx context.Context, accessToken string) (WASession, *Principal, error) {
 	row, err := a.q().GetOAuthToken(ctx, dbq.GetOAuthTokenParams{TokenHash: sha256Token(accessToken), Kind: tokenAccess})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WASession{}, false, nil
+		return WASession{}, nil, nil
 	}
 	if err != nil {
-		return WASession{}, false, fmt.Errorf("read OAuth access token: %w", err)
+		return WASession{}, nil, fmt.Errorf("read OAuth access token: %w", err)
 	}
 	now, connection := clock.Now(), row.OauthConnection
 	if !row.OauthToken.ExpiresAt.After(now) || connection.Resource != a.oauthResource() {
-		return WASession{}, false, nil
+		return WASession{}, nil, nil
 	}
-	session, ok, err := a.connectionSession(ctx, a.q(), connection.UserID, connection.SessionID)
-	if err != nil || !ok {
-		return WASession{}, false, err
+	session, user, err := a.connectionSession(ctx, a.q(), connection.UserID, connection.SessionID)
+	if err != nil || user == nil {
+		return WASession{}, nil, err
 	}
 	// Once a minute is enough to show when an app was last used.
 	if now.Sub(connection.LastUsedAt) >= time.Minute {
 		if err := a.q().TouchOAuthConnection(ctx, dbq.TouchOAuthConnectionParams{Now: now, ID: connection.ID}); err != nil {
-			return WASession{}, false, fmt.Errorf("touch OAuth connection: %w", err)
+			return WASession{}, nil, fmt.Errorf("touch OAuth connection: %w", err)
 		}
 	}
-	return session, true, nil
+	return session, user, nil
 }
 
-// connectionSession reads the session of a connection, and reports whether its user can still use it.
-func (a *Auth) connectionSession(ctx context.Context, q *dbq.Queries, userID, sessionID string) (WASession, bool, error) {
+// connectionSession reads the session of a connection and its user, or a nil user who can no longer use it.
+func (a *Auth) connectionSession(ctx context.Context, q *dbq.Queries, userID, sessionID string) (WASession, *Principal, error) {
 	user, err := q.GetUserByID(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WASession{}, false, nil
+		return WASession{}, nil, nil
 	}
 	if err != nil {
-		return WASession{}, false, fmt.Errorf("read user of OAuth connection: %w", err)
+		return WASession{}, nil, fmt.Errorf("read user of OAuth connection: %w", err)
 	}
 	row, err := q.GetWASession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return WASession{}, false, nil
+		return WASession{}, nil, nil
 	}
 	if err != nil {
-		return WASession{}, false, fmt.Errorf("read session of OAuth connection: %w", err)
+		return WASession{}, nil, fmt.Errorf("read session of OAuth connection: %w", err)
 	}
 	session, principal := WASession{ID: row.ID, UserID: row.UserID, Enabled: row.Enabled}, principalOf(user)
-	return session, canAccess(&principal, session), nil
+	if !canAccess(&principal, session) {
+		return WASession{}, nil, nil
+	}
+	return session, &principal, nil
 }
 
 func orRefused(err error, refused *oauthError) error {

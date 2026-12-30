@@ -63,6 +63,8 @@ type Backend interface {
 	SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error)
 	GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
 	CreateMediaDownload(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
+	// TranscribeVoiceMessage uses the AI provider of userID, who can be somebody else than the owner of the session.
+	TranscribeVoiceMessage(ctx context.Context, userID, sessionID, conversationID, messageID string) (any, error)
 	SendReaction(ctx context.Context, sessionID, conversationID, messageID, emoji string) (any, error)
 	FetchOlderMessages(ctx context.Context, sessionID, conversationID string) (any, error)
 	MarkConversation(ctx context.Context, sessionID, conversationID string, read bool) (any, error)
@@ -263,7 +265,7 @@ func classify(name string) toolKind {
 	case "get_session", "update_session", "delete_session",
 		"get_webhooks", "create_webhook", "get_webhook_logs", "get_webhook_log",
 		"retry_webhook_log", "update_webhook", "delete_webhook",
-		"list_conversations", "list_messages", "search_messages", "get_message_media", "create_media_download", "list_group_messages", "mark_conversation",
+		"list_conversations", "list_messages", "search_messages", "get_message_media", "create_media_download", "transcribe_voice_message", "list_group_messages", "mark_conversation",
 		"list_labels", "set_conversation_labels", "list_contacts", "save_contact":
 		return toolKind{scoped: true}
 	case "connect_session", "logout_session":

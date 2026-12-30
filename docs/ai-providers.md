@@ -48,7 +48,7 @@ An account can have up to 20 connections, also several of the same provider, and
 
 One connection is used for translation, and one for voice messages, which can be the same. For translation it is the first one that was added, and for voice messages the first one with a model for them, until the person chooses another. When the chosen one is removed, or loses its model for voice messages, no other takes its place, because the messages would then go to a provider that the person did not choose for it.
 
-Connections to OpenRouter and OpenAI from before voice messages were possible got the suggested model for them, and one of them was chosen: the one for translation when it can do it. Nothing is sent to it before the person presses **Transcribe**.
+Connections to OpenRouter and OpenAI from before voice messages were possible got the suggested model for them, and one of them was chosen: the one for translation when it can do it. Nothing is sent to it before the person presses **Transcribe**, or an agent of theirs asks for a text with the MCP tool [`transcribe_voice_message`](mcp.md#reading-a-voice-message).
 
 ## Routes
 

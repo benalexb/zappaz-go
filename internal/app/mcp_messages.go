@@ -156,6 +156,39 @@ func (b *mcpBackend) CreateMediaDownload(ctx context.Context, sessionID, convers
 	return mcpserver.LinkResult{URI: out.URL, Name: name, MimeType: out.MimeType, Info: out}, nil
 }
 
+// mcpTranscript is what a voice message says. An empty text means that nobody speaks.
+type mcpTranscript struct {
+	MessageID   string `json:"messageId"`
+	Description string `json:"description"`
+	Text        string `json:"text"`
+	Note        string `json:"note,omitempty"`
+}
+
+// TranscribeVoiceMessage returns the text that the user has already, or asks the user's AI provider for it.
+func (b *mcpBackend) TranscribeVoiceMessage(ctx context.Context, userID, sessionID, conversationID, messageID string) (any, error) {
+	item, err := b.messageWithFile(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	if item.Type != "audio" {
+		return nil, apperr.BadRequest("The message is not a voice message or an audio file")
+	}
+	heard, err := b.ai.Transcribe(ctx, userID, sessionID, conversationID, item.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := mcpTranscript{
+		MessageID: item.MessageID, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout), Text: mcpCut(heard.Text, maxText),
+	}
+	switch {
+	case heard.Text == "":
+		out.Note = "Nobody speaks in the recording."
+	case jsutil.LenUTF16(heard.Text) > maxText:
+		out.Note = "The text is longer. This is its start."
+	}
+	return out, nil
+}
+
 // GetMessageMedia shows a photo, a sticker, a text file or the text of a PDF, and only describes any other file.
 func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error) {
 	item, err := b.messageWithFile(ctx, sessionID, conversationID, messageID)
@@ -165,6 +198,9 @@ func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversatio
 	out := mcpFile{MessageID: item.MessageID, Type: item.Type, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout)}
 	if !media.CanView(item.Media.Kind, item.Media.MimeType) {
 		out.Note = "This kind of file cannot be opened here. create_media_download gives a link to it."
+		if item.Type == "audio" {
+			out.Note += " transcribe_voice_message gives the text of what is said."
+		}
 		return out, nil
 	}
 	view, err := b.files.View(ctx, sessionID, conversationID, item.Media.ID, item.Media.Kind)

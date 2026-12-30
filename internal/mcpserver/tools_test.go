@@ -29,7 +29,7 @@ var addedTools = map[string]bool{
 	"search_messages": true, "get_message_media": true, "create_media_download": false, "send_reaction": false,
 	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
 	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
-	"create_media_upload": false,
+	"create_media_upload": false, "transcribe_voice_message": false,
 }
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
@@ -145,8 +145,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 55)
-	assertPresetList(t, session, sessionToolsJSON, 48)
+	assertPresetList(t, user, userToolsJSON, 56)
+	assertPresetList(t, session, sessionToolsJSON, 49)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -1152,6 +1152,11 @@ func (f *fakeBackend) SearchMessages(_ context.Context, sessionID string, args m
 
 func (f *fakeBackend) CreateMediaDownload(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
 	f.note(recordedCall{method: "CreateMediaDownload", sessionID: sessionID, ids: []string{conversationID, messageID}})
+	return f.outcome()
+}
+
+func (f *fakeBackend) TranscribeVoiceMessage(_ context.Context, userID, sessionID, conversationID, messageID string) (any, error) {
+	f.note(recordedCall{method: "TranscribeVoiceMessage", sessionID: sessionID, ids: []string{userID, conversationID, messageID}})
 	return f.outcome()
 }
 

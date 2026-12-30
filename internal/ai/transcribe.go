@@ -66,7 +66,7 @@ func (s *Service) Transcribe(ctx context.Context, userID, sessionID, conversatio
 	case <-ctx.Done():
 		go func() { // nobody else tells about it
 			if done := <-result; done.Err != nil && s.serving.Err() == nil {
-				slog.Warn("A voice message was not transcribed after the browser had left", "err", done.Err, "cause", errors.Unwrap(done.Err))
+				slog.Warn("A voice message was not transcribed after the caller had left", "err", done.Err, "cause", errors.Unwrap(done.Err))
 			}
 		}()
 		return Transcript{}, cancelled()

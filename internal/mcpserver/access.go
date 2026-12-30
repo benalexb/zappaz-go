@@ -21,18 +21,21 @@ const (
 // Gate is the auth work RequireMcpAccess needs.
 // RequestUser and AuthorizeSession match auth.Auth, so API-key hashing stays there.
 // Both count one request against the rate limit of an API key, so a request calls only one of them.
-// OAuthSession returns the session of an access token, and false for a token that gives no access.
+// AuthorizeSession returns the caller, or nil for one who may not use the session.
+// OAuthSession returns the session of an access token and the user who connected the app, or a nil user for a token that
+// gives no access.
 // LoadSession reports found=false when the WhatsApp session id does not exist.
 // SessionAllowed applies the rules of AuthorizeSession to a caller that RequestUser returned.
 type Gate interface {
 	RequestUser(r *http.Request) (*auth.Principal, error)
 	LoadSession(ctx context.Context, id string) (auth.WASession, bool, error)
-	AuthorizeSession(r *http.Request, session auth.WASession) (bool, error)
+	AuthorizeSession(r *http.Request, session auth.WASession) (*auth.Principal, error)
 	SessionAllowed(p *auth.Principal, session auth.WASession) bool
-	OAuthSession(ctx context.Context, accessToken string) (auth.WASession, bool, error)
+	OAuthSession(ctx context.Context, accessToken string) (auth.WASession, *auth.Principal, error)
 }
 
-// accessState holds the user of the user preset or the session of the session preset, never both.
+// accessState holds the caller, and in the session preset its session. The caller there can be an administrator who does
+// not own the session.
 // oauth marks a caller that signed in through OAuth. It gets the session preset without the webhook tools.
 type accessState struct {
 	user    *auth.Principal
@@ -147,12 +150,12 @@ func allowSession(cfg *config.Config, gate Gate, sessionID string, w http.Respon
 		writeAppError(w, r, apperr.Unauthorized("Access denied"))
 		return
 	}
-	ok, err := gate.AuthorizeSession(r, session)
+	user, err := gate.AuthorizeSession(r, session)
 	if err != nil {
 		writeAppError(w, r, err)
 		return
 	}
-	if !ok {
+	if user == nil {
 		writeAppError(w, r, apperr.Unauthorized("Access denied"))
 		return
 	}
@@ -160,7 +163,7 @@ func allowSession(cfg *config.Config, gate Gate, sessionID string, w http.Respon
 		writeAppError(w, r, apperr.New(http.StatusForbidden, apperr.CodeUntrustedOrigin, "Untrusted request origin"))
 		return
 	}
-	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))
+	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{user: user, session: &session})))
 }
 
 // allowSessionKey serves clients that can send x-api-key but no header of their own choice, such as
@@ -189,7 +192,7 @@ func allowSessionKey(gate Gate, w http.ResponseWriter, r *http.Request, next htt
 		writeAppError(w, r, apperr.Unauthorized("Access denied"))
 		return
 	}
-	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session})))
+	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{user: user, session: &session})))
 }
 
 // allowBearer serves the apps that sign in through OAuth. The answer without a valid token tells them where to do that.
@@ -200,17 +203,17 @@ func allowBearer(cfg *config.Config, gate Gate, w http.ResponseWriter, r *http.R
 		writeChallenge(w, r, challenge)
 		return
 	}
-	session, ok, err := gate.OAuthSession(r.Context(), strings.TrimSpace(token))
+	session, user, err := gate.OAuthSession(r.Context(), strings.TrimSpace(token))
 	if err != nil {
 		// Not a 401, which would make the app ask the person to sign in again.
 		writeAppError(w, r, err)
 		return
 	}
-	if !ok {
+	if user == nil {
 		writeChallenge(w, r, challenge+`, error="invalid_token"`)
 		return
 	}
-	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{session: &session, oauth: true})))
+	next.ServeHTTP(w, r.WithContext(withAccess(r.Context(), &accessState{user: user, session: &session, oauth: true})))
 }
 
 func writeChallenge(w http.ResponseWriter, r *http.Request, challenge string) {

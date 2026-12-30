@@ -470,7 +470,7 @@ func TestTranscribeFailureIsLoggedWithoutBrowser(t *testing.T) {
 	leave()
 	wantCode(t, <-first, apperr.CodeRequestTimeout)
 	close(provider.open)
-	c.waitFor("the log", func() bool { return strings.Contains(log.String(), "after the browser had left") })
+	c.waitFor("the log", func() bool { return strings.Contains(log.String(), "after the caller had left") })
 	if !strings.Contains(log.String(), "answered 401") {
 		t.Error("the log does not say why: " + log.String())
 	}
