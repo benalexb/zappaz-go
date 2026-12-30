@@ -24,8 +24,8 @@ function conversations(now: Date) {
 const list = (data: unknown[]) => ({ status: 'success', data, page: { hasMore: false, nextCursor: null } })
 const one = (data: unknown) => ({ status: 'success', data })
 
-/** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files and never answers for the `stuck` ones. */
-export function serveChat(output: string, { broken, stuck }: { broken?: RegExp; stuck?: RegExp } = {}) {
+/** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files never answers for the `stuck` ones, and puts `workerStart` before the code of the PDF.js worker. */
+export function serveChat(output: string, { broken, stuck, workerStart }: { broken?: RegExp; stuck?: RegExp; workerStart?: string } = {}) {
   const chats = conversations(new Date())
   let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false, hasTranscripts: false }
   const typed = new Map<string, string>()
@@ -101,6 +101,7 @@ export function serveChat(output: string, { broken, stuck }: { broken?: RegExp; 
       if (pathname === '/api/ws') return server.upgrade(request) ? undefined : new Response('websocket only', { status: 400 })
       if (broken?.test(pathname)) return new Response(null, { status: 503 })
       if (stuck?.test(pathname)) return new Promise<Response>(() => {})
+      if (workerStart && /\/pdf\.worker/.test(pathname)) return new Response(`${workerStart}\n${await (await appFile(output, pathname)).text()}`, { headers: { 'Content-Type': 'text/javascript' } })
       if (!pathname.startsWith('/api/')) return new Response(await appFile(output, pathname))
       const answer = api(pathname, searchParams, request.method, await request.json().catch(() => null))
       return answer ? Response.json(answer) : new Response('not found', { status: 404 })

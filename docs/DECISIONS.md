@@ -743,3 +743,12 @@ The last part of [#143](https://github.com/benalexb/zappaz-go/issues/143), which
 - **Text for the model, not a switch.** The page that connects an app and the form of a provider now say that agents can use the provider. Emptying the model for voice messages turns it off, together with the button in the chat.
 - **No job to ask about.** An answer with a job to ask about would need a second tool. A client that gives up calls again and gets the stored text, because the work goes on.
 - **Not tested with a real provider or with real recordings,** as in the entry above.
+
+## 2026-12-30 — PDFs in older browsers (no section)
+
+The normal build of PDF.js 6.3 calls `Map.prototype.getOrInsertComputed`, which Safari has since 26.2, Chrome since 145 and Firefox since 144. In older browsers no PDF opened.
+
+- **The legacy build of PDF.js for everybody.** It brings the missing functions. Two builds, with a choice in the browser, would save the newer ones about 150 kB before compression, but would need twice the files and tests.
+- **By an alias in `web/vite.config.ts`,** because `react-pdf` imports PDF.js by its normal name. The library and its worker must come from the same version.
+- **Safari before 17.4 still cannot open a PDF.** The legacy build does not bring `Promise.withResolvers`. An own copy of it would be more code for few people.
+- **Tested in WebKitGTK 2.44,** an older version of Safari's engine, where the build before failed and this one draws the page. CI has only Chrome, so its test removes the newer functions first. Safari itself was not tested.
