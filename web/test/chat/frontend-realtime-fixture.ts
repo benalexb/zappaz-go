@@ -1063,6 +1063,7 @@ if (scenario === 'subscription') {
 } else if (scenario === 'translation') {
   const { chatTranslationsAtom } = await import('../../src/atoms/chat-translation.ts')
   const { chatOriginalsAtom } = await import('../../src/atoms/chat-writing.ts')
+  const { chatTranscriptsAtom } = await import('../../src/atoms/chat-transcripts.ts')
   const conversationId = mockConversations[0].id
   const messageId = mockMessage(1, conversationId).id
   let eventId = 700
@@ -1081,7 +1082,7 @@ if (scenario === 'subscription') {
   })
   const known = () => Object.values(store.get(chatTranslationsAtom))
   const key = cache.chatKeys.translation(sessionId, conversationId)
-  const on = { translateIncoming: true, readingLanguage: 'en', translateOutgoing: false, writingLanguage: null, hasOriginals: false }
+  const on = { translateIncoming: true, readingLanguage: 'en', translateOutgoing: false, writingLanguage: null, hasOriginals: false, hasTranscripts: false }
 
   connect()
   success()
@@ -1097,6 +1098,12 @@ if (scenario === 'subscription') {
   assert.deepEqual(store.get(chatOriginalsAtom), {})
   send('chat.translation.original', { conversationId, original })
   assert.deepEqual(Object.values(store.get(chatOriginalsAtom)), ['Olá'])
+  const transcript = { messageId, text: 'Bom dia' }
+  send('chat.translation.transcript', { conversationId, transcript }, foreign)
+  send('chat.translation.transcript', { conversationId, transcript: { messageId } })
+  assert.deepEqual(store.get(chatTranscriptsAtom), {})
+  send('chat.translation.transcript', { conversationId, transcript })
+  assert.deepEqual(store.get(chatTranscriptsAtom), { [messageId]: { state: 'done', text: 'Bom dia', asked: false } })
 
   send('chat.translation.settings', { conversationId, settings: on }, foreign)
   send('chat.translation.settings', { conversationId, settings: { translateIncoming: 'yes' } })
@@ -1124,6 +1131,7 @@ if (scenario === 'subscription') {
     stop()
     assert.deepEqual(known(), [])
     assert.deepEqual(store.get(chatOriginalsAtom), {})
+    assert.deepEqual(store.get(chatTranscriptsAtom), {})
     await idle()
     assert.equal(client.getQueryData(key), undefined)
   } else {
@@ -1131,6 +1139,7 @@ if (scenario === 'subscription') {
     fire('connect_error', Object.assign(new Error('Forbidden'), { data: { code: 'FORBIDDEN' } }))
     assert.deepEqual(known(), [])
     assert.deepEqual(store.get(chatOriginalsAtom), {})
+    assert.deepEqual(store.get(chatTranscriptsAtom), {})
   }
 } else if (scenario === 'hidden') {
   const { ApiError } = await import('../../src/lib/api-error.ts')

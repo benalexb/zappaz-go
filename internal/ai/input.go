@@ -31,6 +31,8 @@ type NewConnection struct {
 	APIKey   string
 	Model    string
 	BaseURL  string // only for Compatible, without a slash at the end
+	// TranscriptionModel is nil when the connection cannot be chosen for voice messages.
+	TranscriptionModel *string
 }
 
 // Changes is a checked body for Update. An empty field stays as it is.
@@ -38,17 +40,25 @@ type Changes struct {
 	APIKey     string
 	Model      string
 	Translates bool
+
+	SetTranscriptionModel bool // false: stays as it is
+	TranscriptionModel    *string
+	Transcribes           bool
 }
 
 // ParseNew reads the strict body for a new connection.
 func ParseNew(data map[string]any) (NewConnection, error) {
 	trim(data)
 	v := validate.New(data)
-	v.Strict("provider", "apiKey", "model", "baseUrl")
+	v.Strict("provider", "apiKey", "model", "baseUrl", "transcriptionModel")
 	provider, _ := v.String("provider").Required().Enum(string(OpenRouter), string(OpenAI), string(Anthropic), string(Compatible)).Value()
 	key, _ := v.String("apiKey").Required().Min(1).Max(maxKey).Pattern(visibleRE, visibleMessage).Value()
 	model, _ := v.String("model").Required().Min(1).Max(maxModel).Pattern(visibleRE, visibleMessage).Value()
 	in := NewConnection{Provider: Provider(provider), APIKey: key, Model: model}
+	in.TranscriptionModel, _ = parseTranscriptionModel(v, data)
+	if in.Provider == Anthropic && in.TranscriptionModel != nil {
+		v.Custom("transcriptionModel", "Anthropic has no models for transcription")
+	}
 	if in.Provider == Compatible {
 		if raw, ok := v.String("baseUrl").Required().Max(maxBaseURL).Value(); ok {
 			if in.BaseURL, ok = parseBaseURL(raw); !ok {
@@ -66,17 +76,33 @@ func ParseNew(data map[string]any) (NewConnection, error) {
 func ParseChanges(data map[string]any) (Changes, error) {
 	trim(data)
 	v := validate.New(data)
-	v.Strict("apiKey", "model", "translates")
+	v.Strict("apiKey", "model", "translates", "transcriptionModel", "transcribes")
 	key, _ := v.String("apiKey").Optional().Min(1).Max(maxKey).Pattern(visibleRE, visibleMessage).Value()
 	model, _ := v.String("model").Optional().Min(1).Max(maxModel).Pattern(visibleRE, visibleMessage).Value()
 	translates, ok := v.Bool("translates").Optional().Value()
 	if ok && !translates {
 		v.Custom("translates", "Choose another connection instead")
 	}
+	transcribes, ok := v.Bool("transcribes").Optional().Value()
+	if ok && !transcribes {
+		v.Custom("transcribes", "Choose another connection instead")
+	}
 	if len(data) == 0 {
 		v.Custom("", "Send at least one change")
 	}
-	return Changes{APIKey: key, Model: model, Translates: translates}, v.Err()
+	in := Changes{APIKey: key, Model: model, Translates: translates, Transcribes: transcribes}
+	in.TranscriptionModel, in.SetTranscriptionModel = parseTranscriptionModel(v, data)
+	return in, v.Err()
+}
+
+// parseTranscriptionModel also tells whether the body has the field.
+func parseTranscriptionModel(v *validate.V, data map[string]any) (*string, bool) {
+	value, sent := data["transcriptionModel"]
+	if value == nil {
+		return nil, sent
+	}
+	model, _ := v.String("transcriptionModel").Required().Min(1).Max(maxModel).Pattern(visibleRE, visibleMessage).Value()
+	return &model, true
 }
 
 // languageRE is one line of text. A language is a tag such as pt-BR, or the words of the user.
@@ -160,11 +186,11 @@ func ParseOriginal(data map[string]any) (string, error) {
 	return text, v.Err()
 }
 
-// ParseOriginals reads the strict body with the messages whose originals the user wants.
-func ParseOriginals(data map[string]any) ([]string, error) {
+// ParseStored reads the strict body with the messages whose originals or transcripts the user wants.
+func ParseStored(data map[string]any) ([]string, error) {
 	v := validate.New(data)
 	v.Strict("messageIds")
-	ids := parseMessageIDs(v, data, maxOriginals)
+	ids := parseMessageIDs(v, data, maxStored)
 	return ids, v.Err()
 }
 
@@ -194,7 +220,7 @@ func parseLanguage(v *validate.V, data map[string]any, name string) string {
 }
 
 func trim(data map[string]any) {
-	for _, name := range []string{"apiKey", "model", "baseUrl"} {
+	for _, name := range []string{"apiKey", "model", "baseUrl", "transcriptionModel"} {
 		if text, ok := data[name].(string); ok {
 			data[name] = jsutil.Trim(text)
 		}

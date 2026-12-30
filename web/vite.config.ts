@@ -33,7 +33,11 @@ export default defineConfig({
     tailwindcss(),
     viteStaticCopy({
       targets: ['cmaps', 'standard_fonts', 'wasm'].map((directory) => ({
-        src: fileURLToPath(new URL(`./node_modules/pdfjs-dist/${directory}`, import.meta.url)),
+        src: [
+          fileURLToPath(new URL(`./node_modules/pdfjs-dist/${directory}/*`, import.meta.url)),
+          // It runs the scripts of a PDF, which the viewer does not do.
+          '!**/quickjs-eval.*',
+        ],
         dest: `pdfjs/${directory}`,
         rename: { stripBase: true },
       })),

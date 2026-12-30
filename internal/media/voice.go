@@ -19,8 +19,9 @@ import (
 	"github.com/benalexb/zappaz-go/internal/limits"
 )
 
+var toolTimeout = 30 * time.Second // tests shorten it
+
 const (
-	toolTimeout   = 30 * time.Second
 	toolWaitDelay = 5 * time.Second
 	toolOutputMax = 1 << 20
 )

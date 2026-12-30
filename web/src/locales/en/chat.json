@@ -816,6 +816,14 @@
     "failed": "Some messages were not translated",
     "tryLater": "Try again later."
   },
+  "transcript": {
+    "start": "Transcribe",
+    "running": "Transcribing…",
+    "ready": "The transcript is ready.",
+    "title": "Transcript",
+    "nothing": "No speech was found in this recording.",
+    "failed": "Could not transcribe this message. Try again later."
+  },
   "writing": {
     "switch": "Translate what I write",
     "hint": "You see each translation before it is sent. The language is above the message box.",

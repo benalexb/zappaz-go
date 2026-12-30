@@ -96,16 +96,21 @@ func (s *Service) checkRoom(ctx context.Context, userID string) error {
 }
 
 // SignIn is a checked body for FinishSignIn.
-type SignIn struct{ Code, State, Model string }
+type SignIn struct {
+	Code, State, Model string
+	TranscriptionModel *string
+}
 
 // ParseSignIn reads the strict body for the return from OpenRouter.
 func ParseSignIn(data map[string]any) (SignIn, error) {
 	v := validate.New(data)
-	v.Strict("code", "state", "model")
+	v.Strict("code", "state", "model", "transcriptionModel")
 	code, _ := v.String("code").Required().Min(1).Max(maxCode).Value()
 	state, _ := v.String("state").Required().Min(1).Max(maxCode).Value()
 	model, _ := v.String("model").Required().Min(1).Max(maxModel).Pattern(visibleRE, visibleMessage).Value()
-	return SignIn{Code: code, State: state, Model: model}, v.Err()
+	in := SignIn{Code: code, State: state, Model: model}
+	in.TranscriptionModel, _ = parseTranscriptionModel(v, data)
+	return in, v.Err()
 }
 
 // FinishSignIn exchanges the code for a key and stores it like one that was pasted.
@@ -131,7 +136,7 @@ func (s *Service) FinishSignIn(ctx context.Context, userID string, in SignIn) (C
 	if err != nil {
 		return Connection{}, err
 	}
-	return s.Create(ctx, userID, NewConnection{Provider: OpenRouter, APIKey: key, Model: in.Model})
+	return s.Create(ctx, userID, NewConnection{Provider: OpenRouter, APIKey: key, Model: in.Model, TranscriptionModel: in.TranscriptionModel})
 }
 
 func exchange(ctx context.Context, doer Doer, code, verifier string) (string, error) {

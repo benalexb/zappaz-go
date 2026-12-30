@@ -26,7 +26,7 @@ func (f aiDoer) Do(_ context.Context, req *http.Request, _ int64) (*outbound.Res
 
 func newAI(t *testing.T, pool *pgxpool.Pool, doer ai.Doer) *ai.Service {
 	t.Helper()
-	svc, err := ai.New(pool, strings.Repeat("s", 32), doer)
+	svc, err := ai.New(pool, strings.Repeat("s", 32), doer, func(context.Context, string, string, string) ([]byte, error) { return []byte("audio"), nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,13 @@ func TestAIConnectionRoutes(t *testing.T) {
 		return got
 	}
 	call(ada, http.MethodGet, "", "", 200, `{"data":[],"status":"success"}`)
-	made := call(ada, http.MethodPost, "", `{"provider":"openrouter","apiKey":"`+key+`","model":"a/b"}`, 201, `"status":"success"`)
+	made := call(ada, http.MethodPost, "", `{"provider":"openrouter","apiKey":"`+key+`","model":"a/b","transcriptionModel":"t"}`, 201, `"status":"success"`)
 	var created struct{ Data ai.Connection }
 	if err := json.Unmarshal([]byte(made), &created); err != nil {
 		t.Fatal(err)
 	}
 	one := "/" + created.Data.ID
-	view := `{"id":"` + created.Data.ID + `","provider":"openrouter","baseUrl":null,"keyHint":"6789","model":"a/b","translates":true,"needsKey":false}`
+	view := `{"id":"` + created.Data.ID + `","provider":"openrouter","baseUrl":null,"keyHint":"6789","model":"a/b","translates":true,"transcriptionModel":"t","transcribes":true,"needsKey":false}`
 	call(ada, http.MethodGet, "", "", 200, `{"data":[`+view+`],"status":"success"}`)
 
 	call(ada, http.MethodPost, one+"/test", "", 200, `{"data":{"connectionId":"`+created.Data.ID+`"},"status":"success"}`)
@@ -82,6 +82,8 @@ func TestAIConnectionRoutes(t *testing.T) {
 		t.Fatalf("log: %s", got)
 	}
 	call(ada, http.MethodPatch, one, `{"model":"c/d"}`, 200, `"model":"c/d"`)
+	call(ada, http.MethodPatch, one, `{"transcriptionModel":null}`, 200, `"transcriptionModel":null,"transcribes":false`)
+	call(ada, http.MethodPatch, one, `{"transcribes":true}`, 409, `"code":"AI_NO_TRANSCRIPTION"`)
 
 	call(ada, http.MethodPost, "", `{"provider":"openrouter"}`, 400, `"code":"VALIDATION_ERROR"`)
 	call(ada, http.MethodPost, "", `[]`, 400, `Invalid JSON`)
@@ -140,19 +142,22 @@ func TestSignInRoutes(t *testing.T) {
 		t.Fatalf("log: %s", got)
 	}
 	answer = http.StatusOK
-	body := `{"code":"c","state":"` + start() + `","model":"a/b"}`
+	body := `{"code":"c","state":"` + start() + `","model":"a/b","transcriptionModel":"c/d"}`
 	long := strings.Repeat("c", 2001)
-	for _, wrong := range []string{`{"code":"` + long + `","state":"s","model":"m"}`, `{"code":"c","state":"` + long + `","model":"m"}`, `{}`, `{"code":"","state":"s","model":"m"}`, `{"code":"c","state":"s","model":"a b"}`, `{"code":"c","state":"s","model":"m","key":"k"}`} {
+	for _, wrong := range []string{`{"code":"` + long + `","state":"s","model":"m"}`, `{"code":"c","state":"` + long + `","model":"m"}`, `{}`, `{"code":"","state":"s","model":"m"}`, `{"code":"c","state":"s","model":"a b"}`, `{"code":"c","state":"s","model":"m","key":"k"}`, `{"code":"c","state":"s","model":"m","transcriptionModel":"a b"}`} {
 		call("/finish", wrong, 400, `"code":"VALIDATION_ERROR"`)
 	}
 	call("/finish", `x`, 400, `Invalid JSON`)
-	call("/finish", body, 201, `"provider":"openrouter","baseUrl":null,"keyHint":"6789","model":"a/b","translates":true`)
+	call("/finish", body, 201, `"provider":"openrouter","baseUrl":null,"keyHint":"6789","model":"a/b","translates":true,"transcriptionModel":"c/d","transcribes":true`)
 	call("/finish", body, 409, `"code":"AI_SIGN_IN_EXPIRED"`)
 }
 
 func TestTranslationRoutes(t *testing.T) {
 	pool := testdb.New(t)
-	doer := aiDoer(func(*http.Request) (int, string) {
+	doer := aiDoer(func(req *http.Request) (int, string) {
+		if strings.HasSuffix(req.URL.Path, "/audio/transcriptions") {
+			return http.StatusOK, `{"text":"bom dia"}`
+		}
 		return http.StatusOK, `{"choices":[{"finish_reason":"stop","message":{"content":"[{\"id\":1,\"text\":\"hello\"}]"}}]}`
 	})
 	svc := newAI(t, pool, doer)
@@ -178,9 +183,9 @@ func TestTranslationRoutes(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", method, path, res.Code, got)
 		}
 	}
-	call(ada, http.MethodGet, conversation, "/settings", "", 200, `{"data":{"translateIncoming":false,"readingLanguage":null,"translateOutgoing":false,"writingLanguage":null,"hasOriginals":false},"status":"success"}`)
-	call(ada, http.MethodPatch, conversation, "/settings", `{"translateIncoming":true,"readingLanguage":"en"}`, 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false}`)
-	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false}`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `{"data":{"translateIncoming":false,"readingLanguage":null,"translateOutgoing":false,"writingLanguage":null,"hasOriginals":false,"hasTranscripts":false},"status":"success"}`)
+	call(ada, http.MethodPatch, conversation, "/settings", `{"translateIncoming":true,"readingLanguage":"en"}`, 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false,"hasTranscripts":false}`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"data":{"translateIncoming":true,"readingLanguage":"en","translateOutgoing":false,"writingLanguage":null,"hasOriginals":false,"hasTranscripts":false}`)
 	call(root, http.MethodGet, conversation, "/settings", "", 200, `"translateIncoming":false`)
 	call(ada, http.MethodPatch, conversation, "/settings", `{}`, 400, `"code":"VALIDATION_ERROR"`)
 	call(ada, http.MethodPatch, conversation, "/settings", `x`, 400, `Invalid JSON`)
@@ -223,6 +228,28 @@ func TestTranslationRoutes(t *testing.T) {
 	call(ada, http.MethodPost, conversation, "/originals", `x`, 400, `Invalid JSON`)
 	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"hasOriginals":true`)
 
+	voice := fixtures.Message(t, pool, session, conversation).ID
+	if _, err := pool.Exec(t.Context(), "UPDATE wa_messages SET type = 'audio' WHERE id = $1", voice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO wa_message_media (id, session_id, conversation_id, message_id, kind) VALUES (gen_random_uuid(), $1, $2, $3, 'audio')", session, conversation, voice); err != nil {
+		t.Fatal(err)
+	}
+	transcript := `{"messageId":"` + voice + `","text":"bom dia"}`
+	call(ada, http.MethodPost, conversation, "/transcripts/"+voice, "", 409, `"code":"AI_NO_TRANSCRIPTION"`)
+	if _, err := svc.Create(t.Context(), owner, ai.NewConnection{Provider: ai.OpenRouter, APIKey: "sk-0123456789", Model: "m", TranscriptionModel: new("t")}); err != nil {
+		t.Fatal(err)
+	}
+	call(ada, http.MethodPost, conversation, "/transcripts/"+voice, "", 200, `{"data":`+transcript+`,"status":"success"}`)
+	call(ada, http.MethodPost, conversation, "/transcripts/"+message, "", 404, `"code":"MESSAGE_NOT_FOUND"`)
+	call(ada, http.MethodPost, conversation, "/transcripts/x", "", 400, `"path":"messageId"`)
+	ids = `{"messageIds":["` + voice + `","` + message + `"]}`
+	call(ada, http.MethodPost, conversation, "/transcripts", ids, 200, `{"data":[`+transcript+`],"status":"success"}`)
+	call(root, http.MethodPost, conversation, "/transcripts", ids, 200, `{"data":[],"status":"success"}`)
+	call(ada, http.MethodPost, conversation, "/transcripts", `{}`, 400, `"path":"messageIds"`)
+	call(ada, http.MethodPost, conversation, "/transcripts", `x`, 400, `Invalid JSON`)
+	call(ada, http.MethodGet, conversation, "/settings", "", 200, `"hasTranscripts":true`)
+
 	// A chat that the web app does not show has no settings and no translations.
 	hidden := fixtures.Conversation(t, pool, fixtures.Session(t, pool, fixtures.SessionOpts{UserID: owner}).ID).ID
 	for _, chatID := range []string{hidden, "00000000-0000-7000-8000-000000000000"} {
@@ -231,6 +258,8 @@ func TestTranslationRoutes(t *testing.T) {
 		call(ada, http.MethodPost, chatID, "/translations", body, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPost, chatID, "/draft", `{"language":"es","text":"olá"}`, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPost, chatID, "/suggested-language", "", 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPost, chatID, "/transcripts", ids, 404, `"code":"CONVERSATION_NOT_FOUND"`)
+		call(ada, http.MethodPost, chatID, "/transcripts/"+voice, "", 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPost, chatID, "/originals", ids, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 		call(ada, http.MethodPut, chatID, "/originals/"+sent, `{"text":"olá"}`, 404, `"code":"CONVERSATION_NOT_FOUND"`)
 	}

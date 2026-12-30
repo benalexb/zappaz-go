@@ -49,7 +49,7 @@ const until = async (done: () => boolean, what: string) => {
 /** Long enough for a request that must not come. */
 const quiet = () => Bun.sleep(20)
 
-const writing = { translateOutgoing: false, writingLanguage: null, hasOriginals: false }
+const writing = { translateOutgoing: false, writingLanguage: null, hasOriginals: false, hasTranscripts: false }
 
 /** One tab with a chat open, and the server behind it. */
 function open(

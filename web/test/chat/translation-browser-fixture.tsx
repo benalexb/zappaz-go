@@ -14,12 +14,12 @@ import {
   chatSubscribedSessionIdAtom,
   selectedChatAtom,
 } from '../../src/atoms/chat-cache'
-import { chatTranslationEffectAtom } from '../../src/atoms/chat-translation'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationList from '../../src/components/chat/conversation-list'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
+import { useChatTranslationEffects } from '../../src/hooks/use-chat-translation-effects'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
 import type { TranslationSettings } from '../../src/lib/chat/translation'
@@ -46,7 +46,7 @@ const same = at(632, 'Tudo certo')
 const failing = at(633, 'Hasta luego')
 const messages = [...old, special, sent, same, failing]
 const list = { ...chat, lastMessage: failing, messages: [] }
-let settings: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false }
+let settings: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false, hasTranscripts: false }
 const changes: unknown[] = []
 const asks: { language: string; messageIds: string[] }[] = []
 let hold: Promise<void> | undefined
@@ -79,7 +79,7 @@ api.defaults.adapter = async (config) => {
   return reply([])
 }
 
-const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: false, needsKey: false }
+const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: false, transcriptionModel: 'gpt-transcribe', transcribes: false, needsKey: false }
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } })
 client.setQueryData(quickMessageKeys.list(mockSessionId), [])
 client.setQueryData(mediaKeys.limits, { maxFileSizeMb: 10, maxFileSizeBytes: 10 * 1024 * 1024 })
@@ -94,7 +94,7 @@ store.set(chatSessionStateAtom, { connected: true, enabled: true, syncStatus: 'i
 store.set(selectedChatIdAtom, chat.id)
 
 function Page() {
-  useAtomValue(chatTranslationEffectAtom)
+  useChatTranslationEffects()
   const conversation = useAtomValue(selectedChatAtom)
   return (
     <>

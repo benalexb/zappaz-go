@@ -67,7 +67,7 @@ The [integration API](api.md) contracts are separate from the [chat](chat/README
 - [Conversations](chat/conversations.md): visibility, paging, reading and deletion.
 - [Labels](chat/labels.md): catalog and links.
 - [Messages](chat/messages.md): normalization, ingestion, sending and revoking.
-- [Translation](chat/translation.md): requests to the AI provider, storage and checks of the answer.
+- [Translation](chat/translation.md): requests to the AI provider, the text of voice messages, storage and checks of the answer.
 - [Media](chat/media.md): upload, FFmpeg, storage and downloads.
 - [Realtime and sync](chat/realtime.md): events, reconciliation and conflict diagnosis.
 

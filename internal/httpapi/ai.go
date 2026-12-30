@@ -33,6 +33,8 @@ func mountTranslation(r chi.Router, accounts *auth.Auth, lim *limiter, svc *ai.S
 	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/suggested-language", h.suggestLanguage)
 	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/originals", h.originals)
 	guard.Put("/api/ai/session/{sessionId}/conversations/{conversationId}/originals/{messageId}", h.keepOriginal)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/transcripts", h.transcripts)
+	guard.Post("/api/ai/session/{sessionId}/conversations/{conversationId}/transcripts/{messageId}", h.transcribe)
 }
 
 type aiAPI struct {
@@ -246,7 +248,7 @@ func (h translationAPI) originals(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ids, err := ai.ParseOriginals(body)
+	ids, err := ai.ParseStored(body)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -279,6 +281,46 @@ func (h translationAPI) keepOriginal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := h.ai.KeepOriginal(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, messageID, text)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) transcripts(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	ids, err := ai.ParseStored(body)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.Transcripts(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, ids)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": data})
+}
+
+func (h translationAPI) transcribe(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := h.conversation(w, r)
+	if !ok {
+		return
+	}
+	messageID := chi.URLParam(r, "messageId")
+	if err := chat.RequireUUID("messageId", messageID); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	data, err := h.ai.Transcribe(r.Context(), auth.PrincipalFrom(r.Context()).User.ID, chi.URLParam(r, "sessionId"), conversationID, messageID)
 	if err != nil {
 		WriteError(w, r, err)
 		return

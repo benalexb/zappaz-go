@@ -6,22 +6,12 @@ import { t } from '@/i18n'
 import { decodeMentions, encodeMentions, jidUser, separateMentions } from '@/lib/chat/mentions'
 import { chatKeys } from '@/lib/chat/merge'
 import type { MessageDTO } from '@/lib/chat/schemas'
-import {
-  type Original,
-  originalsBatch,
-  type TranslationChanges,
-  type TranslationSettings,
-} from '@/lib/chat/translation'
+import type { Original, TranslationChanges, TranslationSettings } from '@/lib/chat/translation'
 import type { ChatMessage } from '@/lib/chat/types'
 import { errorText } from '@/lib/error-text'
-import {
-  getOriginals,
-  keepOriginal,
-  suggestLanguage,
-  translateDraft,
-} from '@/services/chat-translation'
+import { keepOriginal, suggestLanguage, translateDraft } from '@/services/chat-translation'
 import { selectedChatAtom } from './chat-cache'
-import { chatTranslationSettingsAtom, updateChatTranslationSettingsAtom } from './chat-translation'
+import { updateChatTranslationSettingsAtom } from './chat-translation'
 import { chatDraftMentionsAtom, chatDraftsAtom, chatDraftTranslationsAtom } from './ui'
 
 export interface ChatRef {
@@ -164,7 +154,8 @@ export const suggestWritingLanguageAtom = atom(null, async (get, set, chat: Chat
 
 /** By message and sent text, because an edited message is no translation of it. `null`: not known. */
 export const chatOriginalsAtom = atom<Record<string, string | null>>({})
-const originalKey = (messageId: string, sent: string | null) => JSON.stringify([messageId, sent])
+export const originalKey = (messageId: string, sent: string | null) =>
+  JSON.stringify([messageId, sent])
 export const messageOriginalAtom = (message: ChatMessage) =>
   atom((get) =>
     message.fromMe && !message.deletedAt
@@ -197,7 +188,7 @@ export const keepOriginalAtom = atom(null, async (_get, set, message: MessageDTO
 })
 
 /** A message that WhatsApp confirms late still gets what the person typed. */
-const lateOriginalsEffectAtom = atomEffect((get, set) => {
+export const lateOriginalsEffectAtom = atomEffect((get, set) => {
   const waiting = get(unconfirmedOriginalsAtom)
   if (!Object.keys(waiting).length) return
   for (const message of (get(selectedChatAtom)?.messages ?? []) as ChatMessage[]) {
@@ -206,58 +197,4 @@ const lateOriginalsEffectAtom = atomEffect((get, set) => {
     set(unconfirmedOriginalsAtom, ({ [id]: _, ...rest }) => rest)
     void set(keepOriginalAtom, message, waiting[id])
   }
-})
-
-/** Loads what the person typed for the messages of the open chat, once for each message. */
-export const chatOriginalsEffectAtom = atomEffect((get, set) => {
-  get(lateOriginalsEffectAtom)
-  const chat = get(selectedChatAtom)
-  if (!chat || !get(chatTranslationSettingsAtom).data?.hasOriginals) return
-  const known = get.peek(chatOriginalsAtom)
-  const missing = chat.messages.filter(
-    (message: ChatMessage) =>
-      message.fromMe &&
-      message.type === 'text' &&
-      !message.deletedAt &&
-      !message.localStatus &&
-      !(originalKey(message.id, message.text) in known),
-  )
-  if (!missing.length) return
-  const load = () => {
-    set(chatOriginalsAtom, (all) => ({
-      ...Object.fromEntries(missing.map((item) => [originalKey(item.id, item.text), null])),
-      ...all, // one can have arrived in the meantime
-    }))
-    for (let i = 0; i < missing.length; i += originalsBatch) {
-      const batch = missing.slice(i, i + originalsBatch)
-      getOriginals(
-        chat.sessionId,
-        chat.id,
-        batch.map((message) => message.id),
-      ).then(
-        (originals) => originals.length && set(applyOriginalsAtom, originals),
-        (error: unknown) => {
-          console.error('Could not load the originals of messages:', error)
-          // The next message after a while asks for them again.
-          const failed = new Set(batch.map((item) => originalKey(item.id, item.text)))
-          setTimeout(
-            () =>
-              set(chatOriginalsAtom, (all) =>
-                Object.fromEntries(
-                  Object.entries(all).filter(([key, text]) => text !== null || !failed.has(key)),
-                ),
-              ),
-            10_000,
-          )
-        },
-      )
-    }
-  }
-  // Messages that arrive one after the other go together.
-  if (!chat.messages.some((message) => originalKey(message.id, message.text) in known)) {
-    load()
-    return
-  }
-  const timer = setTimeout(load, 1000)
-  return () => clearTimeout(timer)
 })

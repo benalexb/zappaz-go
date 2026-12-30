@@ -160,7 +160,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		Store:         store,
 	}
 	actions := NewActionAdapter(engine)
-	aiSvc, err := ai.New(pool, cfg.ClientSecret, ai.NewClient())
+	aiSvc, err := ai.New(pool, cfg.ClientSecret, ai.NewClient(), mediaSvc.Speech)
 	if err != nil {
 		return err
 	}

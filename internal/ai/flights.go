@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
@@ -46,11 +47,15 @@ func (f *flights) land(userID, language, id string, item *flight, code apperr.Co
 	close(item.done)
 }
 
-// turns limits how many translations of one user run at once. The others wait.
+// turns limits how many requests of one kind run at once for one user. The others wait.
 type turns struct {
+	size  int
+	most  int // that hold or wait for a slot at once, or 0
 	mu    sync.Mutex
 	users map[string]*turn
 }
+
+var errTooManyWait = errors.New("too many requests of one user wait")
 
 type turn struct {
 	slots chan struct{}
@@ -60,8 +65,12 @@ type turn struct {
 func (t *turns) wait(ctx context.Context, userID string) (func(), error) {
 	t.mu.Lock()
 	item := t.users[userID]
+	if t.most > 0 && item != nil && item.users >= t.most {
+		t.mu.Unlock()
+		return nil, errTooManyWait
+	}
 	if item == nil {
-		item = &turn{slots: make(chan struct{}, maxTranslationsAtOnce)}
+		item = &turn{slots: make(chan struct{}, t.size)}
 		t.users[userID] = item
 	}
 	item.users++

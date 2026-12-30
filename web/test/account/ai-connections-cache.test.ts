@@ -6,7 +6,7 @@ import { chrome } from '../support/chrome'
 import { tempDir } from '../support/tmp'
 
 const secret = 'sk-secret-0123456789'
-const connection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: 'z1y2', model: 'gpt-6-luna', translates: true, needsKey: false }
+const connection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: 'z1y2', model: 'gpt-6-luna', translates: true, transcriptionModel: 'gpt-transcribe', transcribes: true, needsKey: false }
 
 test.skipIf(!chrome)('the key of an AI provider does not stay in memory after the dialog closes', async () => {
   const dir = await tempDir('ai-connections')

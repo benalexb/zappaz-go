@@ -67,6 +67,10 @@ test('only received text is translated', () => {
     { interactive: {} as ChatMessage['interactive'] },
   ]
   for (const other of others) expect(isTranslatable({ ...message, ...other })).toBe(false)
+  // A voice message counts as soon as it has a text, also one that this person sent.
+  const voice = { ...message, type: 'audio' as const }
+  expect([voice, { ...voice, fromMe: true }].map(isTranslatable)).toEqual([true, true])
+  expect([{ ...voice, text: null }, { ...voice, text: '' }, { ...voice, deletedAt: message.sentAt }].map(isTranslatable)).toEqual([false, false, false])
 })
 
 test('a translation starts at the latest messages and goes back one batch at a time', () => {

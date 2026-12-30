@@ -28,7 +28,12 @@ export async function startOpenRouter() {
   const answer = await request<unknown>('/api/ai/openrouter/start', { method: 'POST' })
   return successSchema(z.object({ url: z.url({ protocol: /^https$/ }) })).parse(answer).data.url
 }
-export async function finishOpenRouter(input: { code: string; state: string; model: string }) {
+export async function finishOpenRouter(input: {
+  code: string
+  state: string
+  model: string
+  transcriptionModel: string
+}) {
   await request('/api/ai/openrouter/finish', { method: 'POST', body: input })
 }
 /** Sends a short request to the provider. It can take up to a minute. */

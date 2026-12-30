@@ -71,6 +71,11 @@ export const aiConnectionFormSchema = (keyRequired: boolean) =>
         .min(1, { error: () => t('account:ai.modelRequired') })
         .max(200, { error: () => t('tooLong', { max: 200 }) })
         .regex(visibleAscii, { error: () => t('account:ai.modelInvalid') }),
+      transcriptionModel: z
+        .string()
+        .trim()
+        .max(200, { error: () => t('tooLong', { max: 200 }) })
+        .regex(visibleAscii, { error: () => t('account:ai.modelInvalid') }),
     })
     .refine(({ provider, baseUrl }) => provider !== 'compatible' || isAiAddress(baseUrl), {
       path: ['baseUrl'],

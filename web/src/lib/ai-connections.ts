@@ -15,6 +15,14 @@ export const defaultAiModels: Record<AiProvider, string> = {
   compatible: '',
 }
 
+/** The same for voice messages. A provider without one cannot turn them into text, or has its own names. */
+export const defaultTranscriptionModels: Record<AiProvider, string> = {
+  openrouter: 'openai/gpt-transcribe',
+  openai: 'gpt-transcribe',
+  anthropic: '',
+  compatible: '',
+}
+
 export const aiConnectionSchema = z.object({
   id: z.string(),
   provider: z.enum(aiProviders),
@@ -24,6 +32,9 @@ export const aiConnectionSchema = z.object({
   keyHint: z.string(),
   model: z.string(),
   translates: z.boolean(),
+  /** `null` for a connection that cannot be chosen for voice messages. */
+  transcriptionModel: z.string().nullable(),
+  transcribes: z.boolean(),
   /** The server can no longer read the key, so it has to be entered again. */
   needsKey: z.boolean(),
 })
@@ -41,6 +52,13 @@ export type NewAiConnection = {
   provider: AiProvider
   apiKey: string
   model: string
+  transcriptionModel: string | null
   baseUrl?: string
 }
-export type AiConnectionChanges = { model?: string; apiKey?: string; translates?: true }
+export type AiConnectionChanges = {
+  model?: string
+  apiKey?: string
+  translates?: true
+  transcriptionModel?: string | null
+  transcribes?: true
+}

@@ -96,7 +96,7 @@ jobs:
             pdftotext -v
             pdfinfo -v
             test -d /usr/share/poppler/cMap
-            /tests/media.test -test.v -test.run "^(TestEncodeVoice|TestViewPDF)"
+            /tests/media.test -test.v -test.run "^(TestEncodeVoice|TestSpeech|TestViewPDF)"
             /tests/wa.test -test.v -test.run "^TestBuildMedia"'
       - name: binary size
         run: |

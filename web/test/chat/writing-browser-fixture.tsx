@@ -10,11 +10,12 @@ import { Toaster } from 'sonner'
 import { aiConnectionKeys } from '../../src/atoms/ai-connections'
 import { applyChatMessagesAtom, chatConnectionStatusAtom, chatSessionStateAtom, chatSubscribedAtom, chatSubscribedSessionIdAtom, selectedChatAtom } from '../../src/atoms/chat-cache'
 import { sendApiChatTextAtom } from '../../src/atoms/chat-send'
-import { applyOriginalsAtom, chatOriginalsEffectAtom } from '../../src/atoms/chat-writing'
+import { applyOriginalsAtom } from '../../src/atoms/chat-writing'
 import { mediaKeys } from '../../src/atoms/media'
 import { quickMessageKeys } from '../../src/atoms/quick-messages'
 import { chatDraftsAtom, chatDraftTranslationsAtom, chatSessionIdAtom, selectedChatIdAtom } from '../../src/atoms/ui'
 import ConversationPanel from '../../src/components/chat/conversation-panel'
+import { useChatTranslationEffects } from '../../src/hooks/use-chat-translation-effects'
 import { api } from '../../src/lib/api-client'
 import type { AiConnection } from '../../src/lib/ai-connections'
 import { chatKeys } from '../../src/lib/chat/merge'
@@ -43,8 +44,8 @@ const received = mockMessage(702, chat.id, { text: 'Hola', orderAt: '2026-10-31T
 const messages: MessageDTO[] = [earlier, received]
 const typed: Record<string, string> = { [earlier.id]: 'Boa tarde *amigo*' }
 const quickMessages = [{ id: '00000000-0000-4000-8000-000000000990', sessionId: mockSessionId, createdAt: '2026-10-31T12:00:00.000Z', updatedAt: '2026-10-31T12:00:00.000Z', command: 'preco', name: 'Preço', message: 'O preço é 10' }]
-const off: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false }
-const settings: Record<string, TranslationSettings> = { [chat.id]: { ...off, hasOriginals: true }, [groupId]: off }
+const off: TranslationSettings = { translateIncoming: false, readingLanguage: null, translateOutgoing: false, writingLanguage: null, hasOriginals: false, hasTranscripts: false }
+const settings: Record<string, TranslationSettings> = { [chat.id]: { ...off, hasOriginals: true, hasTranscripts: false }, [groupId]: off }
 
 type Request = { method: string; path: string; body: any }
 let requests: Request[] = []
@@ -104,13 +105,13 @@ api.defaults.adapter = async (config) => {
   return reply(url.includes('quick') ? quickMessages : [])
 }
 
-const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, needsKey: false }
+const connection: AiConnection = { id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, transcriptionModel: 'gpt-transcribe', transcribes: true, needsKey: false }
 const draftKey = `${mockSessionId}/${chat.id}`
 let store: ReturnType<typeof createStore>
 let root: Root | undefined
 let client: QueryClient
 function Page() {
-  useAtomValue(chatOriginalsEffectAtom)
+  useChatTranslationEffects()
   const conversation = useAtomValue(selectedChatAtom)
   const send = useSetAtom(sendApiChatTextAtom)
   return (
@@ -215,7 +216,7 @@ await check('off, a message is sent as it is', async () => {
 })
 await check('switched on, the language comes from the received messages', async () => {
   await toggle()
-  equal(settings[chat.id], { ...off, hasOriginals: true, translateOutgoing: true, writingLanguage: 'es-PY' }, 'settings')
+  equal(settings[chat.id], { ...off, hasOriginals: true, hasTranscripts: false, translateOutgoing: true, writingLanguage: 'es-PY' }, 'settings')
   assert(button(sending('espanhol (Paraguai)')), `language: ${text()}`)
   // A button has no name when its text is a status.
   assert(!button(sending('espanhol (Paraguai)'))?.querySelector('[role]') && [...document.querySelectorAll('[role="status"]')].some((item) => item.textContent === sending('espanhol (Paraguai)')), 'names')

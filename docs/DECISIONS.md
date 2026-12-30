@@ -710,3 +710,20 @@ The last part of the translation of text in the chat ([#136](https://github.com/
 - **The translation of a draft does not wait for the received messages.** The person sits in front of the message box. It takes one of the 4 places of the tests instead.
 - **Only the message box of the chat translates.** For the API and MCP, the caller can translate, and nobody there would check a preview. Captions can follow when somebody needs them.
 - **Not tested with a real key or with real messages.** The issue stays open for that.
+
+## 2026-12-30 — Voice messages as text (§9.10, §16.6, §29.7)
+
+The part of the translation for voice messages ([#136](https://github.com/benalexb/zappaz-go/issues/136), [#141](https://github.com/benalexb/zappaz-go/issues/141)). What a user sees is in [chat translation](chat/translation.md#voice-messages).
+
+- **WhatsApp's own transcripts cannot be used.** They are made on the phone, and whatsmeow has no field for them.
+- **Only on request,** as Ben decided. A recording costs more than a text, it is somebody's voice, and most recordings are listened to anyway.
+- **A choice of its own next to the one for translation.** Anthropic has no model for this, and a person can want the text and the voice at different companies. For connections that already existed, the migration chose one that can do it, so the button works without a visit to the account page. It sends nothing before a click, and the button is the consent.
+- **Every recording is converted to the same small MP3.** WhatsApp sends Ogg with Opus, an iPhone sends MP4, and a file can be anything. OpenAI does not name Opus among its formats, and OpenRouter says that not every model takes all of them. A minute is 0.36 MB, which is enough for speech.
+- **ffmpeg has limits for memory, because the recording comes from anybody.** A file of 5 KB can announce so many samples that ffmpeg takes 4 GB. A limit for one allocation alone still allowed 900 MB, so the whole process has one too. Some versions of ffmpeg can hang when they reach it, and then the timeout ends them.
+- **Two conversions at once, in places of their own.** In the places for other media, two people with long recordings made downloads and uploads fail.
+- **15 minutes at most.** OpenRouter works on a recording for about a minute, and so does Zappaz. A longer one would be paid for and could still fail.
+- **The transcript belongs to the user who asked,** as a translation does, because their provider wrote it.
+- **It is the text of the message for the translation, and for nothing else.** The search, the conversation list, the API and MCP would show words of one user's provider to others.
+- **A sent voice message is translated too,** unlike a sent text. The person asked for its text, and other people in the session can have recorded it.
+- **No filter for invented words.** Models can write a sentence for silence. A rule for it would also remove real ones, so the documentation says it.
+- **Not tested with a real key or with real recordings of WhatsApp.** The issue stays open for that.

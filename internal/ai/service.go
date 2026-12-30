@@ -16,13 +16,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
 	maxConnections = 20
 	// maxAtOnce is for the tests of connections, the sign-ins at OpenRouter and the drafts that are translated. Together
-	// with maxTranslationsAtOnce, it keeps one user from taking all the slots of limits.AcquireAI with a provider that
-	// does not answer.
+	// with maxTranslationsAtOnce and maxTranscriptionsAtOnce, it keeps one user from taking all the slots of
+	// limits.AcquireAI with a provider that does not answer.
 	maxAtOnce = 4
 
 	hintLength = 4
@@ -40,7 +41,10 @@ type Connection struct {
 	KeyHint    string   `json:"keyHint"`
 	Model      string   `json:"model"`
 	Translates bool     `json:"translates"`
-	NeedsKey   bool     `json:"needsKey"` // the stored key cannot be decrypted any more
+	// TranscriptionModel is nil for a connection that cannot be chosen for voice messages.
+	TranscriptionModel *string `json:"transcriptionModel"`
+	Transcribes        bool    `json:"transcribes"`
+	NeedsKey           bool    `json:"needsKey"` // the stored key cannot be decrypted any more
 }
 
 // Service is the connections of all users. Every method takes the user who asks, and finds only that user's.
@@ -55,18 +59,24 @@ type Service struct {
 
 	turns   turns
 	flights flights
+
+	speech      SpeechFunc
+	voiceTurns  turns
+	transcripts singleflight.Group
+
 	signIns signIns
 }
 
 // New takes CLIENT_SECRET, from which the key for the stored keys is derived.
-func New(pool *pgxpool.Pool, secret string, doer Doer) (*Service, error) {
+func New(pool *pgxpool.Pool, secret string, doer Doer, speech SpeechFunc) (*Service, error) {
 	seal, err := newSealer(secret)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		pool: pool, doer: doer, sealer: seal, serving: context.Background(), running: map[string]int{},
-		turns: turns{users: map[string]*turn{}}, flights: flights{open: map[flightKey]*flight{}},
+		turns: turns{size: maxTranslationsAtOnce, users: map[string]*turn{}}, flights: flights{open: map[flightKey]*flight{}},
+		speech: speech, voiceTurns: turns{size: maxTranscriptionsAtOnce, most: maxTranscriptionsWaiting, users: map[string]*turn{}},
 		signIns: signIns{users: map[string]signIn{}},
 	}, nil
 }
@@ -129,7 +139,8 @@ func limitReached() error {
 	return apperr.New(http.StatusConflict, apperr.CodeAIConnectionLimitReached, fmt.Sprintf("An account can have at most %d AI connections", maxConnections))
 }
 
-// Create stores a connection. The first one is also the one that translates.
+// Create stores a connection. The first one is also the one that translates, and the first one with a model for voice
+// messages is the one that transcribes them.
 func (s *Service) Create(ctx context.Context, userID string, in NewConnection) (Connection, error) {
 	var baseURL *string
 	if in.Provider == Compatible {
@@ -151,10 +162,15 @@ func (s *Service) Create(ctx context.Context, userID string, in NewConnection) (
 		if n >= maxConnections {
 			return limitReached()
 		}
+		first, err := isFirstTranscriber(ctx, q, userID, in.TranscriptionModel)
+		if err != nil {
+			return err
+		}
 		at := place{id: id.String(), userID: userID, provider: string(in.Provider), baseURL: in.BaseURL}
 		row, err = q.InsertAIConnection(ctx, dbq.InsertAIConnectionParams{
 			ID: at.id, UserID: userID, Provider: at.provider, BaseUrl: baseURL, EncryptedKey: s.sealer.seal(in.APIKey, at),
-			KeyHint: hint(in.APIKey), Model: in.Model, Translates: n == 0, Now: clock.Now(),
+			KeyHint: hint(in.APIKey), Model: in.Model, Translates: n == 0, TranscriptionModel: in.TranscriptionModel, Transcribes: first,
+			Now: clock.Now(),
 		})
 		if err != nil {
 			return fmt.Errorf("insert AI connection: %w", err)
@@ -167,7 +183,18 @@ func (s *Service) Create(ctx context.Context, userID string, in NewConnection) (
 	return s.view(row), nil
 }
 
-// Update changes the key or the model, or makes this the connection that translates.
+func isFirstTranscriber(ctx context.Context, q *dbq.Queries, userID string, model *string) (bool, error) {
+	if model == nil {
+		return false, nil
+	}
+	other, err := q.HasAITranscriptionModel(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("look for a model that transcribes: %w", err)
+	}
+	return !other, nil
+}
+
+// Update changes the key or the models, or makes this the connection that translates or transcribes.
 func (s *Service) Update(ctx context.Context, userID, id string, in Changes) (Connection, error) {
 	var row dbq.AiConnection
 	err := s.change(ctx, userID, func(q *dbq.Queries) error {
@@ -185,13 +212,34 @@ func (s *Service) Update(ctx context.Context, userID, id string, in Changes) (Co
 		if in.Model != "" {
 			row.Model = in.Model
 		}
+		if in.SetTranscriptionModel {
+			first, err := isFirstTranscriber(ctx, q, userID, in.TranscriptionModel)
+			if err != nil {
+				return err
+			}
+			if in.TranscriptionModel != nil && Provider(row.Provider) == Anthropic {
+				return noTranscription("Anthropic has no models for transcription")
+			}
+			row.TranscriptionModel = in.TranscriptionModel
+			row.Transcribes = first || row.Transcribes && in.TranscriptionModel != nil
+		}
+		if in.Transcribes && !row.Transcribes {
+			if row.TranscriptionModel == nil {
+				return noTranscription("This connection has no model for transcription")
+			}
+			if err := q.ClearAITranscriber(ctx, userID); err != nil {
+				return fmt.Errorf("clear the AI connection that transcribes: %w", err)
+			}
+			row.Transcribes = true
+		}
 		if in.APIKey != "" {
 			row.EncryptedKey = s.sealer.seal(in.APIKey, placeOf(row))
 			row.KeyHint = hint(in.APIKey)
 		}
 		row, err = q.UpdateAIConnection(ctx, dbq.UpdateAIConnectionParams{
 			ID: id, UserID: userID, EncryptedKey: row.EncryptedKey, KeyHint: row.KeyHint, Model: row.Model,
-			Translates: row.Translates, Now: clock.Now(),
+			Translates: row.Translates, TranscriptionModel: row.TranscriptionModel, Transcribes: row.Transcribes,
+			Now: clock.Now(),
 		})
 		if err != nil {
 			return fmt.Errorf("update AI connection: %w", err)
@@ -204,8 +252,8 @@ func (s *Service) Update(ctx context.Context, userID, id string, in Changes) (Co
 	return s.view(row), nil
 }
 
-// Delete removes a connection. If it was the one that translates, the user has to choose another: the next one could
-// send the messages to a provider that the user does not expect.
+// Delete removes a connection. If it was the one that translates or transcribes, the user has to choose another: the
+// next one could send the messages to a provider that the user does not expect.
 func (s *Service) Delete(ctx context.Context, userID, id string) error {
 	return s.change(ctx, userID, func(q *dbq.Queries) error {
 		n, err := q.DeleteAIConnection(ctx, dbq.DeleteAIConnectionParams{ID: id, UserID: userID})
@@ -273,7 +321,8 @@ func (s *Service) view(row dbq.AiConnection) Connection {
 	_, err := s.sealer.open(row.EncryptedKey, placeOf(row))
 	return Connection{
 		ID: row.ID, Provider: Provider(row.Provider), BaseURL: row.BaseUrl, KeyHint: row.KeyHint, Model: row.Model,
-		Translates: row.Translates, NeedsKey: err != nil,
+		Translates: row.Translates, TranscriptionModel: row.TranscriptionModel, Transcribes: row.Transcribes,
+		NeedsKey: err != nil,
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/limits"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 )
 
@@ -30,16 +31,17 @@ const (
 )
 
 const (
-	openRouterURL = "https://openrouter.ai/api/v1/chat/completions"
-	openAIURL     = "https://api.openai.com/v1/chat/completions"
+	openRouterURL = "https://openrouter.ai/api/v1"
+	openAIURL     = "https://api.openai.com/v1"
 	anthropicURL  = "https://api.anthropic.com/v1/messages"
 
 	anthropicVersion = "2026-10-21"
 	// anthropicMaxTokens has to be sent. It includes what the model writes while it thinks.
 	anthropicMaxTokens = 8192
 
-	requestTimeout  = time.Minute
-	maxRequestBytes = 1 << 20
+	requestTimeout = time.Minute
+	// maxRequestBytes has room for the longest recording of media.Speech, which is by far the largest request.
+	maxRequestBytes = media.MaxSpeechBytes + 1<<20
 	maxAnswerBytes  = 1 << 20
 )
 
@@ -82,29 +84,49 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
+// address is where the API of OpenAI and those like it begin.
+func (t target) address() string {
+	switch t.provider {
+	case OpenRouter:
+		return openRouterURL
+	case OpenAI:
+		return openAIURL
+	default:
+		return t.baseURL
+	}
+}
+
 // complete asks the model and returns its whole answer. An answer that was cut off is an error.
 func complete(ctx context.Context, doer Doer, to target, prompt string) (string, error) {
 	req, err := newRequest(ctx, to, prompt)
 	if err != nil {
 		return "", err
 	}
-	res, err := doer.Do(ctx, req, maxAnswerBytes)
+	answer, err := send(ctx, doer, req)
 	if err != nil {
-		return "", transportError(err)
-	}
-	if res.Status != http.StatusOK {
-		return "", providerError(res.Status, res.Body)
+		return "", err
 	}
 	if to.provider == Anthropic {
-		return readAnthropic(res.Body)
+		return readAnthropic(answer)
 	}
-	return readChat(res.Body)
+	return readChat(answer)
+}
+
+func send(ctx context.Context, doer Doer, req *http.Request) ([]byte, error) {
+	res, err := doer.Do(ctx, req, maxAnswerBytes)
+	if err != nil {
+		return nil, transportError(err)
+	}
+	if res.Status != http.StatusOK {
+		return nil, providerError(res.Status, res.Body)
+	}
+	return res.Body, nil
 }
 
 func newRequest(ctx context.Context, to target, prompt string) (*http.Request, error) {
 	messages := []chatMessage{{Role: "user", Content: prompt}}
 	header := http.Header{"Content-Type": {"application/json"}}
-	address := ""
+	address := to.address() + "/chat/completions"
 	body := map[string]any{"model": to.model, "messages": messages}
 	switch to.provider {
 	case Anthropic:
@@ -113,13 +135,9 @@ func newRequest(ctx context.Context, to target, prompt string) (*http.Request, e
 		header.Set("Anthropic-Version", anthropicVersion)
 		body["max_tokens"] = anthropicMaxTokens
 	case OpenAI:
-		address = openAIURL
 		// A project can be set to keep every request. These are the messages of other people.
 		body["store"] = false
-	case OpenRouter:
-		address = openRouterURL
-	case Compatible:
-		address = to.baseURL + "/chat/completions"
+	case OpenRouter, Compatible:
 	default:
 		return nil, fmt.Errorf("unknown AI provider %q", to.provider)
 	}
@@ -276,11 +294,12 @@ func providerError(status int, raw []byte) error {
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAINoCredit, "The account at the AI provider has no credit left or has reached its spending limit")
 	case status == http.StatusUnauthorized:
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIKeyRefused, "The AI provider does not accept this key")
-	case status == http.StatusNotFound, said.is("model_not_found"):
+	case status == http.StatusNotFound, status == http.StatusMethodNotAllowed, said.is("model_not_found"):
 		out = apperr.New(http.StatusBadRequest, apperr.CodeAIModelNotFound, "The AI provider does not know this model")
 	case status == http.StatusTooManyRequests:
 		out = apperr.New(http.StatusTooManyRequests, apperr.CodeAIRateLimited, "The AI provider limits the number of requests; retry later")
-	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusRequestEntityTooLarge, status == http.StatusUnprocessableEntity:
+	case status == http.StatusBadRequest, status == http.StatusForbidden, status == http.StatusRequestEntityTooLarge,
+		status == http.StatusUnsupportedMediaType, status == http.StatusUnprocessableEntity:
 		out = refused("")
 	}
 	out.Cause = fmt.Errorf("the AI provider answered %d %s %s %s", status, word(said.Type), word(said.code()), word(said.Details.ErrorCode))

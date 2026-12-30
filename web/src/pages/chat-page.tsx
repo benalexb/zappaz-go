@@ -15,8 +15,6 @@ import {
   visibleChatConversationsAtom,
 } from '@/atoms/chat-cache'
 import { markApiChatReadAtom, sendApiChatTextAtom } from '@/atoms/chat-send'
-import { chatTranslationEffectAtom } from '@/atoms/chat-translation'
-import { chatOriginalsEffectAtom } from '@/atoms/chat-writing'
 import { chatPresenceEffectAtom, realtimeChatEffectAtom } from '@/atoms/realtime-chat'
 import { chatSessionIdAtom, claimChatDraftsAtom, selectedChatIdAtom } from '@/atoms/ui'
 import ChatSearchSync from '@/components/chat/chat-search-sync'
@@ -24,6 +22,7 @@ import ChatStatusToasts from '@/components/chat/chat-status-toasts'
 import ConversationList from '@/components/chat/conversation-list'
 import ConversationPanel from '@/components/chat/conversation-panel'
 import EditMessageDialog from '@/components/chat/messages/edit-message-dialog'
+import { useChatTranslationEffects } from '@/hooks/use-chat-translation-effects'
 import { t as translate } from '@/i18n'
 import { errorText } from '@/lib/error-text'
 import { fetchOlderChatMessages } from '@/services/chat'
@@ -44,8 +43,7 @@ export default function ChatPage() {
   useAtomValue(realtimeChatEffectAtom)
   useAtomValue(chatPresenceEffectAtom)
   useAtomValue(chatAccessEffectAtom)
-  useAtomValue(chatTranslationEffectAtom)
-  useAtomValue(chatOriginalsEffectAtom)
+  useChatTranslationEffects()
   const status = useAtomValue(chatConnectionStatusAtom)
   const sessionState = useAtomValue(chatSessionStateAtom)
   const conversationPages = useAtomValue(chatConversationPagesAtom)

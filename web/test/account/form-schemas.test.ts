@@ -30,9 +30,9 @@ describe('account form validation', () => {
   })
 
   test('checks the address, the key and the model of an AI provider', () => {
-    const connection = { provider: 'compatible' as const, baseUrl: ' https://ai.example.com:8443/v1 ', apiKey: ' sk-1 ', model: ' small ' }
+    const connection = { provider: 'compatible' as const, baseUrl: ' https://ai.example.com:8443/v1 ', apiKey: ' sk-1 ', model: ' small ', transcriptionModel: ' voice ' }
     const schema = aiConnectionFormSchema(true)
-    expect(schema.parse(connection)).toEqual({ provider: 'compatible', baseUrl: 'https://ai.example.com:8443/v1', apiKey: 'sk-1', model: 'small' })
+    expect(schema.parse(connection)).toEqual({ provider: 'compatible', baseUrl: 'https://ai.example.com:8443/v1', apiKey: 'sk-1', model: 'small', transcriptionModel: 'voice' })
     // The address belongs only to the providers that need one, and an existing key can stay.
     expect(schema.safeParse({ ...connection, provider: 'openai', baseUrl: '' }).success).toBe(true)
     expect(aiConnectionFormSchema(false).safeParse({ ...connection, apiKey: '' }).success).toBe(true)
@@ -41,6 +41,9 @@ describe('account form validation', () => {
       expect(wrong({ baseUrl })).toEqual(['baseUrl'])
     for (const apiKey of ['', ' ', 'sk 1', 'sk-ã', 'sk-1\u200b1', 'a'.repeat(513)]) expect(wrong({ apiKey })).toEqual(['apiKey'])
     for (const model of ['', 'two words', 'modèle', 'small\u200b', 'a'.repeat(201)]) expect(wrong({ model })).toEqual(['model'])
+    for (const transcriptionModel of ['two words', 'modèle', 'a'.repeat(201)]) expect(wrong({ transcriptionModel })).toEqual(['transcriptionModel'])
+    // Not every provider has one.
+    expect(schema.parse({ ...connection, transcriptionModel: ' ' }).transcriptionModel).toBe('')
     expect(wrong({ baseUrl: '', apiKey: '', model: '' })?.sort()).toEqual(['apiKey', 'baseUrl', 'model'])
   })
 })

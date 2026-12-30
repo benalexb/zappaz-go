@@ -35,7 +35,7 @@ const data = new Set([
   'Maria Silva', 'maria@example.com', 'messages.update', 'Call', 'https://example.com/hook', 'https://example.com/webhook', 'zappaz_AbC…',
   // The language picker names each language in itself.
   ...locales.map(({ name }) => name),
-  'anthropic/claude-haiku-5.5', 'small', 'https://ai.example.com/v1', 'ai.example.com',
+  'anthropic/claude-haiku-5.5', 'openai/gpt-transcribe', 'voice', 'small', 'https://ai.example.com/v1', 'ai.example.com',
   'BR', 'w1', 'x-api-key', 'list', 'one', 'a', 'status', 'data', 'ok', 'headers',
   // @base-ui/react gives its hidden close button this label and has no option to change it.
   'Dismiss',

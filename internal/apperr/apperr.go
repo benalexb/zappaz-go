@@ -80,6 +80,8 @@ const (
 	CodeAINotConnected           Code = "AI_NOT_CONNECTED"
 	CodeAISignInExpired          Code = "AI_SIGN_IN_EXPIRED"
 	CodeAITextTooLong            Code = "AI_TEXT_TOO_LONG"
+	CodeAINoTranscription        Code = "AI_NO_TRANSCRIPTION"
+	CodeAIAudioTooLong           Code = "AI_AUDIO_TOO_LONG"
 )
 
 // Issue is one zod-shaped validation problem.

@@ -27,14 +27,15 @@ const one = (data: unknown) => ({ status: 'success', data })
 /** The built app with one session and its chats, so a test can use the chat page as a person does. It refuses the `broken` files. */
 export function serveChat(output: string, broken?: RegExp) {
   const chats = conversations(new Date())
-  let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false }
+  let translation = { translateIncoming: false, readingLanguage: null as string | null, translateOutgoing: false, writingLanguage: null as string | null, hasOriginals: false, hasTranscripts: false }
   const typed = new Map<string, string>()
+  const transcripts = new Map<string, string>()
   const media = chats[0].messages.flatMap((message) => message.media ? [{ ...message.media, message }] : [])
   function api(path: string, params: URLSearchParams, method: string, body: any): unknown {
     if (path === '/api/auth/get-session') return { session: {}, user: appUser }
     if (path === '/api/v1/session') return { data: sessions, total: 1 }
     if (path === '/api/v1/media/limits') return one({ maxFileSizeBytes: 1_048_576, maxFileSizeMb: 1 })
-    if (path === '/api/ai/connections') return one([{ id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, needsKey: false }])
+    if (path === '/api/ai/connections') return one([{ id: 'a1', provider: 'openai', baseUrl: null, keyHint: '1234', model: 'gpt-6-luna', translates: true, transcriptionModel: 'gpt-transcribe', transcribes: true, needsKey: false }])
     if (path.startsWith('/api/ai/session/')) {
       if (path.endsWith('/settings')) {
         translation = { ...translation, ...body }
@@ -50,9 +51,16 @@ export function serveChat(output: string, broken?: RegExp) {
         const originals = [...typed].map(([id, text]) => ({ messageId: id, sent: sent.find((message) => message.id === id)?.text, text }))
         return one(messageId ? originals.find((item) => item.messageId === messageId) : originals.filter((item) => body.messageIds.includes(item.messageId)))
       }
+      const [, voiceId] = path.match(/\/transcripts(?:\/(.+))?$/) ?? []
+      if (voiceId) {
+        translation.hasTranscripts = true
+        transcripts.set(voiceId, 'Olá de viva voz')
+        return one({ messageId: voiceId, text: transcripts.get(voiceId) })
+      }
+      if (path.endsWith('/transcripts')) return one([...transcripts].map(([messageId, text]) => ({ messageId, text })).filter((item) => body.messageIds.includes(item.messageId)))
       if (path.endsWith('/suggested-language')) return one({ language: 'fr' })
       if (path.endsWith('/draft')) return one({ text: `[${body.language}] ${body.text}` })
-      const asked = chats.flatMap((chat) => chat.messages).filter((message) => body.messageIds.includes(message.id))
+      const asked = chats.flatMap((chat) => chat.messages).filter((message) => body.messageIds.includes(message.id)).map(({ id, text }) => ({ id, text: transcripts.get(id) ?? text }))
       // The last one fails, so the page shows that too.
       return one({
         translations: asked.slice(0, -1).map(({ id, text }) => ({ messageId: id, source: text, text: `[${body.language}] ${text}` })),

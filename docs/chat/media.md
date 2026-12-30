@@ -124,7 +124,7 @@ Opening a PDF from the history or the contact panel shows only that document, fu
 
 `pdf-document.tsx` loads `react-pdf` (PDF.js) on demand, not `@react-pdf/renderer` or an iframe. It renders scrollable pages with selectable text, links, the current page, a page field, previous and next, a zoom of 50–300% relative to the fitted width, and a fit-to-width action. Only pages near the visible area keep a canvas; placeholders hold the space of the others. The layout adapts to phones.
 
-The worker, CMaps, standard fonts and decoders are served by the application itself, with no CDN or external viewer. Vite publishes the auxiliary resources under `/pdfjs/`. The document is handed to PDF.js as bytes; the download still uses the Blob URL, revoked on close. The CSP allows WebAssembly for the decoders, without allowing JavaScript eval.
+The worker, CMaps, standard fonts and decoders are served by the application itself, with no CDN or external viewer. Vite publishes the auxiliary resources under `/pdfjs/`, without QuickJS, which runs the scripts of a PDF: the viewer runs none. The document is handed to PDF.js as bytes; the download still uses the Blob URL, revoked on close. The CSP allows WebAssembly for the decoders, without allowing JavaScript eval.
 
 Download, read and render failures offer a retry. Password-protected PDFs tell you to download the file and open it in a compatible application; no password is requested or stored. Invalid files do not block the download in the header. When preparing a send, the first page preview uses the local File, creates no iframe and sends nothing to the server; a failure or a password does not stop you from sending the original file.
 

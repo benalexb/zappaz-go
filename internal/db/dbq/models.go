@@ -10,16 +10,18 @@ import (
 )
 
 type AiConnection struct {
-	ID           string
-	UserID       string
-	Provider     string
-	BaseUrl      *string
-	EncryptedKey []byte
-	KeyHint      string
-	Model        string
-	Translates   bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID                 string
+	UserID             string
+	Provider           string
+	BaseUrl            *string
+	EncryptedKey       []byte
+	KeyHint            string
+	Model              string
+	Translates         bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Transcribes        bool
+	TranscriptionModel *string
 }
 
 type AiConversationSetting struct {
@@ -34,6 +36,14 @@ type AiConversationSetting struct {
 }
 
 type AiOriginal struct {
+	MessageID      string
+	UserID         string
+	ConversationID string
+	Text           string
+	CreatedAt      time.Time
+}
+
+type AiTranscript struct {
 	MessageID      string
 	UserID         string
 	ConversationID string
