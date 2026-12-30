@@ -7,6 +7,7 @@ import {
   chatDraftStorageKey,
   chatDraftTranslationStorage,
   chatDraftTranslationStorageKey,
+  claimChatDrafts,
   type DraftTranslation,
 } from '@/lib/chat/draft-storage'
 import type { Mention } from '@/lib/chat/mentions'
@@ -75,6 +76,12 @@ export const chatDraftsAtom = atom(
       )
   },
 )
+/** A login can end by itself, and then another person can sign in with this tab. */
+export const claimChatDraftsAtom = atom(null, (_get, set, userId: string) => {
+  if (claimChatDrafts(userId)) return
+  set(chatDraftsAtom, {})
+  set(chatRepliesAtom, {})
+})
 export const clearChatSessionDraftsAtom = atom(null, (_get, set, sessionId: string) => {
   set(chatDraftsAtom, (drafts) =>
     Object.fromEntries(Object.entries(drafts).filter(([key]) => !key.startsWith(`${sessionId}/`))),

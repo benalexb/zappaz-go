@@ -34,15 +34,15 @@ With **Translate what I write** on, a line above the message box says **Sending 
 2. The translation takes the place of the draft, with what the person typed above it. It can be edited.
 3. Enter sends it. For half a second after the translation appears, and as long as Enter is pressed again and again, it does nothing, because nobody can have read the text. **Back to what you typed**, next to the preview, brings back the typed text instead.
 
-A text that is already in the language stays as it is, and the line above the message box says so. An edit then needs a new look by the provider, and so does another text that is typed or pasted over the whole translation. A draft without words, such as an emoji or a link alone, is sent at once.
+A text that is already in the language stays as it is, and the line above the message box says so. An edit then needs a new look by the provider. So does a translation of which less than a third of the words is left: **Send message** then becomes **Translate** again. A draft without words, such as an emoji or a link alone, is sent at once.
 
 - **Holding Enter down** does not send: each press does one step.
 - **While the provider works,** the text cannot be changed. **Cancel** ends the wait, and the draft stays as it was typed.
 - **When the translation fails,** nothing is sent and the draft stays. The message box says why.
-- **While the settings of the chat are not known,** for example because the server cannot be reached or a change of the switch is still being stored, nothing is sent, because it could go out in the wrong language.
+- **While the settings of the chat are not known,** nothing is sent, because it could go out in the wrong language. That is so while a change of the switch is being stored, and when the server does not answer. It can also happen to people who never turned the translation on, because Zappaz cannot tell. After 2 seconds or a failure, a line says so, and **Send without translation** ends the wait. Zappaz asks again every 10 seconds.
 - **Another language, or turning the switch off,** brings back what the person typed, also when it happened in another tab. While a translation is shown, the choice of the language is behind **Back to what you typed**.
 - **The limit of 4096 characters** applies to the text that is typed and to the translation. A longer translation has to be shortened before it can be sent.
-- **A preview survives a reload** of the page, as the [draft](messages.md) does, in the `sessionStorage` of the tab.
+- **A preview survives a reload** of the page, as the [draft](messages.md) does, in the `sessionStorage` of the tab. Both are deleted when the person signs out, and when another person uses the chat in the same tab.
 - The [signature](messages.md) is added by the server and is not translated. Captions, voice messages, edits of a sent message, the REST API and the MCP server do not translate.
 
 Under a message that was sent as a translation, the person sees **Translated** and **Show what I typed**. Only the account that typed it sees this, in all of its tabs. The other person, and other people in the session, see only the text that was sent.

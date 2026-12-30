@@ -93,14 +93,18 @@ export const isTranslatable = (message: ChatMessage) =>
 export const hasWords = (text: string) =>
   /\p{L}/u.test(text.replace(/https?:\/\/[!#-&(-;=?-_a-~]+|@\d{5,}/gi, ' '))
 
-/** One change that leaves less than a fifth of a text, such as a paste over it, makes another text of it. */
-export function isAnotherText(before: string, after: string): boolean {
-  const most = Math.min(before.length, after.length)
-  let start = 0
-  while (start < most && before[start] === after[start]) start++
-  let end = 0
-  while (end < most - start && before.at(-1 - end) === after.at(-1 - end)) end++
-  return (start + end) * 5 < before.length
+const wordsOf = (text: string) =>
+  new Set(
+    Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.toLowerCase()))
+      .filter((part) => part.isWordLike)
+      .map((part) => part.segment),
+  )
+/** False for a text that a person made of the translation with a few changes. They share a third of the words then. */
+export function isAnotherText(translation: string, text: string): boolean {
+  if (translation === text) return false
+  const [before, after] = [wordsOf(translation), wordsOf(text)]
+  const shared = [...after].filter((word) => before.has(word)).length
+  return shared * 3 < Math.max(before.size, after.size)
 }
 
 export type TranslationStart = Pick<MessageDTO, 'orderAt' | 'id'>

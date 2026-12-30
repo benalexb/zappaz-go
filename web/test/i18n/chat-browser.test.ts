@@ -6,6 +6,7 @@ import ptBR from '../../src/locales/pt-BR'
 import { buildApp } from '../support/app'
 import { openBrowser } from '../support/browser'
 import { chrome } from '../support/chrome'
+import { mockConversations, mockSessionId } from '../chat/mock-data'
 import { serveChat } from './chat-server'
 
 let output = ''
@@ -214,6 +215,28 @@ test.skipIf(!chrome).each([
     await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
     await page.click(chat.writing.showTyped)
     await page.until(text(chat.writing.typed))
+    // The draft of another person who used this tab is gone, and so is what they typed.
+    await page.evaluate(`(() => {
+      const key = '${mockSessionId}/${mockConversations[0].id}'
+      sessionStorage.setItem('zappaz.chat.drafts', JSON.stringify({ [key]: 'secret' }))
+      sessionStorage.setItem('zappaz.chat.draft-translations', JSON.stringify({ [key]: { original: 'private', language: 'fr', text: 'secret', same: false } }))
+      sessionStorage.setItem('zappaz.chat.drafts-owner', 'somebody else')
+      return true })()`)
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`!!document.querySelector('textarea')`)
+    expect(await page.evaluate(`document.querySelector('textarea').value + sessionStorage.getItem('zappaz.chat.drafts') + sessionStorage.getItem('zappaz.chat.draft-translations')`)).toBe('nullnull')
+    // The own draft stays.
+    await page.evaluate(`(() => {
+      const field = document.querySelector('textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'mine')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return true })()`)
+    await page.command('Page.reload')
+    await page.openSession(chat.session.select)
+    await page.evaluate(`(${buttonWith('Marina Costa')}.click(), true)`)
+    await page.until(`document.querySelector('textarea')?.value === 'mine'`)
 
     await page.click(chat.file.openImage)
     await page.until(`!!document.querySelector('[data-slot="media-gallery"]')`)

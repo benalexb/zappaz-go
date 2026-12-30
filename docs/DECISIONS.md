@@ -693,7 +693,8 @@ The last part of the translation of text in the chat ([#136](https://github.com/
 - **The provider gets only the draft.** The last messages of the chat would help with words like "it", but the other person writes them, and could write one that changes what this person says.
 - **A language is suggested once and then stored as the choice.** The person sees it above the message box all the time. A new guess for each message would cost a request, and the language could change without notice.
 - **No suggestion in a group,** because the members can write in different languages.
-- **Nothing is sent while the settings are not known.** A person who relies on the translation would not notice that a message went out as typed.
+- **Nothing is sent while the settings are not known.** A person who relies on the translation would not notice that a message went out as typed. The price is that a failure of this one request also stops people who do not use the translation, so a button lets them go on.
+- **A translation of which less than a third of the words is left is another text.** It is compared with the translation each time, so it does not matter how the person got there, and undoing the change brings the preview back. A few edits stay edits, and a wrong guess costs one more request.
 - **The original belongs to the person who typed it,** as a translation belongs to its reader. It can have words that were not meant for the others in the session. The browser stores it after the message was sent, in a request of its own, so that sending never fails because of it.
 - **The translation of a draft does not wait for the received messages.** The person sits in front of the message box. It takes one of the 4 places of the tests instead.
 - **Only the message box of the chat translates.** For the API and MCP, the caller can translate, and nobody there would check a preview. Captions can follow when somebody needs them.

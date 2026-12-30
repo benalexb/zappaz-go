@@ -3,7 +3,7 @@ import { ChevronDown, Languages, Undo2 } from 'lucide-react'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectedChatAtom } from '@/atoms/chat-cache'
-import { chatTranslationSettingsAtom, hasNoSettings } from '@/atoms/chat-translation'
+import { chatTranslationSettingsAtom } from '@/atoms/chat-translation'
 import {
   type ChatRef,
   cancelDraftAtom,
@@ -19,7 +19,7 @@ import {
 import { chatDraftTranslationsAtom } from '@/atoms/ui'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { hasWords, languageInText } from '@/lib/chat/translation'
+import { hasWords, isAnotherText, languageInText } from '@/lib/chat/translation'
 import LanguageList from './language-list'
 
 /** Shorter than anybody needs to read a translation. A press of Enter in this time was not meant for it. */
@@ -129,7 +129,11 @@ export function useDraftTranslation({
   const selected = useAtomValue(selectedChatAtom)
   const settings = useAtomValue(chatTranslationSettingsAtom)
   const translations = useAtomValue(chatDraftTranslationsAtom)
-  const preview = draft ? translations[draftKey] : undefined
+  const stored = translations[draftKey]
+  // A text that was in the right language already is not a translation, so any change of it needs a new look.
+  const changed =
+    !!stored && (stored.same ? stored.text !== draft : isAnotherText(stored.text, draft))
+  const preview = draft && !changed ? stored : undefined
   const translating = useAtomValue(translatingDraftsAtom).includes(draftKey)
   const saving = useAtomValue(savingWritingAtom).includes(draftKey)
   const translate = useSetAtom(translateDraftAtom)
@@ -141,11 +145,21 @@ export function useDraftTranslation({
     selected && `${selected.sessionId}/${selected.id}` === draftKey
       ? { sessionId: selected.sessionId, conversationId: selected.id, group: selected.isGroup }
       : null
-  const { data, error } = settings
+  const { data } = settings
   const language = data?.writingLanguage ?? null
   const on = !!chat && !!data?.translateOutgoing
   // Nothing goes out untranslated because the settings are not here yet.
-  const unknown = !!chat && !data && !hasNoSettings(error)
+  const [untranslated, setUntranslated] = useState(false)
+  const unknown = !!chat && data === undefined && !untranslated
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!unknown) return
+    const timer = setTimeout(() => setSlow(true), 2000)
+    return () => {
+      clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [unknown])
   const nameOf = (tag: string) => languageInText(tag, i18n.language)
   const focusEnd = () =>
     requestAnimationFrame(() => {
@@ -197,12 +211,16 @@ export function useDraftTranslation({
       focusEnd()
     },
     forget: () => preview && forget(draftKey),
-    /**
-     * A text that was in the right language already is not a translation, so an edit needs a new look. So does another
-     * text in the place of the whole translation.
-     */
-    edited: (replaced: boolean) => preview && (preview.same || replaced) && forget(draftKey),
-    bar: preview ? (
+    bar: unknown ? (
+      (slow || settings.errorUpdateCount > 0) && (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <p role="status">{t('writing.settingsFailed')}</p>
+          <Button type="button" variant="outline" size="xs" onClick={() => setUntranslated(true)}>
+            {t('writing.sendUntranslated')}
+          </Button>
+        </div>
+      )
+    ) : preview ? (
       <div
         role="status"
         data-slot="draft-translation"
@@ -248,20 +266,9 @@ export function useDraftTranslation({
         open={choosing}
         onOpenChange={setChoosing}
         disabled={disabled || translating || saving}
-        onCancel={
-          translating
-            ? () => {
-                cancel(draftKey)
-                focusEnd()
-              }
-            : undefined
-        }
+        onCancel={translating ? () => cancel(draftKey) : undefined}
         input={input}
       />
-    ) : unknown && error ? (
-      <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">
-        {t('writing.settingsFailed')}
-      </p>
     ) : null,
   }
 }

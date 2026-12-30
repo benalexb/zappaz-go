@@ -27,7 +27,6 @@ import {
   type QuickMessage,
   quickMessageSearch,
 } from '@/lib/chat/quick-messages'
-import { isAnotherText } from '@/lib/chat/translation'
 import { handleMenuKey } from './composer-menu'
 import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
@@ -73,8 +72,6 @@ export default function MessageComposer({
   const [recording, setRecording] = useState(false)
   const sendLock = useRef(false)
   const textInput = useRef<HTMLTextAreaElement>(null)
-  /** All of the draft is selected, so the next key replaces it. */
-  const allSelected = useRef(false)
   const sessionId = useAtomValue(chatSessionIdAtom)
   const sessions = useAtomValue(sessionsAtom)
   const session = sessions.data?.data.find((item) => item.id === sessionId)
@@ -114,7 +111,6 @@ export default function MessageComposer({
     maxLength: 4096,
     disabled: busy || recording,
     onChange: (text, mentions) => {
-      translation.edited(false)
       setDrafts((previous) => ({ ...previous, [draftKey]: text }))
       setDraftMentions((previous) => ({ ...previous, [draftKey]: mentions }))
     },
@@ -295,11 +291,7 @@ export default function MessageComposer({
                   setFocused(false)
                   mention.onBlur()
                 }}
-                onSelect={(event) => {
-                  const { selectionStart, selectionEnd, value } = event.currentTarget
-                  allSelected.current = selectionStart === 0 && selectionEnd === value.length
-                  mention.onSelect(event)
-                }}
+                onSelect={mention.onSelect}
                 {...(menuOpen && {
                   'aria-expanded': true,
                   'aria-controls': menuAria?.listId,
@@ -309,10 +301,6 @@ export default function MessageComposer({
                   setDismissed(false)
                   setHighlighted('')
                   mention.onType(event.target)
-                  translation.edited(
-                    allSelected.current || isAnotherText(draft, event.target.value),
-                  )
-                  allSelected.current = false
                   setDrafts((previous) => ({ ...previous, [draftKey]: event.target.value }))
                 }}
                 onKeyDown={(event) => {
@@ -359,9 +347,6 @@ export default function MessageComposer({
                         return
                       }
                       setError(null)
-                      translation.edited(
-                        input.selectionStart === 0 && input.selectionEnd === draft.length,
-                      )
                       setDrafts((previous) => ({ ...previous, [draftKey]: result.value }))
                       requestAnimationFrame(() => {
                         input.setSelectionRange(result.cursor, result.cursor)

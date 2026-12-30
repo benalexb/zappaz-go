@@ -44,13 +44,15 @@ test('a draft with words is one that the server looks at', () => {
     expect([text, hasWords(text)]).toEqual([text, false])
 })
 
-test('a change that keeps almost nothing makes another text', () => {
-  expect(isAnotherText('fr: Bom dia, tudo bem?', 'O preço é 20')).toBe(true)
-  expect(isAnotherText('Na verdade, esquece', 'N')).toBe(true)
-  expect(isAnotherText('Hola amigo', 'Hola amiga')).toBe(false)
-  expect(isAnotherText('Hola amigo', 'Buenas, amigo')).toBe(false)
-  expect(isAnotherText('Hola', 'Hola, ¿cómo estás hoy? Todo bien por aquí')).toBe(false)
-  expect(isAnotherText('aaaa', 'aa')).toBe(false)
+test('a text with less than a third of the words is another text', () => {
+  const translation = 'Hola, tu pedido salió hoy'
+  for (const text of [translation, 'Hola, tu pedido salió ayer', 'hola tu pedido', 'Hola, tu pedido salió hoy por la mañana. Llega el jueves', `${translation} 👍`])
+    expect([text, isAnotherText(translation, text)]).toEqual([text, false])
+  for (const text of ['H', 'Hola, ', 'Hola, o preço é vinte reais', `${translation}. O preço é vinte reais e a entrega demora mais dois dias úteis, está bem?`])
+    expect([text, isAnotherText(translation, text)]).toEqual([text, true])
+  // Without spaces between the words.
+  expect(isAnotherText('您的订单今天早上发货了', '您的订单今天发货了')).toBe(false)
+  expect(isAnotherText('您的订单今天早上发货了', '价格是二十元')).toBe(true)
 })
 
 test('only received text is translated', () => {

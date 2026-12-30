@@ -51,17 +51,16 @@ let requests: Request[] = []
 const refusals: Record<string, { status: number; code?: string }> = {}
 let suggested: string | null = 'es-PY'
 let draftAnswer: (text: string, language: string) => string | null = (text, language) => `${language}: ${text}`
-let hold: Promise<void> | undefined
+const holds = new Map<string, Promise<void>>()
 /** Holds the answers of the server to all changes, or only to those of one path. */
-function holding(path?: string) {
+function holding(path = '') {
   let release = () => {}
-  const held = new Promise<void>((resolve) => { release = resolve })
-  holdPath = path
-  hold = held
-  return async () => { hold = undefined; release(); await settle() }
+  holds.set(path, new Promise<void>((resolve) => { release = resolve }))
+  return async () => { holds.delete(path); release(); await settle() }
 }
-let holdPath: string | undefined
 let htmlSettings = false
+let aborted = false
+let settingsHeld: Promise<void> | undefined
 /** The server puts it before the text of a sent message. */
 let signature = ''
 let sent = 0
@@ -77,11 +76,13 @@ api.defaults.adapter = async (config) => {
   const reply = (data: unknown, more = {}) => ({ data: { status: 'success', data, ...more }, status: 200, statusText: 'OK', headers: {}, config })
   const page = { page: { nextCursor: null, hasMore: false } }
   const refusal = refusals[`${method} ${path.split('/')[0]}`]
-  if (method !== 'get' && (!holdPath || holdPath === path))
-    await Promise.race([hold, new Promise((_, reject) => config.signal?.addEventListener?.('abort', () => reject(new CanceledError())))].slice(0, hold ? 2 : 1))
+  const hold = method !== 'get' && (holds.get('') ?? holds.get(path))
+  if (hold)
+    await Promise.race([hold, new Promise((_, reject) => config.signal?.addEventListener?.('abort', () => { aborted = true; reject(new CanceledError()) }))])
   if (refusal)
     throw new AxiosError('refused', undefined, config, null, { config, data: { status: 'error', code: refusal.code, message: 'technical text' }, status: refusal.status, statusText: '', headers: {} })
   if (path === 'settings') {
+    if (method === 'get') await settingsHeld
     if (method === 'patch') settings[id] = { ...settings[id], ...body }
     if (htmlSettings) return { ...reply(null), data: '<!doctype html>' }
     return reply(settings[id])
@@ -350,7 +351,7 @@ await check('a text without words is sent at once', async () => {
   equal([to('messages/text').at(-1).text, to('draft').length], ['👍 https://example.com/a', before], 'sent')
 })
 await check('a translation over the limit cannot be sent until it is shorter', async () => {
-  draftAnswer = () => 'a'.repeat(4097)
+  draftAnswer = () => `${'a '.repeat(2048)}a`
   const before = to('messages/text').length
   await type('Longa')
   await enter()
@@ -359,7 +360,7 @@ await check('a translation over the limit cannot be sent until it is shorter', a
   equal(to('messages/text').length, before, 'sent')
   await start()
   equal(field().value.length, 4097, 'draft after a reload')
-  await type('a'.repeat(4096))
+  await type('a '.repeat(2048))
   assert(!preview()?.includes('longa demais'), 'hint')
   await enter()
   equal(to('messages/text').at(-1).text.length, 4096, 'sent when shorter')
@@ -432,14 +433,21 @@ await check('the translation does not take the focus from another field', async 
   search.remove()
 })
 await check('a slow translation can be cancelled', async () => {
-  const release = holding()
+  const release = holding('draft')
   await type('Demora')
   await press()
+  button('Cancelar')?.focus()
   await click('Cancelar')
   equal([field().readOnly, field().value, preview(), document.activeElement === field(), !!button('Cancelar')], [false, 'Demora', null, true, false], 'cancelled')
   assert(!document.querySelector('[role="alert"]'), 'error')
+  assert(aborted, 'request that goes on')
   await type('Demora muito')
+  await press()
+  assert(field().readOnly, 'second request')
+  await toggle()
+  equal([field().readOnly, field().value], [false, 'Demora muito'], 'switched off')
   await release()
+  await toggle()
   equal([field().value, preview()], ['Demora muito', null], 'late answer')
   // Another change of the draft, which only another part of the page can make.
   const second = holding()
@@ -448,27 +456,20 @@ await check('a slow translation can be cancelled', async () => {
   await second()
   equal([field().value, preview()], ['Outro', null], 'changed draft')
 })
-await check('another text in the place of the translation is translated again', async () => {
-  await type('Bom dia')
+await check('a text with little of the translation left is translated again', async () => {
+  await type('O seu pedido saiu')
   await enter()
-  await type('Outra mensagem')
-  equal(preview(), null, 'preview after a paste')
-  await type('Bom dia')
-  await enter()
-  // One letter that both begin with.
-  await replaceAll('fr: Bom dia!')
-  equal(preview(), null, 'preview after typing over it')
-  await type('')
-  await type('Bom dia')
-  await enter()
-  await replaceAll('O preço é 20')
-  equal(preview(), null, 'preview')
   const before = to('messages/text').length
+  for (const value of ['O', 'Outra coisa, por favor', 'fr: O seu pedido saiu, e mais uma frase bem comprida que ninguém traduziu ainda, para o cliente']) {
+    await type(value)
+    equal([preview(), !!button('Traduzir')], [null, true], value)
+  }
+  // An edit is an edit, also after other ones that went too far.
+  await type('fr: O seu pedido saiu ontem')
+  assert(preview()?.endsWith('Você digitou: O seu pedido saiu'), 'preview after an edit')
+  await type('Outra coisa')
   await enter()
-  equal([to('messages/text').length, field().value], [before, 'fr: O preço é 20'], 'draft')
-  // An edit of a part is an edit.
-  await type('fr: O preço é 21')
-  assert(preview(), 'preview after an edit')
+  equal([to('messages/text').length, field().value], [before, 'fr: Outra coisa'], 'draft')
   await type('')
 })
 await check('text right behind a link is text', async () => {
@@ -516,10 +517,21 @@ await check('a suggestion does not replace a choice or a translation', async () 
   await pick('Italiano')
   await second()
   equal(settings[chat.id].writingLanguage, 'it', 'choice')
+  // The choice is still being stored when the suggestion arrives.
+  await act(async () => client.setQueryData(chatKeys.translation(mockSessionId, chat.id), settings[chat.id] = { ...settings[chat.id], writingLanguage: 'fr' }))
+  const third = holding('suggested-language')
+  await suggest()
+  const stored = holding('settings')
+  await click('Procurando o idioma…')
+  await pick('Italiano')
+  await third()
+  await settle()
+  await stored()
+  equal(settings[chat.id].writingLanguage, 'it', 'choice that was being stored')
 })
 await check('a change in another tab brings back what was typed, and only in that chat', async () => {
   await enter()
-  const other = { original: 'x', language: 'it', same: false }
+  const other = { original: 'x', language: 'it', text: 'y', same: false }
   await act(async () => {
     store.set(chatDraftsAtom, (all) => ({ ...all, other: 'y' }))
     store.set(chatDraftTranslationsAtom, (all) => ({ ...all, other }))
@@ -564,6 +576,21 @@ await check('a message that is confirmed late gets what was typed', async () => 
   equal(originals().slice(before), ['Tarde'], 'stored')
   await act(async () => store.set(chatDraftsAtom, {}))
 })
+await check('a message that arrives before its send fails gets what was typed', async () => {
+  await type('Cedo')
+  await enter()
+  const before = originals().length
+  refusals['post messages'] = { status: 504 }
+  const release = holding('messages/text')
+  await press()
+  const { clientRequestId } = to('messages/text').at(-1)
+  const early = mockMessage(892, chat.id, { fromMe: true, status: 'sent', text: 'fr: Cedo', clientRequestId, orderAt: '2026-10-31T14:00:02.000Z' })
+  messages.push(early)
+  await act(async () => store.set(applyChatMessagesAtom, [early]))
+  await release()
+  delete refusals['post messages']
+  equal([originals().slice(before), field().value], [['Cedo'], ''], 'stored')
+})
 await check('the originals of new messages are asked for together, and again after a failure', async () => {
   const at = (id: number, changes = {}) => mockMessage(id, chat.id, { fromMe: true, status: 'sent', text: `n${id}`, orderAt: `2026-10-31T15:00:00.${id}Z`, ...changes })
   const arrive = (...items: MessageDTO[]) => act(async () => store.set(applyChatMessagesAtom, items))
@@ -580,13 +607,18 @@ await check('the originals of new messages are asked for together, and again aft
   await arrive(at(905))
   await act(() => wait(1200))
   delete refusals['post originals']
-  await arrive(at(906))
+  await arrive(at(907))
   await act(() => wait(1200))
-  equal(to('originals').slice(1).map((item) => item.messageIds), [[at(905).id], [at(905).id, at(906).id]], 'after a failure')
+  // One that another tab stored meanwhile stays.
+  await act(async () => store.set(applyOriginalsAtom, [{ messageId: at(908).id, sent: 'n908', text: 'typed' }]))
+  await act(() => wait(10_000))
+  await arrive(at(906), at(908))
+  await act(() => wait(1200))
+  equal(to('originals').slice(1).map((item) => item.messageIds), [[at(905).id], [at(907).id], [at(905).id, at(906).id]], 'after a failure')
   // The server takes 100 at most.
   await arrive(...Array.from({ length: 101 }, (_, index) => mockMessage(2000 + index, chat.id, { fromMe: true, status: 'sent', text: `m${index}`, orderAt: '2026-10-31T16:00:00.000Z' })))
   await act(() => wait(1200))
-  equal(to('originals').slice(3).map((item) => item.messageIds.length), [100, 1], 'many')
+  equal(to('originals').slice(4).map((item) => item.messageIds.length), [100, 1], 'many')
 })
 await check('without a language, the person picks one before the first translation', async () => {
   settings[chat.id] = off
@@ -669,9 +701,9 @@ await check('nothing is sent before the settings are known', async () => {
   await enter()
   equal([to('messages/text').length, button('Enviar mensagem')?.disabled], [before, true], 'while they are loaded')
   // The first attempts are repeated without a word.
-  for (let i = 0; i < 100 && !text().includes('As configurações'); i++) await settle()
+  for (let i = 0; i < 100 && !text().includes('ainda não sabe'); i++) await settle()
   await enter()
-  assert(text().includes('As configurações de tradução desta conversa não carregaram') && button('Enviar mensagem')?.disabled, `notice: ${text()}`)
+  assert(text().includes('O Zappaz ainda não sabe se deve traduzir esta conversa') && button('Enviar mensagem')?.disabled, `notice: ${text()}`)
   equal(to('messages/text').length, before, 'sent')
   // Neither is anything while the browser is offline, or with an answer that is no settings.
   delete refusals['get settings']
@@ -687,7 +719,7 @@ await check('nothing is sent before the settings are known', async () => {
   await start(groupId)
   await settle()
   await enter()
-  assert(text().includes('não carregaram'), 'notice after a wrong answer')
+  assert(text().includes('ainda não sabe'), 'notice after a wrong answer')
   equal(to('messages/text').length, 0, 'sent with unknown settings')
   // They are read again without a click.
   htmlSettings = false
@@ -698,6 +730,21 @@ await check('nothing is sent before the settings are known', async () => {
   await start(groupId)
   await enter()
   equal(to('messages/text').at(-1)?.text, 'Oi', 'sent without settings')
+  const reads = to('settings').length
+  await act(() => wait(11_000))
+  equal(to('settings').length, reads, 'reads of settings that are not there')
+  // A person can go on without them, here before there is any answer.
+  delete refusals['get settings']
+  settingsHeld = new Promise(() => {})
+  await start(groupId)
+  await type('Urgente')
+  assert(!text().includes('ainda não sabe') && button('Enviar mensagem')?.disabled, 'at first')
+  await act(() => wait(2100))
+  await click('Enviar sem traduzir')
+  assert(!text().includes('ainda não sabe'), 'notice')
+  await enter()
+  equal(to('messages/text').at(-1)?.text, 'Urgente', 'sent on purpose')
+  settingsHeld = undefined
   delete refusals['get settings']
 })
 await act(async () => root?.unmount())

@@ -31,10 +31,7 @@ import {
 } from './chat-cache'
 import { chatSessionIdAtom, selectedChatIdAtom } from './ui'
 
-/** The chat has no settings, for example because it is gone. With any other failure they are only unknown. */
-export const hasNoSettings = (error: Error | null) =>
-  error instanceof ApiError && error.status === 404
-
+/** `null` for a chat without settings, for example because it is gone. After any other failure they are only unknown. */
 export const chatTranslationSettingsAtom = atomWithQuery((get) => {
   const sessionId = get(chatSessionIdAtom) ?? ''
   const conversationId = get(selectedChatIdAtom) ?? ''
@@ -45,8 +42,15 @@ export const chatTranslationSettingsAtom = atomWithQuery((get) => {
     retryDelay: retryReadDelay,
     // Without the settings nothing is translated, and nobody would know why.
     refetchInterval: ({ state }: { state: { error: Error | null } }) =>
-      state.error && !hasNoSettings(state.error) ? 10_000 : false,
-    queryFn: ({ signal }) => getTranslationSettings(sessionId, conversationId, signal),
+      state.error ? 10_000 : false,
+    queryFn: async ({ signal }) => {
+      try {
+        return await getTranslationSettings(sessionId, conversationId, signal)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null
+        throw error
+      }
+    },
   }
 })
 
