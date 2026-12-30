@@ -35,23 +35,21 @@ func viewsPDF(kind string, mimeType *string) bool {
 
 // viewPDF returns the start of the text of a PDF and its number of pages. The text is empty for a scan.
 func viewPDF(ctx context.Context, body io.Reader) (View, error) {
+	// Before the copy, so that the calls that wait do not fill the disk.
+	release, ok := limits.AcquireView(ctx)
+	if !ok {
+		return View{}, apperr.RateLimited("Resource capacity exceeded; retry later")
+	}
+	defer release()
 	view := View{PDF: true}
 	err := withMediaTemp(body, func(path string) error {
-		release, ok := limits.AcquireView(ctx)
-		if !ok {
-			return apperr.RateLimited("Resource capacity exceeded; retry later")
-		}
-		defer release()
 		toolCtx, cancel := context.WithTimeout(ctx, pdfTimeout)
 		defer cancel()
 		info, err := runPDFTool(toolCtx, "pdfinfo", toolOutputMax, path)
 		if err != nil {
 			return err
 		}
-		// The last match: the title of the document comes before it, and its author chose that.
-		if all := pdfPages.FindAllSubmatch(info, -1); len(all) > 0 {
-			view.Pages, _ = strconv.Atoi(string(all[len(all)-1][1])) // digits only; a number that is too large is no page count
-		}
+		view.Pages = pageCount(info)
 		text, err := runPDFTool(toolCtx, "pdftotext", maxViewText, "-enc", "UTF-8", path, "-")
 		view.Truncated = errors.Is(err, errOutputTooLarge)
 		if err != nil && !view.Truncated {
@@ -74,6 +72,20 @@ func viewPDF(ctx context.Context, body io.Reader) (View, error) {
 	default:
 		return View{}, fmt.Errorf("view PDF: %w", err)
 	}
+}
+
+// pageCount reads the output of pdfinfo. It also has texts that the author of the file chose, with line breaks, so two
+// counts mean that one is false. The result is then 0, for unknown.
+func pageCount(info []byte) int {
+	all := pdfPages.FindAllSubmatch(info, -1)
+	if len(all) != 1 {
+		return 0
+	}
+	pages, err := strconv.Atoi(string(all[0][1]))
+	if err != nil {
+		return 0
+	}
+	return pages
 }
 
 func runPDFTool(ctx context.Context, bin string, maxOut int64, args ...string) ([]byte, error) {

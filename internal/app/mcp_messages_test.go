@@ -146,7 +146,6 @@ func TestMCPGetMessageMedia(t *testing.T) {
 	add("long", "document", "text/plain", "long.txt", []byte(strings.Repeat("a", 70_000)))
 	add("empty", "document", "text/plain", "empty.txt", []byte{})
 	add("feed", "document", "text/plain", "feed.txt", []byte("a\fb"))
-	add("report", "document", "application/pdf", "report.pdf", []byte("not a PDF"))
 	add("clip", "video", "video/mp4", "", nil)
 	add("gone", "image", "image/jpeg", "", nil)
 	c.addMessage(t, c.session, ana, "text", "oi")
@@ -169,7 +168,6 @@ func TestMCPGetMessageMedia(t *testing.T) {
 		"table":   `{"messageId":"table","type":"document","description":"Document, \"prices.csv\", \"text/csv\", 1.5 kB","shown":true,"content":"item;price\nbolt;1"}`,
 		"empty":   `{"messageId":"empty","type":"document","description":"Document, \"empty.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is empty."}`,
 		"feed":    `{"messageId":"feed","type":"document","description":"Document, \"feed.txt\", \"text/plain\", 1.5 kB","shown":true,"content":"a b"}`,
-		"report":  `{"messageId":"report","type":"document","description":"Document, \"report.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."}`,
 		"clip":    `{"messageId":"clip","type":"video","description":"Video, 1.5 kB","shown":false,"note":"This kind of file cannot be opened here. create_media_download gives a link to it."}`,
 		"sticker": `{"messageId":"sticker","type":"sticker","description":"Sticker, 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."}`,
 		"long":    `{"messageId":"long","type":"document","description":"Document, \"long.txt\", \"text/plain\", 1.5 kB","shown":true,"note":"The file is longer. This is its start.","content":"` + strings.Repeat("a", 65_536) + `…"}`,
@@ -202,9 +200,11 @@ func TestMCPGetPDF(t *testing.T) {
 			"4 0 obj\n<</Length %d>>stream\n%s\nendstream\nendobj\ntrailer<</Root 1 0 R>>\n%%%%EOF", len(content), content)
 	}
 	f.add(t, "invoice", "document", "application/pdf", "invoice.pdf", pdf("BT /F1 12 Tf 72 700 Td (Total: 10) Tj ET"))
+	f.add(t, "report", "document", "application/pdf", "report.pdf", []byte("not a PDF"))
 	f.add(t, "scan", "document", "application/pdf", "scan.pdf", pdf("0 0 100 100 re f"))
 	for id, want := range map[string]string{
 		"invoice": `{"messageId":"invoice","type":"document","description":"Document, \"invoice.pdf\", \"application/pdf\", 1.5 kB","pages":1,"shown":true,"content":"Total: 10"}`,
+		"report":  `{"messageId":"report","type":"document","description":"Document, \"report.pdf\", \"application/pdf\", 1.5 kB","shown":false,"note":"The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."}`,
 		"scan":    `{"messageId":"scan","type":"document","description":"Document, \"scan.pdf\", \"application/pdf\", 1.5 kB","pages":1,"shown":false,"note":"The PDF has no text. It may be a scan. create_media_download gives a link to it."}`,
 	} {
 		if text, isErr := c.call(t, "get_message_media", f.ask(id)); isErr || text != want {

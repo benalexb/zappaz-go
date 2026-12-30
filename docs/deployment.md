@@ -23,7 +23,7 @@ The first startup with an empty database creates the administrator from `ADMIN_E
 
 ## Image
 
-`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, `poppler-utils`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`. It does not wait for the WhatsApp sessions, which connect [in the background](backend.md#startup-and-shutdown).
+`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, `poppler-utils`, `poppler-data`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`. It does not wait for the WhatsApp sessions, which connect [in the background](backend.md#startup-and-shutdown).
 
 ```text
 APP_ENV=production
@@ -33,7 +33,7 @@ MEDIA_STORAGE_PATH=/app/storage/media
 
 `zappaz serve` applies the migrations before it accepts traffic. `.env` does not go into the image. Secrets come from the orchestrator's environment.
 
-The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media. It includes `pdftotext` and `pdfinfo` from `poppler-utils` for [the text of a PDF over MCP](mcp.md#opening-photos-and-files); a server without them still runs, and says there that it cannot read PDF files.
+The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media. It includes `pdftotext` and `pdfinfo` from `poppler-utils` for [the text of a PDF over MCP](mcp.md#opening-photos-and-files). `poppler-data` is for Chinese, Japanese and Korean files. A server without the tools still runs, and says there that it cannot read PDF files.
 
 ## Production
 

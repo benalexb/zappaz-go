@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -95,6 +96,9 @@ func (m *Service) CreateDownload(ctx context.Context, sessionID, conversationID,
 		}
 	}
 	if !stored {
+		if row.size != nil && *row.size > float64(m.MaxBytes) {
+			return DownloadLink{}, tooLarge(m.MaxBytes)
+		}
 		if err := m.sessionReady(ctx, sessionID); err != nil {
 			return DownloadLink{}, err
 		}
@@ -107,7 +111,8 @@ func (m *Service) CreateDownload(ctx context.Context, sessionID, conversationID,
 func (m *Service) RetrieveDownload(ctx context.Context, token string) (*File, error) {
 	target, ok := m.downloads.use(token)
 	if !ok {
-		return nil, apperr.NotFound("The download link is wrong, has expired or was used up. Create a new one")
+		// Not 404, which means that the file is gone: curl -f shows only the number, and a new link helps only here.
+		return nil, apperr.New(http.StatusGone, apperr.CodeNotFound, "The download link is wrong, has expired or was used up. Create a new one")
 	}
 	return m.Retrieve(ctx, target.sessionID, target.conversationID, target.mediaID, true)
 }

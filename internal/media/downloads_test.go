@@ -36,7 +36,7 @@ func TestDownloadLink(t *testing.T) {
 	refused := func(token string) {
 		t.Helper()
 		_, err := svc.RetrieveDownload(t.Context(), token)
-		mustApp(t, err, http.StatusNotFound, apperr.CodeNotFound, deadLink)
+		mustApp(t, err, http.StatusGone, apperr.CodeNotFound, deadLink)
 	}
 
 	// The session is disconnected, and a stored file does not need it.
@@ -140,12 +140,23 @@ func TestCreateDownloadRefused(t *testing.T) {
 		mustApp(t, err, http.StatusNotFound, apperr.CodeMediaUnavailable, "Media is no longer available")
 	}
 	_, err = svc.RetrieveDownload(t.Context(), link.Token)
-	mustApp(t, err, http.StatusNotFound, apperr.CodeNotFound, deadLink)
+	mustApp(t, err, http.StatusGone, apperr.CodeNotFound, deadLink)
 	if calls.Load() != DownloadUses {
 		t.Fatal(calls.Load())
 	}
 
-	// A file over the limit is refused before there is a link.
+	// A file over the limit is refused before there is a link, by the size that the sender declared or the stored one.
+	for size, refused := range map[int]bool{1 << 20: false, 1<<20 + 1: true} {
+		if _, err := row.pool.Exec(t.Context(), `UPDATE wa_message_media SET size = $2 WHERE id = $1`, row.mediaID, size); err != nil {
+			t.Fatal(err)
+		}
+		_, err := create(row.sessionID, row.conversationID, row.mediaID)
+		if refused {
+			mustApp(t, err, http.StatusRequestEntityTooLarge, apperr.CodePayloadTooLarge, "Media exceeds 1 MiB")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := row.pool.Exec(t.Context(), `UPDATE wa_message_media SET storage = 'local', key = 'k1' WHERE id = $1`, row.mediaID); err != nil {
 		t.Fatal(err)
 	}

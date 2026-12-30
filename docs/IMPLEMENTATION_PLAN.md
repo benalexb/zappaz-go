@@ -278,7 +278,7 @@ Rules:
 | Frontend | unchanged toolchain: Bun 1.5.x, Vite 8, React 19 | as in TS `package.json` | §24 |
 | UI translation | `i18next` + `react-i18next` | `v27.2.16` + `v18.0.4` | Three UI languages (§29.7 entry 56); plain function calls, so no build step in tests, and no `eval` under the CSP |
 | Media tools | `ffmpeg` and `ffprobe` binaries at runtime | distro package | Voice conversion, durations, video thumbnails |
-| PDF text | `pdftotext` and `pdfinfo` binaries at runtime (`poppler-utils`) | distro package | The text of a PDF over MCP (§20.3), in a process of its own |
+| PDF text | `pdftotext` and `pdfinfo` binaries at runtime (`poppler-utils`, and `poppler-data` for Chinese, Japanese and Korean) | distro package | The text of a PDF over MCP (§20.3), in a process of its own |
 
 **Do not add** an ORM, a DI framework, a logging framework, a validation framework, viper/cobra, testify, gorilla/*, a cron library, a Redis client or a second HTTP router. If you believe one is needed, write the reason in `docs/DECISIONS.md` first.
 
@@ -3251,7 +3251,7 @@ Then:
 | `list_messages` | §14.7 message list `{conversationId, limit, before, after}` | offline, read-only | only a listed chat (§14.2), else "Conversation not found". Short result, below |
 | `search_messages` | `SearchMessages` `{query, conversationId, since, until, fromMe, limit, cursor}` | offline, read-only | `limit` 1..100, default 20. Below |
 | `get_message_media` | message by its WhatsApp ID, then `media.View` `{conversationId, messageId}` | offline, read-only | the download of a file that is not stored needs a connected session (§16.5). Below |
-| `create_media_download` | message by its WhatsApp ID, then `media.CreateDownload` `{conversationId, messageId}` | offline, read-only | a file that is not stored needs a connected session, as above. Below |
+| `create_media_download` | message by its WhatsApp ID, then `media.CreateDownload` `{conversationId, messageId}` | offline | not marked as read-only, because it makes a credential. A file that is not stored needs a connected session, as above. Below |
 | `fetch_older_messages` | §12.10 older messages `{conversationId}` | connected | result `{imported, hasMore}` |
 | `mark_conversation` | §14.8 read state `{conversationId, read}` | offline | result = the short conversation |
 | `list_labels` | §14.7 label list | offline, read-only | result `{data: [{labelId, name, description?}]}` |
@@ -3286,7 +3286,7 @@ Then:
 
 **Files** (`internal/media/view.go`): images and stickers, JPEG, PNG, GIF and WebP sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The limit is 24 megapixels, and 65,535 pixels a side as in §16.6. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. Images and PDFs are prepared one at a time (§16.8). Of a PDF (`internal/media/pdf.go`, §16.6) the result has the text and `pages`; without any text, or without the tools on the server, it has `shown: false`.
 
-**Download links** (`internal/media/downloads.go`, `internal/httpapi/download.go`): `GET /api/mcp/download/{token}` serves one file as §16.5 does, behind the rate limit and without any other credential. The token is `zappaz_dl_` and 32 random bytes in base64url, and the log sanitizer replaces it. The links are in memory, with the session, the chat and the media row, for 5 minutes and 3 `GET`s. A `GET` counts before the file is looked up. A wrong, expired or used token → 404. The other methods are not routed, so they do not count.
+**Download links** (`internal/media/downloads.go`, `internal/httpapi/download.go`): `GET /api/mcp/download/{token}` serves one file as §16.5 does, behind the rate limit and without any other credential. The token is `zappaz_dl_` and 32 random bytes in base64url, and the log sanitizer replaces it. The links are in memory, with the session, the chat and the media row, for 5 minutes and 3 `GET`s. A `GET` counts before the file is looked up. A wrong, expired or used token → 410 `NOT_FOUND`, so that a client that sees only the status can tell it from a file that is gone. The other methods are not routed, so they do not count.
 
 The session preset has the 47 tools from `send_text_message` onwards; the user preset has all 54. There are no privacy tools (TS parity).
 
@@ -3817,7 +3817,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     -o /out/zappaz ./cmd/zappaz
 
 FROM alpine:3.25
-RUN apk add --no-cache ffmpeg poppler-utils ca-certificates tzdata \
+RUN apk add --no-cache ffmpeg poppler-utils poppler-data ca-certificates tzdata \
  && addgroup -S zappaz && adduser -S -G zappaz -u 10001 zappaz \
  && mkdir -p /app/storage/media && chown -R zappaz:zappaz /app
 WORKDIR /app
@@ -3847,7 +3847,7 @@ Trigger on `push` to `main` and on `pull_request`. Use the current major version
 
 | Job | Steps |
 |---|---|
-| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg poppler-utils`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
+| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg poppler-utils poppler-data`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
 | `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.5.0). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
 | `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then the voice and media tests of `internal/media` and `internal/wa` inside the image, because its `ffmpeg` is not the one of the `go` job, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
 

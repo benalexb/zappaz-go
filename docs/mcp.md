@@ -215,7 +215,7 @@ Then ask: **"Use Zappaz to list my last five chats, without sending messages."**
 - **Limits of the plans.** OpenAI's help page says that only the administrators and owners of a Business, Enterprise or Edu workspace can create such a plugin, on Enterprise and Edu also the members they select, and that Pro can only use tools that read. It does not name Plus.
 - **Messages can carry instructions.** Anybody who writes to your number can try to make the AI send, delete or reveal something, and Zappaz cannot tell such a message apart. Keep the approval of actions turned on, and do not choose **Always allow** for tools that send or delete.
 - **What the AI reads leaves your server.** It goes to OpenAI or Anthropic.
-- **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say. To choose another session, disconnect the app and connect it again.
+- **To disconnect,** use **Connected apps** on the **API keys** page. The app loses access at once, whatever its own settings say; only a [download link](#downloading-a-file) that it already made works for up to five minutes more. To choose another session, disconnect the app and connect it again.
 - **Two connections of the same app** are two rows: two ChatGPT or Claude accounts can use one session.
 - **Only these two apps can sign in.** Claude Code and the other clients show "This app cannot connect with a sign-in": give them an API key.
 
@@ -427,10 +427,10 @@ A file that Zappaz has not stored yet is downloaded from WhatsApp. This needs a 
 curl -fsS -o offer.pdf "$URL"
 ```
 
-- **The link works for 5 minutes and 3 downloads**, so that a client can try again. Every `GET` counts, also one for a part of the file (`Range`) and one that fails. After that the answer is `404`, and the tool makes a new link. `-f` keeps `curl` from saving an error as the file.
-- **Whoever has the link can download that one file**, and nothing else. Links are kept in memory, so they also end when the server restarts.
+- **The link works for 5 minutes and 3 downloads**, so that a client can try again. Every `GET` counts, also one for a part of the file (`Range`) and one that fails. After that the answer is `410`, and the tool makes a new link. A `404` means that the message was deleted or that WhatsApp no longer has the file, and a new link does not help. `-f` keeps `curl` from saving an error as the file.
+- **Whoever has the link can download that one file**, and nothing else. A link that was already made keeps working until it ends, also after you delete the API key or disconnect the app that made it. Links are kept in memory, so they also end when the server restarts.
 - **The network of the agent must reach `APP_URL`.** In a Claude Code cloud environment, add the host to the allowed domains.
-- **The file stays in Zappaz as it was.** A file that Zappaz has not stored yet is downloaded from WhatsApp when the link is used, which needs a connected session. Without one, the tool answers `Session is disconnected`. If WhatsApp no longer has the file, only the link says so, with `MEDIA_UNAVAILABLE`.
+- **The file stays in Zappaz as it was.** A file that Zappaz has not stored yet is downloaded from WhatsApp when the link is used, which needs a connected session. Without one, the tool answers `Session is disconnected`. It also refuses a file over `MEDIA_MAX_FILE_SIZE_MB`. If WhatsApp no longer has the file, only the link says so, with `MEDIA_UNAVAILABLE`.
 - **The sender chose `fileName`.** Save the file under a name of your own.
 
 Clients that use MCP 2025-06-18 or later get the link also as a `resource_link`.

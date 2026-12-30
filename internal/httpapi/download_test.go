@@ -77,7 +77,7 @@ func TestDownloadRoute(t *testing.T) {
 		t.Fatalf("%d %s", got.Code, got.Body)
 	}
 	for _, token := range []string{link.Token, "zappaz_dl_wrong", "%ff"} {
-		if got = call(http.MethodGet, token, ""); got.Code != http.StatusNotFound || !strings.Contains(got.Body.String(), "The download link is wrong, has expired or was used up") {
+		if got = call(http.MethodGet, token, ""); got.Code != http.StatusGone || !strings.Contains(got.Body.String(), "The download link is wrong, has expired or was used up") {
 			t.Errorf("%s: %d %s", token, got.Code, got.Body)
 		}
 	}

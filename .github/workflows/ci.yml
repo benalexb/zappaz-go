@@ -28,7 +28,7 @@ jobs:
         with:
           go-version: "1.27.5"
       - name: ffmpeg and poppler
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils poppler-data
       - name: modules
         run: go mod verify
       - name: sqlc
@@ -95,6 +95,7 @@ jobs:
             ffprobe -version
             pdftotext -v
             pdfinfo -v
+            test -d /usr/share/poppler/cMap
             /tests/media.test -test.v -test.run "^(TestEncodeVoice|TestViewPDF)"
             /tests/wa.test -test.v -test.run "^TestBuildMedia"'
       - name: binary size

@@ -6,7 +6,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 ### Upgrading
 
-- Without the Docker image, install `poppler-utils` on the server, so that MCP can read PDF files. (#145)
+- Without the Docker image, install `poppler-utils` and `poppler-data` on the server, so that MCP can read PDF files. (#145)
 
 ### Added
 

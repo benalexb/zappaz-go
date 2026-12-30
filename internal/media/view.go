@@ -45,7 +45,7 @@ type View struct {
 	Text          string
 	Truncated     bool // the text goes on
 	PDF           bool
-	Pages         int // of a PDF; 0 when it does not say
+	Pages         int // of a PDF; 0 when it is not known
 }
 
 // CanView reports whether View can show a file of this kind and type, before anything is downloaded.

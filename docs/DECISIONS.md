@@ -567,10 +567,14 @@ The owner went through the script of [#123](https://github.com/benalexb/zappaz-g
 
 - **A tool of its own makes the link.** An agent that opens ten photos does not need ten links, and a link is a credential that should exist only when somebody asked for it ([#143](https://github.com/benalexb/zappaz-go/issues/143)).
 - **The links are in memory.** They live for five minutes, and after a restart the agent asks for another one. A table would need a migration and a job that empties it.
+- **The tool is not marked as read-only,** so that a client can ask the person first. A message can tell an agent to make a link and to pass it on.
+- **A link outlives the key or the app that made it,** by five minutes at most. Checking both on each use would tie the links to the two kinds of credentials.
+- **410 for a dead link, 404 for a missing file.** `curl -f` shows only the number, and only the first is solved by a new link.
 - **Three downloads, and one that fails counts.** One would leave no second try after a broken connection. Counting only what succeeded would let one link make the server ask WhatsApp without end.
 - **The tool checks what it can without downloading the file:** the message, the stored copy and the connection of the session. The agent then reads the reason in the answer of the tool and not in a file that `curl` saved.
 - **`pdftotext` and not a Go library.** A library would read a hostile file in the process that holds the WhatsApp sessions; a tool can be ended by a time or memory limit without harm. The image already has `ffmpeg` in the same way.
 - **512 MB for a PDF tool.** Ordinary files took under 30 MB. A file of 3.6 MB with 15 million letters on one page took over 1 GB in the first second.
+- **`poppler-data` too.** Without it, a Chinese, Japanese or Korean file with a predefined encoding has no text and looks like a scan.
 - **The reading order of `pdftotext`, without `-layout`.** Keeping the columns fills the text with spaces, which an agent pays for. A table can come out column by column; the agent can download the file then.
 - **A resource link only for MCP 2025-06-18 and later.** A client of an older version can refuse a result with a type that it does not know. The text has the link anyway.
 - **Voice messages are not transcribed.** That needs a service or a model, and the issue leaves it for later. An agent can download the voice message.
