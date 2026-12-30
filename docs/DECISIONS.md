@@ -621,7 +621,7 @@ An app that asked for a new QR code as soon as it got the 401 webhook met the cl
 - **A row never gives a number or a device back to a session that is loaded.** After a logout that could not be saved, the row still named the old login, and the connect opened it again.
 - **A cleanup that fails does not stop the connect.** The session is logged out, and a second call connected it before too.
 
-## 2026-12-29 — A refused connection is repeated (§12.7, §12.16)
+## 2026-12-30 — A refused connection is repeated (§12.7, §12.16)
 
 whatsmeow repeats a first connection by itself after a network error, but not when WhatsApp answers the websocket request with a status such as HTTP 403 or 429. After a restart, such a session stayed disconnected until someone pressed **Connect** ([#114](https://github.com/benalexb/zappaz-go/issues/114)). It has not been seen in production.
 
