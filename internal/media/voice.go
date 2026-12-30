@@ -113,7 +113,7 @@ func unsupported(message string, cause error) error {
 // The bytes are copied to a temp file because ffmpeg seeks the input.
 func VideoThumb(ctx context.Context, data []byte) ([]byte, error) {
 	var thumb []byte
-	err := withMediaTemp(data, func(path string) error {
+	err := withMediaTemp(bytes.NewReader(data), func(path string) error {
 		out, err := runTool(ctx, "ffmpeg", []string{
 			"-ss", "0",
 			"-i", path,
@@ -142,7 +142,7 @@ func VideoThumb(ctx context.Context, data []byte) ([]byte, error) {
 // Values that are NaN, negative, or above 2^32-1 are rejected.
 func AudioSeconds(ctx context.Context, data []byte) (uint32, error) {
 	var seconds uint32
-	err := withMediaTemp(data, func(path string) error {
+	err := withMediaTemp(bytes.NewReader(data), func(path string) error {
 		out, err := runTool(ctx, "ffprobe", []string{
 			"-v", "error",
 			"-show_entries", "format=duration",
@@ -177,12 +177,13 @@ func parseSeconds(out []byte) (uint32, error) {
 	return uint32(math.Floor(duration)), nil
 }
 
-// runTool runs ffmpeg or ffprobe. Stderr is discarded. Output past maxOut kills the process.
+// runTool runs ffmpeg, ffprobe or a PDF tool. Stderr is discarded. Output past maxOut kills the process, and what came
+// before it is returned with errOutputTooLarge.
 // Cancel is SIGKILL and WaitDelay is 5s so a stuck pipe cannot outlive the 30s limit.
 func runTool(ctx context.Context, bin string, args []string, stdin io.Reader, maxOut int64) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, bin, args...) //nolint:gosec // G204: bin is ffmpeg or ffprobe; the only variable arg is a temp path this process created
+	cmd := exec.CommandContext(runCtx, bin, args...) //nolint:gosec // G204: the callers choose bin; the only variable arg is a temp path this process created
 	cmd.WaitDelay = toolWaitDelay
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
@@ -207,7 +208,7 @@ func runTool(ctx context.Context, bin string, args []string, stdin io.Reader, ma
 	}
 	waitErr := cmd.Wait()
 	if tooBig {
-		return nil, errOutputTooLarge
+		return buf.Bytes(), errOutputTooLarge
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -233,12 +234,13 @@ func copyMax(dst *bytes.Buffer, src io.Reader, maxOut int64) error {
 	for {
 		nr, err := src.Read(buf)
 		if nr > 0 {
-			if n+int64(nr) > maxOut {
-				return errOutputTooLarge
-			}
-			n += int64(nr)
-			if _, werr := dst.Write(buf[:nr]); werr != nil {
+			keep := min(int64(nr), maxOut-n)
+			n += keep
+			if _, werr := dst.Write(buf[:keep]); werr != nil {
 				return werr
+			}
+			if keep < int64(nr) {
+				return errOutputTooLarge
 			}
 		}
 		if err != nil {
@@ -250,8 +252,8 @@ func copyMax(dst *bytes.Buffer, src io.Reader, maxOut int64) error {
 	}
 }
 
-// withMediaTemp writes data to a 0600 file under os.TempDir()/zappaz and removes it on every path.
-func withMediaTemp(data []byte, fn func(path string) error) error {
+// withMediaTemp copies body to a 0600 file under os.TempDir()/zappaz and removes it on every path.
+func withMediaTemp(body io.Reader, fn func(path string) error) error {
 	dir := filepath.Join(os.TempDir(), "zappaz")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("media temp dir: %w", err)
@@ -266,7 +268,7 @@ func withMediaTemp(data []byte, fn func(path string) error) error {
 		_ = f.Close()
 		return fmt.Errorf("media temp mode: %w", err)
 	}
-	if _, err := f.Write(data); err != nil {
+	if _, err := io.Copy(f, body); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("media temp write: %w", err)
 	}

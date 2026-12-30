@@ -23,7 +23,7 @@ The first startup with an empty database creates the administrator from `ADMIN_E
 
 ## Image
 
-`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`. It does not wait for the WhatsApp sessions, which connect [in the background](backend.md#startup-and-shutdown).
+`make docker` builds the production image from `docker/Dockerfile`. The production Compose file is `docker/docker-compose.prod.yml` and the development one is `docker/docker-compose.dev.yml`. The final image is Alpine with `ffmpeg`, `ffprobe`, `poppler-utils`, `poppler-data`, certificates and the non-root user `zappaz`. The health check is `zappaz healthcheck`: `GET http://127.0.0.1:$PORT/health` with a 3-second timeout, no `curl`, and a 30-second `start_period`. It does not wait for the WhatsApp sessions, which connect [in the background](backend.md#startup-and-shutdown).
 
 ```text
 APP_ENV=production
@@ -33,13 +33,15 @@ MEDIA_STORAGE_PATH=/app/storage/media
 
 `zappaz serve` applies the migrations before it accepts traffic. `.env` does not go into the image. Secrets come from the orchestrator's environment.
 
-The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media.
+The runtime image includes `ffmpeg` and `ffprobe` because the server converts voice recordings, makes video thumbnails and reads audio durations when it sends media. It includes `pdftotext` and `pdfinfo` from `poppler-utils` for [the text of a PDF over MCP](mcp.md#opening-photos-and-files). `poppler-data` is for Chinese, Japanese and Korean files. A server without the tools still runs, and says there that it cannot read PDF files.
 
 ## Production
 
 Put HTTPS in front of port 3001. `APP_URL` is the public origin, with no path. `CLIENT_SECRET` signs the session cookie and the cursors; generate it with `openssl rand -hex 32`. Changing it invalidates existing logins. API keys and connected apps keep working.
 
 The proxy must pass every path to the server unchanged, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` included, and must keep the `WWW-Authenticate` header of the answers. ChatGPT and Claude on the web need them for [the sign-in](mcp.md#chatgpt-and-claude-on-the-web-with-a-sign-in). Changing `APP_URL` ends every connected app, because its tokens are for the old address: connect it again with the new one.
+
+The [download links of MCP](mcp.md#downloading-a-file) have their token in the path, under `/api/mcp/download/`. Zappaz keeps it out of its own log. The access log of a proxy has it, but the link stops working after five minutes.
 
 The production Compose file uses PostgreSQL 17, the internal network `backend`, the external network `dokploy-network`, a volume for media and the `zappaz healthcheck` health check with a 30-second `start_period`. `APP_ENV` is `production`. `DATABASE_URL` is built from `POSTGRES_PASSWORD`.
 

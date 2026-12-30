@@ -8,6 +8,7 @@ import (
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
+	"github.com/benalexb/zappaz-go/internal/httpapi"
 	"github.com/benalexb/zappaz-go/internal/jsutil"
 	"github.com/benalexb/zappaz-go/internal/mcpserver"
 	"github.com/benalexb/zappaz-go/internal/media"
@@ -29,6 +30,7 @@ type mcpFile struct {
 	MessageID   string `json:"messageId"`
 	Type        string `json:"type"`
 	Description string `json:"description"`
+	Pages       int    `json:"pages,omitempty"`
 	Shown       bool   `json:"shown"`
 	Note        string `json:"note,omitempty"`
 	Content     string `json:"content,omitempty"`
@@ -105,30 +107,82 @@ func mcpTime(name, value string) (time.Time, error) {
 	return at, nil
 }
 
-// GetMessageMedia shows a photo, a sticker or a text file, and only describes any other file.
-func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error) {
+// mcpDownload is a link to the file of a message. The sender chose the name and the type.
+type mcpDownload struct {
+	MessageID   string    `json:"messageId"`
+	Type        string    `json:"type"`
+	Description string    `json:"description"`
+	FileName    string    `json:"fileName,omitempty"`
+	MimeType    string    `json:"mimeType,omitempty"`
+	URL         string    `json:"url"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	Downloads   int       `json:"downloads"`
+}
+
+// messageWithFile returns a message that has a file and was not deleted.
+func (b *mcpBackend) messageWithFile(ctx context.Context, sessionID, conversationID, messageID string) (chat.MessageDTO, error) {
 	item, err := b.chats.MessageByWhatsAppID(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return chat.MessageDTO{}, err
+	}
+	if item.DeletedAt != nil {
+		return chat.MessageDTO{}, apperr.NotFound("The message was deleted")
+	}
+	if item.Media == nil {
+		return chat.MessageDTO{}, apperr.BadRequest("The message has no file")
+	}
+	return item, nil
+}
+
+// CreateMediaDownload makes a link to the file of a message, of any kind.
+func (b *mcpBackend) CreateMediaDownload(ctx context.Context, sessionID, conversationID, messageID string) (any, error) {
+	item, err := b.messageWithFile(ctx, sessionID, conversationID, messageID)
 	if err != nil {
 		return nil, err
 	}
-	if item.DeletedAt != nil {
-		return nil, apperr.NotFound("The message was deleted")
+	link, err := b.files.CreateDownload(ctx, sessionID, conversationID, item.Media.ID)
+	if err != nil {
+		return nil, err
 	}
-	if item.Media == nil {
-		return nil, apperr.BadRequest("The message has no file")
+	out := mcpDownload{
+		MessageID: item.MessageID, Type: item.Type, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout),
+		FileName: mcpCut(mcpText(item.Media.FileName), maxAbout), MimeType: mcpCut(mcpText(item.Media.MimeType), maxName),
+		URL: b.appURL + httpapi.DownloadPath + link.Token, ExpiresAt: link.ExpiresAt, Downloads: media.DownloadUses,
+	}
+	name := out.FileName
+	if name == "" {
+		name = item.Type
+	}
+	return mcpserver.LinkResult{URI: out.URL, Name: name, MimeType: out.MimeType, Info: out}, nil
+}
+
+// GetMessageMedia shows a photo, a sticker, a text file or the text of a PDF, and only describes any other file.
+func (b *mcpBackend) GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error) {
+	item, err := b.messageWithFile(ctx, sessionID, conversationID, messageID)
+	if err != nil {
+		return nil, err
 	}
 	out := mcpFile{MessageID: item.MessageID, Type: item.Type, Description: mcpCut(mcpMedia(item.Type, item.Media), maxAbout)}
 	if !media.CanView(item.Media.Kind, item.Media.MimeType) {
-		out.Note = "This kind of file cannot be opened here. The user can open it in Zappaz or on the phone."
+		out.Note = "This kind of file cannot be opened here. create_media_download gives a link to it."
 		return out, nil
 	}
 	view, err := b.files.View(ctx, sessionID, conversationID, item.Media.ID, item.Media.Kind)
 	if errors.Is(err, media.ErrNotViewable) {
-		out.Note = "The content of the file cannot be shown here. It may be damaged, animated, too large, in an unusual text encoding, or of another type than its name says."
+		out.Note = "The content of the file cannot be shown here. It may be damaged, animated, too large, protected with a password, in an unusual text encoding, or of another type than its name says. create_media_download gives a link to it."
+		return out, nil
+	}
+	if errors.Is(err, media.ErrPDFToolsMissing) {
+		out.Note = "This server cannot read PDF files, because poppler-utils is not installed. create_media_download gives a link to the file."
 		return out, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	out.Pages = view.Pages
+	if view.PDF && view.Text == "" {
+		out.Note = "The PDF has no text. It may be a scan. create_media_download gives a link to it."
+		return out, nil
 	}
 	out.Shown = true
 	if view.Image != nil {

@@ -278,6 +278,7 @@ Rules:
 | Frontend | unchanged toolchain: Bun 1.5.x, Vite 8, React 19 | as in TS `package.json` | §24 |
 | UI translation | `i18next` + `react-i18next` | `v27.2.16` + `v18.0.4` | Three UI languages (§29.7 entry 56); plain function calls, so no build step in tests, and no `eval` under the CSP |
 | Media tools | `ffmpeg` and `ffprobe` binaries at runtime | distro package | Voice conversion, durations, video thumbnails |
+| PDF text | `pdftotext` and `pdfinfo` binaries at runtime (`poppler-utils`, and `poppler-data` for Chinese, Japanese and Korean) | distro package | The text of a PDF over MCP (§20.3), in a process of its own |
 
 **Do not add** an ORM, a DI framework, a logging framework, a validation framework, viper/cobra, testify, gorilla/*, a cron library, a Redis client or a second HTTP router. If you believe one is needed, write the reason in `docs/DECISIONS.md` first.
 
@@ -2669,10 +2670,13 @@ Reason: whatsmeow builds `https://<media host><directPath>…`, so a crafted dir
 - Errors: `ErrToolMissing` (wraps `exec.ErrNotFound`), `ErrTimeout`, `ErrOutputTooLarge` and `ErrFailed` (non-zero exit).
 - At startup, log at info whether `ffmpeg` and `ffprobe` were found (`exec.LookPath`). When one is missing, log at warn: `Voice notes, video thumbnails and audio durations are disabled`.
 
+A cut output is returned together with the error, for the callers that want its start.
+
 Helpers built on it:
 - `VideoThumb(ctx, path)`: §15.7, max output 1 MiB.
 - `AudioSeconds(ctx, path)`: `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 <path>`; parse the float; reject NaN, negative values or values over 2^32−1.
 - `EncodeVoice`: §15.8.
+- `viewPDF`: `pdfinfo <path>` for the pages, then `pdftotext -enc UTF-8 <path> -` for at most 80,000 bytes, 15 s for both. They run through `sh` with `ulimit -v 524288`, because a small PDF can make them use gigabytes.
 
 Inputs that need seeking are written to a 0600 temp file under `os.TempDir()/zappaz`, removed on every path.
 
@@ -2700,7 +2704,7 @@ Package `internal/limits` (TS `resource-limit.ts`), shared by `media`, `outbound
 | `Outbound` | 16 | every SSRF-client request (§18): webhooks, link previews, media URLs, geocoding, display pictures |
 | `MediaProcessing` | 4 | WhatsApp media downloads (§12.13), `GenerateThumb`, `EncodeVoice`, profile picture conversion. Optional work (outbound media extras §15.7, incoming chat thumbnails §13.10) skips when full instead of failing |
 | `Search` | 4 | the message search of MCP (§20.3). A caller waits up to 20 seconds, then gets the 429 |
-| `View` | 1 | an image for `get_message_media` (§20.3), as `Search`. A large image needs hundreds of megabytes for a moment |
+| `View` | 1 | an image or a PDF for `get_message_media` (§20.3), as `Search`. A large image needs hundreds of megabytes for a moment |
 
 Implement with a buffered channel and `select { case ch <- struct{}{}: … default: … }`. The release function is idempotent (`sync.Once`).
 
@@ -3014,6 +3018,7 @@ Stacks used repeatedly: **`chatGuards`** = `Rate > Sess > SAuth`; **`waGuards`**
 | GET | `/health` | none | §8.11 (`{ok:true}`) |
 | ALL | `/api/auth/*` | `Body(16 KiB)` (global rule) | §9.4 |
 | POST | `/api/oauth/token` | `Rate`, `Body(16 KiB)` (global rule) | §9.8 |
+| GET | `/api/mcp/download/{token}` | `Rate`; the token is the credential | §20.3 |
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | none | §9.8 |
 | GET | `/api/ws` | its own handshake checks | §11 |
 | GET, POST, DELETE | `/mcp` | MCP host check > MCP origin check > `Rate` > `RequireMcpAccess` | §20 |
@@ -3203,7 +3208,7 @@ The handler takes the preset from what is stored: a session → `session`, a use
 
 ### 20.3 Tools
 
-**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
+**Single source of truth.** `internal/mcpserver/tools/user.json` and `session.json` are embedded with `//go:embed`. They have the names, schemas and annotations of `docs/reference/mcp-tools-user.json` and `docs/reference/mcp-tools-session.json`, with the descriptions in English, `mentions` added to `edit_message` (§29.7, entry 79), and the tools of §29.7, entries 90 to 94 and 98, added. Register each entry with the low-level API, so the advertised schemas are TS's zod output apart from that text:
 
 ```go
 s.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema /* json.RawMessage */, Annotations: t.Annotations}, handlerFor(t.Name, preset))
@@ -3217,9 +3222,9 @@ Then:
 1. Decode `req.Params.Arguments` as a JSON object (no arguments = `{}`). Rewrite every whole number in plain digits (`50.0` and `5e1` become `50`, `-0` becomes `0`): JavaScript has one number type, so TS accepts every form, and later code parses the digits or passes them on as text.
 2. Resolve `sessionID`: tools that are not session-scoped (`list_sessions`, `create_session`) use none. The session preset uses its stored session. The user preset reads `sessionId` (trimmed, at least 1 character). Without a usable one the call ends here, with the problems of step 5 for all the arguments. Only then are the arguments validated before steps 3 and 4.
 3. User preset with a session-scoped tool: the session must exist, and the caller must be ADMIN or its owner, else **401 "Access denied"**.
-4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
+4. `connected` tools (all except the session operations of the user preset, the webhook tools, `list_conversations`, `list_messages`, `search_messages`, `get_message_media`, `create_media_download`, `list_group_messages`, `mark_conversation`, and the four tools for labels and contacts): session not enabled → "Session not enabled"; not connected → "Session not connected". These are 400s, and here they are plain error results (step 7).
 5. Validate the arguments with the **same validators as the REST routes**, in strict mode (unknown keys rejected), minus `sessionId`. Default values as in the schemas: MCP pagination uses **numbers** (`page` 1..10000 default 1, `pageSize` 1..100 default 100), converted to the strings the services expect. The `page` of `get_webhooks` goes up to 9007199254740991, as in TS; a page past the end is empty.
-6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`). An image result has that text first, then an `ImageContent`.
+6. Call the service. Success → `CallToolResult{Content: [TextContent{Text: json(result ?? {"status":"success"})}]}`. `json` must behave like `JSON.stringify`: `nil` maps to the default object, and the output has no HTML escaping (`SetEscapeHTML(false)`). An image result has that text first, then an `ImageContent`. A link result has that text first, then a `ResourceLink` when the client declares protocol version 2025-06-18 or later.
 7. Error → `CallToolResult{IsError: true, Content: [TextContent{Text: msg}]}`. `msg` is the `*apperr.Error` message, else `Unable to complete operation`; non-AppErrors are also logged as error `MCP tool failed` with `tool`. A panic is logged as `MCP tool panic` and gives the same text, because the SDK runs tools outside the recover of the HTTP server.
    - **Invalid arguments** (an `*apperr.Error` with `Issues`): the text that TS's SDK gives, `Input validation error: Invalid arguments for tool <tool>: <path>: <message>, <path>: <message>`. For example, `Input validation error: Invalid arguments for tool send_text_message: data.number: Invalid input: expected string, received undefined, data.mentions.1: Invalid input: expected string, received number`.
      - It has the problems in the order of the schema, with the unknown keys of an object after its properties. A problem of the whole arguments object, such as `Unrecognized key: "x"`, has no path.
@@ -3246,6 +3251,7 @@ Then:
 | `list_messages` | §14.7 message list `{conversationId, limit, before, after}` | offline, read-only | only a listed chat (§14.2), else "Conversation not found". Short result, below |
 | `search_messages` | `SearchMessages` `{query, conversationId, since, until, fromMe, limit, cursor}` | offline, read-only | `limit` 1..100, default 20. Below |
 | `get_message_media` | message by its WhatsApp ID, then `media.View` `{conversationId, messageId}` | offline, read-only | the download of a file that is not stored needs a connected session (§16.5). Below |
+| `create_media_download` | message by its WhatsApp ID, then `media.CreateDownload` `{conversationId, messageId}` | offline | not marked as read-only, because it makes a credential. A file that is not stored needs a connected session, as above. Below |
 | `fetch_older_messages` | §12.10 older messages `{conversationId}` | connected | result `{imported, hasMore}` |
 | `mark_conversation` | §14.8 read state `{conversationId, read}` | offline | result = the short conversation |
 | `list_labels` | §14.7 label list | offline, read-only | result `{data: [{labelId, name, description?}]}` |
@@ -3278,9 +3284,11 @@ Then:
 
 **Search** (`internal/chat/search.go`): the text becomes a regular expression that ignores case and the accents of the Latin letters in Portuguese and Spanish, in both Unicode forms, and takes any space for a space. It is compared with what a person reads in the message: the text, or the name and address of a location, the names of contacts, the question and options of a poll, or a document's file name and caption. Only listed chats (§14.2) and messages that were not deleted. Four searches run at once, and another one waits up to 20 seconds for its turn, then 429. The transaction turns `enable_sort` and `jit` off, because PostgreSQL cannot estimate how many messages match. Each statement ends after 10 seconds → 503 `REQUEST_TIMEOUT` "The search took too long. Search in one chat, or in a shorter time". Each result has a cursor of `list_messages` in `position`.
 
-**Files** (`internal/media/view.go`): images and stickers, JPEG, PNG, GIF and WebP sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The limit is 24 megapixels, and 65,535 pixels a side as in §16.6. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. Images are prepared one at a time (§16.8).
+**Files** (`internal/media/view.go`): images and stickers, JPEG, PNG, GIF and WebP sent as documents, and documents of the types `text/*`, `application/json` and `application/xml`. An image is drawn on white, turned upright, and encoded as JPEG from 1,568 pixels down to 256 until it has at most 96,000 bytes, so that base64 stays under the limit of claude.ai. The limit is 24 megapixels, and 65,535 pixels a side as in §16.6. A text is UTF-8 or Windows-1252, up to 80,000 bytes, and the usual 65,536 characters. A file whose content does not match its type is an ordinary result with `shown: false`. Images and PDFs are prepared one at a time (§16.8). Of a PDF (`internal/media/pdf.go`, §16.6) the result has the text and `pages`; without any text, or without the tools on the server, it has `shown: false`.
 
-The session preset has the 46 tools from `send_text_message` onwards; the user preset has all 53. There are no privacy tools (TS parity).
+**Download links** (`internal/media/downloads.go`, `internal/httpapi/download.go`): `GET /api/mcp/download/{token}` serves one file as §16.5 does, behind the rate limit and without any other credential. The token is `zappaz_dl_` and 32 random bytes in base64url, and the log sanitizer replaces it. The links are in memory, with the session, the chat and the media row, for 5 minutes and 3 `GET`s. A `GET` counts before the file is looked up. A wrong, expired or used token → 410 `NOT_FOUND`, so that a client that sees only the status can tell it from a file that is gone. The other methods are not routed, so they do not count.
+
+The session preset has the 47 tools from `send_text_message` onwards; the user preset has all 54. There are no privacy tools (TS parity).
 
 "Offline" tools do not require a connected session, and webhook tools via MCP do not require an **enabled** session either, unlike the REST webhook routes (TS parity: MCP skipped `requireEnabledSession`).
 
@@ -3292,6 +3300,7 @@ The session preset has the 46 tools from `send_text_message` onwards; the user p
 - Batch POST → 400. GET → 405.
 - `delete_message` with the real store: an unknown id, an ambiguous id, a message of a cleared chat, a lookup failure and a failed revoke are all errors, and a retry after a failed revoke succeeds.
 - The chat tools on a real database: a private chat, a group, a hidden group, search by name, number and JID, paging both ways, an unknown chat, a chat of another session, an empty page, a page that ends early, every message type in short form, and the walk from finding a chat to answering with a quote.
+- Download links: from the tool to the bytes over the route, the uses also at once, the expiry, a deleted message, a file that is not stored, and that the token is not in the log. PDFs: text, pages, a cut text, a scan, a password, a damaged file, one that needs too much memory, and a server without the tools.
 - Search, files, contacts, labels, read state, older messages and reactions on a real database, with their errors and a disconnected session.
 - Argument errors in both presets: a missing, mistyped or unknown argument, a nested path, an array item, two problems in one call, a rule that only the REST validators have, and every limit of the text, also inside `anyOf`. Integers in both presets: `50.0`, `5e1`, `50.5`, `1e400`, `-0` and both safe integer limits, for paging, `limit` and `delay`.
 - A tool call per flag combination: offline tool on a disconnected session works; connected tool returns `isError` "Session not connected"; a user-preset call on a stranger's session returns "Access denied"; a non-AppError returns "Unable to complete operation" and logs.
@@ -3808,7 +3817,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     -o /out/zappaz ./cmd/zappaz
 
 FROM alpine:3.25
-RUN apk add --no-cache ffmpeg ca-certificates tzdata \
+RUN apk add --no-cache ffmpeg poppler-utils poppler-data ca-certificates tzdata \
  && addgroup -S zappaz && adduser -S -G zappaz -u 10001 zappaz \
  && mkdir -p /app/storage/media && chown -R zappaz:zappaz /app
 WORKDIR /app
@@ -3838,7 +3847,7 @@ Trigger on `push` to `main` and on `pull_request`. Use the current major version
 
 | Job | Steps |
 |---|---|
-| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
+| `go` | Service container `postgres:17-alpine` (`POSTGRES_PASSWORD=postgres`, health-checked). `setup-go` with `go-version: 1.27.5`. `sudo apt-get install -y ffmpeg poppler-utils poppler-data`. `go mod verify`. `sqlc diff` (via the `sqlc/sqlc:1.31.1` image) must be clean. `golangci-lint` v2.15.0. `go test -race -count=1 ./...` with `ZAPPAZ_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` and `CI=true` (database tests must fail instead of skip, §26.2). `govulncheck ./...`. |
 | `web` | `setup-bun` with `bun-version-file: web/package.json` (the `packageManager` field, 1.5.0). `browser-actions/setup-chrome` pinned to Chrome for Testing 158.0.8127.88, its path passed as `CHROME_PATH`. In `web/`: `bun install --frozen-lockfile`, `bunx biome ci src shared vite.config.ts`, `bunx tsc -b`. Then `make test-web` from the root, the same command developers run (`bun test --max-concurrency 1 ./test`; includes the contract tests against the committed `testdata/contracts`, §26.4). With `CI=true`, browser tests fail instead of skipping when Chrome is missing. Then `bun run build` in `web/`. |
 | `docker` | Needs `go` and `web`. `docker build -f docker/Dockerfile -t zappaz:ci .`, then `docker run --rm zappaz:ci version`, then the voice and media tests of `internal/media` and `internal/wa` inside the image, because its `ffmpeg` is not the one of the `go` job, then a smoke test with compose: start `postgres:17-alpine`, wait until it accepts TCP connections (`pg_isready -h 127.0.0.1`, max 60 s), start the image with a test `CLIENT_SECRET` and `APP_URL=https://zappaz.test`, wait until `zappaz healthcheck` passes (max 60 s); print the app logs if the job fails, `curl -fsS localhost:3001/health`. Print the compressed image size (`docker save zappaz:ci | gzip | wc -c`) in the job summary. |
 
@@ -3886,7 +3895,7 @@ linters:
 `forbidigo` cannot see composite literals, so add an **architecture test**, `internal/archtest/archtest_test.go`, that parses every non-test `.go` file under `internal/` and `cmd/` with `go/parser` and fails on:
 
 - a composite literal of type `http.Client` or `http.Transport` outside `internal/outbound/` and `cmd/zappaz/` (the healthcheck client, loopback only);
-- an import of `os/exec` outside `internal/media/` (ffmpeg, §16.6), or of the client package `go.mau.fi/whatsmeow` itself outside `internal/wa/…` and `internal/app/` (only the engine talks to WhatsApp; the `proto/…`, `types` and `util/log` subpackages may be imported where the plan uses them);
+- an import of `os/exec` outside `internal/media/` (ffmpeg and the PDF tools, §16.6), or of the client package `go.mau.fi/whatsmeow` itself outside `internal/wa/…` and `internal/app/` (only the engine talks to WhatsApp; the `proto/…`, `types` and `util/log` subpackages may be imported where the plan uses them);
 - an import of `internal/httpapi` from any package except `internal/app` (§4).
 
 Keep the allow-lists in one table at the top of the test, each entry with the section that justifies it.
@@ -3926,7 +3935,7 @@ func New(t testing.TB) *pgxpool.Pool
 | `MessageSink`, `SessionStore`, `Forwarder` (§12.2) | in-memory recorders | `wa` |
 | Outbound HTTP | `httptest.Server` plus the test-only `AllowPrivate` option of §18.6 | `outbound`, `webhooks`, `media`, link previews |
 | Storage | the fs driver in `t.TempDir()`; an S3 fake built on `httptest` that implements PutObject, GetObject (with Range), HeadObject, ListObjectsV2 and DeleteObjects (about 200 lines) | `media` |
-| ffmpeg | the real binary when present, else `t.Skip`; CI installs it, so these tests always run there | `media`, `waapi` voice |
+| ffmpeg, poppler-utils | the real binaries when present, else `t.Skip`; CI installs it, so these tests always run there | `media`, `waapi` voice |
 | Time | `clock.Set` and injectable timers | jobs, budgets, rate limiters, cursors, retention |
 
 ### 26.4 Contract tests
@@ -4322,6 +4331,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 95 | Only API keys and the login cookie authenticated a request | OAuth connections for ChatGPT and Claude, each for one user and one session, with codes, access tokens and refresh tokens ([#119](https://github.com/benalexb/zappaz-go/issues/119)) | Product | §9.8 |
 | 96 | — | The page `/oauth/authorize`, where a person allows an app, and **Connected apps** on the API keys page ([#120](https://github.com/benalexb/zappaz-go/issues/120), [#122](https://github.com/benalexb/zappaz-go/issues/122)) | Product | §9.4, §9.8 |
 | 97 | `/mcp` answered 400 "Invalid MCP preset" to a request without credentials | 401 that leads to the sign-in. A bearer token gets the `session` preset without the webhook tools, and `https://chatgpt.com` is an allowed Origin ([#121](https://github.com/benalexb/zappaz-go/issues/121)) | Product | §9.8, §20.1, §20.2 |
+| 98 | MCP gave no way to get the bytes of a file, and only described a PDF | `create_media_download` makes a link to one file for 5 minutes and 3 downloads, `GET /api/mcp/download/{token}`. `get_message_media` returns the text of a PDF ([#143](https://github.com/benalexb/zappaz-go/issues/143)) | Product | §16.6, §20.3 |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

@@ -89,7 +89,7 @@ web/src/
 
 PostgreSQL 17. Migrations use goose, in `internal/db/migrations`. sqlc generates the queries in `internal/db/dbq`. There is no ORM.
 
-`docker/docker-compose.dev.yml` starts only the local database. The production image includes `ffmpeg` and the `zappaz healthcheck` health check.
+`docker/docker-compose.dev.yml` starts only the local database. The production image includes `ffmpeg`, `poppler-utils` and the `zappaz healthcheck` health check.
 
 ## Frontend and backend communication
 

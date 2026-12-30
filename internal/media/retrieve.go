@@ -74,6 +74,8 @@ type Service struct {
 	Store    Storage
 	MaxBytes int64
 	Download DownloadFunc
+
+	downloads downloadLinks
 }
 
 // errStoredTooLarge is a Stat size that was within the cap but a bounded read was not.
@@ -119,6 +121,7 @@ type mediaRow struct {
 	kind         string
 	mime         *string
 	fileName     *string
+	size         *float64 // as the sender declared it
 	thumb        *string
 	storage      *string
 	objectKey    *string
@@ -261,7 +264,7 @@ func (m *Service) listedConversation(ctx context.Context, sessionID, conversatio
 func (m *Service) loadMedia(ctx context.Context, sessionID, conversationID, mediaID string, listedOnly bool) (mediaRow, error) {
 	var row mediaRow
 	err := m.Pool.QueryRow(ctx, `
-		SELECT md.id, md.kind, md.mime_type, md.file_name, md.thumbnail_base64,
+		SELECT md.id, md.kind, md.mime_type, md.file_name, md.size, md.thumbnail_base64,
 		       md.storage, md.key, m.id, m.message_id, m.raw_content
 		FROM wa_message_media md
 		JOIN wa_messages m
@@ -274,7 +277,7 @@ func (m *Service) loadMedia(ctx context.Context, sessionID, conversationID, medi
 		        SELECT 1 FROM wa_conversations c
 		        WHERE c.session_id = md.session_id AND c.id = md.conversation_id AND `+db.ListedChat+`
 		  ))`, sessionID, conversationID, mediaID, listedOnly).Scan(
-		&row.id, &row.kind, &row.mime, &row.fileName, &row.thumb,
+		&row.id, &row.kind, &row.mime, &row.fileName, &row.size, &row.thumb,
 		&row.storage, &row.objectKey, &row.messageRowID, &row.waMessageID, &row.raw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

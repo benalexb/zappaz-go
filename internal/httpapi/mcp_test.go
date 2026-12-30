@@ -151,6 +151,9 @@ func (mcpStub) SearchMessages(context.Context, string, map[string]any) (any, err
 func (mcpStub) GetMessageMedia(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }
+func (mcpStub) CreateMediaDownload(context.Context, string, string, string) (any, error) {
+	return nil, nil
+}
 func (mcpStub) SendReaction(context.Context, string, string, string, string) (any, error) {
 	return nil, nil
 }

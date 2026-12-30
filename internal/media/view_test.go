@@ -29,8 +29,8 @@ func TestCanView(t *testing.T) {
 	}{
 		{"image", "image/jpeg", true}, {"image", "", true}, {"sticker", "image/webp", true},
 		{"document", "image/png", true}, {"document", "text/csv; charset=utf-8", true}, {"document", "TEXT/PLAIN", true},
-		{"document", "application/json", true}, {"document", "application/pdf", false}, {"document", "image/heic", false}, {"document", "image/svg+xml", false}, {"document", "", false},
-		{"video", "video/mp4", false}, {"audio", "audio/ogg", false}, {"video", "image/jpeg", false},
+		{"document", "application/json", true}, {"document", "application/pdf", true}, {"document", "image/heic", false}, {"document", "image/svg+xml", false}, {"document", "", false},
+		{"image", "application/pdf", true}, {"video", "application/pdf", false}, {"video", "video/mp4", false}, {"audio", "audio/ogg", false}, {"video", "image/jpeg", false},
 	} {
 		mime := &tc.mime
 		if tc.mime == "" {
