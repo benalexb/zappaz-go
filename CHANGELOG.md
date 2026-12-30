@@ -15,7 +15,7 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 - `get_message_media` returns the text and the number of pages of a PDF. See [opening photos and files](docs/mcp.md#opening-photos-and-files). (#145)
 - MCP tool `create_media_upload`: a one-time link to upload a file from the agent's own machine. The tools that send an image, a video, an audio or a document take it as `source`, so an agent no longer has to write the base64 of the file. See [sending a local file](docs/mcp.md#sending-a-local-file). (#146)
 - **AI providers** on the Account page: connect OpenRouter, OpenAI, Anthropic or another service with an OpenAI-compatible API with your own key, and test it. Only public addresses work, so a model on a local network does not. See [AI providers](docs/ai-providers.md). (#144)
-- **Connect with OpenRouter** on the Account page connects an OpenRouter account without copying a key. See [OpenRouter with one button](docs/ai-providers.md#openrouter-with-one-button). (#156)
+- **Connect with OpenRouter** on the Account page connects an OpenRouter account without copying a key. See [OpenRouter with one button](docs/ai-providers.md#openrouter-with-one-button). (#161)
 - Translation of received messages in the chat, with the AI provider that you connected. It is off until you turn it on in a chat, and you can read in any language, also one that you describe in your own words. Text messages only. See [chat translation](docs/chat/translation.md). (#154)
 
 ### Changed

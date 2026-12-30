@@ -164,11 +164,25 @@ func TestSignInFailures(t *testing.T) {
 	}
 	_, err := svc.StartSignIn(t.Context(), ada, back)
 	wantCode(t, err, apperr.CodeAIConnectionLimitReached)
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := svc.StartSignIn(gone, ada, back); !errors.Is(err, context.Canceled) {
+		t.Fatalf("%v", err)
+	}
 	fake.address = ""
-	_, err = svc.FinishSignIn(t.Context(), ada, SignIn{Code: "c", State: svc.signIns.start(ada).state, Model: "a/b"})
+	in := SignIn{Code: "c", State: svc.signIns.start(ada).state, Model: "a/b"}
+	_, err = svc.FinishSignIn(t.Context(), ada, in)
 	wantCode(t, err, apperr.CodeAIConnectionLimitReached)
 	if fake.address != "" {
 		t.Fatal("the code was exchanged without room for the key")
+	}
+	// The return still works after the person removed one.
+	if _, err := pool.Exec(t.Context(), `DELETE FROM ai_connections WHERE user_id = $1`, ada); err != nil {
+		t.Fatal(err)
+	}
+	fake.status, fake.answer = 200, `{"key":"sk-or-v1-0123456789"}`
+	if _, err := svc.FinishSignIn(t.Context(), ada, in); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -189,7 +203,7 @@ func TestSignInBrowserLeaves(t *testing.T) {
 	serving, stop := context.WithCancel(t.Context())
 	svc.StopWith(serving)
 	begin := func(ctx context.Context) chan error {
-		address, err := svc.StartSignIn(ctx, ada, back)
+		address, err := svc.StartSignIn(t.Context(), ada, back)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +226,14 @@ func TestSignInBrowserLeaves(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if list, err := svc.List(t.Context(), ada); err != nil || len(list) != 1 {
+	// It is already gone when the server starts to work on the return.
+	done = begin(leaving)
+	open <- struct{}{}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.List(t.Context(), ada)
+	if err != nil || len(list) != 2 {
 		t.Fatalf("%v %v", list, err)
 	}
 	// One user cannot take all the places for requests to providers.
@@ -221,8 +242,9 @@ func TestSignInBrowserLeaves(t *testing.T) {
 		running = append(running, begin(t.Context()))
 	}
 	in := SignIn{Code: "c", State: svc.signIns.start(ada).state, Model: "a/b"}
-	_, err := svc.FinishSignIn(t.Context(), ada, in)
+	_, err = svc.FinishSignIn(t.Context(), ada, in)
 	wantCode(t, err, apperr.CodeAIBusy)
+	wantCode(t, svc.Test(t.Context(), ada, list[0].ID), apperr.CodeAIBusy)
 	stop()
 	for _, done := range running {
 		wantCode(t, <-done, apperr.CodeAIUnavailable)

@@ -463,6 +463,8 @@ test.skipIf(!chrome)('OpenRouter opens in the same tab, after the notice', async
   const page = await open()
   try {
     await page.sees('No AI provider connected yet.')
+    // Only the way back from OpenRouter goes to the section.
+    expect(await page.evaluate('[scrollY, document.activeElement.tagName]')).toEqual([0, 'BODY'])
     const describedBy = `document.getElementById([...${page.section}.querySelectorAll('button')].find((item) => item.textContent === 'Connect with OpenRouter').getAttribute('aria-describedby')).textContent`
     expect(await page.evaluate(describedBy)).toContain('OpenRouter charges you. Zappaz neither measures nor limits what you spend.')
     fails = { 'POST /api/ai/openrouter/start': { status: 409, code: 'AI_CONNECTION_LIMIT_REACHED' } }
@@ -475,18 +477,37 @@ test.skipIf(!chrome)('OpenRouter opens in the same tab, after the notice', async
 
     signInUrl = 'https://openrouter.invalid/auth?state=s1'
     calls = []
-    const answer = holdAnswers()
-    await page.evaluate(`([...${page.section}.querySelectorAll('button')].find((item) => item.textContent === 'Connect with OpenRouter').focus(), true)`)
+    // OpenRouter has nothing to show yet, so the browser stays on the page.
+    await page.command('Fetch.enable', { patterns: [{ urlPattern: 'https://openrouter.invalid/*' }] })
+    // The test does not wait as long as the page does.
+    await page.evaluate('(((later) => { window.setTimeout = (run, ms, ...rest) => later(run, ms === 10_000 ? window.leavingTime : ms, ...rest) })(window.setTimeout), true)')
+    for (const [time, back] of [[60_000, `dispatchEvent(new Event('pageshow'))`], [1500, 'true']] as const) {
+      const before = calls.length
+      const answer = holdAnswers()
+      await page.evaluate(`(window.leavingTime = ${time}, [...${page.section}.querySelectorAll('button')].find((item) => item.textContent === 'Connect with OpenRouter').focus(), true)`)
+      await page.press('Connect with OpenRouter')
+      for (const wait of [answer, () => {}]) {
+        await page.focused('Opening OpenRouter…')
+        await page.evaluate('(document.activeElement.click(), true)')
+        // Chrome takes the focus from a disabled button a moment later.
+        await Bun.sleep(300)
+        await page.focused('Opening OpenRouter…')
+        wait()
+        await Bun.sleep(300)
+      }
+      expect(calls).toHaveLength(before + 1)
+      // The person comes back to the same page, or stops the browser.
+      await page.evaluate(back)
+      await page.until(`!!${page.section} && document.activeElement.textContent === 'Connect with OpenRouter'`)
+      expect(await page.enabled('Connect with OpenRouter')).toBe(true)
+    }
+    await page.command('Fetch.disable')
     await page.press('Connect with OpenRouter')
-    // The button keeps the focus, but does not start a second time.
-    await page.focused('Opening OpenRouter…')
-    await page.evaluate('(document.activeElement.click(), true)')
-    answer()
     // While the browser changes the page, it answers no command.
     const visited = () => page.command('Page.getNavigationHistory').then(JSON.stringify, () => '')
     for (const end = Date.now() + 5000; !(await visited()).includes(signInUrl); await Bun.sleep(20))
       if (Date.now() > end) throw new Error('the browser did not go to OpenRouter')
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(3)
   } finally { await page.close() }
 }, 30000)
 
@@ -505,6 +526,8 @@ test.skipIf(!chrome)('the way back from OpenRouter connects it', async () => {
     expect(await page.evaluate('location.pathname + location.search')).toBe('/account')
     const { entries } = await page.command('Page.getNavigationHistory') as unknown as { entries: { url: string }[] }
     expect(entries.map(({ url }) => url)).toEqual(['about:blank', `${server.url.origin}/account`])
+    // A reload does not go to the section again.
+    await page.until('!history.state?.usr')
     answer()
     await page.sees('OpenRouter connected.')
     await page.listOf(1)
@@ -523,31 +546,41 @@ test.skipIf(!chrome)('the way back from OpenRouter connects it', async () => {
     await other.until(inView('Connecting OpenRouter…'))
     expect(await other.enabled('Add provider')).toBe(true)
     expect(await other.enabled('Connect with OpenRouter')).toBe(false)
+    await other.evaluate(`([...${other.section}.querySelectorAll('button')].find((item) => item.textContent === 'Connect with OpenRouter').click(), true)`)
     again()
     await other.listOf(2)
+    expect(calls).toEqual(finished)
   } finally { await other.close() }
 }, 30000)
 
 test.skipIf(!chrome)('a login that ended at OpenRouter does not lose the way back', async () => {
-  signedIn = false
-  const page = await open(1280, '/account/openrouter?code=c0de&state=s1', `!!document.querySelector('input[type="password"]')`)
-  try {
-    expect(await page.evaluate('location.pathname + location.search')).toBe('/sign-in')
-    expect(calls).toEqual([])
-    await page.evaluate(`(() => {
-      for (const [type, value] of [['email', 'maria@example.com'], ['password', 'password1']]) {
-        const input = document.querySelector('input[type="' + type + '"]')
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-      document.querySelector('button[type="submit"]').click()
-      return true })()`)
-    await page.sees('OpenRouter connected.')
-    await page.until(`!!${page.section}`)
-    await page.listOf(1)
-    expect(calls).toEqual(finished)
-  } finally { await page.close() }
-}, 30000)
+  for (const [path, end] of [['/account/openrouter?code=c0de&state=s1', '/account'], ['/account', '/sessions']] as const) {
+    signedIn = false
+    calls = []
+    const page = await open(1280, path, `!!document.querySelector('input[type="password"]')`)
+    try {
+      expect(await page.evaluate('location.pathname + location.search')).toBe('/sign-in')
+      expect(calls).toEqual([])
+      await page.evaluate(`(() => {
+        for (const [type, value] of [['email', 'maria@example.com'], ['password', 'password1']]) {
+          const input = document.querySelector('input[type="' + type + '"]')
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        document.querySelector('button[type="submit"]').click()
+        return true })()`)
+      await page.until(`location.pathname === '${end}'`)
+      if (end === '/sessions') continue
+      await page.sees('OpenRouter connected.')
+      await page.until(`!!${page.section}`)
+      await page.listOf(1)
+      expect(calls).toEqual(finished)
+      // Nothing behind the page has the code.
+      const { entries } = await page.command('Page.getNavigationHistory') as unknown as { entries: { url: string }[] }
+      expect(entries.map(({ url }) => url)).toEqual(['about:blank', `${server.url.origin}/account`])
+    } finally { await page.close() }
+  }
+}, 40000)
 
 test.skipIf(!chrome)('a cancelled or expired return from OpenRouter says so and connects nothing', async () => {
   for (const query of ['?error=access_denied', '?code=c0de']) {
@@ -556,6 +589,10 @@ test.skipIf(!chrome)('a cancelled or expired return from OpenRouter says so and 
       await cancelled.sees('OpenRouter was not connected.')
       expect(await cancelled.evaluate('location.pathname + location.search')).toBe('/account')
       expect(calls).toEqual([])
+      // Something shows until the account page is there.
+      await cancelled.command('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver(() => { window.waited ||= !!document.querySelector('[aria-label="Connecting OpenRouter…"]') }).observe(document, { childList: true, subtree: true })` })
+      await cancelled.command('Page.navigate', { url: `${server.url.origin}/account/openrouter${query}` })
+      await cancelled.until(`window.waited && !!${cancelled.section}`)
     } finally { await cancelled.close() }
   }
 
@@ -567,6 +604,30 @@ test.skipIf(!chrome)('a cancelled or expired return from OpenRouter says so and 
     await expired.until(inView('No AI provider connected yet.'))
     expect(await expired.enabled('Connect with OpenRouter')).toBe(true)
   } finally { await expired.close() }
+}, 30000)
+
+test.skipIf(!chrome)('a change waits for its own list, also when something else loads the list', async () => {
+  connections = [router, openai]
+  const page = await open()
+  try {
+    const use = 'Use for translation: OpenAI (gpt-6-luna, …z1y2)'
+    await page.listOf(2)
+    const lists = [() => {}, () => {}]
+    const holdNext = (index: number) => { holdList = new Promise((resolve) => { lists[index] = resolve }) }
+    holdNext(0)
+    await page.press(use)
+    for (const end = Date.now() + 5000; holdList; await Bun.sleep(20))
+      if (Date.now() > end) throw new Error('the list was not loaded')
+    holdNext(1)
+    fails = { 'POST /api/ai/connections/a1/test': { status: 400, code: 'AI_KEY_REFUSED' } }
+    await page.press('Test OpenRouter (anthropic/claude-haiku-5.5, …9f2c)')
+    for (const end = Date.now() + 5000; holdList; await Bun.sleep(20))
+      if (Date.now() > end) throw new Error('the list was not loaded again')
+    await Bun.sleep(300)
+    expect(await page.enabled(use)).toBe(false)
+    for (const answer of lists) answer()
+    await page.until(`!!${page.section}.querySelector('button[aria-label^="Use for translation: OpenRouter"]:not(:disabled)')`)
+  } finally { await page.close() }
 }, 30000)
 
 test.skipIf(!chrome)('an unreadable key of OpenRouter can come from the button again', async () => {

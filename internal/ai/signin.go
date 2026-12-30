@@ -110,6 +110,8 @@ func ParseSignIn(data map[string]any) (SignIn, error) {
 
 // FinishSignIn exchanges the code for a key and stores it like one that was pasted.
 func (s *Service) FinishSignIn(ctx context.Context, userID string, in SignIn) (Connection, error) {
+	// The code works once, so a browser that leaves must not lose the key.
+	ctx = context.WithoutCancel(ctx)
 	if err := s.checkRoom(ctx, userID); err != nil {
 		return Connection{}, err
 	}
@@ -122,8 +124,6 @@ func (s *Service) FinishSignIn(ctx context.Context, userID string, in SignIn) (C
 	if !ok {
 		return Connection{}, signInExpired()
 	}
-	// The code works once, so a browser that leaves now must not lose the key.
-	ctx = context.WithoutCancel(ctx)
 	running, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.serving, cancel)()

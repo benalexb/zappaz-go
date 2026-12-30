@@ -26,8 +26,10 @@ export const aiConnectionsAtom = atomWithQuery(() => ({
 // a failure: the connection may be gone.
 const reload = async (get: Getter) => {
   const client = get(queryClientAtom)
-  // The first load can still be running, with a list from before the change.
-  await client.cancelQueries({ queryKey: aiConnectionKeys.all })
+  // The first load can still be running, with a list from before the change. A later one is replaced by the next line, and
+  // a cancel would tell another change, which waits for it, that the list is there.
+  if (!client.getQueryData(aiConnectionKeys.all))
+    await client.cancelQueries({ queryKey: aiConnectionKeys.all })
   await client.invalidateQueries({ queryKey: aiConnectionKeys.all })
 }
 
@@ -56,10 +58,18 @@ export const deleteAiConnectionAtom = atomWithMutation((get) => ({
   onSettled: () => reload(get),
 }))
 
+const leavingTime = 10_000
 /** Leaves the page for OpenRouter, which sends the browser back to `/account/openrouter`. */
 export const startOpenRouterAtom = atomWithMutation(() => ({
   mutationFn: startOpenRouter,
-  onSuccess: (url: string) => window.location.assign(url),
+  // Pending while the browser leaves. The person can stop that, or go back to this page as it was.
+  onSuccess: (url: string) => {
+    window.location.assign(url)
+    return new Promise<void>((resolve) => {
+      setTimeout(resolve, leavingTime)
+      window.addEventListener('pageshow', () => resolve(), { once: true })
+    })
+  },
   onError: (error: Error) => toast.error(errorText(error, t('account:ai.openRouterFailed'))),
 }))
 

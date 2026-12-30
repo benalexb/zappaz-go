@@ -2,7 +2,7 @@ import { useAtomValue } from 'jotai'
 import { PlusIcon } from 'lucide-react'
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import {
   aiConnectionsAtom,
   deleteAiConnectionAtom,
@@ -165,16 +165,18 @@ export default function AiConnections() {
   const connections = useAtomValue(aiConnectionsAtom)
   const start = useAtomValue(startOpenRouterAtom)
   const finishing = useAtomValue(isFinishingOpenRouterAtom)
-  // The browser takes a while to leave after the answer.
-  const leaving = start.isPending || start.isSuccess
+  const leaving = start.isPending
   const returned = useLocation().state?.section === 'ai'
+  const navigate = useNavigate()
   const title = useRef<HTMLHeadingElement>(null)
   // The section is far down the page, and what happens to OpenRouter is shown here.
   useEffect(() => {
     if (!returned) return
     title.current?.scrollIntoView({ block: 'start' })
     title.current?.focus({ preventScroll: true })
-  }, [returned])
+    // Otherwise every reload of the page would do this again.
+    void navigate('/account', { replace: true })
+  }, [returned, navigate])
   const [form, setForm] = useState<AiConnection | 'new' | null>(null)
   const [removing, setRemoving] = useState<AiConnection | null>(null)
   const addButton = useRef<HTMLButtonElement>(null)
