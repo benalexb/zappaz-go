@@ -140,6 +140,9 @@ func (mcpStub) DeleteWebhook(context.Context, string, string) (any, error) { ret
 func (mcpStub) SendMessage(context.Context, string, string, map[string]any) (any, error) {
 	return nil, nil
 }
+func (mcpStub) CreateMediaUpload(context.Context, string, string, int64) (any, error) {
+	return nil, nil
+}
 func (mcpStub) DeleteMessage(context.Context, string, string) (any, error) { return nil, nil }
 func (mcpStub) EditMessage(context.Context, string, string, map[string]any) (any, error) {
 	return nil, nil
@@ -149,6 +152,9 @@ func (mcpStub) ListConversations(context.Context, string, string, string, int, s
 }
 func (mcpStub) SearchMessages(context.Context, string, map[string]any) (any, error) { return nil, nil }
 func (mcpStub) GetMessageMedia(context.Context, string, string, string) (any, error) {
+	return nil, nil
+}
+func (mcpStub) CreateMediaDownload(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }
 func (mcpStub) SendReaction(context.Context, string, string, string, string) (any, error) {

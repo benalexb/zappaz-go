@@ -24,11 +24,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94), and whether each only reads.
+// addedTools are the tools that zappaz-lite does not have (§29.7, entries 90 to 94, 98 and 99), and whether each only reads.
 var addedTools = map[string]bool{
-	"search_messages": true, "get_message_media": true, "send_reaction": false,
+	"search_messages": true, "get_message_media": true, "create_media_download": false, "send_reaction": false,
 	"list_conversations": true, "list_messages": true, "fetch_older_messages": false, "mark_conversation": false,
 	"list_labels": true, "set_conversation_labels": false, "list_contacts": true, "save_contact": false,
+	"create_media_upload": false,
 }
 
 func TestEmbeddedCatalogsMatchReference(t *testing.T) {
@@ -144,8 +145,8 @@ func TestToolsList(t *testing.T) {
 	})
 	user := &accessState{user: &auth.Principal{User: auth.User{ID: "user-1", Role: "USER"}}}
 	session := &accessState{session: &auth.WASession{ID: "stored-1", Enabled: true}}
-	assertPresetList(t, user, userToolsJSON, 53)
-	assertPresetList(t, session, sessionToolsJSON, 46)
+	assertPresetList(t, user, userToolsJSON, 55)
+	assertPresetList(t, session, sessionToolsJSON, 48)
 }
 
 func TestToolCalls(t *testing.T) {
@@ -1129,6 +1130,11 @@ func (f *fakeBackend) SendMessage(_ context.Context, sessionID, kind string, dat
 	return f.outcome()
 }
 
+func (f *fakeBackend) CreateMediaUpload(_ context.Context, sessionID, kind string, size int64) (any, error) {
+	f.note(recordedCall{method: "CreateMediaUpload", sessionID: sessionID, kind: kind, args: map[string]any{"size": size}})
+	return f.outcome()
+}
+
 func (f *fakeBackend) DeleteMessage(_ context.Context, sessionID, messageID string) (any, error) {
 	f.note(recordedCall{method: "DeleteMessage", sessionID: sessionID, ids: []string{messageID}})
 	return f.outcome()
@@ -1141,6 +1147,11 @@ func (f *fakeBackend) EditMessage(_ context.Context, sessionID, messageID string
 
 func (f *fakeBackend) SearchMessages(_ context.Context, sessionID string, args map[string]any) (any, error) {
 	f.note(recordedCall{method: "SearchMessages", sessionID: sessionID, args: args})
+	return f.outcome()
+}
+
+func (f *fakeBackend) CreateMediaDownload(_ context.Context, sessionID, conversationID, messageID string) (any, error) {
+	f.note(recordedCall{method: "CreateMediaDownload", sessionID: sessionID, ids: []string{conversationID, messageID}})
 	return f.outcome()
 }
 
@@ -1303,32 +1314,40 @@ type loggedBody struct {
 	body        []byte
 }
 
+// wrap records each part of an answer before the client gets it. The handler can still run after the client has read
+// the whole answer, so a record made at its end could come too late for the test.
 func (l *bodyLog) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tw := &teeWriter{ResponseWriter: w}
-		next.ServeHTTP(tw, r)
 		l.mu.Lock()
-		l.recs = append(l.recs, loggedBody{
-			contentType: w.Header().Get("Content-Type"),
-			body:        append([]byte(nil), tw.buf.Bytes()...),
-		})
+		at := len(l.recs)
+		l.recs = append(l.recs, loggedBody{})
 		l.mu.Unlock()
+		next.ServeHTTP(&teeWriter{ResponseWriter: w, log: l, at: at}, r)
 	})
 }
 
 func (l *bodyLog) snapshot() []loggedBody {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]loggedBody(nil), l.recs...)
+	out := make([]loggedBody, len(l.recs))
+	for i, rec := range l.recs {
+		out[i] = loggedBody{contentType: rec.contentType, body: bytes.Clone(rec.body)}
+	}
+	return out
 }
 
 type teeWriter struct {
 	http.ResponseWriter
-	buf bytes.Buffer
+	log *bodyLog
+	at  int
 }
 
 func (w *teeWriter) Write(p []byte) (int, error) {
-	_, _ = w.buf.Write(p)
+	w.log.mu.Lock()
+	rec := &w.log.recs[w.at]
+	rec.contentType = w.Header().Get("Content-Type")
+	rec.body = append(rec.body, p...)
+	w.log.mu.Unlock()
 	return w.ResponseWriter.Write(p)
 }
 

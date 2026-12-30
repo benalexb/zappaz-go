@@ -86,6 +86,7 @@ The WhatsApp test is skipped when either variable is missing. Use test accounts 
 - Bun 1.5.x
 - Docker, for PostgreSQL 17 and the production image
 - `ffmpeg` and `ffprobe`
+- `pdftotext` and `pdfinfo` (packages `poppler-utils` and `poppler-data`, or `poppler` in Homebrew)
 - gcc or clang, for `go test -race`
 - sqlc v1.31.1
 - golangci-lint v2.15.0

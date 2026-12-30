@@ -657,6 +657,9 @@ func TestSendInterrupted(t *testing.T) {
 			if isDisconnected(err) == tc.arrived || !errors.Is(err, tc.cause) {
 				t.Fatal(err)
 			}
+			if tc.arrived && !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, msgUnconfirmed) {
+				t.Fatal(err)
+			}
 		})
 	}
 }

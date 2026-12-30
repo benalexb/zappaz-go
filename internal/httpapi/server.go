@@ -47,6 +47,7 @@ type serverOptions struct {
 	actions   WhatsAppActions
 	mcp       mcpserver.Backend
 	ai        *ai.Service
+	uploads   *media.Uploads
 }
 
 // auth.Auth is the MCP gate. The check stays here because auth cannot import mcpserver.
@@ -115,6 +116,11 @@ func WithAI(svc *ai.Service) Option {
 	return func(o *serverOptions) { o.ai = svc }
 }
 
+// WithUploads registers the route of the links that the MCP tool create_media_upload gives.
+func WithUploads(uploads *media.Uploads) Option {
+	return func(o *serverOptions) { o.uploads = uploads }
+}
+
 // WithMedia registers chat content, API binary and base64, and the size-limit route.
 func WithMedia(svc *media.Service) Option {
 	return func(o *serverOptions) { o.media = svc }
@@ -175,6 +181,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	if opt.mcp != nil {
 		mountMCP(r, cfg, accounts, lim, opt.mcp)
 	}
+	if opt.uploads != nil {
+		mountUploads(r, lim, opt.uploads)
+	}
 	if opt.chat != nil {
 		mountConversations(api, accounts, lim, opt.chat, opt.groups, opt.older, cfg.ClientSecret, cfg.MediaStorage)
 		mountLabels(api, accounts, lim, opt.chat)
@@ -197,6 +206,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts ...Option) *Server {
 	MountMediaLimits(api, accounts, lim, cfg.MediaMaxFileSizeBytes, cfg.MediaMaxFileSizeMB)
 	if opt.media != nil {
 		MountMediaContent(api, accounts, lim, opt.media)
+		mountDownload(r, lim, opt.media)
 		if opt.chat != nil {
 			waapi.MountMedia(api, chatGuards(accounts, lim), waapi.MediaHandler{Messages: opt.chat, Media: opt.media})
 		}

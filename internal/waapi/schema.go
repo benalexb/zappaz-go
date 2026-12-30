@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/benalexb/zappaz-go/internal/apperr"
 	"github.com/benalexb/zappaz-go/internal/chat"
+	"github.com/benalexb/zappaz-go/internal/media"
 	"github.com/benalexb/zappaz-go/internal/outbound"
 	"github.com/benalexb/zappaz-go/internal/validate"
 )
@@ -226,6 +228,9 @@ func takeSource(data map[string]any, limits MediaLimits) (string, []apperr.Issue
 	value, ok, iss := takeString(data, "source", true, 0, 0)
 	if len(iss) > 0 || !ok {
 		return "", iss
+	}
+	if limits.AllowUpload && strings.HasPrefix(value, media.UploadSource) {
+		return value, nil
 	}
 	err := outbound.MediaSource(value, limits.MaxBase64Chars, limits.MaxFileBytes)
 	if err == nil {

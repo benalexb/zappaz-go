@@ -19,12 +19,14 @@ func init() {
 	registerSend("send_contact_message", "contact")
 	registerSend("send_location_message", "location")
 
+	actionTools["create_media_upload"] = createMediaUpload
 	actionTools["delete_message"] = deleteMessage
 	actionTools["edit_message"] = editMessage
 	actionTools["list_conversations"] = listConversations
 	actionTools["list_messages"] = listMessages
 	actionTools["search_messages"] = searchMessages
 	actionTools["get_message_media"] = getMessageMedia
+	actionTools["create_media_download"] = createMediaDownload
 	actionTools["send_reaction"] = sendReaction
 	actionTools["fetch_older_messages"] = fetchOlderMessages
 	actionTools["mark_conversation"] = markConversation
@@ -78,6 +80,18 @@ func registerParticipants(name, action string) {
 		}
 		return b.ChangeParticipants(ctx, sessionID, groupID, action, participants)
 	}
+}
+
+func createMediaUpload(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	kind, err := stringArg(args, "kind")
+	if err != nil {
+		return nil, err
+	}
+	size, err := intArg(args, "size")
+	if err != nil {
+		return nil, err
+	}
+	return b.CreateMediaUpload(ctx, sessionID, kind, int64(size))
 }
 
 func deleteMessage(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
@@ -140,6 +154,14 @@ func getMessageMedia(ctx context.Context, b Backend, sessionID string, args map[
 		return nil, err
 	}
 	return b.GetMessageMedia(ctx, sessionID, conversationID, messageID)
+}
+
+func createMediaDownload(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {
+	conversationID, messageID, err := messageArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	return b.CreateMediaDownload(ctx, sessionID, conversationID, messageID)
 }
 
 func sendReaction(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error) {

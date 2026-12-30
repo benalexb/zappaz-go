@@ -155,6 +155,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		return err
 	}
 	aiSvc.StopWith(ctx)
+	uploads := media.NewUploads(cfg.MediaMaxFileSizeBytes)
 	api := httpapi.New(cfg, pool,
 		httpapi.WithSessions(svc),
 		httpapi.WithChat(store),
@@ -169,7 +170,8 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		httpapi.WithWebhooks(hooks, disp),
 		httpapi.WithActions(actions),
 		httpapi.WithAI(aiSvc),
-		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, secret: cfg.ClientSecret}),
+		httpapi.WithMCP(&mcpBackend{sessions: svc, hooks: hooks, retry: disp, engine: engine, actions: actions, messages: messages, chats: store, older: engine, files: mediaSvc, uploads: uploads, appURL: cfg.AppURL, secret: cfg.ClientSecret}),
+		httpapi.WithUploads(uploads),
 	)
 	defer api.Close()
 	srv := &http.Server{
@@ -194,7 +196,7 @@ func serve(ctx context.Context, cfg *config.Config, open func(*sql.DB, wa.Store,
 		}
 	}()
 	hourly := jobs.New()
-	for _, job := range serverJobs(cfg, pool, mediaSvc.Store, engine, lock.Held) {
+	for _, job := range serverJobs(cfg, pool, mediaSvc.Store, uploads, engine, lock.Held) {
 		hourly.Add(job)
 	}
 	hourly.Start(context.Background())
@@ -290,13 +292,13 @@ func (l *engineLoader) stop() {
 }
 
 // serverJobs are the periodical jobs of the server. active says whether this server is the one that runs the sessions.
-func serverJobs(cfg *config.Config, pool *pgxpool.Pool, store media.Storage, engine *wa.Engine, active func() bool) []jobs.Job {
+func serverJobs(cfg *config.Config, pool *pgxpool.Pool, store media.Storage, uploads *media.Uploads, engine *wa.Engine, active func() bool) []jobs.Job {
 	list := []jobs.Job{jobs.RemoveMessages(pool, cfg.MessageRetentionDays, store)}
 	if cfg.WebhookLogRetentionDays != nil {
 		list = append(list, jobs.RemoveWebhookLogs(pool, *cfg.WebhookLogRetentionDays))
 	}
 	return append(list, jobs.UpdateProfilePicture(pool, engine), jobs.RemoveOAuth(pool), jobs.DeleteExpiredAuthSessions(pool),
-		jobs.RepairSessionStatus(active, engine.RepairStatus))
+		jobs.RepairSessionStatus(active, engine.RepairStatus), jobs.RemoveUploads(uploads))
 }
 
 func stopScheduler(s *jobs.Scheduler) {

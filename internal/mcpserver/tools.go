@@ -53,6 +53,8 @@ type Backend interface {
 	DeleteWebhook(ctx context.Context, sessionID, webhookID string) (any, error)
 
 	SendMessage(ctx context.Context, sessionID, kind string, data map[string]any) (any, error)
+	// CreateMediaUpload gives a link for one file of kind image, video, audio or document and of at most size bytes.
+	CreateMediaUpload(ctx context.Context, sessionID, kind string, size int64) (any, error)
 	DeleteMessage(ctx context.Context, sessionID, messageID string) (any, error)
 	EditMessage(ctx context.Context, sessionID, messageID string, data map[string]any) (any, error)
 	ListConversations(ctx context.Context, sessionID, query, labelID string, limit int, cursor string) (any, error)
@@ -60,6 +62,7 @@ type Backend interface {
 	// SearchMessages gets the arguments as the schema of the tool has checked them.
 	SearchMessages(ctx context.Context, sessionID string, args map[string]any) (any, error)
 	GetMessageMedia(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
+	CreateMediaDownload(ctx context.Context, sessionID, conversationID, messageID string) (any, error)
 	SendReaction(ctx context.Context, sessionID, conversationID, messageID, emoji string) (any, error)
 	FetchOlderMessages(ctx context.Context, sessionID, conversationID string) (any, error)
 	MarkConversation(ctx context.Context, sessionID, conversationID string, read bool) (any, error)
@@ -91,6 +94,17 @@ type ImageResult struct {
 	MimeType string
 	Info     any
 }
+
+// LinkResult is a tool result with a link to a file. Info is the text that goes with it, and has the link too.
+type LinkResult struct {
+	URI      string
+	Name     string
+	MimeType string
+	Info     any
+}
+
+// linkVersion is the first protocol version with resource links. A client of an older one can refuse the whole result.
+const linkVersion = "2025-06-18"
 
 type toolFunc func(ctx context.Context, b Backend, sessionID string, args map[string]any) (any, error)
 
@@ -249,7 +263,7 @@ func classify(name string) toolKind {
 	case "get_session", "update_session", "delete_session",
 		"get_webhooks", "create_webhook", "get_webhook_logs", "get_webhook_log",
 		"retry_webhook_log", "update_webhook", "delete_webhook",
-		"list_conversations", "list_messages", "search_messages", "get_message_media", "list_group_messages", "mark_conversation",
+		"list_conversations", "list_messages", "search_messages", "get_message_media", "create_media_download", "list_group_messages", "mark_conversation",
 		"list_labels", "set_conversation_labels", "list_contacts", "save_contact":
 		return toolKind{scoped: true}
 	case "connect_session", "logout_session":
@@ -301,7 +315,7 @@ func callTool(ctx context.Context, backend Backend, preset, name string, schema 
 	if err != nil {
 		return toolFailure(name, nestIssues(args, err))
 	}
-	ok, err := toolSuccess(value)
+	ok, err := toolSuccess(value, protocolVersion(req))
 	if err != nil {
 		return toolFailure(name, err)
 	}
@@ -420,10 +434,24 @@ func schemaFor(preset, name string, advertised json.RawMessage) (*jsonSchema, er
 	return compileSchema(advertised)
 }
 
-func toolSuccess(result any) (*mcp.CallToolResult, error) {
-	image, hasImage := result.(ImageResult)
-	if hasImage {
-		result = image.Info
+// protocolVersion is the version that the client declares, or "", which stands for one before linkVersion.
+func protocolVersion(req *mcp.CallToolRequest) string {
+	if req == nil || req.Extra == nil {
+		return ""
+	}
+	return req.Extra.Header.Get("Mcp-Protocol-Version")
+}
+
+func toolSuccess(result any, version string) (*mcp.CallToolResult, error) {
+	var extra mcp.Content
+	switch value := result.(type) {
+	case ImageResult:
+		result, extra = value.Info, &mcp.ImageContent{Data: value.Data, MIMEType: value.MimeType}
+	case LinkResult:
+		result = value.Info
+		if version >= linkVersion {
+			extra = &mcp.ResourceLink{URI: value.URI, Name: value.Name, MIMEType: value.MimeType}
+		}
 	}
 	if isNil(result) {
 		result = map[string]string{"status": "success"}
@@ -435,8 +463,8 @@ func toolSuccess(result any) (*mcp.CallToolResult, error) {
 		return nil, err
 	}
 	content := []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
-	if hasImage {
-		content = append(content, &mcp.ImageContent{Data: image.Data, MIMEType: image.MimeType})
+	if extra != nil {
+		content = append(content, extra)
 	}
 	return &mcp.CallToolResult{Content: content}, nil
 }

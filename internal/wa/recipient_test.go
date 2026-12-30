@@ -76,7 +76,7 @@ func TestSessionEndsAfterTheMessage(t *testing.T) {
 	}
 	eng = sendEngine(t, "open", wire.client(t), &sendSink{}, nil, &sendForward{})
 	_, err := eng.Send(t.Context(), "s", SendRequest{To: to, Content: textMessage("oi"), Type: "text"})
-	if !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, "Internal server error") || !errors.Is(err, context.Canceled) {
+	if !isCode(err, http.StatusInternalServerError, apperr.CodeInternalServerError, msgUnconfirmed) || !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if got := wire.received(); !slices.Contains(got, "message") {

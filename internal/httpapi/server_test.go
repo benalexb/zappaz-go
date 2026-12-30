@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -221,25 +222,42 @@ func TestRecoverAndBodyCapacity(t *testing.T) {
 	}
 	releases = nil
 
-	pr, pw := io.Pipe()
-	timeout := httptest.NewRecorder()
-	slow := httptest.NewRequest(http.MethodPost, "/api/auth/sign-in/email", pr)
-	slow.ContentLength = -1
-	done := make(chan struct{})
-	go func() {
-		srv.ServeHTTP(timeout, slow)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		_ = pw.Close()
-		t.Fatal("body timeout hung")
+	// A real connection, because net/http does not let another goroutine close a body that is being read.
+	web := httptest.NewServer(srv)
+	t.Cleanup(web.Close)
+	if got := stalledRequest(t, web, "POST /api/auth/sign-in/email", `{"email":`, false); !strings.Contains(got, "408 Request Timeout") || !strings.Contains(got, "Request body read timed out") {
+		t.Fatal(got)
 	}
-	if timeout.Code != http.StatusRequestTimeout || !strings.Contains(timeout.Body.String(), "Request body read timed out") {
-		t.Fatalf("timeout %d %s", timeout.Code, timeout.Body)
+	if got := freeBodySlots(); got != 4 {
+		t.Fatalf("%d of 4 slots free after a stalled request", got)
 	}
-	_ = pw.Close()
+}
+
+// stalledRequest sends the start of a body of 100 bytes and returns the answer. The client then waits, or ends the
+// connection on its side when closeWrite is set.
+func stalledRequest(t *testing.T, web *httptest.Server, line, start string, closeWrite bool) string {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", web.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, line+" HTTP/1.1\r\nHost: localhost:3001\r\nContent-Length: 100\r\n\r\n"+start); err != nil {
+		t.Fatal(err)
+	}
+	if closeWrite {
+		if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("%v after %q", err, answer)
+	}
+	return string(answer)
 }
 
 func TestAccessLogSkipsHealth(t *testing.T) {

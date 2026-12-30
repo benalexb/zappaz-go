@@ -102,3 +102,22 @@ func TestDecodeMediaSource(t *testing.T) {
 		requireApp(t, err, http.StatusBadRequest, "BAD_REQUEST", "Could not determine mimetype from the provided source")
 	})
 }
+
+// WhatsApp shows a voice note only with the codec in its type, which the sniffing library does not give.
+func TestMediaTypeOfOpus(t *testing.T) {
+	t.Parallel()
+	page := append([]byte("OggS\x00\x02"), make([]byte, 40)...)
+	page[26] = 1
+	vorbis := append([]byte(nil), page...)
+	copy(vorbis[28:], "\x01vorbis")
+	opus := append([]byte(nil), page...)
+	copy(opus[28:], "OpusHead")
+	for want, file := range map[string][]byte{"audio/ogg; codecs=opus": opus, "audio/ogg": vorbis} {
+		if got, err := MediaType(file, "note.ogg"); err != nil || got != want {
+			t.Errorf("%s %v, want %s", got, err, want)
+		}
+	}
+	if got, err := MediaType(opus[:30], ""); err != nil || got == "audio/ogg; codecs=opus" {
+		t.Error(got, err)
+	}
+}
