@@ -8,7 +8,12 @@ import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 // https://vite.dev/config/
 export default defineConfig({
-  build: { outDir: '../internal/web/dist', emptyOutDir: true },
+  build: {
+    outDir: '../internal/web/dist',
+    emptyOutDir: true,
+    // WebKit keeps the failure of a preloaded file, so after a bad connection a reload would not bring the app back.
+    modulePreload: false,
+  },
   envPrefix: [],
   server: {
     proxy: {

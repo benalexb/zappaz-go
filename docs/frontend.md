@@ -48,7 +48,7 @@ To add a string or a language, follow [`web/src/AGENTS.md`](../web/src/AGENTS.md
 
 The code of each page loads when it is opened, and so does the code of the emoji picker, the image editor and the PDF views. If a file does not arrive, for example on a bad connection or because a new version replaced it, that part shows a message and a **Reload** button. The rest of the app still works, unless the file with the menu itself is missing. The app never reloads by itself.
 
-If a file of the start fails, the page shows a message in English with a link to reload. In Safari, a reload may not be enough after a bad connection: close the tab or the app and open it again.
+If a file of the start fails, the page shows a message in English with a link to reload. The build adds no `modulepreload` links (`build.modulePreload` in `web/vite.config.ts`), because WebKit, the engine of Safari, keeps the failure of a preloaded file and a reload would not ask for it again.
 
 ## PWA and installation
 

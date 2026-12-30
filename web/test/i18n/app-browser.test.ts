@@ -258,6 +258,8 @@ test.skipIf(!chrome)('a page that cannot load says so, and the rest of the app g
     broken = undefined
     await page.evaluate(click('main [role="alert"] button'))
     await page.until(`location.pathname === '/account' && !!document.querySelector('main h1') && !${failed}`)
+    // WebKit would keep the failure of a preloaded file, and this reload would not help there.
+    expect(await page.evaluate(`document.querySelectorAll('link[rel="modulepreload"]').length`)).toBe(0)
   } finally {
     broken = undefined
     await page.close()

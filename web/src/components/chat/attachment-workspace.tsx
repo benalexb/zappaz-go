@@ -27,6 +27,32 @@ import { useMentionMenu } from './use-mention-menu'
 const AttachmentImageEditor = lazy(() => import('./attachment-image-editor'))
 const editableTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
+/** Its file can take long or never arrive, so this has the way out that the editor has later. */
+function EditorLoading({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation(['chat', 'common'])
+  const backRef = useRef<HTMLButtonElement>(null)
+  // The button that opened the editor is gone, and Escape needs the focus in here.
+  useEffect(() => backRef.current?.focus(), [])
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-sm text-muted-foreground">
+      <p role="status">{t('attachments.editorLoading')}</p>
+      <Button
+        ref={backRef}
+        type="button"
+        variant="outline"
+        onClick={onBack}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          onBack()
+        }}
+      >
+        {t('common:back')}
+      </Button>
+    </div>
+  )
+}
+
 export default function AttachmentWorkspace({
   children,
   draftKey,
@@ -73,6 +99,10 @@ export default function AttachmentWorkspace({
     onChange: updateCaption,
     menuClassName: 'inset-x-0 md:inset-x-0',
   })
+  const leaveEditor = () => {
+    setEditing(false)
+    requestAnimationFrame(() => headingRef.current?.focus())
+  }
   const isPdf = selectedFile?.type === 'application/pdf'
   const [pdfInfo, setPdfInfo] = useState<{ file: File; pages: number } | null>(null)
   const onPdfLoad = useCallback(
@@ -195,14 +225,7 @@ export default function AttachmentWorkspace({
             </p>
           )}
           {editing ? (
-            <LazyContent
-              onBack={() => setEditing(false)}
-              fallback={
-                <p role="status" className="p-6 text-sm text-muted-foreground">
-                  {t('attachments.editorLoading')}
-                </p>
-              }
-            >
+            <LazyContent onBack={leaveEditor} fallback={<EditorLoading onBack={leaveEditor} />}>
               <AttachmentImageEditor
                 key={selected.id}
                 file={selected.file}
