@@ -22,9 +22,6 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 
 - An Ogg file with Opus that is sent as base64 gets the type `audio/ogg; codecs=opus`, which WhatsApp needs to show a voice note. (#146)
 - A client that stopped in the middle of a request body kept one of the four places for reading bodies until it closed the connection. Such a request now ends with `408` after 15 seconds, as documented. One that is refused before its body arrived also gets its answer within 15 seconds. (#146)
-
-### Fixed
-
 - With S3 storage, a file that takes more than 60 seconds to download is no longer cut off, and one download needs one request to S3 instead of one for each 32 KB. (#149)
 - When two clients download the same file from WhatsApp and one disconnects, the other no longer gets "Media is no longer available". (#149)
 - A file no longer stays marked as `pending` when the client leaves while it is being stored. (#149)
