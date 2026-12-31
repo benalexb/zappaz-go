@@ -1,0 +1,362 @@
+{
+  "command": "footprint",
+  "environment": {
+    "date": "2026-12-31T12:51:23.043Z",
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "cpus": 32,
+    "memoryBytes": 64813785088,
+    "system": "Fedora Linux 45 (Workstation Edition), 7.3.11-300.fc45.x86_64",
+    "docker": "29.10.2",
+    "postgres": "postgres (PostgreSQL) 17.12",
+    "commits": {
+      "go": "4a899d42894f95db4748bdef10af372c855859f9",
+      "lite": "3eaffca3f00afcfd796990790b6b2d0b76b1b13a"
+    },
+    "options": {
+      "app-cpus": "2-3",
+      "db-cpus": "4-5",
+      "out": "docs/benchmarks/results/footprint.json",
+      "apps": "go,lite",
+      "idle": "600",
+      "sessions": "1,10,50,100",
+      "rate": "1",
+      "messages": "120",
+      "warmup": "20",
+      "repeat": 20
+    }
+  },
+  "imageBytes": {
+    "go": 85139355,
+    "lite": 598158294
+  },
+  "results": [
+    {
+      "name": "zappaz-go",
+      "starts": [
+        {
+          "seconds": 0.08715295791625977,
+          "pssKib": 57718,
+          "rssKib": 57736
+        },
+        {
+          "seconds": 0.09124898910522461,
+          "pssKib": 58298,
+          "rssKib": 58316
+        },
+        {
+          "seconds": 0.08725214004516602,
+          "pssKib": 58054,
+          "rssKib": 58072
+        },
+        {
+          "seconds": 0.0923612117767334,
+          "pssKib": 57370,
+          "rssKib": 57388
+        },
+        {
+          "seconds": 0.09229803085327148,
+          "pssKib": 57976,
+          "rssKib": 57992
+        },
+        {
+          "seconds": 0.08751702308654785,
+          "pssKib": 57678,
+          "rssKib": 57696
+        },
+        {
+          "seconds": 0.08134698867797852,
+          "pssKib": 57712,
+          "rssKib": 57728
+        },
+        {
+          "seconds": 0.08876490592956543,
+          "pssKib": 57930,
+          "rssKib": 57948
+        },
+        {
+          "seconds": 0.08954691886901855,
+          "pssKib": 57714,
+          "rssKib": 57732
+        },
+        {
+          "seconds": 0.08553194999694824,
+          "pssKib": 57828,
+          "rssKib": 57844
+        },
+        {
+          "seconds": 0.09186410903930664,
+          "pssKib": 57946,
+          "rssKib": 57964
+        },
+        {
+          "seconds": 0.08857011795043945,
+          "pssKib": 57528,
+          "rssKib": 57544
+        },
+        {
+          "seconds": 0.08190512657165527,
+          "pssKib": 58132,
+          "rssKib": 58148
+        },
+        {
+          "seconds": 0.08873701095581055,
+          "pssKib": 57686,
+          "rssKib": 57704
+        },
+        {
+          "seconds": 0.08995294570922852,
+          "pssKib": 57476,
+          "rssKib": 57492
+        },
+        {
+          "seconds": 0.08485102653503418,
+          "pssKib": 57912,
+          "rssKib": 57928
+        },
+        {
+          "seconds": 0.08280801773071289,
+          "pssKib": 57626,
+          "rssKib": 57644
+        },
+        {
+          "seconds": 0.0850369930267334,
+          "pssKib": 57814,
+          "rssKib": 57832
+        },
+        {
+          "seconds": 0.09168004989624023,
+          "pssKib": 57642,
+          "rssKib": 57660
+        },
+        {
+          "seconds": 0.08892178535461426,
+          "pssKib": 58302,
+          "rssKib": 58320
+        }
+      ],
+      "idle": {
+        "rssKib": 36164,
+        "pssKib": 36148,
+        "peakKib": 58796,
+        "idleCpuSeconds": 0.034845
+      }
+    },
+    {
+      "name": "zappaz-lite",
+      "starts": [
+        {
+          "seconds": 0.9883768558502197,
+          "pssKib": 226459,
+          "rssKib": 234684
+        },
+        {
+          "seconds": 0.9690890312194824,
+          "pssKib": 223234,
+          "rssKib": 231464
+        },
+        {
+          "seconds": 0.9831869602203369,
+          "pssKib": 226357,
+          "rssKib": 234716
+        },
+        {
+          "seconds": 0.979315996170044,
+          "pssKib": 229522,
+          "rssKib": 237736
+        },
+        {
+          "seconds": 0.9792859554290771,
+          "pssKib": 231758,
+          "rssKib": 239928
+        },
+        {
+          "seconds": 0.9624118804931641,
+          "pssKib": 232012,
+          "rssKib": 240316
+        },
+        {
+          "seconds": 0.9820480346679688,
+          "pssKib": 228570,
+          "rssKib": 236840
+        },
+        {
+          "seconds": 0.9623048305511475,
+          "pssKib": 221112,
+          "rssKib": 229368
+        },
+        {
+          "seconds": 0.9821450710296631,
+          "pssKib": 222613,
+          "rssKib": 230856
+        },
+        {
+          "seconds": 0.9688630104064941,
+          "pssKib": 226890,
+          "rssKib": 235144
+        },
+        {
+          "seconds": 0.9834399223327637,
+          "pssKib": 235998,
+          "rssKib": 244260
+        },
+        {
+          "seconds": 0.9776279926300049,
+          "pssKib": 227368,
+          "rssKib": 235588
+        },
+        {
+          "seconds": 0.9957361221313477,
+          "pssKib": 236093,
+          "rssKib": 244280
+        },
+        {
+          "seconds": 0.9972288608551025,
+          "pssKib": 234309,
+          "rssKib": 242568
+        },
+        {
+          "seconds": 0.9736719131469727,
+          "pssKib": 227149,
+          "rssKib": 235356
+        },
+        {
+          "seconds": 0.9875850677490234,
+          "pssKib": 224019,
+          "rssKib": 232324
+        },
+        {
+          "seconds": 0.9927890300750732,
+          "pssKib": 240945,
+          "rssKib": 249272
+        },
+        {
+          "seconds": 0.9813129901885986,
+          "pssKib": 226468,
+          "rssKib": 234700
+        },
+        {
+          "seconds": 0.9675707817077637,
+          "pssKib": 230921,
+          "rssKib": 239156
+        },
+        {
+          "seconds": 0.9722418785095215,
+          "pssKib": 234815,
+          "rssKib": 243144
+        }
+      ],
+      "idle": {
+        "rssKib": 202736,
+        "pssKib": 194500,
+        "peakKib": 258388,
+        "idleCpuSeconds": 0.274602
+      }
+    },
+    {
+      "name": "zappaz-lite, no migration step",
+      "starts": [
+        {
+          "seconds": 0.47887611389160156,
+          "pssKib": 229410,
+          "rssKib": 237652
+        },
+        {
+          "seconds": 0.4913179874420166,
+          "pssKib": 230580,
+          "rssKib": 238852
+        },
+        {
+          "seconds": 0.48531603813171387,
+          "pssKib": 230038,
+          "rssKib": 238264
+        },
+        {
+          "seconds": 0.48531603813171387,
+          "pssKib": 223800,
+          "rssKib": 232096
+        },
+        {
+          "seconds": 0.4909660816192627,
+          "pssKib": 219635,
+          "rssKib": 227888
+        },
+        {
+          "seconds": 0.48276209831237793,
+          "pssKib": 222734,
+          "rssKib": 230968
+        },
+        {
+          "seconds": 0.4780728816986084,
+          "pssKib": 231072,
+          "rssKib": 239336
+        },
+        {
+          "seconds": 0.49567508697509766,
+          "pssKib": 225526,
+          "rssKib": 233756
+        },
+        {
+          "seconds": 0.493818998336792,
+          "pssKib": 226306,
+          "rssKib": 234628
+        },
+        {
+          "seconds": 0.4886760711669922,
+          "pssKib": 230200,
+          "rssKib": 238456
+        },
+        {
+          "seconds": 0.4968249797821045,
+          "pssKib": 227865,
+          "rssKib": 236148
+        },
+        {
+          "seconds": 0.4901418685913086,
+          "pssKib": 231035,
+          "rssKib": 239400
+        },
+        {
+          "seconds": 0.4733130931854248,
+          "pssKib": 220863,
+          "rssKib": 229116
+        },
+        {
+          "seconds": 0.4925529956817627,
+          "pssKib": 227515,
+          "rssKib": 235884
+        },
+        {
+          "seconds": 0.4884641170501709,
+          "pssKib": 229819,
+          "rssKib": 238128
+        },
+        {
+          "seconds": 0.4889829158782959,
+          "pssKib": 225334,
+          "rssKib": 233564
+        },
+        {
+          "seconds": 0.48038816452026367,
+          "pssKib": 230745,
+          "rssKib": 239020
+        },
+        {
+          "seconds": 0.48892807960510254,
+          "pssKib": 234608,
+          "rssKib": 242960
+        },
+        {
+          "seconds": 0.4799931049346924,
+          "pssKib": 222495,
+          "rssKib": 230728
+        },
+        {
+          "seconds": 0.4715440273284912,
+          "pssKib": 223299,
+          "rssKib": 231572
+        }
+      ],
+      "idle": null
+    }
+  ]
+}
