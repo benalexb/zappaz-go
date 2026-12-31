@@ -4,7 +4,7 @@
 
 ## Results
 
-Measured on 2026-12-31 with zappaz-go `4a899d4` and zappaz-lite `3eaffca`, on an AMD Ryzen 9 9950X with 60 GiB of memory, Fedora 45 and PostgreSQL 17. The app had two cores and the database two others. Each value is the median. Of the replays there were 5 rounds and of the start 20, and the lowest and highest value are in parentheses. Every single run is in [`results/`](results/).
+Measured on 2026-12-31 with zappaz-go `4a899d4` and zappaz-lite `3eaffca`, on an AMD Ryzen 9 9950X with 60 GiB of memory, Fedora 45 and PostgreSQL 17. The app had two cores and the database two others. Each value is the median of 5 rounds, or of 20 for the start, with the lowest and the highest in parentheses. Every single run is in [`results/`](results/).
 
 | | zappaz-go | zappaz-lite |
 | --- | --- | --- |
@@ -24,8 +24,9 @@ Measured on 2026-12-31 with zappaz-go `4a899d4` and zappaz-lite `3eaffca`, on an
 
 **What is not explained.**
 
-- At 25 messages/s, both apps had pauses of up to 1 to 2 seconds in some rounds. The p99 delay there was between 3.3 and 523.5 ms in zappaz-go, and between 12.2 and 959.6 ms in zappaz-lite, so it compares nothing.
-- One of the five speed runs of zappaz-go reached only 550 messages/s, and the other four at least 914. The database used much more CPU in that run.
+- At 25 messages/s, both apps had pauses of up to 1.8 seconds in some rounds. The p99 delay there was between 3.3 and 523.5 ms in zappaz-go, and between 12.2 and 959.6 ms in zappaz-lite, so it compares nothing.
+- One of the five speed runs of zappaz-go reached only 550 messages/s, and the other four at least 914. The database used about three times the CPU in that run.
+- The system log of the machine shows no backup, indexing or disk error at those times.
 
 ## Run it
 
