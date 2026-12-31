@@ -752,7 +752,8 @@ The tool for the first part of issue [#14](https://github.com/benalexb/zappaz-go
 - **Production images on a Docker network without internet.** The versions are those of a deployment, and a mistake in the tool cannot open a connection to WhatsApp.
 - **The replay runs inside each app,** because no route takes a received message. The clock and the loop are therefore those of Go and Bun, and the two programs have to do the same.
 - **The stored messages are compared after every run.** A faster app that skipped work would otherwise look better.
-- **The results wait for a machine that runs nothing else.** On a shared one, the same run can differ more than the apps do.
+- **The results are from a machine that ran nothing else.** On a shared one, the same run can differ more than the apps do. Ben chose his own computer.
+- **The memory for each session is the result that matters most to Ben, and this part of it is too small to decide anything.** The connection to WhatsApp has to be measured with real numbers, as phase 4 of the issue plans.
 
 ## 2026-12-30 — PDFs in older browsers (no section)
 

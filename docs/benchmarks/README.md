@@ -2,7 +2,30 @@
 
 `tools/bench` measures zappaz-go and zappaz-lite on the same machine, for issue [#14](https://github.com/benalexb/zappaz-go/issues/14). It never connects to WhatsApp: both apps get the same synthetic messages, and they run on a Docker network without internet.
 
-**There are no results yet.** They need a machine that runs nothing else. The numbers of a shared cloud machine only show that the tool works, so they do not belong here.
+## Results
+
+Measured on 2026-12-31 with zappaz-go `4a899d4` and zappaz-lite `3eaffca`, on an AMD Ryzen 9 9950X with 60 GiB of memory, Fedora 45 and PostgreSQL 17. The app had two cores and the database two others. Each value is the median. Of the replays there were 5 rounds and of the start 20, and the lowest and highest value are in parentheses. Every single run is in [`results/`](results/).
+
+| | zappaz-go | zappaz-lite |
+| --- | --- | --- |
+| Compressed image | 85.1 MB | 598.2 MB |
+| Start until `/health` answers | 0.089 s (0.081 to 0.092) | 0.980 s (0.962 to 0.997) |
+| The same without the migration step | | 0.489 s (0.472 to 0.497) |
+| Memory after 10 minutes idle, one run | 35.3 MiB | 189.9 MiB |
+| CPU in these 10 minutes, one run | 0.03 s | 0.27 s |
+| Memory with 500 simulated sessions, after the messages | 58.6 MiB (58.1 to 59.8) | 273.1 MiB (264.0 to 280.8) |
+| Peak memory of that run | 81.3 MiB (80.0 to 81.7) | 480.8 MiB (476.6 to 488.6) |
+| Highest speed of one session | 1002 messages/s (550 to 1011) | 400 messages/s (397 to 403) |
+| Median delay at 100 messages/s | 1.7 ms (1.7 to 2.1) | 2.6 ms (2.6 to 2.7) |
+| p99 delay at 100 messages/s | 2.5 ms (2.3 to 3.1) | 10.0 ms (9.9 to 10.1) |
+| CPU of the app for each message at 100 messages/s | 0.13 ms (0.13 to 0.14) | 1.43 ms (1.43 to 1.44) |
+
+**Memory for each session.** Before the first message, each added session takes about 22 KiB in zappaz-go and 53 KiB in zappaz-lite. After the messages it is 99 KiB in zappaz-lite. For zappaz-go there is no usable value (-4 KiB): its memory falls between 10 and 50 sessions, probably because garbage is freed. So in both apps nearly all of the measured memory is that of the server itself, and these numbers do not say how many real sessions fit on a server. The connection to WhatsApp is not in them.
+
+**What is not explained.**
+
+- At 25 messages/s, both apps had pauses of up to 1 to 2 seconds in some rounds. The p99 delay there was between 3.3 and 523.5 ms in zappaz-go, and between 12.2 and 959.6 ms in zappaz-lite, so it compares nothing.
+- One of the five speed runs of zappaz-go reached only 550 messages/s, and the other four at least 914. The database used much more CPU in that run.
 
 ## Run it
 
