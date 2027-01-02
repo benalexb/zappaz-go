@@ -4405,6 +4405,7 @@ Kinds: **Platform** (a consequence of the new stack), **Fix** (TS behaviour was 
 | 106 | — | What a user writes can be sent in the language of the other person, after a preview, for each user and chat ([#139](https://github.com/benalexb/zappaz-go/issues/139)) | Product | §9.10, §11.7 |
 | 107 | — | A voice message can be turned into text on request, with the user's own AI provider, and then be translated ([#141](https://github.com/benalexb/zappaz-go/issues/141)) | Product | §9.10, §16.6 |
 | 108 | MCP only described a voice message | `transcribe_voice_message` returns what is said, through the AI provider of the caller ([#143](https://github.com/benalexb/zappaz-go/issues/143)) | Product | §9.10, §20.3 |
+| 109 | Emojis only through the picker | `:` and a name insert one while writing ([#176](https://github.com/benalexb/zappaz-go/issues/176)) | Product | — |
 
 Where §6's shorter error sentences differ from zappaz-lite, the startup text follows the TypeScript server. Those choices are in `docs/DECISIONS.md`, not in the table above.
 

@@ -1,5 +1,6 @@
 import { Loader2, Pencil, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LazyContent } from '@/components/lazy-content'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,7 @@ import AttachmentPreview from './attachment-preview'
 import EmojiMenu from './emoji-menu'
 import MessageComposer from './message-composer'
 import { captionTooLong, useAttachmentQueue } from './use-attachment-queue'
-import { useMentionMenu } from './use-mention-menu'
+import { useTextMenus } from './use-text-menus'
 
 const AttachmentImageEditor = lazy(() => import('./attachment-image-editor'))
 const editableTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
@@ -90,7 +91,7 @@ export default function AttachmentWorkspace({
     setCaptionErrorItem(null)
     if (selected) queue.update(selected.id, { caption, ...(mentions && { mentions }) })
   }
-  const mention = useMentionMenu({
+  const menus = useTextMenus({
     input: captionRef,
     text: selected?.caption ?? '',
     chosen: selected?.mentions ?? [],
@@ -100,7 +101,8 @@ export default function AttachmentWorkspace({
     menuClassName: 'inset-x-0 md:inset-x-0',
   })
   const leaveEditor = () => {
-    setEditing(false)
+    // The heading is not in the page while the editor is open.
+    flushSync(() => setEditing(false))
     requestAnimationFrame(() => headingRef.current?.focus())
   }
   const isPdf = selectedFile?.type === 'application/pdf'
@@ -250,7 +252,7 @@ export default function AttachmentWorkspace({
               </div>
               <div className="shrink-0 space-y-3 border-t p-3 md:px-5 md:py-4">
                 <div className="relative min-w-0">
-                  {mention.menu}
+                  {menus.menu}
                   <Textarea
                     key={selected.id}
                     ref={captionRef}
@@ -260,15 +262,14 @@ export default function AttachmentWorkspace({
                     maxLength={4096}
                     value={selected.caption}
                     disabled={queue.sending || selected.uncertain}
-                    {...mention.aria}
+                    {...menus.aria}
                     onChange={(event) => {
-                      mention.onType(event.target)
-                      updateCaption(event.target.value)
+                      if (!menus.onType(event)) updateCaption(event.target.value)
                     }}
-                    onSelect={mention.onSelect}
-                    onBlur={mention.onBlur}
+                    onSelect={menus.onSelect}
+                    onBlur={menus.onBlur}
                     onKeyDown={(event) => {
-                      if (!event.nativeEvent.isComposing) mention.onKeyDown(event)
+                      if (!event.nativeEvent.isComposing) menus.onKeyDown(event)
                     }}
                     className="max-h-24 min-h-11 resize-none bg-muted/30 pr-12 shadow-none"
                   />

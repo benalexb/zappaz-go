@@ -625,6 +625,7 @@
     "many": "%n emojis encontrados",
     "categories": "Categorias de emojis",
     "loadFailed": "Não foi possível carregar os emojis",
+    "tooLong": "O emoji excede o limite de caracteres do texto.",
     "category": {
       "recent": "Recentes",
       "people": "Smileys e pessoas",

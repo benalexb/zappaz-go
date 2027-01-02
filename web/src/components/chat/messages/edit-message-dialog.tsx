@@ -28,7 +28,7 @@ import {
 } from '@/lib/chat/mentions'
 import type { ChatConversation, ChatMessage } from '@/lib/chat/types'
 import { editChatMessageSchema } from '@/services/chat'
-import { useMentionMenu } from '../use-mention-menu'
+import { useTextMenus } from '../use-text-menus'
 import MessageFormattedText from './message-formatted-text'
 import MessageFrame from './message-frame'
 import MessageMetadata from './message-metadata'
@@ -89,7 +89,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
   const submitting = form.formState.isSubmitting
   const text = form.watch('text')
   const unavailable = !!message.deletedAt
-  const mention = useMentionMenu({
+  const menus = useTextMenus({
     input,
     text,
     chosen,
@@ -99,7 +99,8 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
       setChosen(mentions)
       form.setValue('text', value, { shouldValidate: true })
     },
-    menuClassName: 'inset-x-0 md:inset-x-0',
+    // The dialog cuts off what goes past its edge, and the selected item is at the top.
+    menuClassName: 'inset-x-0 md:inset-x-0 [&_[cmdk-list]]:max-h-44',
   })
   const field = form.register('text')
   async function save(body: z.infer<typeof editChatMessageSchema>) {
@@ -130,7 +131,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
         className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
         showCloseButton={!submitting}
         onEscapeKeyDown={(event) => {
-          if (mention.open) event.preventDefault()
+          if (menus.open) event.preventDefault()
         }}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -158,24 +159,23 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
         <form onSubmit={form.handleSubmit(save)} className="space-y-2 p-5">
           <div className="flex items-end gap-3">
             <div className="relative min-w-0 flex-1">
-              {mention.menu}
+              {menus.menu}
               <label htmlFor={`edit-text-${original.id}`} className="sr-only">
                 {t('edit.text')}
               </label>
               <Textarea
                 {...field}
-                {...mention.aria}
+                {...menus.aria}
                 ref={(element) => {
                   field.ref(element)
                   input.current = element
                 }}
                 onChange={(event) => {
-                  mention.onType(event.target)
-                  void field.onChange(event)
+                  if (!menus.onType(event)) void field.onChange(event)
                 }}
-                onSelect={mention.onSelect}
+                onSelect={menus.onSelect}
                 onBlur={(event) => {
-                  mention.onBlur()
+                  menus.onBlur()
                   void field.onBlur(event)
                 }}
                 id={`edit-text-${original.id}`}
@@ -188,10 +188,11 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
                 }
                 className="max-h-40 min-h-20 resize-none border-0 border-b-2 rounded-none bg-transparent px-1 shadow-none focus-visible:ring-0"
                 onKeyDown={(event) => {
-                  if (!event.nativeEvent.isComposing && mention.onKeyDown(event)) return
+                  if (!event.nativeEvent.isComposing && menus.onKeyDown(event)) return
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
-                    void form.handleSubmit(save)()
+                    // A key that is held down after choosing from a list must not save.
+                    if (!event.repeat) void form.handleSubmit(save)()
                   }
                 }}
               />

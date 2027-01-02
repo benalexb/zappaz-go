@@ -29,7 +29,7 @@ React components of the SPA, grouped by domain. Generic primitives live in `ui/`
 - Do not show tabs to switch between conversations and contacts. Open the contact list only through the new conversation button (speech bubble with +), and offer a button there to go back to the conversations.
 - Show connection and synchronization updates in Sonner toasts when the state changes, with no footer in the list; keep the compact indicator in the session selector. Update stable IDs per session, keep the loading state during the sync, and remove the notices when the session changes or the user leaves the chat.
 - In a group, show the sender's name above the first of the messages they send in a row, and the group icon instead of initials.
-- Typing `@` in a text field of a group opens the member list; reuse `use-mention-menu.tsx` in every such field, and `composer-menu.tsx` for any list above a text field.
+- Typing `@` in a text field of a group opens the member list, and `:` with a name opens the emoji list in any chat; reuse `use-text-menus.ts`, which has both, in every field where a person writes a message, and `composer-menu.tsx` for any list above a text field.
 - Render stickers without a bubble, border or background behind the image; keep the time and status separate below.
 - Render image and video messages with reduced bubble padding and the time/status over the bottom right corner of the media, without blocking the video controls.
 - Let the image set the bubble width; wrap the caption and long links inside that width without widening the bubble. While loading, show the enlarged thumbnail with a centred spinner and reserve space, to reduce jumps when the full image appears. When the image is unavailable, use the width of the thumbnail or placeholder.

@@ -1,13 +1,7 @@
 import * as Picker from 'emoji-picker-react/primitives'
 import { useTranslation } from 'react-i18next'
 import type { Locale } from '@/i18n/locales'
-
-// Outside the component: the picker loads the data again when it receives another function.
-const emojiData: Record<Locale, () => Promise<Picker.EmojiData>> = {
-  en: () => import('emoji-picker-react/data/emojis-en').then((module) => module.default),
-  'pt-BR': () => import('emoji-picker-react/data/emojis-pt').then((module) => module.default),
-  es: () => import('emoji-picker-react/data/emojis-es').then((module) => module.default),
-}
+import { emojiData } from '@/lib/chat/emoji-data'
 
 export default function EmojiPickerPanel({ onSelect }: { onSelect: (emoji: string) => void }) {
   const { t, i18n } = useTranslation(['chat', 'common'])
@@ -15,6 +9,7 @@ export default function EmojiPickerPanel({ onSelect }: { onSelect: (emoji: strin
     <Picker.Root
       appearance="default"
       cssLayer="epr"
+      // The picker loads the data again when it receives another function.
       emojiData={emojiData[i18n.language as Locale]}
       emojiStyle="native"
       suggestedEmojisMode="recent"
