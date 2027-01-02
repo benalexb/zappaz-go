@@ -28,7 +28,7 @@ export function handleMenuKey(
   return true
 }
 
-/** The list above a text field, with items for `/` and `@`. The field keeps the focus. */
+/** The list above a text field, with items for `/`, `@` and `:`. The field keeps the focus. */
 export default function ComposerMenu({
   icon,
   title,

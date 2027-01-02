@@ -1,13 +1,6 @@
 import { useAtomValue } from 'jotai'
 import { AtSign } from 'lucide-react'
-import {
-  type KeyboardEvent,
-  type RefObject,
-  type SyntheticEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { type KeyboardEvent, type RefObject, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { selectedChatIsGroupAtom } from '@/atoms/chat-cache'
@@ -22,8 +15,9 @@ import {
   mentionQuery,
 } from '@/lib/chat/mentions'
 import { contactInitials } from '@/lib/chat/types'
-import ComposerMenu, { handleMenuKey } from './composer-menu'
+import ComposerMenu from './composer-menu'
 import ContactAvatar from './contact-avatar'
+import { useCaretMenu } from './use-caret-menu'
 
 // A group can have 1,024 members. Typing brings the others.
 const maxItems = 50
@@ -55,18 +49,14 @@ export function useMentionMenu({
   const group = useAtomValue(selectedChatIsGroupAtom)
   const members = useAtomValue(chatMembersAtom)
   const people = useAtomValue(chatParticipantsAtom)
-  // Only typing opens the menu, so that a click in the text does not.
-  const [caret, setCaret] = useState<number | null>(null)
-  const [dismissed, setDismissed] = useState<number | null>(null)
-  const [highlighted, setHighlighted] = useState('')
-  const [aria, setAria] = useState<{ listId: string; optionId: string | undefined } | null>(null)
-  const updateAria = useCallback((listId: string, optionId: string | undefined) => {
-    setAria((previous) =>
-      previous?.listId === listId && previous.optionId === optionId
-        ? previous
-        : { listId, optionId },
-    )
-  }, [])
+  const state = useCaretMenu({
+    input,
+    trigger: '@',
+    text,
+    enabled: !!group && !disabled,
+    find: mentionQuery,
+  })
+  const { active } = state
   const candidates = useMemo(
     () =>
       mentionCandidates(members.data ?? [], people).toSorted((a, b) =>
@@ -74,31 +64,29 @@ export function useMentionMenu({
       ),
     [members.data, people, format],
   )
-  const active = group && !disabled && caret !== null ? mentionQuery(text, caret) : null
   const items = active ? filterMentions(candidates, active.query).slice(0, maxItems) : []
   const loading = members.isFetching && !members.data
   const error = members.data ? null : members.error
-  const open = !!active && active.start !== dismissed && (loading || !!error || items.length > 0)
-  const selected = items.find((item) => item.jid === highlighted) ?? items[0]
+  const open = !!active && (loading || !!error || items.length > 0)
+  const selected = items.find((item) => item.jid === state.highlighted) ?? items[0]
 
   function choose(item: MentionCandidate) {
-    if (!active || caret === null) return
+    if (!active) return
     const before = `${text.slice(0, active.start)}@${item.label} `
-    const value = before + text.slice(caret).replace(/^ /, '')
+    const value = before + text.slice(active.end).replace(/^ /, '')
     if (value.length > maxLength) {
       toast.error(t('mentions.tooLong'))
       return
     }
-    setDismissed(active.start)
-    setCaret(null)
-    onChange(value, [
-      ...chosen.filter(({ label }) => label !== item.label),
-      { jid: item.jid, label: item.label },
-    ])
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(before.length, before.length)
-    })
+    state.dismiss(active.start)
+    state.replace(
+      () =>
+        onChange(value, [
+          ...chosen.filter(({ label }) => label !== item.label),
+          { jid: item.jid, label: item.label },
+        ]),
+      before.length,
+    )
   }
 
   return {
@@ -110,11 +98,11 @@ export function useMentionMenu({
         loading={loading && t('mentions.loading')}
         error={error}
         selected={selected?.jid ?? ''}
-        onHighlight={setHighlighted}
+        onHighlight={state.setHighlighted}
         onRetry={() => {
           void members.refetch()
         }}
-        onActiveItemChange={updateAria}
+        onActiveItemChange={state.onActiveItemChange}
         className={menuClassName}
       >
         {items.map((item) => (
@@ -134,48 +122,24 @@ export function useMentionMenu({
         ))}
       </ComposerMenu>
     ),
-    aria: {
-      role: 'combobox',
-      'aria-expanded': open,
-      'aria-controls': open ? aria?.listId : undefined,
-      'aria-activedescendant': open ? aria?.optionId : undefined,
-      'aria-autocomplete': 'list',
-    } as const,
+    aria: state.aria(open),
     /** Call it with the new text of the field. */
     onType(field: HTMLTextAreaElement) {
-      const next = group ? mentionQuery(field.value, field.selectionStart) : null
-      setHighlighted('')
-      setCaret(next && field.selectionStart)
-      // Another `@` can come to stand where the closed one was: after sending, in the caption of the
-      // next file, or when the name is deleted back to it.
-      if (
-        dismissed !== null &&
-        (text[dismissed] !== '@' ||
-          field.value[dismissed] !== '@' ||
-          field.selectionStart === dismissed + 1)
-      )
-        setDismissed(null)
-      if (next && !active && Date.now() - members.dataUpdatedAt > maxAge && !members.isFetching)
+      if (state.onType(field) && Date.now() - members.dataUpdatedAt > maxAge && !members.isFetching)
         void members.refetch()
     },
-    onSelect(event: SyntheticEvent<HTMLTextAreaElement>) {
-      if (event.currentTarget.selectionStart !== caret) setCaret(null)
-    },
-    onBlur: () => setCaret(null),
+    onSelect: state.onSelect,
+    onBlur: state.onBlur,
     /** True when the menu used the key. */
-    onKeyDown(event: KeyboardEvent): boolean {
-      if (!open || !active) return false
-      // Without a member to choose, Enter does what it does without the menu.
-      if (event.key === 'Enter' && !selected && !loading) return false
-      return handleMenuKey(event, {
+    onKeyDown: (event: KeyboardEvent) =>
+      open &&
+      state.onKeyDown(event, {
         ids: items.map((item) => item.jid),
         selected: selected?.jid,
-        onHighlight: setHighlighted,
-        onDismiss: () => setDismissed(active.start),
+        loading,
         onEnter: () => {
           if (selected) choose(selected)
         },
-      })
-    },
+      }),
   }
 }

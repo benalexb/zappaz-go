@@ -32,8 +32,8 @@ import EmojiMenu from './emoji-menu'
 import QuickMessageManager from './quick-message-manager'
 import QuickMessageMenu from './quick-message-menu'
 import { useDraftTranslation } from './use-draft-translation'
-import { useMentionMenu } from './use-mention-menu'
 import { useParticipantName, useSenderName } from './use-participant-name'
+import { useTextMenus } from './use-text-menus'
 import VoiceRecorder from './voice-recorder'
 
 interface MessageComposerProps {
@@ -104,7 +104,7 @@ export default function MessageComposer({
     disabled: sending,
   })
   const busy = sending || translation.translating
-  const mention = useMentionMenu({
+  const menus = useTextMenus({
     input: textInput,
     text: draft,
     chosen,
@@ -116,7 +116,7 @@ export default function MessageComposer({
     },
   })
   const menuOpen =
-    !!sessionId && focused && !dismissed && search !== null && !recording && !busy && !mention.open
+    !!sessionId && focused && !dismissed && search !== null && !recording && !busy && !menus.open
   const selected = suggestions.find((item) => item.id === highlighted) ?? suggestions[0]
   function insertQuickMessage(item: QuickMessage) {
     translation.forget()
@@ -201,7 +201,7 @@ export default function MessageComposer({
                 )}
           </p>
         )}
-        {mention.menu}
+        {menus.menu}
         {menuOpen && (
           <QuickMessageMenu
             items={suggestions}
@@ -277,7 +277,7 @@ export default function MessageComposer({
               />
               <Textarea
                 ref={textInput}
-                {...mention.aria}
+                {...menus.aria}
                 aria-label={t('composer.label')}
                 placeholder={t('composer.placeholder')}
                 rows={1}
@@ -289,9 +289,9 @@ export default function MessageComposer({
                 onFocus={() => setFocused(true)}
                 onBlur={() => {
                   setFocused(false)
-                  mention.onBlur()
+                  menus.onBlur()
                 }}
-                onSelect={mention.onSelect}
+                onSelect={menus.onSelect}
                 {...(menuOpen && {
                   'aria-expanded': true,
                   'aria-controls': menuAria?.listId,
@@ -300,13 +300,13 @@ export default function MessageComposer({
                 onChange={(event) => {
                   setDismissed(false)
                   setHighlighted('')
-                  mention.onType(event.target)
+                  if (menus.onType(event.target)) return
                   setDrafts((previous) => ({ ...previous, [draftKey]: event.target.value }))
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return
                   if (
-                    mention.onKeyDown(event) ||
+                    menus.onKeyDown(event) ||
                     (menuOpen &&
                       handleMenuKey(event, {
                         ids: suggestions.map((item) => item.id),

@@ -19,3 +19,7 @@ test('respects the textarea UTF-16 limit without truncating emoji sequences', ()
   expect(insertEmoji('a'.repeat(4095), '😀', 4095, 4095)).toBeNull()
   expect(insertEmoji('a'.repeat(4096), '👍🏽', 4092, 4096)?.value.length).toBe(4096)
 })
+
+test('takes the limit of the field', () => {
+  expect(insertEmoji('a'.repeat(4096), '😀', 4096, 4096, 65536)?.value.length).toBe(4098)
+})

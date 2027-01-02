@@ -764,3 +764,15 @@ The normal build of PDF.js 6.3 calls `Map.prototype.getOrInsertComputed`, which 
 - **The minimum is Safari 17.4, Chrome 125 or Firefox 122.** The legacy build does not bring `Promise.withResolvers` (Safari 17.4, Chrome 119, Firefox 121), the CSS function `round()` for the links (Chrome 125) and `ArrayBuffer.prototype.transferToFixedLength` for the text (Firefox 122). Without `withResolvers`, the message does not blame the file. Own copies of these would be more code for few people.
 - **An own loop over streams in `pdf-document.tsx`.** Safari before 27 and Chrome before 124 cannot use `for await` on a `ReadableStream`, and the legacy build does not add it. The page was drawn, but its text could not be selected, and no error showed.
 - **Tested in WebKitGTK 2.44,** an older version of Safari's engine, where the build before failed and this one draws the page. CI has only Chrome, so its test removes the newer functions first. Safari itself was not tested.
+
+## 2027-01-02 — Emojis by name (§29.7)
+
+`:` and a name insert an emoji in the web app ([#176](https://github.com/benalexb/zappaz-go/issues/176)). The rules are in [emojis by name](chat/messages.md#emojis-by-name).
+
+- **The names come from the data of the emoji picker.** It is already in the app, in the three languages. They load with the first search, not with the chat. English is loaded too, because people know `:joy:` from other apps.
+- **An own list of about 150 emojis with their usual shortcuts.** In the data, `heart_eyes` and `white_check_mark` do not exist, and `heart` is a keyword of many emojis. The list also gives the order: of two equal matches, the more used emoji comes first. A package with all shortcuts would be one more dependency for emojis that people find by their name anyway.
+- **Two characters before the list opens.** With one, Enter after `:D` or `:P` would insert an emoji instead of sending. This is why `:x:` and `:v:` do not work.
+- **The closing colon only completes a name that the open list shows.** Pasted text, and a name after Esc, stay as they are. Changing them would surprise somebody who writes about code.
+- **Smileys such as `:)` stay text.** Nobody asked for it, and WhatsApp shows them as they are.
+- **`@` and `:` share `use-caret-menu.ts`.** It sets the caret right after the insertion. The `@` list did it in the next frame, and a letter typed before that frame went to the wrong place.
+- **Not tested on a phone.** The closing colon changes the text while a keyboard such as Gboard may still be composing a word. The tests use Chrome on a computer.

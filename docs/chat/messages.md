@@ -106,6 +106,18 @@ An edit that arrives from WhatsApp is applied only when it comes from the author
 
 In a message, a caption, a quote, a link of the library and a copied text, the interface replaces the number of each JID in `mentions` with the name of the member. A number without a known name stays. The conversation list and the library of all conversations show the numbers, because the members of those groups are not loaded.
 
+## Emojis by name
+
+Typing `:` and at least two characters of a name, such as `:smile`, in the composer, in the caption of a file or in the edit field opens a list of up to 20 emojis above the field. Arrow keys navigate, Enter or a click inserts the emoji **without sending**, and Esc closes. The closing colon inserts at once when the name is complete: `:tada:` becomes 🎉.
+
+- The names are those of the emoji picker, in the language of the interface and in English, without looking at case or accents. `_`, `-` and nothing at all stand for a space: `:red_heart`, `:redheart`.
+- The usual shortcuts of Slack, Discord and GitHub for the most used emojis, such as `:+1:` and `:heart_eyes:`, work in every language and come first. They are in `web/src/lib/chat/emoji-shortcuts.ts`.
+- A `:` after a letter, a number, `/` or another `:` does not open the list, so times and links stay as they are. Neither do `:D`, `:P`, `:)` and `:-)`, and Zappaz does not turn them into emojis. Without a match, Enter sends as usual.
+- A name that is pasted, or typed with its closing colon before the names have loaded, stays as text.
+- The list has no skin tones, and what it inserts does not appear under the recent emojis of the picker. The button next to the field has both.
+
+Only the web app does this. The server does not change a text with `:name:`.
+
 ## Signature
 
 Under **Session settings** on the session's page, set the name and turn on signing by default. The composer has a **Sign message** switch that shows and saves the session's `config.signatureEnabled`, so it applies to other conversations and to sends that inherit this default. Set the name in the session before you turn it on from the chat. During the update, sending text is blocked until the configuration is loaded again. Errors keep the saved value and are shown in a toast.
