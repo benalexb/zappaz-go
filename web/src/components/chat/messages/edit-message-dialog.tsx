@@ -99,7 +99,8 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
       setChosen(mentions)
       form.setValue('text', value, { shouldValidate: true })
     },
-    menuClassName: 'inset-x-0 md:inset-x-0',
+    // The dialog cuts off what goes past its edge, and the selected item is at the top.
+    menuClassName: 'inset-x-0 md:inset-x-0 [&_[cmdk-list]]:max-h-44',
   })
   const field = form.register('text')
   async function save(body: z.infer<typeof editChatMessageSchema>) {
@@ -170,7 +171,7 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
                   input.current = element
                 }}
                 onChange={(event) => {
-                  if (!menus.onType(event.target)) void field.onChange(event)
+                  if (!menus.onType(event)) void field.onChange(event)
                 }}
                 onSelect={menus.onSelect}
                 onBlur={(event) => {
@@ -190,7 +191,8 @@ function EditMessageForm({ message, onClose }: { message: ChatMessage; onClose: 
                   if (!event.nativeEvent.isComposing && menus.onKeyDown(event)) return
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
-                    void form.handleSubmit(save)()
+                    // A key that is held down after choosing from a list must not save.
+                    if (!event.repeat) void form.handleSubmit(save)()
                   }
                 }}
               />

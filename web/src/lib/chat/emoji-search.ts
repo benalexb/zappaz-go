@@ -20,13 +20,18 @@ interface EmojiNames {
   /** The words of the full name, which say more about the emoji than its other keywords. */
   words: string[]
   keywords: string[]
+  /** The keywords with their accents. */
+  spellings: string[]
 }
 export type EmojiIndex = readonly IndexedEmoji[]
 
-/** The `:name` that ends at the caret. Times, links, `:D` and `:-)` do not start one. */
+/**
+ * The `:name` that ends at the caret. Times, links, `:D` and `:-)` do not start one. U+FE0F and
+ * U+20E3 end an emoji such as ❤️, and unlike other marks they can stand before it.
+ */
 export function emojiQuery(text: string, caret: number): { start: number; query: string } | null {
   const query =
-    /(?:^|[^\p{L}\p{M}\p{N}:/])(?::)((?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]|[+-]1)[\p{L}\p{M}\p{N}_-]{0,40})$/u.exec(
+    /(?:^|[^\p{L}\p{M}\p{N}:/]|[\uFE0F\u20E3]):((?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]|[+-]1)[\p{L}\p{M}\p{N}_-]{0,40})$/u.exec(
       text.slice(0, caret),
     )?.[1]
   return query === undefined ? null : { start: caret - query.length - 1, query }
@@ -34,6 +39,7 @@ export function emojiQuery(text: string, caret: number): { start: number; query:
 
 /** `red_heart`, `red-heart` and `Red heart` are the same name. The sign of `+1` and `-1` counts. */
 const nameKey = (name: string) => searchText(name).replace(/(?!^[+-]\d)[^\p{L}\p{N}]+/gu, '')
+const spelling = (name: string) => name.normalize('NFC').toLowerCase()
 
 function emojiNames(names: readonly string[]): EmojiNames {
   const full = names.at(-1) ?? ''
@@ -43,6 +49,7 @@ function emojiNames(names: readonly string[]): EmojiNames {
       .split(/[^\p{L}\p{N}]+/u)
       .filter(Boolean),
     keywords: names.map(nameKey),
+    spellings: names.map(spelling),
   }
 }
 
@@ -76,10 +83,12 @@ export function indexEmojis(data: EmojiData, english: EmojiData): EmojiIndex {
 
 // The lower, the better. Below `partial`, the query is a whole name.
 const partial = 4
-function rank({ names, shortcuts }: IndexedEmoji, query: string): number | null {
+function rank({ names, shortcuts }: IndexedEmoji, query: string, typed: string): number | null {
   if (shortcuts.includes(query)) return 0
+  // A number after a colon, as in `Total :50`, is hardly ever a clock or a keycap. `:100:` is known.
+  if (/^\d+$/.test(query)) return null
   let best = shortcuts.some((name) => name.startsWith(query)) ? partial : Number.POSITIVE_INFINITY
-  for (const [language, { full, words, keywords }] of names.entries()) {
+  for (const [language, { full, words, keywords, spellings }] of names.entries()) {
     const level =
       full === query
         ? 1
@@ -93,7 +102,9 @@ function rank({ names, shortcuts }: IndexedEmoji, query: string): number | null 
               ? partial + 1
               : Number.POSITIVE_INFINITY
     // A name in the language of the interface comes before the same kind of name in English.
-    best = Math.min(best, level + language / 2)
+    // The accents decide between whole names: in Portuguese, "coco" is a coconut and "cocô" is not.
+    const accents = level < partial && !spellings.includes(typed) ? 0.25 : 0
+    best = Math.min(best, level + language / 2 + accents)
   }
   return best === Number.POSITIVE_INFINITY ? null : best
 }
@@ -104,7 +115,7 @@ export function searchEmojis(index: EmojiIndex, query: string, limit: number) {
   if (!key) return []
   return index
     .flatMap((item) => {
-      const level = rank(item, key)
+      const level = rank(item, key, spelling(query))
       return level === null ? [] : [{ item, level }]
     })
     .sort((a, b) =>

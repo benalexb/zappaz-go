@@ -1,5 +1,6 @@
 import { Loader2, Pencil, Plus, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import { lazy, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LazyContent } from '@/components/lazy-content'
 import { Button } from '@/components/ui/button'
@@ -100,7 +101,8 @@ export default function AttachmentWorkspace({
     menuClassName: 'inset-x-0 md:inset-x-0',
   })
   const leaveEditor = () => {
-    setEditing(false)
+    // The heading is not in the page while the editor is open.
+    flushSync(() => setEditing(false))
     requestAnimationFrame(() => headingRef.current?.focus())
   }
   const isPdf = selectedFile?.type === 'application/pdf'
@@ -262,7 +264,7 @@ export default function AttachmentWorkspace({
                     disabled={queue.sending || selected.uncertain}
                     {...menus.aria}
                     onChange={(event) => {
-                      if (!menus.onType(event.target)) updateCaption(event.target.value)
+                      if (!menus.onType(event)) updateCaption(event.target.value)
                     }}
                     onSelect={menus.onSelect}
                     onBlur={menus.onBlur}

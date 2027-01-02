@@ -91,6 +91,8 @@ export function useMentionMenu({
 
   return {
     open,
+    /** True when the open menu has an error and no members. */
+    failed: open && !!error,
     menu: open && (
       <ComposerMenu
         icon={<AtSign aria-hidden="true" className="size-3.5" />}

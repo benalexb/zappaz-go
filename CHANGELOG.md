@@ -11,6 +11,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**, with
 ### Fixed
 
 - After you choose a member from the `@` list, letters typed at once no longer end up in the wrong place. (#177)
+- Holding Enter a little too long while choosing a member in the edit field no longer saves the edit. (#177)
+- On a phone, the list of members in the edit field is no longer cut off at the top. (#177)
 
 ## v0.4.0 (2026-12-30)
 

@@ -113,6 +113,8 @@ Typing `:` and at least two characters of a name, such as `:smile`, in the compo
 - The names are those of the emoji picker, in the language of the interface and in English, without looking at case or accents. `_`, `-` and nothing at all stand for a space: `:red_heart`, `:redheart`.
 - The usual shortcuts of Slack, Discord and GitHub for the most used emojis, such as `:+1:` and `:heart_eyes:`, work in every language and come first. They are in `web/src/lib/chat/emoji-shortcuts.ts`.
 - A `:` after a letter, a number, `/` or another `:` does not open the list, so times and links stay as they are. Neither do `:D`, `:P`, `:)` and `:-)`, and Zappaz does not turn them into emojis. Without a match, Enter sends as usual.
+- A number is not a name: Enter sends `Total :50`. Only `:100:` becomes 💯, with its closing colon.
+- Ctrl+Z does not bring back the name that an emoji replaced. Only the part of a name before the caret is replaced.
 - A name that is pasted, or typed with its closing colon before the names have loaded, stays as text.
 - The list has no skin tones, and what it inserts does not appear under the recent emojis of the picker. The button next to the field has both.
 

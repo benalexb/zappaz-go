@@ -20,6 +20,6 @@ test.skipIf(!chrome)('emojis by name in the composer, captions and edits', async
     if (!match?.[1]?.startsWith('[')) throw new Error(`Missing browser results: ${output.slice(-6000)}\n${errors}`)
     const results = JSON.parse(match[1]) as { name: string; ok: boolean; error?: string }[]
     expect(results.filter(result => !result.ok)).toEqual([])
-    expect(results).toHaveLength(9)
+    expect(results).toHaveLength(12)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }, 60000)

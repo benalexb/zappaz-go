@@ -68,7 +68,7 @@ api.defaults.adapter = async (config) => {
   return reply({ data: [] })
 }
 
-const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 client.setQueryData(quickMessageKeys.list(mockSessionId), [{ id: '00000000-0000-4000-8000-000000000950', sessionId: mockSessionId, name: 'Ok', command: 'ok', message: 'Tudo certo', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }])
 client.setQueryData(mediaKeys.limits, { maxFileSizeMb: 10, maxFileSizeBytes: 10 * 1024 * 1024 })
 const store = createStore()
@@ -198,6 +198,29 @@ await check('the closing colon inserts a whole name', async () => {
   await type(field(), ':tada:')
   equal(field().value, ':tada:', 'after Escape')
 })
+await check('an emoji can follow another one, and a number is sent as typed', async () => {
+  await type(field(), ':heart')
+  await type(field(), ':heart:')
+  await type(field(), '❤️:heart')
+  await type(field(), '❤️:heart:')
+  equal(field().value, '❤️❤️', 'two hearts')
+  for (const text of ['Total :50', 'R$:100']) {
+    await type(field(), text)
+    await key(field(), 'Enter')
+    equal(sends.at(-1)?.text, text, 'number')
+  }
+  await type(field(), ':100')
+  await type(field(), ':100:')
+  equal(field().value, '💯', 'the known number')
+})
+await check('a word that a phone keyboard is composing stays', async () => {
+  await type(field(), ':tada')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(field(), ':tada:')
+    field().dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+  })
+  equal(field().value, ':tada:', 'replaced while composing')
+})
 await check('ordinary text, Escape and a click in the text leave the message alone', async () => {
   for (const text of ['às 10:30', 'https://ok', ':D', ':-)', 'nota:ok', ':zzzz']) {
     await type(field(), text)
@@ -229,6 +252,19 @@ await check('the lists for / and @ still open, one at a time', async () => {
   await key(field(), 'Enter')
   await key(field(), 'Enter')
   equal(sends.at(-1), { text: '@1001 👍', mentions: ['1001@lid'] }, 'the mention was lost')
+})
+await check('emojis work after an @ whose members did not load', async () => {
+  const members_ = client.getQueryCache().getAll().find(({ queryKey }) => queryKey.includes('members'))
+  assert(members_, 'missing members query')
+  const before = { ...members_.state }
+  await act(async () => members_.setState({ ...before, data: undefined, status: 'error', error: new Error('offline') }))
+  await type(field(), 'oi @jo')
+  assert(alert(), 'missing error of the members')
+  await type(field(), 'oi @jo :fogo')
+  equal([!!alert(), options()[0]], [false, '🔥fogo'], 'emojis behind the error')
+  await key(field(), 'Enter')
+  equal(field().value, 'oi @jo 🔥', 'chosen')
+  await act(async () => members_.setState(before))
 })
 await check('a text without room keeps the name', async () => {
   const full = `${'a'.repeat(4092)} :br`
@@ -274,6 +310,8 @@ await check('the edit field takes an emoji, and Escape keeps the dialog', async 
   await type(text, 'Combinado @Beatriz 🔥:tada')
   await type(text, 'Combinado @Beatriz 🔥:tada:')
   equal(text.value, 'Combinado @Beatriz 🔥🎉', 'closing colon in the edit')
+  await key(text, 'Enter', { repeat: true })
+  assert(document.querySelector('[role="dialog"]') && !requests.some(({ method }) => method === 'patch'), 'a held Enter saved')
   await key(text, 'Enter')
   equal(requests.find(({ method }) => method === 'patch')?.data, { text: 'Combinado @1002 🔥🎉', mentions: ['1002@lid'] }, 'saved edit')
 })

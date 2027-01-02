@@ -300,7 +300,7 @@ export default function MessageComposer({
                 onChange={(event) => {
                   setDismissed(false)
                   setHighlighted('')
-                  if (menus.onType(event.target)) return
+                  if (menus.onType(event)) return
                   setDrafts((previous) => ({ ...previous, [draftKey]: event.target.value }))
                 }}
                 onKeyDown={(event) => {

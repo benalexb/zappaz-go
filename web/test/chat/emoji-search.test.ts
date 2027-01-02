@@ -25,6 +25,9 @@ test('a colon and two characters start a search at the caret', () => {
   expect(query(':heart_eyes')?.query).toBe('heart_eyes')
   expect(query(':+1')?.query).toBe('+1')
   expect(query(':-1')?.query).toBe('-1')
+  // ❤️ and 1️⃣ end in a combining mark.
+  expect(query('❤️:ok')).toEqual({ start: 2, query: 'ok' })
+  expect(query('1️⃣:ok')).toEqual({ start: 3, query: 'ok' })
   expect(emojiQuery('Oi :ok depois', 6)).toEqual({ start: 3, query: 'ok' })
 })
 
@@ -61,6 +64,15 @@ test('names work in the language of the interface, without case or accents', () 
   expect(find('en', 'fogo')).toEqual([])
   // The labels are in the language of the interface, also when the English name matched.
   expect(find('pt-BR', 'joy')[0].label).toBe('rosto chorando de rir')
+})
+
+test('accents decide between two names, and a number is not a name', () => {
+  expect(first('pt-BR', 'coco')).toBe('🥥')
+  expect(first('pt-BR', 'cocô')).toBe('💩')
+  for (const locale of names) {
+    for (const number of ['50', '30', '12', '1234']) expect(find(locale, number)).toEqual([])
+    expect(find(locale, '100').map(({ emoji }) => emoji)).toEqual(['💯'])
+  }
 })
 
 test('a name can be written with underscores, hyphens or together', () => {

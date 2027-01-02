@@ -5,7 +5,7 @@
  * A list needs two characters, so `:v:` and `:x:` are left out.
  */
 export const emojiShortcuts: readonly (readonly [emoji: string, ...names: string[]])[] = [
-  ['❤️', 'heart'],
+  ['❤️', 'heart', 'love'],
   ['😂', 'joy'],
   ['👍', '+1', 'thumbsup'],
   ['🙏', 'pray'],

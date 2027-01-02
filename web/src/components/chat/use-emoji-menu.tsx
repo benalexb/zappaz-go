@@ -93,13 +93,15 @@ export function useEmojiMenu({
       </ComposerMenu>
     ),
     aria: state.aria(open),
-    /** Call it with the new text of the field. True when it put an emoji in the place of that text. */
-    onType(field: HTMLTextAreaElement): boolean {
+    /** True when it put an emoji in the place of the typed text. */
+    onType(field: HTMLTextAreaElement, composing: boolean): boolean {
       // The closing colon of `:tada:`. Any other name stays as it was typed.
       const match = [selected, items[0]].find((item) => item?.exact)
       if (
         active &&
         match &&
+        // A phone keyboard would write the word that it is composing again, after the emoji.
+        !composing &&
         field.selectionStart === active.end + 1 &&
         field.value === `${text.slice(0, active.end)}:${text.slice(active.end)}` &&
         choose(match.emoji)
@@ -113,6 +115,8 @@ export function useEmojiMenu({
     /** True when the menu used the key. */
     onKeyDown: (event: KeyboardEvent) =>
       open &&
+      // `R$:100` is a text to send. The closing colon, an arrow key or a click still choose the emoji.
+      !(event.key === 'Enter' && /^\d+$/.test(query ?? '') && !state.highlighted) &&
       state.onKeyDown(event, {
         ids: items.map((item) => item.id),
         selected: selected?.id,
